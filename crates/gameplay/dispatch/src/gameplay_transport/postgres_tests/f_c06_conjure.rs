@@ -31,6 +31,8 @@ enum Case {
     WireAttack,
     WireHeal,
     WireMint,
+    LostHeal,
+    LostMint,
 }
 
 impl Case {
@@ -59,12 +61,16 @@ impl Case {
 
     fn rune(self) -> Option<(&'static str, i64)> {
         match self {
-            Self::Heal | Self::HealLevel | Self::HealMagic | Self::WireHeal => {
+            Self::Heal | Self::HealLevel | Self::HealMagic | Self::WireHeal | Self::LostHeal => {
                 Some((HEALING_RUNE, 1))
             }
             Self::Attack | Self::WireAttack => Some((SUDDEN_DEATH, 3)),
             _ => None,
         }
+    }
+
+    fn lost_reply(self) -> bool {
+        matches!(self, Self::LostHeal | Self::LostMint)
     }
 
     fn refusal(self) -> Option<(u32, SpellCastDisposition)> {
@@ -77,7 +83,9 @@ impl Case {
             | Self::Attack
             | Self::WireAttack
             | Self::WireHeal
-            | Self::WireMint => None,
+            | Self::WireMint
+            | Self::LostMint
+            | Self::LostHeal => None,
             Self::Level => Some((3152, LevelTooLow)),
             Self::Mana => Some((3152, NotEnoughMana)),
             Self::Soul => Some((3152, NotEnoughSoul)),
@@ -141,6 +149,15 @@ fn framed_rune_and_conjure_intents_update_live_state_and_postgres_before_reply()
     )
 }
 
+#[test]
+fn replacement_transport_replays_lost_healing_and_conjure_replies_without_respending() -> TestResult
+{
+    run_cases(
+        "replacement_transport_replays_lost_healing_and_conjure_replies_without_respending",
+        &[Case::LostHeal, Case::LostMint],
+    )
+}
+
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -188,7 +205,14 @@ async fn scenario(
         assert_eq!(changed.rows_affected(), 1);
         transaction.commit().await?;
     }
-    prepare_current_session(&h).await?;
+    let recovery_source = if case.lost_reply() {
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        Some(recovery)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -294,6 +318,9 @@ async fn scenario(
         }
     }
     let mut owner = deps.owner(&h, &authority);
+    if let Some(recovery) = &recovery_source {
+        owner.evidence = &recovery.evidence;
+    }
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(room), Some(room));
     let formula = native.training_formula().ok_or("training formula")?;
@@ -388,7 +415,7 @@ async fn scenario(
             .await,
         "source-map initialization before conjure"
     );
-    if matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
+    if case.lost_reply() || matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
         verify_framed_cast(&h, &owner, deps.admitted, &intent, case).await?;
         drop(owner);
         drop(authority);
@@ -784,7 +811,7 @@ async fn verify_framed_cast(
         let visible = runtime.visible_entities();
         match case {
             Case::WireAttack => Some(*visible.creatures.first().ok_or("SD target")?),
-            Case::WireHeal => {
+            Case::WireHeal | Case::LostHeal => {
                 let mut states = owner.states.spell_states.lock().await;
                 states
                     .get_mut(&runtime, actor, session)
@@ -798,7 +825,7 @@ async fn verify_framed_cast(
                         .ok_or("own player")?,
                 )
             }
-            Case::WireMint => None,
+            Case::WireMint | Case::LostMint => None,
             _ => return Err("expected framed case".into()),
         }
     };
@@ -810,7 +837,7 @@ async fn verify_framed_cast(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let exchange = async move {
         let mut source = None;
-        loop {
+        let snapshot_sequence = loop {
             let frame = read_frame(&mut client).await?;
             let frame = decode_wire_envelope(&frame).map_err(debug)?;
             if frame.message_type() == MessageType::SnapshotChunk {
@@ -827,9 +854,9 @@ async fn verify_framed_cast(
                 }
             }
             if frame.message_type() == MessageType::SnapshotCommit {
-                break;
+                break frame.server_sequence();
             }
-        }
+        };
         let (kind, payload) = match victim {
             Some(victim) => (
                 COMMAND_TYPE_USE_INTENT,
@@ -864,6 +891,11 @@ async fn verify_framed_cast(
                 if frame.message_type() != MessageType::CommandResult {
                     continue;
                 }
+                if case.lost_reply() {
+                    // The socket wrote the reply, but the client resumes from the
+                    // snapshot cursor without applying that terminal result.
+                    break;
+                }
                 let result = decode_command_result(frame.payload()).map_err(debug)?;
                 assert_eq!(
                     (result.command_id, result.status),
@@ -887,18 +919,28 @@ async fn verify_framed_cast(
                 break;
             }
         }
-        Ok::<_, Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>((kind, payload, snapshot_sequence))
     };
     let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
     let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         tokio::join!(serving, exchange)
     })
     .await?;
-    result?;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
+    let (kind, payload, snapshot_sequence) = result?;
+    let ConnectionEnd::AdmittedThenDisconnected(disconnected) = end else {
+        return Err(format!("framed cast connection ended with {end:?}").into());
+    };
+    if case.lost_reply() {
+        verify_replacement(
+            owner,
+            disconnected,
+            first,
+            kind,
+            &payload,
+            snapshot_sequence,
+        )
+        .await?;
+    }
     assert_eq!(receipt_count(h).await?, 1);
     let after = owner
         .observe_vitals(actor, session)
@@ -918,13 +960,13 @@ async fn verify_framed_cast(
             assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
             assert_eq!(after, before);
         }
-        Case::WireHeal => {
+        Case::WireHeal | Case::LostHeal => {
             // Crystal 201189f8 data/scripts/runes/intense_healing_rune.lua:8-11,51-56.
             assert!((87..=147).contains(&(after.1.health - before.1.health)));
             assert_eq!((after.1.mana, after.1.soul), (before.1.mana, before.1.soul));
             assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
         }
-        Case::WireMint => {
+        Case::WireMint | Case::LostMint => {
             assert_eq!(
                 (after.1.mana, after.1.soul),
                 (before.1.mana - 120, before.1.soul - 2)
@@ -934,6 +976,119 @@ async fn verify_framed_cast(
         }
         _ => return Err("expected framed case".into()),
     }
+    Ok(())
+}
+
+async fn verify_replacement(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    lost: crate::gameplay_transport::connection::AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    snapshot_sequence: u64,
+) -> TestResult {
+    use crate::foundation::AuthenticatedTransportRefV1;
+    use crate::gameplay_transport::connection::{
+        ConnectionEnd, ControlLossResult, IDLE_LIVENESS, ResumeAttempt, serve_admitted,
+    };
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType,
+        actor_spell::{COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, decode_spell_cast_result},
+        decode_command_result, decode_wire_envelope, encode_client_command,
+        world_object::{UseDisposition, decode_use_result},
+    };
+    use std::time::Duration;
+
+    let session = lost.game_session_id;
+    let actor = lost.runtime_actor.ok_or("lost actor")?;
+    let settled = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("settled effect")?;
+    assert_eq!(lost.continuity.next_command_id, id + 1);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner.lose_control(lost, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let token = super::house_transfer_fixtures::RecoverySource::token(81)?;
+    let resumed = owner
+        .resume(ResumeAttempt {
+            game_session_id: session,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[81; 16]).map_err(debug)?,
+            last_applied_server_sequence: snapshot_sequence,
+            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        })
+        .await
+        .map_err(debug)?;
+    let generation = lost.continuity.connection_generation + 1;
+    assert_eq!(resumed.continuity.connection_generation, generation);
+    assert_eq!(resumed.runtime_actor, Some(actor));
+    assert_eq!(resumed.continuity.next_command_id, id + 1);
+    assert!(!owner.reconnect_controller_current(lost).await);
+    assert!(owner.reconnect_controller_current(resumed).await);
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move { serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await };
+    let consume = async move {
+        loop {
+            let raw = read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&raw).map_err(debug)?;
+            assert_ne!(frame.message_type(), MessageType::ProtocolError);
+            if frame.message_type() == MessageType::SnapshotCommit {
+                assert_eq!(frame.connection_generation(), generation);
+                break;
+            }
+        }
+        let duplicate = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id: id,
+                command_type: kind,
+                payload,
+            },
+        )?;
+        write_frame(&mut client, &duplicate).await?;
+        loop {
+            let raw = read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&raw).map_err(debug)?;
+            assert_ne!(frame.message_type(), MessageType::ProtocolError);
+            if frame.message_type() != MessageType::CommandResult {
+                continue;
+            }
+            let reply = decode_command_result(frame.payload()).map_err(debug)?;
+            assert_eq!(frame.connection_generation(), generation);
+            assert_eq!(
+                (reply.command_id, reply.status),
+                (id, CommandStatus::DuplicateReplay)
+            );
+            if kind == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT {
+                assert_eq!(
+                    decode_spell_cast_result(reply.payload).map_err(debug)?,
+                    SpellCastDisposition::Cast
+                );
+            } else {
+                assert_eq!(
+                    decode_use_result(reply.payload).map_err(debug)?,
+                    UseDisposition::Committed
+                );
+            }
+            break;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, reply) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, consume)
+    })
+    .await?;
+    reply?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    assert_eq!(owner.observe_vitals(actor, session).await, Some(settled));
     Ok(())
 }
 
