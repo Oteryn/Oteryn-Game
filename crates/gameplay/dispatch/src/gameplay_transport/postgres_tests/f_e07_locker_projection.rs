@@ -253,6 +253,7 @@ fn scenario(ack_loss: bool) -> TestResult {
             (depot.town, depot.total, entry.ordinal, entry.count),
             (Some(0), 1, 1, 11)
         );
+        assert_eq!(entry.definition, gem.item_definition_ref.get());
         assert_eq!(depot_panel.feedback, "Depot box loaded");
         depot_ui::request(&mut depot_panel, depot_ui::Intent::BrowseLocal)
             .ok_or("browse second depot")?;
@@ -269,6 +270,9 @@ fn scenario(ack_loss: bool) -> TestResult {
             (Some(20), 1, 1, 17)
         );
 
+        assert_eq!(entry.definition, gem.item_definition_ref.get());
+        assert_eq!(depot_panel.feedback, "Depot box loaded");
+
         let mut inbox = ContainerPanel::default();
         inbox.apply(Some(
             tree::decode_container_views_with_appearances(&capture.first_inbox, false, false, true)
@@ -277,7 +281,14 @@ fn scenario(ack_loss: bool) -> TestResult {
         let [entry] = inbox.current().ok_or("shown inbox")?.entries.as_slice() else {
             return Err("one inbox entry".into());
         };
-        assert_eq!((entry.appearance_id, entry.count.get()), (3028, 13));
+        assert_eq!(
+            (
+                entry.item_definition_ref,
+                entry.appearance_id,
+                entry.count.get()
+            ),
+            (gem.item_definition_ref, 3028, 13),
+        );
         let inbox_item = (entry.item_definition_ref, entry.appearance_id, entry.count);
         inbox.apply(Some(
             tree::decode_container_views_with_appearances(
