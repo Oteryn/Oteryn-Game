@@ -871,18 +871,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &retained,
             ))),
         );
-        let mut guarded_runtime = if let Some(subject) = &retained.subject {
+        if let Some(subject) = &retained.subject {
             let mut reservation = runtime
                 .prepare_scope_creature_reservation(subject)
                 .map_err(|_| reject)?;
             runtime
                 .reserve_scope_creatures(&mut reservation, subject)
                 .map_err(|_| reject)?;
-            Some(runtime)
-        } else {
-            drop(runtime);
-            None
-        };
+        }
+        drop(runtime);
         let write = self
             .root
             .commit_mount_taming(self.character, self.holder, fence, request);
@@ -902,9 +899,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(None);
         }
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
-        if let (Some(subject), Some(runtime)) = (&retained.subject, guarded_runtime.as_mut()) {
+        if let Some(subject) = &retained.subject {
+            let mut runtime = self.runtime.lock().await;
             subject
-                .settle(runtime, attempted.map(|receipt| receipt.outcome))
+                .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
                 .ok_or(None)?;
         }
         match result {

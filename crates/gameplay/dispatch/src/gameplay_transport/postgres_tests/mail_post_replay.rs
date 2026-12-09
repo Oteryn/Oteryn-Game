@@ -385,7 +385,7 @@ async fn recover_mail(
                     if domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
                         let view = decode_world_map_snapshot(domain.payload).map_err(debug)?;
                         mailbox = view.tiles.iter().flat_map(|tile| &tile.items)
-                            .filter(|item| u32::from(item.appearance_id) == mailbox_definition.get())
+                            .filter(|item| item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(mailbox_definition))
                             .find_map(|item| match item.origin {
                                 MapOrigin::Handle(handle) => Some(handle.get()),
                                 _ => None,
@@ -404,7 +404,7 @@ async fn recover_mail(
         };
         let payload = encode_intent(&intent).map_err(debug)?;
         let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
-            command_id: admitted.continuity.next_command_id, command_type: COMMAND_TYPE_MAIL, payload: &payload,
+            command_id: admitted.continuity.next_command_id, command_type: u32::from(COMMAND_TYPE_MAIL), payload: &payload,
         })?;
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
