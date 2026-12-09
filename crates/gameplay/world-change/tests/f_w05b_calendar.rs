@@ -31,6 +31,43 @@ fn pinned_server_save_calendar_selects_daily_gate_variants_and_keeps_closed_retu
             true,
             "nightmare_isle/ankrahmun-north",
         ),
+        (
+            5,
+            "fury_gates/abdendriel",
+            false,
+            "nightmare_isle/darashia-west",
+        ),
+        (
+            6,
+            "fury_gates/ankrahmun",
+            false,
+            "nightmare_isle/darashia-west",
+        ),
+        (
+            7,
+            "fury_gates/libertybay",
+            false,
+            "nightmare_isle/darashia-west",
+        ),
+        (9, "fury_gates/thais", false, "nightmare_isle/darashia-west"),
+        (
+            11,
+            "fury_gates/venore",
+            false,
+            "nightmare_isle/darashia-north",
+        ),
+        (
+            12,
+            "fury_gates/edron",
+            true,
+            "nightmare_isle/ankrahmun-north",
+        ),
+        (
+            14,
+            "fury_gates/darashia",
+            false,
+            "nightmare_isle/darashia-west",
+        ),
     ] {
         let changes = roll_calendar(&world, epoch, 6, 13);
         assert_eq!(changes.reset_epoch, epoch);
