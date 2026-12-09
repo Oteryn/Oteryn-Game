@@ -128,3 +128,8 @@ fn f_w02_lever_rejects_malformed_intents_and_disabled_rooms_without_writes() -> 
     );
     Ok(())
 }
+
+#[path = "f_w02_ingress/f_w02_durable_refusals.rs"]
+mod f_w02_durable_refusals;
+#[path = "f_w02_ingress/f_w02_outburst_parity.rs"]
+mod f_w02_outburst_parity;

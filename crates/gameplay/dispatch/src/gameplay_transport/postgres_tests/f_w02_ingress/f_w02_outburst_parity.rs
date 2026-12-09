@@ -1,7 +1,7 @@
-use super::TestResult;
-use super::boss_activity_fixtures::{exchange, exchange_command, issue_content_and_reset};
-use super::fixture::{Harness, debug};
-use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
+use super::super::TestResult;
+use super::super::boss_activity_fixtures::{exchange, exchange_command, issue_content_and_reset};
+use super::super::fixture::{Harness, debug};
+use super::super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
 use crate::content::{LogicalCell, bosses::activity_template::PinnedActivitySourceRoom};
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::capabilities::{
@@ -14,8 +14,8 @@ fn f_w02_outburst_uses_crystal_pads_cooldown_spawn_and_timeout_return() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        super::reset();
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        super::super::reset();
         // Crystal 201189f8 data-global/scripts/quests/heart_of_destruction/
         // actions_outburst_lever.lua:2-22,36 pins the pads, arrival, spawns and exit.
         let pad = MovementLocalPosition {
@@ -84,8 +84,8 @@ fn f_w02_outburst_uses_crystal_pads_cooldown_spawn_and_timeout_return() -> TestR
 
         let deps = scene.dependencies()?;
         let h = Harness::create_with_admission_seed(admin, "f_w02_outburst", false, false).await?;
-        let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        let evidence = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -114,7 +114,8 @@ fn f_w02_outburst_uses_crystal_pads_cooldown_spawn_and_timeout_return() -> TestR
         )
         .ok_or("native boss capabilities")?;
         prepare_player(&h, &owner, &mut admitted, 2).await?;
-        let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 231).await?;
+        let instance =
+            super::super::activity_runtime_fixtures::allocate_ready_instance(&h, 231).await?;
         let source_session = admitted.game_session_id;
         let source_scope = admitted.item_fence.ok_or("source fence")?.runtime_scope;
         let clock: i64 =

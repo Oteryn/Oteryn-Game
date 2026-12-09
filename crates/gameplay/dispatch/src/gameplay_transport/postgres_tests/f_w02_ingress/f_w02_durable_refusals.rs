@@ -1,6 +1,6 @@
-use super::TestResult;
-use super::activity_runtime_fixtures::prepare_activity_fixture;
-use super::fixture::{Harness, debug, id};
+use super::super::TestResult;
+use super::super::activity_runtime_fixtures::prepare_activity_fixture;
+use super::super::fixture::{Harness, debug, id};
 use crate::durability::activity_handoff::{
     ActivityEnterOutcome, ActivityHandoffOwner, ActivityRefusal,
 };
@@ -13,7 +13,7 @@ fn f_w02_room_refusals_preserve_leases_and_cooldowns() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "f_w02_room", true, false).await?;
         let (_evidence, mut request) = prepare_activity_fixture(&h).await?;
         install_boss_room(&h, &mut request).await?;
@@ -63,7 +63,7 @@ fn f_w02_room_refusals_preserve_leases_and_cooldowns() -> TestResult {
                 .execute(&h.pool)
                 .await?;
             }
-            super::maintain_ready(&h.root).await?;
+            super::super::maintain_ready(&h.root).await?;
             assert_eq!(
                 owner.enter_boss_room(&authority, &h.node, input).await?,
                 ActivityEnterOutcome::Refused(reason),
@@ -154,8 +154,8 @@ async fn install_boss_room(
 
 #[test]
 fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestResult {
-    use super::activity_runtime_fixtures::transport;
-    use super::house_transfer_fixtures::RecoverySource;
+    use super::super::activity_runtime_fixtures::transport;
+    use super::super::house_transfer_fixtures::RecoverySource;
     use crate::durability::fresh_admission::FreshAdmissionStore;
     use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
     use crate::foundation::fnd04_verifier::fresh_grant_signing_key_id;
@@ -165,7 +165,7 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "f_w02_group", true, false).await?;
         let (evidence, mut request) = prepare_activity_fixture(&h).await?;
         install_boss_room(&h, &mut request).await?;
@@ -177,13 +177,13 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
             .map_err(debug)?;
         let owner = ActivityHandoffOwner::new(h.root.clone());
         let store = FreshAdmissionStore::from_root(h.root.clone());
-        let friend = super::house_transfer_fixtures::create_other_house_owner(
+        let friend = super::super::house_transfer_fixtures::create_other_house_owner(
             &h,
             &authority,
             &evidence.evidence,
         )
         .await?;
-        let friend_session = super::activity_deadline_paging_fixtures::admit_created_member(
+        let friend_session = super::super::activity_deadline_paging_fixtures::admit_created_member(
             &h,
             &evidence.evidence,
             1,
@@ -197,7 +197,7 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
         member.source_position.vitals =
             crate::durability::character_last_position::LastVitals::new(12, 3);
         member.destination_cell.x += 1;
-        member.destination_game_session_id = super::activity_runtime_fixtures::session(91)?;
+        member.destination_game_session_id = super::super::activity_runtime_fixtures::session(91)?;
         member.destination_transport = Some(transport(91)?);
         request.participants.push(member);
         for participant in &request.participants {
@@ -210,7 +210,7 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
                 .await
                 .map_err(debug)?;
         }
-        super::maintain_ready(&h.root).await?;
+        super::super::maintain_ready(&h.root).await?;
 
         // Lose the first reply at the caller boundary and replay the original
         // intent with the original source generation and immutable request.
@@ -381,7 +381,7 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
 
 #[test]
 fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestResult {
-    use super::activity_runtime_fixtures::{session, transport};
+    use super::super::activity_runtime_fixtures::{session, transport};
     use crate::durability::activity_handoff::{
         ActivityReturnOutcome, ActivityReturnReason, ActivityReturnRequest,
         boss_room::BossDefeatOccurrence,
@@ -392,7 +392,7 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "f_w02_terminal_race", true, false).await?;
         let (_evidence, mut request) = prepare_activity_fixture(&h).await?;
@@ -413,7 +413,7 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
             .await
             .map_err(debug)?;
         let owner = ActivityHandoffOwner::new(h.root.clone());
-        super::maintain_ready(&h.root).await?;
+        super::super::maintain_ready(&h.root).await?;
         let ActivityEnterOutcome::Entered(entry) = owner
             .enter_boss_room(&authority, &h.node, request.clone())
             .await?
@@ -457,7 +457,7 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
             .await
             .map_err(debug)?;
         let defeat_owner = ActivityHandoffOwner::new(defeat_root.clone());
-        super::maintain_ready(&h.root).await?;
+        super::super::maintain_ready(&h.root).await?;
         let (timed_out, defeated) = tokio::try_join!(
             owner.return_participant(&authority, &h.node, timeout.clone()),
             defeat_owner.record_boss_defeat(
