@@ -141,6 +141,19 @@ async fn exercise(
     .bind(pin.frame_binding().digest().as_slice())
     .execute(&h.pool)
     .await?;
+    // Fresh entry initializes Prey against the reset owner's committed daily window.
+    let initialized: bool = sqlx::query_scalar(
+        "SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,
+         'TIBIA_SERVER_SAVE_BERLIN_06',1)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(native.source_digest().as_slice())
+    .bind(room.movement_cells().scope().map_revision.as_str())
+    .bind(pin.identity().client_artifact_digest().as_slice())
+    .bind(pin.frame_binding().digest().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(initialized);
     owner.active_generation = Some(active);
 
     // Warm the static title catalogues before the production join deadline starts,
