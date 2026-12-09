@@ -764,9 +764,12 @@ fn collect_targets(
                 if policy.flags.attackable {
                     attackable.insert(id);
                 }
-                let kind = match &creature.state.master {
-                    None => TargetKind::MasterlessMonster,
-                    Some(_) => TargetKind::PlayerSummon,
+                let kind = match (
+                    &creature.state.master,
+                    runtime.native_summon_master(*target),
+                ) {
+                    (None, None) => TargetKind::MasterlessMonster,
+                    _ => TargetKind::PlayerSummon,
                 };
                 (
                     policy.display_name.clone(),
