@@ -192,6 +192,11 @@ async fn serve_recording(
     .await?;
 
     repeat.notified().await;
+    // The wire reducer rejects identical consecutive deltas. Repeat the earned
+    // catalogue in a later root revision, as a subsequent projection can do.
+    let mut repeated = appearance::Catalogue::decode(GRANT).map_err(|err| format!("{err:?}"))?;
+    repeated.root_revision += 1;
+    let repeated = repeated.encode().map_err(|err| format!("{err:?}"))?;
     write_frame(
         &mut stream,
         &wire::encode_state_delta(
@@ -201,7 +206,7 @@ async fn serve_recording(
             appearance_revision + 1,
             appearance_revision + 2,
             appearance::DELTA_TYPE_APPEARANCE_CATALOGUE,
-            GRANT,
+            &repeated,
         )?,
     )
     .await?;
