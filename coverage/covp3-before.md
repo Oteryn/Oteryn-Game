@@ -10,7 +10,7 @@ Counts use one entry per hand-written function declaration in the owned library 
 
 ## client-simulation (17/32)
 
-- `crates/client-simulation/src/lib.rs:19 <oteryn_client_simulation::SimulationError as core::fmt`
+- `crates/client-simulation/src/lib.rs:19 <oteryn_client_simulation::SimulationError as core::fmt::Display>::fmt`
 - `crates/client-simulation/src/movement.rs:23 <oteryn_client_simulation::movement::StepSpeedTable>::parse`
 - `crates/client-simulation/src/movement.rs:40 <oteryn_client_simulation::movement::StepSpeedTable>::embedded`
 - `crates/client-simulation/src/movement.rs:47 <oteryn_client_simulation::movement::StepSpeedTable>::step_duration`
