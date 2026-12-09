@@ -7,6 +7,7 @@ use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogu
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_gameplay_domain::domain::weapon_proficiency::PROFICIENCY_FIRST_MODIFICATION_LEVEL;
 use oteryn_protocol_oteryn::{self as protocol, CommandStatus};
+use protocol::weapon_proficiency_receipt as receipt;
 use protocol::weapon_proficiency::{
     COMMAND_TYPE_PROFICIENCY_SELECT_PERK, ModificationOperation, ModificationReply,
     ModificationRequest, ModificationResult, SelectPerkReply, SelectPerkRequest, SelectPerkResult,
@@ -14,29 +15,59 @@ use protocol::weapon_proficiency::{
 use std::sync::Arc;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
-const NAME: &str = "f_p08_refusals_leave_proficiency_and_catalysts_unchanged";
+
 const SWORD: &str = "oteryn:item.tibia.i3264";
 const ORB: &str = "oteryn:item.tibia.i53695";
 
 #[test]
 fn f_p08_refusals_leave_proficiency_and_catalysts_unchanged() -> TestResult {
+    run_case(
+        "f_p08_refusals_leave_proficiency_and_catalysts_unchanged",
+        Case::Refusals,
+    )
+}
+
+#[test]
+fn f_p08_paid_wire_operations_update_the_durable_and_live_track() -> TestResult {
+    run_case(
+        "f_p08_paid_wire_operations_update_the_durable_and_live_track",
+        Case::PaidOperations,
+    )
+}
+
+#[test]
+fn f_p08_unread_orb_reply_recovers_after_fresh_login_and_burns_once() -> TestResult {
+    run_case(
+        "f_p08_unread_orb_reply_recovers_after_fresh_login_and_burns_once",
+        Case::LostOrbReply,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Refusals,
+    PaidOperations,
+    LostOrbReply,
+}
+
+fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
-        .name(NAME.into())
+        .name(name.into())
         .stack_size(64 << 20)
-        .spawn(|| scenario().map_err(|err| err.to_string()))?
+        .spawn(move || scenario(name, case).map_err(|err| err.to_string()))?
         .join()
-        .map_err(|_| "P08 refusal scenario panicked")?
+        .map_err(|_| "P08 scenario panicked")?
         .map_err(Into::into)
 }
 
 #[allow(clippy::too_many_lines, reason = "keep the admission fixture and wire sequence in one scope")]
-fn scenario() -> TestResult {
+fn scenario(name: &'static str, case: Case) -> TestResult {
     run(async |admin| {
         let harness =
-            Harness::create_with_admission_seed(admin, NAME, false, false)
+            Harness::create_with_admission_seed(admin, name, false, false)
                 .await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -132,11 +163,22 @@ fn scenario() -> TestResult {
         {
             let mut states = owner.states.proficiencies.lock().map_err(|_| "states")?;
             let state = states.entry(session).or_default();
-            let mut track = catalogue.empty_track(SWORD).ok_or("sword track")?;
-            track.progress = progress;
-            state.install_track(SWORD, track);
-            state.pending_progress.insert(SWORD.to_owned(), progress);
-            state.dirty_since = Some(0);
+            state.install_track(SWORD, catalogue.empty_track(SWORD).ok_or("sword track")?);
+            let kill = crate::gameplay_transport::weapon_proficiency::KillDispatch {
+                death_occurrence: id(181),
+                death_at_ms: 100,
+                creature_is_summon: false,
+                points: Some(progress),
+                contributor: oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyKillContributor {
+                    character_in_channel: true,
+                    last_damage_at_ms: 100,
+                    equipped_weapon_item_key: Some(SWORD),
+                    weapon_has_promoted_proficiency: true,
+                },
+            };
+            assert_eq!(state.dispatch_kill(kill), Some(progress));
+            assert_eq!(state.dispatch_kill(kill), None);
+            assert_eq!(state.track(SWORD).ok_or("trained track")?.progress, progress);
         }
         assert_eq!(
             owner.save_weapon_proficiency(actor, session, true).await,
@@ -155,7 +197,8 @@ fn scenario() -> TestResult {
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
         assert!(in_zone);
         super::item_look_fixtures::seed_character_backpack(&harness, 41, 170, &[(ORB, 2)]).await?;
-        seed_dust(&harness, 100).await?;
+        let starting_dust = if matches!(case, Case::Refusals) { 100 } else { 1_000 };
+        seed_dust(&harness, starting_dust).await?;
         let fence = owner
             .current_quest_fence(session)
             .await
@@ -170,7 +213,31 @@ fn scenario() -> TestResult {
                 fence.character_lease_generation,
             ).map_err(debug)?,
         ).map_err(debug)?;
-        let admitted = super::weapon_proficiency_state_fixtures::admission(admitted, fence)?;
+        let mut admitted = super::weapon_proficiency_state_fixtures::admission(admitted, fence)?;
+        let lost_reply = matches!(case, Case::LostOrbReply);
+        if lost_reply {
+            let gameplay = owner.current_quest_fence(session).await.map_err(debug)?.ok_or("current actor fence")?;
+            assert!(owner.track_restored(
+                session, actor, &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin, gameplay,
+            ));
+            use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities};
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[4, 6, 12, 14, 195, 448, receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1],
+            ).ok_or("receipt capability")?;
+        }
+        let persisted = || {
+            sqlx::query_as::<_, (i64, Vec<Option<i16>>, Option<i16>)>(
+                "SELECT p.progress, p.selections, m.rank FROM game_character_proficiency p
+                 LEFT JOIN game_character_proficiency_modifications m USING (character_id, item_key)
+                 WHERE p.item_key=$1",
+            ).bind(SWORD).fetch_one(&harness.pool)
+        };
+        let reset_cap = || -> TestResult {
+            owner.states.proficiencies.lock().map_err(debug)?
+                .get_mut(&session).ok_or("live track")?.modification_cap = Default::default();
+            Ok(())
+        };
         let generation = admitted.continuity.connection_generation;
         let revision = || async {
             sqlx::query_scalar::<_, String>(
@@ -187,13 +254,88 @@ fn scenario() -> TestResult {
                  WHERE p.item_key=$1 AND i.definition_production_key=$2",
             ).bind(SWORD).bind(ORB).fetch_one(&harness.pool)
         };
+        let mut lost_request = None;
+        let mut lost_reply_bytes = None;
         assert!(super::proficiency_select_perk_fixtures::connection(&owner, admitted, async |client| {
             let (status, bytes) = send(client, generation, 1, COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
                 &SelectPerkRequest { definition: sword, level: 0, perk: Some(0) }.encode()).await?;
             assert_eq!(status, CommandStatus::Accepted);
             assert_eq!(SelectPerkReply::decode(&bytes).ok_or("select reply")?.result, SelectPerkResult::Accepted);
             let before = snapshot().await?;
-            assert_eq!((before.2, before.3, before.4), (100, 2, 0));
+            assert_eq!((before.1, before.2, before.3, before.4), (i64::from(progress), starting_dust, 2, 0));
+            if !matches!(case, Case::Refusals) {
+                let mut command = 2;
+                let mut offer = None;
+                let mut expected_entry = None;
+                for (operation, rank, dust, orbs) in [
+                    (ModificationOperation::Modify { level: 0 }, Some(0), 750, 2),
+                    (ModificationOperation::RankUp, Some(1), 625, 2),
+                    (ModificationOperation::ReshapeOffer, Some(1), 375, 2),
+                    (ModificationOperation::ReshapeChoose { choice: Some(1) }, Some(1), 375, 2),
+                    (ModificationOperation::OrbRank, Some(10), 375, 1),
+                    (ModificationOperation::Clear, None, 375, 1),
+                ] {
+                    reset_cap()?;
+                    let request = ModificationRequest {
+                        definition: sword, slot: 1, operation, expected_revision: revision().await?,
+                    };
+                    if lost_reply && operation == ModificationOperation::OrbRank {
+                        write_command(client, generation, command, operation.command_type(), &request.encode()).await?;
+                        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                            loop {
+                                let row = snapshot().await?;
+                                if row.4 == i64::try_from(command)? - 1 {
+                                    assert_eq!((row.2, row.3), (dust, orbs));
+                                    break TestResult::Ok(());
+                                }
+                            }
+                        }).await??;
+                        let entry_index = expected_entry.ok_or("chosen entry")?;
+                        lost_reply_bytes = Some(ModificationReply {
+                            result: ModificationResult::Accepted,
+                            slot: Some(protocol::weapon_proficiency::ModifiedSlot {
+                                level: 0, entry_index, rank: 10, pending_offer: None,
+                            }),
+                        }.encode());
+                        lost_request = Some((command, request));
+                        // Leave the committed reply unread and close this stream.
+                        return Ok(());
+                    }
+                    let (status, bytes) = send(client, generation, command, operation.command_type(), &request.encode()).await?;
+                    assert_eq!(status, CommandStatus::Accepted);
+                    let reply = ModificationReply::decode(&bytes).ok_or("modify reply")?;
+                    assert_eq!(reply.result, ModificationResult::Accepted);
+                    assert_eq!(reply.slot.map(|slot| slot.rank), rank);
+                    if let Some(slot) = reply.slot {
+                        match operation {
+                            ModificationOperation::Modify { .. } => expected_entry = Some(slot.entry_index),
+                            ModificationOperation::ReshapeOffer => {
+                                offer = slot.pending_offer;
+                                assert!(offer.is_some());
+                            }
+                            ModificationOperation::ReshapeChoose { .. } => {
+                                expected_entry = Some(offer.ok_or("rolled offer")?[1]);
+                            }
+                            _ => {}
+                        }
+                        assert_eq!(Some(slot.entry_index), expected_entry);
+                        assert_eq!(slot.pending_offer.is_some(), operation == ModificationOperation::ReshapeOffer);
+                    }
+                    let row = snapshot().await?;
+                    assert_eq!((row.1, row.2, row.3, row.4),
+                        (i64::from(progress), dust, orbs, i64::try_from(command)? - 1));
+                    let (stored_progress, selections, stored_rank) = persisted().await?;
+                    assert_eq!(stored_progress, i64::from(progress));
+                    assert_eq!(selections.first(), Some(&Some(0)));
+                    assert_eq!(stored_rank, rank.map(i16::from));
+                    let states = owner.states.proficiencies.lock().map_err(debug)?;
+                    let track = states.get(&session).and_then(|state| state.track(SWORD)).ok_or("live track")?;
+                    assert_eq!(track.progress, progress);
+                    assert_eq!(track.modifications[0].as_ref().map(|row| row.rank), rank);
+                    command += 1;
+                }
+                return Ok(());
+            }
             let expected_revision = revision().await?;
             let modify = ModificationOperation::Modify { level: 0 };
             let choose = ModificationOperation::ReshapeChoose { choice: Some(2) };
@@ -219,8 +361,7 @@ fn scenario() -> TestResult {
                     assert!(cap.charge(u64::MAX));
                     assert!(cap.charge(u64::MAX));
                 } else {
-                    owner.states.proficiencies.lock().map_err(debug)?
-                        .get_mut(&session).ok_or("live track")?.modification_cap = Default::default();
+                    reset_cap()?;
                 }
                 let (status, bytes) = send(client, generation, command, operation.command_type(), &encode(operation)).await?;
                 assert_eq!(status, CommandStatus::Accepted);
@@ -230,7 +371,46 @@ fn scenario() -> TestResult {
             }
             Ok(())
         }).await?);
-        eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+        if let Some((command_id, request)) = lost_request {
+            let before = snapshot().await?;
+            let mut successor = admitted;
+            super::item_forge_fixtures::recovery::fresh_login(&harness, &owner, &deps, &mut successor).await?;
+            assert_ne!(successor.game_session_id, session);
+            let original_command = crate::gameplay_transport::connection::UseCommand {
+                game_session_id: session, command_id, item_fence: Some(fence),
+            };
+            let stale_command = crate::gameplay_transport::connection::UseCommand {
+                command_id: command_id + 1, ..original_command
+            };
+            let key = receipt::Request {
+                actor_placement: actor.placement_identity(), original_session: session,
+                original_command_id: std::num::NonZeroU64::new(command_id).ok_or("orb command")?,
+                submission: receipt::Submission::Modify,
+            };
+            let expected_bytes = [vec![2], lost_reply_bytes.ok_or("orb reply")?].concat();
+            assert!(super::proficiency_select_perk_fixtures::connection(&owner, successor, async |client| {
+                let generation = successor.continuity.connection_generation;
+                for (expected_status, id) in [(CommandStatus::Accepted, 1), (CommandStatus::DuplicateReplay, 1)] {
+                    assert_eq!(
+                        send(client, generation, id, receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT, &key.encode()).await?,
+                        (expected_status, expected_bytes.clone()),
+                    );
+                }
+                Ok(())
+            }).await?);
+            for command in [original_command, stale_command] {
+                assert!(owner.weapon_proficiency_modify(actor, command, request).await.is_none());
+            }
+            assert_eq!(snapshot().await?, before);
+            assert_eq!(persisted().await?.2, Some(10));
+            let (burns, rank_writes): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_item_use_records WHERE cause_kind=495),
+                        (SELECT count(*) FROM game_character_proficiency_modification_lines
+                         WHERE operation='ORB_RANK' AND orbs_spent=1 AND rank_after=10)",
+            ).fetch_one(&harness.pool).await?;
+            assert_eq!((burns, rank_writes), (1, 1));
+        }
+        eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
 }
@@ -242,6 +422,25 @@ async fn send(
     command_type: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    write_command(client, generation, id, command_type, payload).await?;
+    loop {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(client).await?;
+        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == protocol::MessageType::CommandResult {
+            let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(result.command_id, id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
+}
+
+async fn write_command(
+    client: &mut DuplexStream,
+    generation: u64,
+    id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult {
     let frame = protocol::encode_client_command(
         generation,
         &protocol::ClientCommandValue {
@@ -253,15 +452,7 @@ async fn send(
     .map_err(debug)?;
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
-    loop {
-        let frame = crate::gameplay_transport::tcp_tls::read_frame(client).await?;
-        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
-        if envelope.message_type() == protocol::MessageType::CommandResult {
-            let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
-            assert_eq!(result.command_id, id);
-            return Ok((result.status, result.payload.to_vec()));
-        }
-    }
+    Ok(())
 }
 
 /// Credit the Character `amount` dust (one creature_kill GAIN, the chain's first entry).
