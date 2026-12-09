@@ -36,6 +36,17 @@ BEGIN
     END IF;
 END $migration$;
 
+-- An offline refusal for a pending paid service keeps the reservation row
+-- share-locked until its transaction seals the receipt.
+CREATE OR REPLACE FUNCTION game_admin_lock_pending_character_service(p_character uuid)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT EXISTS (SELECT FROM public.game_store_character_service_reservations
+                    WHERE character_id=p_character AND state=1 FOR SHARE)
+$$;
+REVOKE ALL ON FUNCTION game_admin_lock_pending_character_service(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_lock_pending_character_service(uuid)
+    TO oteryn_game_runtime, oteryn_game_control;
+
 -- Independently prove capacity and paid-service refusals before sealing the attempt.
 CREATE OR REPLACE FUNCTION game_admin_reconcile_offline_refusal(p_request jsonb,p_agent text,p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$

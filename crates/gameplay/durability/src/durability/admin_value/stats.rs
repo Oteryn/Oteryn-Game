@@ -40,8 +40,7 @@ impl LockedCharacter<'_, '_> {
         let character = self.target.character;
         let blocked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1)
-              OR EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                        WHERE character_id=$1 AND state=1)
+              OR game_admin_lock_pending_character_service($1)
               OR EXISTS(SELECT 1 FROM game_activity_handoff_participants p
                         JOIN game_activity_handoff_groups g USING(handoff_id)
                         WHERE p.character_id=$1 AND g.state=1)",

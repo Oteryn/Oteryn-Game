@@ -441,7 +441,7 @@ fn admin_placement_world_refuses_pending_paid_character_service() -> TestResult 
             Ok(Attempt::Registered)
         ));
         let first = offline_reply(h, command.clone()).await;
-        clear_paid_service(h).await?;
+        clear_paid_service(&h.pool).await?;
         let replay = offline_reply(h, command).await;
         assert_precondition_replay(first, replay)?;
         assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
@@ -470,7 +470,7 @@ async fn seed_paid_service(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn clear_paid_service(h: &Harness) -> TestResult {
+async fn clear_paid_service(db: impl sqlx::PgExecutor<'_>) -> TestResult {
     sqlx::query(
         r#"WITH refused AS (
             UPDATE store_purchase_requests
@@ -482,9 +482,84 @@ async fn clear_paid_service(h: &Harness) -> TestResult {
         SET state=3 WHERE purchase_request_id IN (SELECT purchase_request_id FROM refused)"#,
     )
     .bind(uuid(98))
-    .execute(&h.pool)
+    .execute(db)
     .await?;
     Ok(())
+}
+
+#[test]
+fn admin_placement_world_seals_paid_service_refusal_cleared_before_seal() -> TestResult {
+    run_case("placement_paid_service_gap", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        seed_paid_service(h).await?;
+        assert!(matches!(
+            register(h, &command).await?,
+            Ok(Attempt::Registered)
+        ));
+        // The seal locks this command row after the blocker was observed. Holding it
+        // lets the clear run between the observation and the seal.
+        let mut gate = h.pool.begin().await?;
+        let gate_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *gate)
+            .await?;
+        sqlx::query(
+            "SELECT FROM admin_effect_commands c JOIN admin_effect_attempts a USING(operation_id)
+             WHERE a.request_id=$1::uuid FOR NO KEY UPDATE OF c",
+        )
+        .bind(&command.request_id)
+        .execute(&mut *gate)
+        .await?;
+        let mut clearer = h.pool.acquire().await?;
+        let clearer_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *clearer)
+            .await?;
+        let seam = async {
+            wait_blocked_by(h, None, gate_pid).await?;
+            let clear = clear_paid_service(&mut *clearer);
+            tokio::pin!(clear);
+            let cleared = tokio::select! {
+                cleared = &mut clear => Some(cleared),
+                blocked = wait_blocked_by(h, Some(clearer_pid), 0) => { blocked?; None }
+            };
+            gate.rollback().await?;
+            match cleared {
+                Some(cleared) => cleared,
+                None => clear.await,
+            }
+        };
+        let (first, cleared) = tokio::join!(offline_reply(h, command.clone()), seam);
+        cleared?;
+        let replay = offline_reply(h, command).await;
+        assert_precondition_replay(first, replay)?;
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+/// Wait until `waiter` (any backend when `None`) is blocked by `holder` (anyone when 0).
+async fn wait_blocked_by(h: &Harness, waiter: Option<i32>, holder: i32) -> TestResult {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM pg_stat_activity a
+                           CROSS JOIN LATERAL unnest(pg_blocking_pids(a.pid)) b(pid)
+                           WHERE ($1::int IS NULL OR a.pid=$1) AND ($2=0 OR b.pid=$2))",
+        )
+        .bind(waiter)
+        .bind(holder)
+        .fetch_one(&h.pool)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("lock wait was not reached".into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
 }
 
 #[test]
@@ -574,7 +649,7 @@ fn offline_stats_refusal_for_pending_paid_service_is_sealed() -> TestResult {
         );
         seed_paid_service(h).await?;
         let first = reconcile_refusal(h, &command, Some("ADM_PRECONDITION_FAILED")).await?;
-        clear_paid_service(h).await?;
+        clear_paid_service(&h.pool).await?;
         let replay = offline_reply(h, command).await;
         let receipt = first.ok_or("missing sealed stats refusal")?;
         assert_precondition_replay(

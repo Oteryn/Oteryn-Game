@@ -149,7 +149,10 @@ impl DurabilityRoot {
                 world_id: world.into(), from_channel_id: from_channel.into(), channel_id: channel.into(),
             }
         } else {
-            if super::store_character_service_pending(tx, character).await?
+            // The share lock keeps this blocker until the refusal is sealed in this transaction.
+            let pending: bool = sqlx::query_scalar("SELECT game_admin_lock_pending_character_service($1::uuid)")
+                .bind(character).fetch_one(&mut **tx).await?;
+            if pending
                 || world_transfer::refusal(self, tx, character, from_world, world, now).await?.is_some()
             {
                 return Ok(Err(E::AdmPreconditionFailed));
