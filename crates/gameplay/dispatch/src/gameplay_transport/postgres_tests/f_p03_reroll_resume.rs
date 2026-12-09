@@ -239,6 +239,13 @@ fn scenario() -> TestResult {
             "SELECT result, level_before, fee_gold_units FROM game_character_prey_receipts WHERE fee_gold_units > 0",
         ).fetch_one(&h.pool).await?;
         assert_eq!(fee, level * 200);
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(admitted, Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded,
+        );
         let (mut resumed, replayed) = super::item_mutation_receipt::resume_replay_command(
             &owner,
             admitted,
