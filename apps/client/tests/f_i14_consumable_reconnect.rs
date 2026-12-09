@@ -211,7 +211,8 @@ async fn scenario() -> TestResult {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let resume_peer = async {
         let request = read_frame(&mut peer).await?;
-        let resume = wire::decode_wire_envelope(&request)?.client_resume()?;
+        let envelope = wire::decode_wire_envelope(&request)?;
+        let resume = envelope.client_resume()?;
         assert_eq!(resume.game_session_id, session_id);
         assert_eq!(resume.last_applied_server_sequence, 4);
         write_frame(
