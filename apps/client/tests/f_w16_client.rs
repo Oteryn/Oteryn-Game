@@ -73,8 +73,8 @@ async fn replay() -> Result<(), Error> {
     .await??;
     assert_eq!(initial_names, ROSTER);
     let names_before = view.scene().name_count();
-    assert!(names_before >= ROSTER.len());
-    assert!(link.inventory_panel().rows().is_empty());
+    assert_eq!(names_before, ROSTER.len() + 1);
+    assert_eq!(link.inventory_panel().rows().len(), 1);
 
     send_updates
         .send(())
@@ -102,17 +102,22 @@ async fn replay() -> Result<(), Error> {
     assert_eq!(view.scene().name_count(), names_before - 1);
     tokio::time::timeout(DEADLINE, async {
         while link.quest_panel().state.revision != Some(2)
-            || link.inventory_panel().rows().is_empty()
+            || link.inventory_panel().rows().len() != 2
         {
             tokio::task::yield_now().await;
         }
     })
     .await?;
-    assert!(panel_text(&link.quest_panel()).contains("Briefing (completed)"));
+    assert!(link.quest_select_mission(1, 1));
+    let journal = panel_text(&link.quest_panel());
+    assert!(journal.contains("Briefing (completed)"));
+    assert!(journal.contains("Report to Mira Sedge."));
     let rows = link.inventory_panel().rows();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].item_definition_ref.get(), 54_357);
-    assert_eq!(rows[0].count.get(), 1);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].item_definition_ref.get(), 54_355);
+    assert_eq!(rows[1].count.get(), 1);
+    assert!(link.inventory_select(rows[1].handle));
+    assert!(link.inventory_panel().text().contains("54355 ×1"));
     drop(link);
     tokio::time::timeout(DEADLINE, runner).await??;
     tokio::time::timeout(DEADLINE, peer).await???;
@@ -193,8 +198,18 @@ fn frames() -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), Error> {
         &EntityLights::new(),
     )
     .map_err(|error| format!("{error:?}"))?;
-    let inventory = encode_character_inventory(&CharacterInventory::default())
-        .map_err(|error| format!("{error:?}"))?;
+    let backpack = ItemEntry {
+        appearance_id: 0,
+        handle: 1.try_into()?,
+        item_definition_ref: 2_854.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let inventory = encode_character_inventory(&CharacterInventory {
+        main_backpack: Some(backpack),
+        ..CharacterInventory::default()
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let journal = |done| {
         encode_quest_log(&QuestLog {
             view: Some(QuestLogView::Line(QuestLine {
@@ -275,10 +290,11 @@ fn frames() -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), Error> {
     )
     .map_err(|error| format!("{error:?}"))?;
     let loot = encode_character_inventory(&CharacterInventory {
+        main_backpack: Some(backpack),
         entries: vec![ItemEntry {
             appearance_id: 0,
             handle: 2.try_into()?,
-            item_definition_ref: 54_357.try_into()?,
+            item_definition_ref: 54_355.try_into()?,
             count: 1.try_into()?,
             sub_type: 0,
         }],
