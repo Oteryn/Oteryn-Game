@@ -24,6 +24,14 @@ const ALDO: wire::world_spatial_entities::EntityRef = wire::world_spatial_entiti
 };
 const ACTIVE: u32 = 6529;
 const WORN: u32 = 6530;
+// Domain 9 payloads captured as wire bytes. Both carry backpack 1 and a
+// single boots item under the connection's current handle.
+const EXPIRED_INVENTORY: &[u8] = &[
+    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 7, 16, 130, 51, 24, 1,
+];
+const REPAIRED_INVENTORY: &[u8] = &[
+    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 8, 16, 129, 51, 24, 1,
+];
 
 const fn id(value: u8) -> [u8; 16] {
     let mut result = [value; 16];
@@ -211,8 +219,7 @@ async fn inventory_delta(
     server: &mut DuplexStream,
     generation: u64,
     sequence: u64,
-    handle: u64,
-    definition: u32,
+    payload: &[u8],
 ) -> Result<(), Error> {
     write_frame(
         server,
@@ -223,7 +230,7 @@ async fn inventory_delta(
             1,
             2,
             item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-            &inventory(handle, definition)?,
+            payload,
         )?,
     )
     .await?;
@@ -290,7 +297,7 @@ async fn exercise() -> Result<(), Error> {
         value: session.inventory().ok_or("joined inventory")?.clone(),
     })]);
     assert!(shows(&link, 7, ACTIVE));
-    inventory_delta(&mut server, 1, 2, 7, WORN).await?;
+    inventory_delta(&mut server, 1, 2, EXPIRED_INVENTORY).await?;
     let events = session.wait_for_events(DEADLINE).await?;
     outbox.push(events);
     assert!(
@@ -372,7 +379,7 @@ async fn exercise() -> Result<(), Error> {
         &[8, 1, 16, 5, 32, 128, 244, 238, 6, 40, 0, 48, 144, 78],
     )
     .await?;
-    inventory_delta(&mut server, 2, 7, 8, ACTIVE).await?;
+    inventory_delta(&mut server, 2, 7, REPAIRED_INVENTORY).await?;
     until(
         || shows(&link, 8, ACTIVE) && !link.timed_item_panel().pending,
         "repair projections did not settle",
