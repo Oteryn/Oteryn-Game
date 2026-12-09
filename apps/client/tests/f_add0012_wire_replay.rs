@@ -1,7 +1,7 @@
 use oteryn_client::play::{PlayView, play_channel, run_session};
 use oteryn_client_ui::inventory::movement::DragItem;
 use oteryn_protocol_oteryn::{
-    self as wire, DomainSnapshot,
+    self as wire,
     item_view::{
         EquipmentSlot, ItemMoveDestination, ItemMoveIntent, STATE_DOMAIN_CHARACTER_INVENTORY,
         WorldTilePosition, decode_character_inventory_with_equip_drop,
