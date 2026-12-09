@@ -422,7 +422,7 @@ async fn open_and_take(
                     }
                 }
             }
-            spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
+            wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
                 let delta = spatial::decode_world_spatial_entities_delta_with_item_handles(&body)
                     .map_err(debug)?;
                 if let Some(entity) = delta
