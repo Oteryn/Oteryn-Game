@@ -1,9 +1,8 @@
 //! C17a Haste and Strong Haste through native cast completion and PostgreSQL relogin.
 use super::autowalk_fixtures::{read, send};
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
-use super::house_transfer_fixtures::{
-    RecoveryIdentifiers, RecoverySource, prepare_owned_session, resume_same_session,
-};
+use super::e2e_mkt_wire::Transport;
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::*;
@@ -436,7 +435,10 @@ async fn cast_and_relogin(
         &mut server,
         &frame,
         &fresh_owner,
-        &RecoveryIdentifiers(91),
+        &Transport {
+            session: Some(GameSessionId::decode(&id(91)).map_err(debug)?),
+            nonce: 91,
+        },
     )
     .await
     .map_err(|error| format!("{name} fresh admission: {error:?}"))?;
