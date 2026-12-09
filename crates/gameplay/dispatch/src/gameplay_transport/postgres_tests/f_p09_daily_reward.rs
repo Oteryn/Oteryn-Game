@@ -173,7 +173,6 @@ async fn refusal(
         (access.remote_eligible, access.instant_access_tokens),
         (true, 2)
     );
-    eprintln!("P09 open remote wall payload: {:?}", opened[0].2);
     let (tokens, output, payloads) = match case {
         Case::AccessLost => {
             // The current access owner stores a balance. A wall opened before
@@ -358,7 +357,6 @@ async fn lost_ack(
     let mut confirmed = vec![8, 1, 18, 16];
     confirmed.extend(transaction_id);
     assert_eq!(replies[0].2, confirmed);
-    eprintln!("P09 remote claim payload: {confirmed:?}");
     assert_eq!(
         replies[1],
         (ordinal + 1, CommandStatus::Accepted, vec![8, 2])
@@ -374,7 +372,6 @@ async fn lost_ack(
         (access.remote_eligible, access.instant_access_tokens),
         (false, 1)
     );
-    eprintln!("P09 claimed remote wall payload: {:?}", replies[2].2);
 
     // Advance the reset so a prior receipt cannot hide a stale-fence debit.
     epoch(h, 2).await?;
@@ -463,6 +460,7 @@ async fn boost_ordering(
     death[44..].copy_from_slice(&1_u64.to_be_bytes());
 
     // Crystal 201189f8 data/events/scripts/player.lua:627 combines XP modifiers.
+    // https://www.tibiawiki.com.br/wiki/Recompensas_Di%C3%A1rias lists the free day-seven boost.
     // See https://tibia.fandom.com/wiki/Stamina for half XP in the final 14 hours
     // and https://tibia.fandom.com/wiki/Experience_Point for the low-level bonus.
     // Event share 22 (200% of 11) + level-one bonus 11 + daily boost 2.2.
