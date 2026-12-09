@@ -39,7 +39,7 @@ async fn replay() -> Result<(), BoxError> {
         delta(&mut peer, 43, 3, 1, PAID_VITALS).await?;
 
         assert_eq!(read_frame(&mut peer).await?, cast_intent(8));
-        result(&mut peer, 44, 8, 2, &[8, 10]).await
+        result(&mut peer, 44, 8, 2, &[8, 10, 16, 6]).await
     });
 
     let mut bar = ActionBar::default();
