@@ -225,7 +225,10 @@ fn scenario(case: Case) -> TestResult {
             .map_err(debug)?
             .map(|fence| fence.item_fence());
         assert!(admitted.item_fence.is_some());
-        let check = async {
+        if matches!(case, Case::PremiumDeath) {
+            owner.premium_coordinator = Some(&coordinator);
+        }
+        let check = Box::pin(async {
             let (town, receipts) = if matches!(case, Case::WireDeath) {
                 wire_step_and_replay(&owner, admitted).await?;
                 let temple = MovementLocalPosition {
@@ -338,7 +341,6 @@ fn scenario(case: Case) -> TestResult {
                     y: 11,
                     floor: 7,
                 };
-                owner.premium_coordinator = Some(&coordinator);
                 consumer.prove_for_test(premium_evidence(EntitlementState::Active, 7));
                 let (outcome, _) = owner
                     .ordinary_paced_step(actor, session, StepDirection::East, None, None)
@@ -452,7 +454,7 @@ fn scenario(case: Case) -> TestResult {
         ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(count, receipts);
             Ok::<(), Box<dyn std::error::Error>>(())
-        };
+        });
         tokio::select! {
             result = crate::durability::DurabilityRoot::with_holder_owner(check) => result?,
             result = super::item_craft_fixtures::maintain_ready(&owner) => {
