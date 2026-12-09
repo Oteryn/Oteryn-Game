@@ -14,16 +14,23 @@ const DEATH: [u8; 16] = [94, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 1
 const CAPABILITIES: &[u32] = &[4, 6, 117, CAPABILITY_BOSS_REWARDS_V1];
 const DEADLINE: Duration = Duration::from_secs(5);
 
-// A wire transcript with a three-row projection before Take and two rows after it.
+// Reward bodies recorded from lost_take_acknowledgement_replays_after_reconnect_and_fences_the_old_writer.
+// The framing below supplies the client-side admission and resume sequences for these bodies.
+const BROWSE_REQUEST: &[u8] = &[
+    1, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 0, 0,
+];
 const BEFORE_TAKE: &[u8] = &[
-    1, 0, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 0, 132, 12, 36, 0, 0, 0, 0,
-    3, 1, 0, 188, 2, 0, 0, 1, 0, 0, 0, 2, 0, 188, 2, 0, 0, 1, 0, 0, 0, 3, 0, 188, 2, 0, 0, 1, 0, 0,
-    0, 0,
+    1, 0, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 108, 95, 94, 128, 162, 1, 0,
+    0, 3, 1, 0, 116, 69, 0, 0, 1, 0, 0, 0, 2, 0, 116, 69, 0, 0, 1, 0, 0, 0, 3, 0, 116, 69, 0, 0, 1,
+    0, 0, 0, 0,
+];
+const TAKE_REQUEST: &[u8] = &[
+    1, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 1, 0,
 ];
 const TAKE_REPLY: &[u8] = &[1, 0, 1, 0, 0, 0, 0, 0];
 const AFTER_TAKE: &[u8] = &[
-    1, 0, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 0, 132, 12, 36, 0, 0, 0, 0,
-    2, 2, 0, 188, 2, 0, 0, 1, 0, 0, 0, 3, 0, 188, 2, 0, 0, 1, 0, 0, 0, 0,
+    1, 0, 94, 2, 3, 4, 5, 6, 112, 8, 128, 10, 11, 12, 13, 14, 15, 94, 108, 95, 94, 128, 162, 1, 0,
+    0, 2, 2, 0, 116, 69, 0, 0, 1, 0, 0, 0, 3, 0, 116, 69, 0, 0, 1, 0, 0, 0, 0,
 ];
 
 #[test]
@@ -39,18 +46,7 @@ fn recorded_reward_take_stays_absent_from_browse_after_session_resume() -> Resul
 }
 
 async fn scenario() -> Result<(), Error> {
-    let browse = encode_browse_request(&BrowseRequest {
-        death: DEATH,
-        after_ordinal: 0,
-    })
-    .map_err(debug)?;
-    let take = encode_take_request(&TakeRequest {
-        death: DEATH,
-        ordinal: 1,
-    })
-    .map_err(debug)?;
     let (client, mut server) = tokio::io::duplex(4096);
-    let initial_browse = browse.clone();
     let initial_peer = tokio::spawn(async move {
         let frame = read_frame(&mut server).await?;
         assert_eq!(
@@ -78,7 +74,7 @@ async fn scenario() -> Result<(), Error> {
             1,
             1,
             COMMAND_TYPE_BOSS_REWARD_BROWSE,
-            &initial_browse,
+            BROWSE_REQUEST,
             BEFORE_TAKE,
         )
         .await?;
@@ -87,7 +83,7 @@ async fn scenario() -> Result<(), Error> {
             1,
             2,
             COMMAND_TYPE_BOSS_REWARD_TAKE,
-            &take,
+            TAKE_REQUEST,
             TAKE_REPLY,
         )
         .await?;
@@ -174,7 +170,7 @@ async fn scenario() -> Result<(), Error> {
                 2,
                 id,
                 COMMAND_TYPE_BOSS_REWARD_BROWSE,
-                &browse,
+                BROWSE_REQUEST,
                 AFTER_TAKE,
             )
             .await?;
@@ -222,10 +218,6 @@ async fn scenario() -> Result<(), Error> {
     game.await?;
     drop(resume_peer.await??);
     Ok(())
-}
-
-fn debug(error: impl std::fmt::Debug) -> Error {
-    format!("{error:?}").into()
 }
 
 async fn browse_form(link: &PlayLink, form: FeatureForm) -> Result<BrowseReply, Error> {
