@@ -1,8 +1,8 @@
-use super::death_ml_loss_composed_fixtures::current_fence;
-use super::fixture::{Harness, debug, id};
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::qengine_outfit_stories_fixtures::earn_level;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::death_ml_loss_composed_fixtures::current_fence;
+use super::super::fixture::{Harness, debug, id};
+use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::super::qengine_outfit_stories_fixtures::earn_level;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, native_gameplay::test_support::activated_with_loot_tables};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
@@ -174,7 +174,7 @@ fn exercise(cast: bool) -> TestResult {
                 },
             )
         };
-        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3155", 3)])
+        super::super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3155", 3)])
             .await?;
         let rune = native
             .item_index()

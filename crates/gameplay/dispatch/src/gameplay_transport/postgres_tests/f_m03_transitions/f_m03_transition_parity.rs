@@ -1,7 +1,7 @@
-use super::death_ml_loss_composed_fixtures::current_fence;
-use super::fixture::{Harness, debug};
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::death_ml_loss_composed_fixtures::current_fence;
+use super::super::fixture::{Harness, debug};
+use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::qualify_native_entry_room;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -72,12 +72,12 @@ fn exercise(
 ) -> TestResult {
     use oteryn_gameplay_content::content::spell_data::authoring::spell_from_bundle;
     let strike = spell_from_bundle(
-        &serde_json::from_str(include_str!("../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-energy_strike/spell.json"))?,
-        &serde_json::from_str(include_str!("../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-energy_strike/dependencies.json"))?,
+        &serde_json::from_str(include_str!("../../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-energy_strike/spell.json"))?,
+        &serde_json::from_str(include_str!("../../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-energy_strike/dependencies.json"))?,
     ).map_err(debug)?;
     let heal = spell_from_bundle(
-        &serde_json::from_str(include_str!("../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-magic_patch/spell.json"))?,
-        &serde_json::from_str(include_str!("../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-magic_patch/dependencies.json"))?,
+        &serde_json::from_str(include_str!("../../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-magic_patch/spell.json"))?,
+        &serde_json::from_str(include_str!("../../../../../../../tools/content-schema/spell-authoring/samples/starter-bundles/instant-magic_patch/dependencies.json"))?,
     ).map_err(debug)?;
     let book = crate::spell::SpellBook::new(vec![strike, heal]).map_err(debug)?;
     run_async(async move |admin| {
