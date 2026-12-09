@@ -419,7 +419,7 @@ async fn assert_avatar(link: &PlayLink, look: &wire::Look, mount: u32) -> TestRe
         }
         false
     })
-    .await;
+    .await
 }
 
 async fn wait_for(message: &'static str, mut ready: impl FnMut() -> bool) -> TestResult {
