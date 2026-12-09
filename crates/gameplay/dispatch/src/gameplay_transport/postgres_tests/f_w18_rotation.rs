@@ -507,7 +507,10 @@ async fn assert_cupboard_resume(
     );
     // Crystal 201189f8 data/items/items.xml:35414-35428 maps the drawer
     // to a wardrobe of different capacity, so the placed transform is excluded.
-    for item in [79, 80] {
+    for (item, refusal) in [
+        (79, UseDisposition::NothingToUse),
+        (80, UseDisposition::NotPossible), // The carried backpack has no House placement.
+    ] {
         let before = item_state(h, item).await?;
         let request = Request::Rotate(Target::Item {
             item: id(item),
@@ -515,7 +518,7 @@ async fn assert_cupboard_resume(
         });
         assert_eq!(
             rotate_wire(owner, &mut successor, &request).await?,
-            Reply::Applied(UseDisposition::NothingToUse),
+            Reply::Applied(refusal),
             "item {item}"
         );
         assert_eq!(item_state(h, item).await?, before);
