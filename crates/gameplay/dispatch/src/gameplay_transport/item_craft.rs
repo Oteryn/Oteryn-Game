@@ -358,7 +358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             super::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                return None;
+                return disposition(UseDisposition::Rejected);
             }
         };
         let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
@@ -412,6 +412,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Return holder contention to the outer retry after releasing this lane.
             Err(error) => {
                 attempt.busy = error.holder_busy();
+                if attempt.busy.is_none() {
+                    super::command_write::record_prewrite_read_error(&error);
+                    return disposition(UseDisposition::Rejected);
+                }
                 return None;
             }
         }

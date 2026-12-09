@@ -6,7 +6,8 @@ use crate::domain::currency::Coin;
 use crate::domain::timed_item::TimedValues;
 use crate::durability::DurabilityError;
 use crate::durability::coin_exchange::{
-    CoinConverter, CoinExchangeRequest, MAGIC_CONVERTER_ACTIVE, MAGIC_CONVERTER_INACTIVE,
+    CoinConverter, CoinExchangeFailure, CoinExchangeRequest, MAGIC_CONVERTER_ACTIVE,
+    MAGIC_CONVERTER_INACTIVE,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
@@ -68,6 +69,19 @@ fn not_possible() -> UseOutcome {
         disposition: UseDisposition::NotPossible,
         ..UseOutcome::rejected()
     }
+}
+
+fn exchange_refusal(failure: CoinExchangeFailure) -> Option<UseOutcome> {
+    if !failure.issued {
+        super::command_write::record_prewrite_read_error(&failure.error);
+    } else if !matches!(
+        failure.error,
+        DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+    ) {
+        super::command_write::record_unresolved();
+        return None;
+    }
+    Some(UseOutcome::rejected())
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -401,12 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }));
                 }
                 Ok(None) => {}
-                Err(
-                    DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout,
-                ) => {
-                    return Some(Ok(UseOutcome::rejected()));
-                }
-                Err(_) => return Some(Err(())),
+                Err(error) => return Some(exchange_refusal(error).ok_or(())),
             }
         }
         let converter_definition = converter_definition?;
@@ -498,10 +507,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 ..UseOutcome::rejected()
             })),
-            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
-                Some(Ok(UseOutcome::rejected()))
-            }
-            Ok(None) | Err(_) => Some(Err(())),
+            Err(error) => Some(exchange_refusal(error).ok_or(())),
+            Ok(None) => Some(Err(())),
         }
     }
 
@@ -564,22 +571,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
-            Err(
-                crate::durability::DurabilityError::CommitOutcomeUnknown
-                | crate::durability::DurabilityError::RootTaskFailed
-                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-            ) => {
-                super::command_write::record_unresolved();
-                return Some(None);
-            }
-            Err(
-                crate::durability::DurabilityError::CommitTransactionTimeout
-                | crate::durability::DurabilityError::CommitRejected,
-            ) => return Some(Some(UseOutcome::rejected())),
-            Err(_) => {
-                self.states.command_ingress.set_use_receipt(reference, None);
-                super::command_write::record_read_failed();
-                return Some(Some(UseOutcome::rejected()));
+            Err(error) => {
+                if !error.issued {
+                    self.states.command_ingress.set_use_receipt(reference, None);
+                }
+                return Some(exchange_refusal(error));
             }
         }
         // A carried non-coin is not ours, whatever its fence; its own owner refuses it.
@@ -671,10 +667,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(receipt)) => outcome(receipt.changed),
-            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
-                Some(Some(UseOutcome::rejected()))
-            }
-            _ => Some(None),
+            Err(error) => Some(exchange_refusal(error)),
+            Ok(None) => Some(None),
         }
     }
 }

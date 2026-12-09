@@ -11,9 +11,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(authority: &A, a
         );
         ledger.remember_use_wire(reference, command.payload)?;
     }
+    let resolve = |raw| item_view.as_ref()?.resolve(NonZeroU64::new(raw)?);
     let (item, mailbox) = match decode_intent(command.payload).ok() {
-        Some(MailIntent::Post { item_handle, mailbox_handle }) => (item_view.as_ref()?.resolve(NonZeroU64::new(item_handle)?), item_view.as_ref()?.resolve(NonZeroU64::new(mailbox_handle)?)),
-        Some(MailIntent::WriteText { item_handle, .. }) => (item_view.as_ref()?.resolve(NonZeroU64::new(item_handle)?), None),
+        Some(MailIntent::Post { item_handle, mailbox_handle }) => (resolve(item_handle), resolve(mailbox_handle)),
+        Some(MailIntent::WriteText { item_handle, .. }) => (resolve(item_handle), None),
         _ => (None, None),
     };
     match authority
@@ -23,7 +24,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(authority: &A, a
         Some(outcome) => Some(Dispatch::Reply(CommandStatus::Accepted, vec![outcome as u8])),
         None => {
             let write = crate::gameplay_transport::current_write();
-            (!write.is_not_issued()).then_some(Dispatch::Interrupted(write))
+            Some(Dispatch::Interrupted(write))
         }
     }
 }

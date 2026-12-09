@@ -65,22 +65,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         target: Target<'_>,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.mark_use_receipt(command, Some(UseReceipt::Harvest));
-        let result = self.try_map_harvest(actor, command, intent, target).await;
-        // Keep the owner on uncertainty and clear it on fallthrough.
-        if matches!(result, Ok(None)) {
-            self.mark_use_receipt(command, None);
-        }
-        result
-    }
-
-    async fn try_map_harvest(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: &UseIntent,
-        target: Target<'_>,
-    ) -> Result<Option<UseOutcome>, ()> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -101,10 +85,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
             operand: None,
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native).with_suspended_imbuements(self, None);
-        if let Some(result) = retry
+        match retry
             .retry_command_guard(async || {
                 self.root
                     .harvest_map_item(
@@ -119,13 +109,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
             })
             .await
-            .map_err(|_| ())?
         {
-            drop(permit);
-            if result.disposition == UseDisposition::Committed {
-                self.refresh_terrain_tools().await;
+            Ok(Some(result)) => {
+                drop(permit);
+                if result.disposition == UseDisposition::Committed {
+                    self.refresh_terrain_tools().await;
+                }
+                return Ok(Some(outcome(result.disposition)));
             }
-            return Ok(Some(outcome(result.disposition)));
+            Ok(None) => {}
+            Err(error) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         }
         #[cfg(test)]
         if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
@@ -162,9 +158,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             Ok(value) => value,
                             Err(_) => return Ok(None),
                         };
-                    let tile = view::compose_tile(&map.overlay, &facts, selected.pos)
-                        .map_err(|_| ())?
-                        .ok_or(())?;
+                    let Ok(Some(tile)) = view::compose_tile(&map.overlay, &facts, selected.pos)
+                    else {
+                        return Ok(Some(UseOutcome::rejected()));
+                    };
                     let Some(entry) = tile
                         .entries
                         .iter()
@@ -181,9 +178,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             placement_key,
                             ..
                         }) => {
-                            let tile = view::compose_tile(&map.overlay, &facts, pos)
-                                .map_err(|_| ())?
-                                .ok_or(())?;
+                            let Ok(Some(tile)) = view::compose_tile(&map.overlay, &facts, pos)
+                            else {
+                                return Ok(Some(UseOutcome::rejected()));
+                            };
                             let Some(entry) = tile
                                 .entries
                                 .iter()
@@ -205,9 +203,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             {
                                 return Ok(Some(outcome(UseDisposition::Rejected)));
                             }
-                            let tile = view::compose_tile(&map.overlay, &facts, pos)
-                                .map_err(|_| ())?
-                                .ok_or(())?;
+                            let Ok(Some(tile)) = view::compose_tile(&map.overlay, &facts, pos)
+                            else {
+                                return Ok(Some(UseOutcome::rejected()));
+                            };
                             let Some(entry) = tile.entries.iter().find(|entry|
                                 matches!(entry.source,view::EntrySource::Added(key) if key.get()==id)) else { return Ok(None); };
                             (pos, id, entry.facts)
@@ -239,10 +238,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // A static clock only publishes feedback. It has no harvest receipt.
                 self.mark_use_receipt(command, None);
             }
-            let actor_at = runtime
-                .read_actor_position(actor)
-                .map_err(|_| ())?
-                .position();
+            let Ok(actor_at) = runtime.read_actor_position(actor) else {
+                return Ok(Some(UseOutcome::rejected()));
+            };
+            let actor_at = actor_at.position();
             if actor_at.floor != -i16::from(pos.floor)
                 || actor_at.x.abs_diff(i32::from(pos.x)) > 1
                 || actor_at.y.abs_diff(i32::from(pos.y)) > 1
@@ -273,23 +272,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mut placement = map.overlay.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
-            let actor_pos = TilePos {
-                x: u16::try_from(actor_at.x).map_err(|_| ())?,
-                y: u16::try_from(actor_at.y).map_err(|_| ())?,
-                floor: i8::try_from(actor_at.floor)
-                    .map_err(|_| ())?
-                    .checked_neg()
-                    .ok_or(())?,
+            let (Ok(x), Ok(y), Some(floor), Ok(reset_epoch), Ok(expected_revision)) = (
+                u16::try_from(actor_at.x),
+                u16::try_from(actor_at.y),
+                i8::try_from(actor_at.floor).ok().and_then(i8::checked_neg),
+                i64::try_from(self.reset_epoch),
+                i64::try_from(revision),
+            ) else {
+                return Ok(Some(UseOutcome::rejected()));
             };
+            let actor_pos = TilePos { x, y, floor };
             MapHarvestOperand {
                 scope: TerrainScope {
                     map_revision: crate::map::overlay::map_revision(map.overlay.base()),
                     content_generation: native.source_digest(),
-                    reset_epoch: i64::try_from(self.reset_epoch).map_err(|_| ())?,
+                    reset_epoch,
                 },
                 mutation: MapMutation {
                     placement,
-                    expected_revision: i64::try_from(revision).map_err(|_| ())?,
+                    expected_revision,
                     before: u32::from(before.appearance_id),
                     after: u32::from(plan.after),
                     decay: plan.decay.into_iter().collect(),
@@ -299,6 +300,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         request.operand = Some(operand);
+        if !self.bind_use_receipt_owner(command, Some(UseReceipt::Harvest)) {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         let harvest = self.root.harvest_map_item(
             &permit,
             self.character,

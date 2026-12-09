@@ -154,6 +154,14 @@ pub(crate) fn record_read_failed() {
     ));
 }
 
+pub(super) fn record_prewrite_read_error(error: &crate::durability::DurabilityError) {
+    if let Some(busy) = super::checkout_outcome(error) {
+        super::park_command(busy);
+    } else {
+        record_read_failed();
+    }
+}
+
 pub(crate) fn record_committed() {
     advance_write(WriteState::Committed(()));
 }

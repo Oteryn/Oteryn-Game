@@ -9,6 +9,7 @@ use crate::durability::item_craft::{
 };
 use crate::durability::item_loop_move::LoopGround;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseError;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_gameplay_items::reward_bag::{event_containers::legacy_conversion_rule, is_reward_bag};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
@@ -31,11 +32,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).map_err(|_| ())?,
         );
         let encoded = encode_item_use_intent(intent).map_err(|_| ())?;
-        let historical = self
+        let historical = match self
             .root
             .read_event_container_command_source(self.character, fence, command_ref)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(historical) => historical,
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(UseOutcome::rejected()));
+            }
+        };
         // The existing item-completion route reconciles instance-tagged receipts.
         if matches!(historical, Some(EventContainerReplaySource::InstanceTagged)) {
             return Ok(None);
@@ -52,10 +59,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(inventory) => inventory,
-                Err(crate::durability::item_use::ItemUseError::AuthorityRejected) => {
+                Err(ItemUseError::Unavailable(error)) => {
+                    super::command_write::record_prewrite_read_error(&error);
                     return Ok(Some(UseOutcome::rejected()));
                 }
-                Err(_) => return Err(()),
+                Err(_) => return Ok(Some(UseOutcome::rejected())),
             };
             let carried = inventory
                 .backpack
@@ -135,8 +143,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command_id) = CommandId::new(command.command_id) else {
             return outcome(UseDisposition::Rejected);
         };
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return Some(None);
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return outcome(UseDisposition::Rejected);
+            }
         };
         let request = ItemCraftRequest {
             command: CommandRef::new(command.game_session_id, command_id),
@@ -165,7 +177,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(result)) => return outcome(result),
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return outcome(UseDisposition::Rejected);
+            }
         }
         let inventory = match self
             .root
@@ -173,6 +188,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(inventory) => inventory,
+            Err(ItemUseError::Unavailable(error)) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return outcome(UseDisposition::Rejected);
+            }
             Err(_) => return outcome(UseDisposition::Rejected),
         };
         let carried = inventory

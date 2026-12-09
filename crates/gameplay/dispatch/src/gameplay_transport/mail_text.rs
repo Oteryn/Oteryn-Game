@@ -1,9 +1,11 @@
 //! Production MAIL text ingress using the fenced WRITE-0 owner; no client dialog here.
 use crate::durability::item_text::{ItemTextWriteError, ItemTextWriteRequest};
+use crate::durability::item_use::ItemUseError;
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey,
+    ComposedFreshAdmission, command_write, connection::AdmittedSession, flag_checkout,
+    item_view::ItemKey,
 };
 use oteryn_protocol_oteryn::mail::MailOutcome;
 
@@ -54,14 +56,34 @@ pub(super) async fn execute(
                 .await
             {
                 Ok(Some(_)) => Some(MailOutcome::TextWritten),
-                Ok(None) => None,
+                Ok(None) => Some(MailOutcome::Rejected),
+                Err(ItemTextWriteError::Unavailable(error))
+                    if matches!(
+                        fence.runtime_scope,
+                        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                    ) =>
+                {
+                    flag_checkout(error);
+                    command_write::record_unresolved();
+                    None
+                }
                 Err(error) => refusal(error),
             };
         }
         Ok(None) => {}
+        Err(ItemTextWriteError::Unavailable(error)) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
         Err(error) => return refusal(error),
     }
-    let permit = owner.optional_spell_lane_permit().await?;
+    let permit = match owner.spell_lane_permit().await {
+        Ok(permit) => permit,
+        Err(error) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
+    };
     if !owner
         .states
         .player_trades
@@ -102,14 +124,17 @@ pub(super) async fn execute(
         };
         native
     };
-    let definition = owner
+    let definition = match owner
         .root
         .read_carried_item_text(owner.character, owner.holder, fence, house_origin, item)
         .await
-        .ok()?
-        .map(|(definition, _)| definition);
-    let Some(definition) = definition else {
-        return Some(MailOutcome::Rejected);
+    {
+        Ok(Some((definition, _))) => definition,
+        Err(ItemUseError::Unavailable(error)) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
+        Ok(None) | Err(_) => return Some(MailOutcome::Rejected),
     };
     let policy = match native.mail_text_policy(&definition) {
         Ok(policy) => policy,
