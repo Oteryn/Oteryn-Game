@@ -7,35 +7,58 @@ use tokio::io::DuplexStream;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const CAPABILITIES: &[u32] = &[4, 6, 12];
+// Domain payloads recorded from the PostgreSQL dispatch equip, combat and expiry
+// exercise at cb75fecacb0fce140a1d111804f3f0ad32fe6ff5. The handshake below
+// supplies the transport framing and domain revisions for replay.
+const EQUIPPED: &[u8] = &[
+    0x0a, 0x08, 0x08, 0x01, 0x10, 0xef, 0x80, 0x01, 0x18, 0x01, 0x1a, 0x0c, 0x08, 0x08, 0x12, 0x08,
+    0x08, 0x02, 0x10, 0xa7, 0x8e, 0x01, 0x18, 0x01,
+];
+const EXPIRED: &[u8] = &[0x0a, 0x08, 0x08, 0x01, 0x10, 0xef, 0x80, 0x01, 0x18, 0x01];
+const BEFORE_HIT: &[u8] = &[
+    0x08, 0xe8, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x66, 0x20, 0x66, 0x28, 0x64,
+];
+const SHIELDED_HITS: &[(u32, u32, &[u8])] = &[
+    (
+        1000,
+        92,
+        &[
+            0x08, 0xe8, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x5c, 0x20, 0x66, 0x28, 0x64,
+        ],
+    ),
+    (
+        998,
+        89,
+        &[
+            0x08, 0xe6, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x59, 0x20, 0x66, 0x28, 0x64,
+        ],
+    ),
+    (
+        993,
+        89,
+        &[
+            0x08, 0xe1, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x59, 0x20, 0x66, 0x28, 0x64,
+        ],
+    ),
+    (
+        992,
+        1,
+        &[
+            0x08, 0xe0, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x01, 0x20, 0x66, 0x28, 0x64,
+        ],
+    ),
+    (
+        991,
+        1,
+        &[
+            0x08, 0xdf, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x01, 0x20, 0x66, 0x28, 0x64,
+        ],
+    ),
+];
+const EXPOSED_HIT: &[u8] = &[
+    0x08, 0xda, 0x07, 0x10, 0xe8, 0x07, 0x18, 0x01, 0x20, 0x66, 0x28, 0x64,
+];
 const ACTIVE_REFERENCE: u32 = 18_215;
-
-struct Recording {
-    equipped: Vec<u8>,
-    expired: Vec<u8>,
-    before_hit: Vec<u8>,
-    shielded_hits: Vec<(u32, u32, Vec<u8>)>,
-    exposed_hit: Vec<u8>,
-}
-
-impl Recording {
-    fn load() -> Result<Self, Error> {
-        let dir =
-            std::env::var_os("I15_CAPTURE_DIR").ok_or("I15 recording directory is required")?;
-        let read = |name: &str| std::fs::read(std::path::Path::new(&dir).join(name));
-        let hits = [(1000, 92), (998, 89), (993, 89), (992, 1), (991, 1)];
-        let mut shielded_hits = Vec::new();
-        for (hp, mp) in hits {
-            shielded_hits.push((hp, mp, read(&format!("vitals-{hp}-{mp}.bin"))?));
-        }
-        Ok(Self {
-            equipped: read("equipped.bin")?,
-            expired: read("expired.bin")?,
-            before_hit: read("vitals-1000-102.bin")?,
-            shielded_hits,
-            exposed_hit: read("vitals-986-1.bin")?,
-        })
-    }
-}
 
 #[test]
 fn recorded_energy_ring_equip_damage_and_expiry_converge_in_the_native_hud() -> Result<(), Error> {
@@ -52,10 +75,9 @@ fn recorded_energy_ring_equip_damage_and_expiry_converge_in_the_native_hud() -> 
 }
 
 async fn replay() -> Result<(), Error> {
-    let recording = Recording::load()?;
     let (connection, mut peer) = tokio::io::duplex(64 * 1024);
     let (remote, session) = tokio::join!(
-        send_join(&mut peer, &recording),
+        send_join(&mut peer),
         Session::admit(
             connection,
             Admission {
@@ -81,13 +103,13 @@ async fn replay() -> Result<(), Error> {
         5,
         item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
         1,
-        &recording.equipped,
+        EQUIPPED,
     )
     .await?;
     wait_hud(&mut view, &link, Some(ACTIVE_REFERENCE), (1000, 102)).await?;
     let mut sequence = 6;
     let mut vitals_revision = 1;
-    for (hp, mp, packet) in &recording.shielded_hits {
+    for &(hp, mp, packet) in SHIELDED_HITS {
         send(
             &mut peer,
             sequence,
@@ -96,7 +118,7 @@ async fn replay() -> Result<(), Error> {
             packet,
         )
         .await?;
-        wait_hud(&mut view, &link, Some(ACTIVE_REFERENCE), (*hp, *mp)).await?;
+        wait_hud(&mut view, &link, Some(ACTIVE_REFERENCE), (hp, mp)).await?;
         sequence += 1;
         vitals_revision += 1;
     }
@@ -105,7 +127,7 @@ async fn replay() -> Result<(), Error> {
         sequence,
         item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
         2,
-        &recording.expired,
+        EXPIRED,
     )
     .await?;
     wait_hud(&mut view, &link, None, (991, 1)).await?;
@@ -114,7 +136,7 @@ async fn replay() -> Result<(), Error> {
         sequence + 1,
         actor_spell::STATE_DOMAIN_ACTOR_VITALS,
         vitals_revision,
-        &recording.exposed_hit,
+        EXPOSED_HIT,
     )
     .await?;
     wait_hud(&mut view, &link, None, (986, 1)).await?;
@@ -167,7 +189,7 @@ async fn send(
     Ok(())
 }
 
-async fn send_join(peer: &mut DuplexStream, recording: &Recording) -> Result<(), Error> {
+async fn send_join(peer: &mut DuplexStream) -> Result<(), Error> {
     read_frame(peer).await?;
     let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
         game_session_id: wire::GameSessionId::decode(&id(1))?,
@@ -223,16 +245,8 @@ async fn send_join(peer: &mut DuplexStream, recording: &Recording) -> Result<(),
             spatial.as_slice(),
         ),
         (2, 1, overlay.as_slice()),
-        (
-            actor_spell::STATE_DOMAIN_ACTOR_VITALS,
-            1,
-            recording.before_hit.as_slice(),
-        ),
-        (
-            item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
-            1,
-            recording.expired.as_slice(),
-        ),
+        (actor_spell::STATE_DOMAIN_ACTOR_VITALS, 1, BEFORE_HIT),
+        (item_view::STATE_DOMAIN_CHARACTER_INVENTORY, 1, EXPIRED),
     ]
     .map(|(domain_id, snapshot_type, payload)| wire::DomainSnapshot {
         domain_id,
