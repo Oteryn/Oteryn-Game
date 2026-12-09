@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, fence};
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::super::{Dependencies, TestResult, prepare_current_session};
+use super::super::fixture::{Harness, debug, fence};
+use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use crate::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -32,7 +32,7 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(
             world,
             Some(include_bytes!(
-                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
         );
     let native = controller
@@ -123,7 +123,7 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
             &[6, 7, 17],
         )
         .ok_or("attack capability negotiation")?;
-    super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
+    super::super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
         for target in [
             old,
             EntityRef {

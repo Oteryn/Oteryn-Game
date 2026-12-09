@@ -1,5 +1,5 @@
-use super::fixture::{debug, fence};
-use super::{Dependencies, TestResult};
+use super::super::super::{Dependencies, TestResult};
+use super::super::fixture::{debug, fence};
 use crate::domain::forge_creature::{ForgeCreature, slivers};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
@@ -105,7 +105,10 @@ fn forge_reward_tiers_preserve_xp_and_wrap_at_the_dust_and_sliver_endpoints() ->
     assert_eq!(kind.experience(5), Some(10));
     assert_eq!([kind.dust(0), kind.dust(30), kind.dust(31)], [15, 45, 15]);
     assert_eq!([slivers(0), slivers(4), slivers(5)], [3, 7, 3]);
-    super::party_xp_fixtures::run_with_admin(super::party_xp_fixtures::Case::ForgeReplay, admin)?;
+    super::super::party_xp_fixtures::run_with_admin(
+        super::super::party_xp_fixtures::Case::ForgeReplay,
+        admin,
+    )?;
     eprintln!(
         "POSTGRES_CASE_COMPLETED forge_reward_tiers_preserve_xp_and_wrap_at_the_dust_and_sliver_endpoints"
     );

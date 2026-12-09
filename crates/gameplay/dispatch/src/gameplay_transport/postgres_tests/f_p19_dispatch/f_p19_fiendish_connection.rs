@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, id};
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::super::super::{Dependencies, TestResult, prepare_current_session};
+use super::super::fixture::{Harness, debug, id};
+use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use crate::domain::forge_creature::ForgeCreature;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::{
@@ -19,8 +19,8 @@ use oteryn_protocol_oteryn::{
 use std::{num::NonZeroU32, time::Duration};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
-use super::e2e_eqp_wire::{self as connection, disconnected, read_result, send_command};
-use super::house_transfer_fixtures::RecoverySource;
+use super::super::e2e_eqp_wire::{self as connection, disconnected, read_result, send_command};
+use super::super::house_transfer_fixtures::RecoverySource;
 
 const SLIVER: &str = "oteryn:item.tibia.i37109";
 
@@ -63,15 +63,15 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         None
     };
     prepare_current_session(h).await?;
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    super::super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) =
         crate::content::native_gameplay::test_support::activated_with_custom_loot_tables(
             world,
             Some(include_bytes!(
-                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
-            Some(&super::forge_creature_fixtures::rat_loot_that_misses()?),
+            Some(&super::super::forge_creature_fixtures::rat_loot_that_misses()?),
         );
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
@@ -306,9 +306,9 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             owner.drain_kill_rewards(session).await,
             DrainOutcome::Drained
         );
-        super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
+        super::super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
         let mut successor = successor;
-        super::admitted_wire_fixtures::drive(&owner, &mut successor, async |peer| {
+        super::super::admitted_wire_fixtures::drive(&owner, &mut successor, async |peer| {
             let payload = peer.send(peer.next, 668, &[]).await?;
             assert_balance(h, &payload, dust).await
         })
