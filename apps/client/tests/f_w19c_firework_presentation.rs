@@ -10,11 +10,12 @@ use oteryn_session::{
     SessionEvent,
 };
 
-// Command payload for USE on published handle 1.
-const USE_ROCKET: &[u8] = &[0x12, 2, 0x08, 1];
-// Observer ITEM-EFFECTS payload for a yellow firework at (0, 0, 7).
+// USE and observer payloads captured from the ground-rocket PostgreSQL case.
+// The production inventory and map projection published the rocket as handle 3.
+const USE_ROCKET: &[u8] = &[0x12, 2, 0x08, 3];
+// Observer ITEM-EFFECTS payload for a yellow firework at (6, 0, 7).
 const OBSERVER_EFFECT: &[u8] = &[
-    0x0a, 14, 0x08, 1, 0x10, 1, 0x1a, 8, 0x0a, 2, 0x18, 14, 0x10, 29, 0x18, 2,
+    0x0a, 16, 0x08, 1, 0x10, 1, 0x1a, 10, 0x0a, 4, 0x08, 12, 0x18, 14, 0x10, 29, 0x18, 2,
 ];
 
 #[test]
@@ -23,7 +24,7 @@ fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
     assert_eq!(
         decode_use_intent_target(&[4, 15], USE_ROCKET).map_err(|error| format!("{error:?}"))?,
         UseIntent {
-            target: UseTarget::Item(NonZeroU64::MIN),
+            target: UseTarget::Item(NonZeroU64::new(3).ok_or("recorded rocket handle")?),
             use_with: None,
             use_with_map_item: None,
             use_with_position: None,
@@ -38,7 +39,7 @@ fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
             emission_ordinal: 1,
             kind: PresentationEventKind::MagicEffect {
                 position: ActorPosition {
-                    x: 0,
+                    x: 6,
                     y: 0,
                     floor: 7
                 },
@@ -49,7 +50,7 @@ fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
     );
 
     let (link, _, outbox) = play_channel();
-    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    let mut view = PlayView::new(TileCoord::new(6, 0), 7, &[])?;
     let mut preferences = view.preferences().clone();
     preferences.effect_opacity = [0, 100, 0];
     view.set_preferences(preferences)?;
@@ -63,7 +64,7 @@ fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
     })]);
     let tick = |view: &mut PlayView| view.tick(&link).map_err(|error| format!("{error:?}"));
     tick(&mut view)?;
-    // Crystal 201189f8 data/scripts/actions/items/fireworks_rocket.lua:6-8 selects one burst.
+    // Crystal 201189f8 data/scripts/actions/items/fireworks_rocket.lua:4-5 selects one burst.
     // The default play scene renders one firework as eight sparks.
     assert_eq!(view.scene().sprites().len(), baseline + 8);
     let atlas = view.scene().atlas();
