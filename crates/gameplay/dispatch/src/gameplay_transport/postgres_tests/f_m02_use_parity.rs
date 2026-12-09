@@ -393,9 +393,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
         outcome?;
         cleanup?;
         assert!(
-            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_))
-                || matches!(case, Case::SupersededUse { .. })
-                    && matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
             "{end:?}"
         );
         assert_eq!(
@@ -956,20 +954,12 @@ async fn superseded_use(
                 admitted.continuity.connection_generation + 1,
             );
         assert!(!owner.command_controller_current(admitted).await);
-        match result(&mut client, 1).await {
-            Ok((payload, steps)) => {
-                assert_eq!(
-                    decode_use_result(&payload).map_err(debug)?,
-                    UseDisposition::TooFar
-                );
-                assert_eq!(steps, 0, "the old transport must not take its next step");
-            }
-            Err(error)
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::UnexpectedEof) => {}
-            Err(error) => return Err(error),
-        }
+        let (payload, steps) = result(&mut client, 1).await?;
+        assert_eq!(
+            decode_use_result(&payload).map_err(debug)?,
+            UseDisposition::TooFar,
+        );
+        assert_eq!(steps, 0, "the old transport must not advance");
         client.shutdown().await?;
         Ok(())
     };
