@@ -10,6 +10,11 @@
 | ADD-0083 | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
 | ADD-0286 | PARTIAL | NONE | NONE | PARTIAL | PARTIAL | M |
 | ADD-0287 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S12 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | L |
+| UI-CHARACTERS | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
+| UI-LOGIN | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | L |
+| UI-MINIMAP | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| UI-OBJECT-OVERLAY | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 
 Coverage reflects static inspection at the pinned base. FULL covers the applicable aspect, PARTIAL identifies a verified slice, and NONE means no qualifying assertion was found. Scripted peer replies exercise the client but do not establish recorded production-wire coverage. For projection-only or local features, the happy-path gap is evaluated at the feature’s actual state boundary.
 
@@ -132,3 +137,63 @@ Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0287-actor-spell-catalog/tests/play.rs:35` checks panel replacement and disconnect clear through `apps/client/src/features/0287-actor-spell-catalog/protocol.rs:46`. | Replay recorded grant, cooldown and catalog replacement frames -> stable slot binding and correct availability. |
 
 Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### S12 Raporty graczy, GM i analizery
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_report.rs:73` and :209 exercise `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_report.rs:8`; :319 asserts exact persisted report queue. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staff/nx1_world/scenario.rs:130` drives signed inspect and replay through `crates/gameplay/dispatch/src/gameplay_transport/staff_tools.rs:165`. | Native report, GM sanction and analyser item lookup through live owners -> persisted report/audit, correct target outcome and readable client results. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_report.rs:233`, :275 and :306 assert rate limit, self/duplicate/invalid report and capability refusal; `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staff/nx1_ban.rs:234` asserts protected target through `crates/gameplay/dispatch/src/gameplay_transport/staff_tools.rs:165`. | Exercise missing conversation, authority outage, unsigned/wrong group, expired proof, stale target, wrong scope, invalid sanction duration and unavailable analyser query -> precise outcomes and no writes. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_report.rs:248` and :296 assert original durable reply and stale-fence rejection; `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staff/nx1_native.rs:86` asserts exact signed replay with one audit/action. | Drop report/sanction ACK and reconnect or move target during moderation -> one queue/audit/effect, previous generation rejected; analyser resets once. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Pinned reference report limits/reasons, staff privilege hierarchy and analyser accounting order -> independent route and panel expectations. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0076-player-report/tests/play_additional.rs:60` and :72 assert intent and displayed report ID via `apps/client/src/features/0076-player-report/protocol.rs:1`; `apps/client/src/features/0010-analyser/tests/play.rs:79` and :94 assert query/result via `apps/client/src/features/0010-analyser/protocol.rs:1`. | Record production signed GM result, report receipt and analyser update -> correct feedback and no stale panel state. |
+
+Gap size: L · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### UI-CHARACTERS Wybór postaci i kanału
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `apps/client/src/features/local-character-selection/mod.rs:176` tests the production directory/roster join at :106, asserts labels and availability. Ticket validation in `apps/client/src/native_entry/authorize.rs:417`. | Feed owner roster and two live Channel choices through native picker -> chosen character and Channel match resulting ticket and Game admission. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `apps/client/src/features/local-character-selection/mod.rs:188` proves unavailable/missing-world rows are flagged by join at :106. | Click unavailable/missing World, choose mismatched ticket or stale Channel, and cancel picker -> no admission; correct recovery message. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Directory rotates during choice, user double-clicks Play, or abandons queued attempt -> at most one current ticket is consumed and obsolete callbacks cannot enter game. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference selector order, last selection and Pvcrates/gameplay/dispatch/src/gameplay_transport/postgres_tests/region labels -> expected roster ordering and safe defaults on native picker. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-character-selection/mod.rs:187` asserts the production `ChannelChoice::label` at :75 on a joined row. | Recorded directory/roster/ticket fixture -> native picker reflects status and enforces exact selected topology. |
+
+Gap size: M · apps/client/tests/
+
+### UI-LOGIN Natywne logowanie
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/tests/admission.rs:171` drives the production bootstrap at `crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1064` with fixture authority and asserts ServerAccepted at :189; `apps/client/tests/native_login.rs:55` checks native form submission. | Native sign-in via device/browser, roster choice and live Game PG admission -> one active session and initial playable snapshot. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/tests/admission.rs:199` asserts rejected/unavailable/premium produce no acceptance; `apps/client/tests/native_login.rs:8` checks invalid form and retry projection. | Cover expired/used ticket, queue full, malformed bootstrap, TLS failure, browser cancellation, revoked device and wrong Channel -> correct native feedback and no active leaked session. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose ServerAccepted after durable commit; duplicate Submit or deliver stale IME completion after edit; reconnect rotates generation -> exactly one session and current form state. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Pinned reference login and character-selection transition order -> observable accepted/refused phases, with Oteryn device flow expectations pinned separately. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/tests/native_login.rs:49`–:63 asserts persistence, pending, retry and connected message on the production form; Bevy entrypoint `apps/client/src/bevy_shell/login/submission.rs:16` remains outside that test. | Replay recorded login admission and refusal through the Bevy client -> pending state clears once and only successful generation enters play. |
+
+Gap size: L · apps/client/tests/
+
+### UI-MINIMAP Minimapa i nawigacja
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:435` asserts map on join/step via `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:590`; `apps/client/src/features/local-minimap/tests/play.rs:225` asserts click emits exact TargetWalk coordinates. | Click map with live client/PG -> route reaches destination, persists position and updates marker from authoritative steps. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `apps/client/src/features/local-minimap/tests/play.rs:239` asserts no command without capability and :335 rejects another floor; through production `PlayView::minimap_click`. | Live blocked, unreachable, out-of-bounds and wrong-floor target -> correct walk result and no movement. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:466` exercises generation-2 domain-17 resume through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:590`; `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:1108` checks duplicate deferred MOVE keeps one walk. | Disconnect during actual minimap TargetWalk and drop final movement ACK -> resumed map agrees with committed position and old commands do not move actor. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `apps/client/src/features/local-minimap/tests/play.rs:318` verifies zoomed coordinate projection and floor order through native minimap. | Independent reference palette, icon priority and zoom/coordinate scenarios -> exact native draws and destination. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-minimap/tests/play.rs:142` and :219 assert native live projection and target command gating. | Record live map+walk frames -> render fog/floor/movement coherently after reconnect. |
+
+Gap size: M · apps/client/tests/
+
+### UI-OBJECT-OVERLAY Znaczniki interaktywnych obiektów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:626` drives the real serve path with fixture Use outcome and asserts domain-2 snapshot/delta at :634 through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:38`. | Use actual door with live owner -> committed revision and only that marker updates in native scene. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:639` and :649 assert domain 17 absent on legacy overlay route; named capability split at `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:38`. | Overlay authority disappears at nonzero revision or old placement USE is refused -> no fabricated marker update; reconnect resyncs revision. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:658` resumes revision 2 and `apps/client/src/features/local-world-object-overlay/tests/play.rs:70` validates replacement evicts stale markers through `apps/client/src/features/local-world-object-overlay/protocol.rs:21`. | Drop committed door ACK and replay request across generations -> one transition, one current marker and stale frames ignored. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Pinned reference door and interactive object marker colours, placement and visibility precedence -> expected rendering for overlapping/floor cases. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/local-world-object-overlay/tests/play.rs:14` and :70 assert native marker addition and replacement via `apps/client/src/features/local-world-object-overlay/protocol.rs:4`. | Record real overlay and map-carried object updates -> same rendered marker state on their respective protocols. |
+
+Gap size: M · apps/client/tests/
