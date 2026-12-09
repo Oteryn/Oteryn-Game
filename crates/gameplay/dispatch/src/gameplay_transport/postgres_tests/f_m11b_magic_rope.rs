@@ -566,6 +566,13 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         let [(result, cost)] = receipts.as_slice() else {
             return Err(format!("expected one durable cast result, got {}", receipts.len()).into());
         };
+        // The client replay target consumes these bytes verbatim.
+        if paid {
+            assert_eq!(
+                result.as_slice(),
+                &[8, 2, 18, 2, 8, 1, 26, 4, 10, 0, 16, effect as u8]
+            );
+        }
         let result = actor_spell_v2::decode_parameter_spell_cast_result(result).map_err(debug)?;
         assert_eq!(result.disposition, expected);
         assert_eq!(
@@ -585,6 +592,27 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         }
     } else {
         assert!(receipts.is_empty());
+    }
+    if case == Case::LostReply {
+        use crate::gameplay_transport::training_save::TrainingSave;
+        assert!(matches!(
+            owner.save_spell_training(actor, session, true).await,
+            TrainingSave::Saved | TrainingSave::NotApplicable
+        ));
+        let training: Vec<(i32, i64)> = sqlx::query_as(
+            "SELECT magic_level_after, mana_spent_after - mana_spent_before
+             FROM game_character_build_receipts
+             WHERE character_id = encode($1,'hex')::uuid AND cause = 'training'
+             ORDER BY committed_character_revision",
+        )
+        .bind(id(41).as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(
+            training,
+            [(0, 20)],
+            "the replay earns no second mana training credit"
+        );
     }
     drop(clock);
     drop(owner);
