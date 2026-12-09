@@ -165,155 +165,168 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             assert!(h.root.maintain_ready_once().await?);
 
-            if matches!(case, Case::Walk) {
-                let start = ActorPosition {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                };
-                let destination = ActorPosition {
-                    x: start.x + 1,
-                    ..start
-                };
-                super::source_boss_handoff_fixtures::with_step_peer(
-                    &owner,
-                    admitted,
-                    async |mut client| {
-                        let initial = client.world_map_snapshot().ok_or("joined map")?;
-                        assert_eq!(initial.header.origin, start);
-                        let west = ActorPosition {
-                            x: start.x - 8,
-                            y: start.y - 6,
-                            ..start
-                        };
-                        let east = ActorPosition {
-                            x: start.x + 10,
-                            y: start.y + 7,
-                            ..start
-                        };
-                        assert!(initial.tiles.iter().any(|tile| tile.position == west));
-                        assert!(!initial.tiles.iter().any(|tile| tile.position == east));
-                        let step = client.step(StepDirection::East).await?;
-                        assert_eq!(step.disposition, StepDisposition::Moved);
-                        assert_eq!(
-                            step.world_spatial_delta
-                                .ok_or("step position")?
-                                .value
-                                .actor_position,
-                            destination,
-                        );
-                        tokio::time::timeout(Duration::from_secs(5), async {
-                            loop {
-                                let map = client.world_map_snapshot().ok_or("walked map")?;
-                                if map.header.origin == destination {
-                                    assert!(!map.tiles.iter().any(|tile| tile.position == west));
-                                    assert!(map.tiles.iter().any(|tile| tile.position == east));
-                                    let tile = map
-                                        .tiles
-                                        .iter()
-                                        .find(|tile| tile.position == destination)
-                                        .ok_or("destination ground tile")?;
-                                    assert_eq!(tile.ground_speed, 150);
-                                    assert_eq!(
-                                        tile.items[0].origin,
-                                        MapOrigin::BaseOrdinal {
-                                            ordinal: 0,
-                                            object_revision: 0
-                                        }
-                                    );
-                                    break;
+            let serve = async {
+                if matches!(case, Case::Walk) {
+                    let start = ActorPosition {
+                        x: start.x,
+                        y: start.y,
+                        floor: start.floor,
+                    };
+                    let destination = ActorPosition {
+                        x: start.x + 1,
+                        ..start
+                    };
+                    super::source_boss_handoff_fixtures::with_step_peer(
+                        &owner,
+                        admitted,
+                        async |mut client| {
+                            let initial = client.world_map_snapshot().ok_or("joined map")?;
+                            assert_eq!(initial.header.origin, start);
+                            let west = ActorPosition {
+                                x: start.x - 8,
+                                y: start.y - 6,
+                                ..start
+                            };
+                            let east = ActorPosition {
+                                x: start.x + 10,
+                                y: start.y + 7,
+                                ..start
+                            };
+                            assert!(initial.tiles.iter().any(|tile| tile.position == west));
+                            assert!(!initial.tiles.iter().any(|tile| tile.position == east));
+                            let step = client.step(StepDirection::East).await?;
+                            assert_eq!(step.disposition, StepDisposition::Moved);
+                            assert_eq!(
+                                step.world_spatial_delta
+                                    .ok_or("step position")?
+                                    .value
+                                    .actor_position,
+                                destination,
+                            );
+                            tokio::time::timeout(Duration::from_secs(5), async {
+                                loop {
+                                    let map = client.world_map_snapshot().ok_or("walked map")?;
+                                    if map.header.origin == destination {
+                                        assert!(
+                                            !map.tiles.iter().any(|tile| tile.position == west)
+                                        );
+                                        assert!(map.tiles.iter().any(|tile| tile.position == east));
+                                        let tile = map
+                                            .tiles
+                                            .iter()
+                                            .find(|tile| tile.position == destination)
+                                            .ok_or("destination ground tile")?;
+                                        assert_eq!(tile.ground_speed, 150);
+                                        assert_eq!(
+                                            tile.items[0].origin,
+                                            MapOrigin::BaseOrdinal {
+                                                ordinal: 0,
+                                                object_revision: 0
+                                            }
+                                        );
+                                        break;
+                                    }
+                                    client.wait_for_events(Duration::from_secs(3)).await?;
                                 }
-                                client.wait_for_events(Duration::from_secs(3)).await?;
-                            }
-                            Ok::<_, Box<dyn std::error::Error>>(())
-                        })
-                        .await??;
-                        let logout = client.logout().await?;
-                        assert_eq!(
-                            logout.status,
-                            oteryn_protocol_oteryn::CommandStatus::Accepted
-                        );
-                        assert_eq!(
-                            logout.result,
-                            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-                        );
-                        Ok(())
-                    },
-                )
-                .await?;
-                let saved: (i32, i32, i16) = sqlx::query_as(
+                                Ok::<_, Box<dyn std::error::Error>>(())
+                            })
+                            .await??;
+                            let logout = client.logout().await?;
+                            assert_eq!(
+                                logout.status,
+                                oteryn_protocol_oteryn::CommandStatus::Accepted
+                            );
+                            assert_eq!(
+                                logout.result,
+                                Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+                            );
+                            Ok(())
+                        },
+                    )
+                    .await?;
+                    let saved: (i32, i32, i16) = sqlx::query_as(
                     "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions WHERE character_id = encode($1, 'hex')::uuid",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-                assert_eq!(saved, (destination.x, destination.y, destination.floor));
-            } else if matches!(case, Case::DuplicateWalk) {
-                use oteryn_protocol_oteryn::world_spatial::{
-                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, decode_step_result, encode_step_intent,
-                };
-                let command_id = admitted.continuity.next_command_id;
-                let revision = admitted.continuity.world_map_revision;
-                tokio::time::timeout(
-                    Duration::from_secs(10),
-                    super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
-                        let kind = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
-                        let payload = encode_step_intent(StepDirection::East);
-                        let original = peer.send(command_id, kind, &payload).await?;
-                        assert_eq!(
-                            decode_step_result(&original).map_err(debug)?,
-                            StepDisposition::Moved
-                        );
-                        let replay = peer.send(command_id, kind, &payload).await?;
-                        assert_eq!(replay, original);
-                        Ok(())
-                    }),
-                )
-                .await??;
-                assert_eq!(admitted.continuity.next_command_id, command_id + 1);
-                assert!(admitted.continuity.world_map_revision > revision);
-                let position = deps
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(deps.actor)
-                    .map_err(debug)?
-                    .position();
-                assert_eq!(
-                    (position.x, position.y, position.floor),
-                    (start.x + 1, start.y, start.floor)
-                );
-            } else {
-                // Simulate a failed read of the selected bundle map's placement owner
-                // in this case's isolated database. The other snapshot owners stay live.
-                sqlx::query("ALTER TABLE game_map_item_mint_receipts RENAME TO unavailable_map_item_mint_receipts")
-                    .execute(&h.pool).await?;
-                let (mut server, mut client) = tokio::io::duplex(1 << 16);
-                let serve = async {
-                    let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
-                    drop(server);
-                    end
-                };
-                let read = async move {
-                    let frame = read_frame(&mut client).await?;
-                    let refusal = decode_wire_envelope(&frame).map_err(debug)?;
-                    assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+                    assert_eq!(saved, (destination.x, destination.y, destination.floor));
+                } else if matches!(case, Case::DuplicateWalk) {
+                    use oteryn_protocol_oteryn::world_spatial::{
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, decode_step_result,
+                        encode_step_intent,
+                    };
+                    let command_id = admitted.continuity.next_command_id;
+                    let revision = admitted.continuity.world_map_revision;
+                    tokio::time::timeout(
+                        Duration::from_secs(10),
+                        super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
+                            let kind = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+                            let payload = encode_step_intent(StepDirection::East);
+                            let original = peer.send(command_id, kind, &payload).await?;
+                            assert_eq!(
+                                decode_step_result(&original).map_err(debug)?,
+                                StepDisposition::Moved
+                            );
+                            let replay = peer.send(command_id, kind, &payload).await?;
+                            assert_eq!(replay, original);
+                            Ok(())
+                        }),
+                    )
+                    .await??;
+                    assert_eq!(admitted.continuity.next_command_id, command_id + 1);
+                    assert!(admitted.continuity.world_map_revision > revision);
+                    let position = deps
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position();
                     assert_eq!(
-                        decode_protocol_error(refusal.payload())
-                            .map_err(debug)?
-                            .error_code,
-                        FoundationProtocolError::SessionJoinUnavailable.code()
+                        (position.x, position.y, position.floor),
+                        (start.x + 1, start.y, start.floor)
                     );
-                    let mut trailing = [0];
-                    assert_eq!(client.read(&mut trailing).await?, 0);
-                    Ok::<_, Box<dyn std::error::Error>>(())
-                };
-                let (end, refused) =
-                    tokio::time::timeout(Duration::from_secs(10), join_two(serve, read)).await?;
-                sqlx::query("ALTER TABLE unavailable_map_item_mint_receipts RENAME TO game_map_item_mint_receipts")
+                } else {
+                    // Simulate a failed read of the selected bundle map's placement owner
+                    // in this case's isolated database. The other snapshot owners stay live.
+                    sqlx::query("ALTER TABLE game_map_item_mint_receipts RENAME TO unavailable_map_item_mint_receipts")
                     .execute(&h.pool).await?;
-                refused?;
-                let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
-                    return Err(format!("expected disconnected session, got {end:?}").into());
-                };
-                assert_eq!(ended.continuity.world_map_revision, 0);
+                    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                    let serve = async {
+                        let end =
+                            serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                        drop(server);
+                        end
+                    };
+                    let read = async move {
+                        let frame = read_frame(&mut client).await?;
+                        let refusal = decode_wire_envelope(&frame).map_err(debug)?;
+                        assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+                        assert_eq!(
+                            decode_protocol_error(refusal.payload())
+                                .map_err(debug)?
+                                .error_code,
+                            FoundationProtocolError::SessionJoinUnavailable.code()
+                        );
+                        let mut trailing = [0];
+                        assert_eq!(client.read(&mut trailing).await?, 0);
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let (end, refused) =
+                        tokio::time::timeout(Duration::from_secs(10), join_two(serve, read))
+                            .await?;
+                    sqlx::query("ALTER TABLE unavailable_map_item_mint_receipts RENAME TO game_map_item_mint_receipts")
+                    .execute(&h.pool).await?;
+                    refused?;
+                    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+                        return Err(format!("expected disconnected session, got {end:?}").into());
+                    };
+                    assert_eq!(ended.continuity.world_map_revision, 0);
+                }
+
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            tokio::select! {
+                result = serve => result?,
+                result = maintain_node_readiness(&h.root) => result?,
             }
 
             drop(owner);
@@ -324,4 +337,12 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
             Ok(())
         })
     })
+}
+
+// The composed test owner has no node loop to service durability holder returns.
+async fn maintain_node_readiness(root: &crate::durability::DurabilityRoot) -> TestResult {
+    loop {
+        super::maintain_ready(root).await?;
+        tokio::task::yield_now().await;
+    }
 }
