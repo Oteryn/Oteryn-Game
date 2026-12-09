@@ -3,14 +3,15 @@ use oteryn_client_ui::daily_reward::{
     Intent, apply_result, daily_reward::DailyRewardWall, decode_reply, panel_text, request,
 };
 
-// Remote-wall command 6322 payloads and command 6321 claim payloads. Keep the
-// bytes independent of the encoders so this test also detects changes in decoding.
-const OPEN_WALL: &[u8] = &[8, 1, 16, 0, 24, 0, 32, 0, 40, 0, 56, 1, 64, 2];
-const EMPTY_WALL: &[u8] = &[8, 1, 16, 0, 24, 0, 32, 0, 40, 0, 56, 0, 64, 0];
-const CLAIMED_WALL: &[u8] = &[8, 1, 16, 1, 24, 0, 32, 1, 40, 0, 56, 0, 64, 1];
+// Recorded command 6322 wall and command 6321 claim payloads from the dispatch
+// PostgreSQL cases for lost acknowledgement and withdrawn access.
+const OPEN_WALL: &[u8] = &[8, 1, 16, 0, 24, 1, 32, 0, 40, 0, 56, 1, 64, 2];
+// The open wall with the eligibility and balance fields set to zero.
+const EMPTY_WALL: &[u8] = &[8, 1, 16, 0, 24, 1, 32, 0, 40, 0, 56, 0, 64, 0];
+const CLAIMED_WALL: &[u8] = &[8, 2, 16, 1, 24, 1, 32, 1, 40, 0, 56, 0, 64, 1];
 const NO_ACCESS: &[u8] = &[8, 4];
 const CLAIMED: &[u8] = &[
-    8, 1, 18, 16, 0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
+    8, 1, 18, 16, 1, 162, 92, 71, 16, 177, 124, 3, 142, 181, 159, 10, 78, 122, 189, 221,
 ];
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -57,7 +58,7 @@ fn remote_claim_receipt_hides_old_balance_until_wall_confirms_one_token_spent() 
     assert!(apply_result(
         &mut panel,
         &DailyRewardResponse {
-            status: CommandStatus::Accepted,
+            status: CommandStatus::DuplicateReplay,
             reply: Some(decode_reply(DailyRewardCommand::RemoteClaim, CLAIMED)?),
         }
     ));
