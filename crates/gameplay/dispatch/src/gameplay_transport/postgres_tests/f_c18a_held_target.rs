@@ -11,9 +11,7 @@ use crate::durability::character_progression::{
 use crate::foundation::{
     ChannelContentPin, CharacterLease, MessageType, WorldId, decode_wire_envelope,
 };
-use crate::gameplay_transport::capabilities::{
-    SelectedCapabilities,
-};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
@@ -23,33 +21,62 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, actor_spell, attack, decode_command_result, encode_client_command,
-    world_spatial_entities::EntityRef,
+    ClientCommandValue, CommandStatus, actor_spell, attack, decode_command_result,
+    encode_client_command, world_spatial_entities::EntityRef,
 };
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
-
 const HEALTH: u64 = 10_000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Aim,
+    Facing,
+    Stale,
+    OutOfView,
+}
 
 #[test]
 fn f_c18a_native_held_diagonal_aim_takes_precedence_over_facing() -> TestResult {
-    run_case("f_c18a_native_held_diagonal_aim_takes_precedence_over_facing", true)
+    run_case(
+        "f_c18a_native_held_diagonal_aim_takes_precedence_over_facing",
+        Case::Aim,
+    )
 }
 
 #[test]
 fn f_c18a_ordinary_cast_uses_facing_with_a_held_opponent() -> TestResult {
-    run_case("f_c18a_ordinary_cast_uses_facing_with_a_held_opponent", false)
+    run_case(
+        "f_c18a_ordinary_cast_uses_facing_with_a_held_opponent",
+        Case::Facing,
+    )
 }
 
-fn run_case(name: &'static str, aimed: bool) -> TestResult {
+#[test]
+fn f_c18a_retired_held_target_refuses_without_facing_fallback() -> TestResult {
+    run_case(
+        "f_c18a_retired_held_target_refuses_without_facing_fallback",
+        Case::Stale,
+    )
+}
+
+#[test]
+fn f_c18a_held_target_leaving_view_refuses_without_facing_fallback() -> TestResult {
+    run_case(
+        "f_c18a_held_target_leaving_view_refuses_without_facing_fallback",
+        Case::OutOfView,
+    )
+}
+
+fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async move |admin| scenario(admin, name, aimed).await)
+            run(async move |admin| scenario(admin, name, case).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -57,8 +84,8 @@ fn run_case(name: &'static str, aimed: bool) -> TestResult {
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
-    let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
+async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
+    let h = Harness::create_with_admission_seed(admin, "c18a_held_wave", false, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -77,7 +104,22 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
     .map_err(debug)?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
-    let room = pin.qualified_room().clone();
+    let bundle = crate::map::spell_tiles::tests::movement_arena::rectangle((0, 0), (24, 24), -7);
+    let room = pin
+        .qualified_room()
+        .bundle_view(
+            bundle
+                .movement_cells(pin.qualified_room().movement_cells())
+                .map_err(debug)?,
+            bundle.frame_binding_digest(world),
+            bundle.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: 2,
+                y: 11,
+                floor: 7,
+            },
+        )
+        .ok_or("native room")?;
     let cp = ChannelContentPin::from_activation(
         world,
         1,
@@ -85,14 +127,10 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (2, 11, -7),
+        (2, 11, 7),
     );
-    let mut deps = Dependencies::with_content_and_capacity(
-        cp,
-        room.clone(),
-        native.spell_book().clone(),
-        3,
-    )?;
+    let mut deps =
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 3)?;
     deps.combat_room = Some(room);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
@@ -119,8 +157,8 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
     let formula = native.training_formula().ok_or("training")?;
-    let build = convert_vocation(formula, &DurableBuildState::default(), "sorcerer")
-        .map_err(debug)?;
+    let build =
+        convert_vocation(formula, &DurableBuildState::default(), "sorcerer").map_err(debug)?;
     h.root
         .commit_character_build(
             &authority,
@@ -144,7 +182,7 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(0),
+                amount: oteryn_simulation_determinism::ExactI64::new(1),
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -162,43 +200,69 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
     else {
         return Err("durable caster facts".into());
     };
-    assert_eq!(facts.level, 1);
+    assert_eq!((facts.level, facts.magic_level), (1, 0));
 
     let (east, north, held, held_ref);
     {
         let mut runtime = deps.runtime.lock().await;
-        runtime.initialize_first_entry_position(actor).map_err(debug)?;
-        runtime.bind_attacker_lease(
-            actor, session,
-            CharacterLease::new(crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?, 2)
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                CharacterLease::new(
+                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+                    2,
+                )
                 .map_err(debug)?,
-        ).map_err(debug)?;
+            )
+            .map_err(debug)?;
         let position = runtime.read_actor_position(actor).map_err(debug)?;
         let caster = position.position();
-        runtime.borrow_movement_position().commit_turn(position, crate::foundation::MovementFacing::North)
+        runtime
+            .borrow_movement_position()
+            .commit_turn(position, crate::foundation::MovementFacing::North)
             .map_err(debug)?;
-        runtime.install_companion_policies(native.policies().clone()).map_err(debug)?;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
         let coordinates = [
             (caster.x + 1, caster.y, caster.floor),
             (caster.x, caster.y - 1, caster.floor),
             (caster.x + 3, caster.y + 3, caster.floor),
         ];
-        runtime.realize_activation_spawns(vec![(
-            coordinates.to_vec(), 60_000, 5_000, "oteryn:creature.rat".into(), HEALTH,
-        )]).map_err(debug)?;
+        runtime
+            .realize_activation_spawns(vec![(
+                coordinates.to_vec(),
+                60_000,
+                5_000,
+                "oteryn:creature.rat".into(),
+                HEALTH,
+            )])
+            .map_err(debug)?;
         let visible = runtime.visible_entities();
         let rat_at = |index: usize| {
             let (x, y, floor) = coordinates[index];
-            visible.creatures.iter().find(|rat| (rat.position.x, rat.position.y, rat.position.floor) == (x, y, floor))
+            visible
+                .creatures
+                .iter()
+                .find(|rat| (rat.position.x, rat.position.y, rat.position.floor) == (x, y, floor))
                 .ok_or("wave probe rat")
         };
         east = rat_at(0)?.actor;
         north = rat_at(1)?.actor;
         let opponent = rat_at(2)?;
         held = opponent.actor;
-        held_ref = EntityRef { identity: held.placement_identity(), generation: opponent.generation };
+        held_ref = EntityRef {
+            identity: held.placement_identity(),
+            generation: opponent.generation,
+        };
         for rat in [east, north, held] {
-            runtime.set_test_creature_health(rat, i64::try_from(HEALTH)?).map_err(debug)?;
+            runtime
+                .set_test_creature_health(rat, i64::try_from(HEALTH)?)
+                .map_err(debug)?;
         }
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -230,11 +294,7 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
     h.root
-        .initialize_familiar_group(
-            &authority,
-            &h.node,
-            current_fence(&owner, session).await?,
-        )
+        .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
         .await
         .map_err(debug)?;
     let current =
@@ -258,33 +318,108 @@ async fn scenario(admin: String, tag: &str, aimed: bool) -> TestResult {
         .ok_or("spell index")?;
 
     assert_eq!(
-        owner.select_attack_target(actor, session, admitted.continuity.next_command_id, Some(held_ref)).await,
+        owner
+            .select_attack_target(
+                actor,
+                session,
+                admitted.continuity.next_command_id,
+                Some(held_ref)
+            )
+            .await,
         attack::AttackIntentDisposition::Ok,
     );
-    let before = owner.observe_vitals(actor, session).await.ok_or("before cast")?.1.mana;
+    let refused = matches!(case, Case::Stale | Case::OutOfView);
+    if refused {
+        let mut runtime = deps.runtime.lock().await;
+        if case == Case::Stale {
+            runtime.remove_encounter_actor(held).map_err(debug)?;
+        } else {
+            let caster = runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position();
+            let mut position = runtime.read_actor_position(held).map_err(debug)?;
+            while crate::gameplay_transport::attack::sees(caster, position.position()) {
+                let next = crate::foundation::MovementLocalPosition {
+                    x: position.position().x + 1,
+                    ..position.position()
+                };
+                position = runtime
+                    .borrow_movement_position()
+                    .commit_cardinal(position, next)
+                    .map_err(debug)?;
+            }
+        }
+    }
+    let before = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("before cast")?
+        .1
+        .mana;
     let payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
         spell,
-        target: if aimed { actor_spell::SpellTarget::AttackTarget } else { actor_spell::SpellTarget::None },
-        aim_at_target: aimed,
+        target: if refused {
+            actor_spell::SpellTarget::AttackTarget
+        } else {
+            actor_spell::SpellTarget::None
+        },
+        aim_at_target: case == Case::Aim,
     });
-    let [(status, reply)] = exchange(&owner, &mut admitted, &[(
-        actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, payload,
-    )]).await?.try_into().map_err(|_| "expected one spell reply")?;
-    assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(actor_spell::decode_spell_cast_result(&reply).map_err(debug)?, actor_spell::SpellCastDisposition::Cast);
-    {
+    let [(status, reply)] = exchange(
+        &owner,
+        &mut admitted,
+        &[(
+            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            payload,
+        )],
+    )
+    .await?
+    .try_into()
+    .map_err(|_| "expected one spell reply")?;
+    let disposition = actor_spell::decode_spell_cast_result(&reply).map_err(debug)?;
+    if refused {
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            disposition,
+            actor_spell::SpellCastDisposition::TargetIllegal
+        );
         let runtime = deps.runtime.lock().await;
-        let (hit, untouched) = if aimed { (east, north) } else { (north, east) };
+        for rat in [east, north] {
+            assert_eq!(runtime.live_creature_health(rat), Some(HEALTH));
+        }
+        assert_eq!(
+            runtime.live_creature_health(held),
+            (case != Case::Stale).then_some(HEALTH)
+        );
+    } else {
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(disposition, actor_spell::SpellCastDisposition::Cast);
+        let runtime = deps.runtime.lock().await;
+        let (hit, untouched) = if case == Case::Aim {
+            (east, north)
+        } else {
+            (north, east)
+        };
         // Crystal 201189f8 src/creatures/combat/spells.cpp:1238-1261 resolves a held target
         // before the direction fallback. Scorch's 8 mana and formula are from
         // https://www.tibiawiki.com.br/wiki/Scorch (level 1 and magic level 0 yield 2–4 fire).
         let damage = HEALTH - runtime.live_creature_health(hit).ok_or("wave victim")?;
         assert!((2..=4).contains(&damage), "Scorch dealt {damage}");
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
-        assert_eq!(runtime.live_creature_health(held), Some(HEALTH), "aim point only rotates the wave");
+        assert_eq!(
+            runtime.live_creature_health(held),
+            Some(HEALTH),
+            "aim point only rotates the wave"
+        );
     }
-    let after = owner.observe_vitals(actor, session).await.ok_or("after cast")?.1.mana;
-    assert_eq!(before - after, 8);
+    let after = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("after cast")?
+        .1
+        .mana;
+    assert_eq!(before - after, if refused { 0 } else { 8 });
     drop(owner);
     drop(authority);
     drop(seal);
@@ -347,4 +482,3 @@ async fn exchange(
     }
     results
 }
-
