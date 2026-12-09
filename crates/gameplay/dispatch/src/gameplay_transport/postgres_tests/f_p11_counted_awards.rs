@@ -243,6 +243,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
                 end = &mut serving => return Err(format!("live connection ended: {end:?}").into()),
                 notices = tokio::time::timeout(Duration::from_secs(15), live_notices(&mut client)) => notices??,
             };
+            drop(serving);
             // TibiaWiki Nothing Can Stop Me (62578@853055) gives grade 1 and 1 point.
             assert_eq!(
                 notices,
