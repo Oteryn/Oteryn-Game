@@ -133,6 +133,33 @@ always pass the model and effort explicitly), `poll <thread>`, `status <thread>`
 client's internal RPC, not an official API: if it fails, report the error
 verbatim and do not retry a submit blindly.
 
+## Risk-class packets: inventory, class sweep, self-check
+
+Owner decision 2026-12-09, after first-round reviews of risk-class PRs kept
+returning P1s in paths the packet never named (missed commit paths, House and
+offline scopes, ownership changes, lock order) and pushes that had never
+compiled. Paste these into every risk-class packet and every fix packet:
+
+- Inventory first, code second. Before writing code, list in the report every
+  caller, commit or write path, scope kind (Channel, House, Activity,
+  offline, ownership or generation change) and lock site the change touches,
+  each with `file:line`. A path left out of the inventory is a finding.
+- Fix the class, not the line. A finding names one instance; the fix covers
+  every instance of its class in the inventory, with one test per instance
+  through the production path (`oteryn-review` §7 sweep list).
+- Self-check before the push: review the diff against
+  `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
+  (`oteryn-coding` *Before you push*, item 5).
+- Never push an unbuilt crate: `cargo check --tests` on every changed crate
+  before the push. The dispatch crate is built on the PC lane or left to CI,
+  and the report says which.
+- One path per PR. A risk-class change that grows past about 800 hand-written
+  lines or more than one independent path (for example placement plus a
+  reporter plus configuration) is split before review.
+
+The coordinator checks that a packet carries these lines before forwarding
+it; a lane packet without them goes back to its lane.
+
 ## Limits to paste into every packet
 
 The receiving agent cannot see this skill, so paste these lines verbatim:
