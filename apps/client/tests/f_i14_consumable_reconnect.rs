@@ -52,27 +52,57 @@ async fn snapshot(
     inventory: &CharacterInventory,
     vitals: &ActorVitals,
 ) -> TestResult {
-    let spatial =
-        wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
+    use wire::world_spatial_entities as entities;
+    let position = wire::world_spatial::ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 0,
+    };
+    let identity = id(4);
+    let spatial = entities::encode_world_spatial_entities_snapshot_with_item_handles(
+        &entities::WorldSpatialEntitiesSnapshot {
             content_generation: [0x11; 32],
-            actor_position: wire::world_spatial::ActorPosition {
-                x: 100,
-                y: 200,
-                floor: 0,
-            },
-        });
+            actor_position: position,
+            own_identity: identity,
+            entities: vec![entities::WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: entities::EntityKind::Player,
+                entity: entities::EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                position,
+                detail: entities::EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: u8::try_from(vitals.health * 100 / vitals.max_health)?,
+                },
+            }],
+        },
+    )
+    .map_err(|e| format!("{e:?}"))?;
     let overlay =
         world_object::encode_world_object_overlay_snapshot(&[]).map_err(|e| format!("{e:?}"))?;
     let inventory = item_view::encode_character_inventory_with_equip_drop(inventory, true)
         .map_err(|e| format!("{e:?}"))?;
     let vitals = actor_spell::encode_actor_vitals(vitals).map_err(|e| format!("{e:?}"))?;
-    let domains = [(1, spatial), (2, overlay), (3, vitals), (9, inventory)];
+    let domains = [
+        (
+            1,
+            entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            spatial,
+        ),
+        (2, 1, overlay),
+        (3, 1, vitals),
+        (9, 1, inventory),
+    ];
     let domains = domains
         .iter()
-        .map(|(id, payload)| wire::DomainSnapshot {
+        .map(|(id, snapshot_type, payload)| wire::DomainSnapshot {
             domain_id: *id,
             revision,
-            snapshot_type: 1,
+            snapshot_type: *snapshot_type,
             payload,
         })
         .collect::<Vec<_>>();
