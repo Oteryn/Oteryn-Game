@@ -5,6 +5,11 @@
 | P06 | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 | P07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | P08 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| P09 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P10 | PARTIAL | PARTIAL | NONE | PARTIAL | NONE | M |
+| P11 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | FULL | L |
+| P12a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P12b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Assessments are from source inspection. Client fixtures that encode or inject replies cover the feature slice. Parity is partial when production assertions pin only selected reference values or ordering. Gap sizes estimate individual scenarios, including cases grouped into a single table-driven test.
 
@@ -67,3 +72,63 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0195-weapon-proficiency/tests/play.rs:108` drives browse projection and checks XP and paged request. `apps/client/src/features/0195-weapon-proficiency/tests/play.rs:4` checks encoded control and refusal. | Recorded catalyst success and stale revision -> show authoritative rank and preserve draft only on retryable refusal. |
 
 Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P09 Codzienne nagrody i premie XP
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:406` sends shrine/query/claim to `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_reward.rs:15` and asserts reply and PG claim/line counts at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:421`. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:677` runs the kill/expiry case. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:421` checks missing shrine and already claimed, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:122` checks denied remote access, and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:741` exercises invalid and stale requests through `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_reward.rs:15`. | Expired remote access after opening, malformed v2 claim and slot selection from a stale offer -> exact refusal with no token or claim consumed. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:704` uses a write fault and checks rollback, and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:790` restarts and checks replay/claim counts through `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_reward.rs:15`. | Drop remote paid claim ack and reconnect under new generation -> one token debit and one grant, old generation cannot claim. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:597` pins ordered thirty-day reward lines, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:665` pins XP duration and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:186` checks reset suffix through `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_reward.rs:15`. | Spring and autumn Berlin reset transition plus boost ordering with event and stamina XP -> exact reset epoch and awarded XP. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0182-daily-reward/tests/play.rs:120` drives query/claim and checks claimed status and rendered details. | Apply recorded v2 remote claim and refusal -> token count and entitlement visibly reconcile. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P10 Regeneracja ze serii nagród
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_resting.rs:90` reads PG streak, installs it in the fixture and drives `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs:200`; `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_resting.rs:146` asserts HP/MP and soul. | Claim streak via wire, walk into a resting tile and tick -> bonuses activate and a reload derives the same tier from PG. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_resting.rs:146` asserts free and outside rates via `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs:315`. | Lose Premium during a due tick or reserve/fence the actor -> no premium credit escapes the current owner. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Reconnect during partial cadence and deliver the same tick twice -> elapsed time credits once. Run a stale-generation tick -> live character gets no second credit. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_resting.rs:138` documents the Crystal comparison and asserts exact 120-second base and doubled HP/MP plus soul through `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs:356`. | Reference vocation/promotion and stamina threshold matrix -> exact cadence, caps and fractional remainder across zone exit. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Feed live vitals after crossing the resting boundary -> HUD follows authoritative HP/MP/soul; the feature has no dedicated resting command. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P11 Osiągnięcia i źródła nagród
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:227` drives production NPC talk and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:264` checks quest progress, unique PG achievement and the notice bytes at :294–307. | Drive one real route per award-source group (quest, kill, exploration and repeatable progress) -> durable eligible award and one live notice. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:273` repeats completion through production NPC talk and asserts one achievement/receipt. | Unqualified player, wrong quest stage and failed award insert -> appropriate NPC reply and no award/progress commit. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:214` drops the post-commit acknowledgement and :245–275 verifies recovery and one receipt through the NPC owner. | Reconnect under a new generation between commit and notice publication -> one durable award and recoverable total; stale producer cannot send a second award. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:300` pins the Wayfarer grade/3-point wire representation from the production notice owner. | Reference tier/points/threshold vectors for broader catalogue -> correct totals, exact threshold awards and notice order. |
+| client side (feature test, wire-recorded fixture) | FULL | `apps/client/src/features/0008-achievement-notices/tests/play.rs:156` decodes the exact server payload asserted in `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/nx6_wayfarer_fixtures.rs:304` and verifies panel text and points. `apps/client/src/features/0008-achievement-notices/tests/play.rs:222` checks recovery snapshot without old notices. | — |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P12a Tytuły: odblokowanie i wybór
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srv6_title_task_board.rs:39` commits source progress and sends unlock/select through `crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:220`, with PG ownership asserted at :46. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srv6_title_task_board.rs:41` exercises below-threshold unlock and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srv6_title_task_board.rs:93` checks owner fence. `crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:61` parses distinct unlock/select operations. | Bad title ID, selecting a valid unearned title and lost entitlement at selection -> refusal and no selected-title overwrite. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srv6_title_task_board.rs:57` reads/requalifies persisted titles and :93–97 checks stale fence plus conditional revocation through the durable title owner. | Lose select ack and reconnect -> selected title is restored once, old generation cannot reselect or reactivate revoked title. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srv6_title_task_board.rs:39` and :51 exercise point and dish thresholds through `crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:220`. | Pin donor IDs, source qualifiers and thresholds for exploration/achievement titles -> exact eligible list and selected title. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0097-character-info/tests/play_additional.rs:251` feeds earned-title sources to panel; :321 encodes select and verifies selected row. | Apply a recorded revoke on reconnect -> obsolete title disappears and selected indicator clears. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P12b Odznaki Cyklopedii
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:85` queries durable awards and :118–126 sends hide and reads it back through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:128`, retaining earned badges. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:70` asserts malformed request and :127–153 checks unearned badge, consent/revocation and direct-owner stale lease via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:128`. | Malformed visibility subcommand, absent capability and stale generation over the route -> rejection with no edit. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:145` replays hide after newer show and checks visibility unchanged, then rejects stale lease at :152 through the PG owner called from `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:137`. | Drop hide ack, reconnect and apply show before recovering old reply -> public state stays shown and one edit receipt per intent. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_character.rs:93` pins loyalty badge IDs/order and :105 verifies permanence through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:151`. | Reference thresholds at all loyalty and achievement boundaries -> exact badge IDs and public ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/visibility.rs:11` uses PlayLink for query, hide and refusal and checks server-confirmed filtering. | Feed recorded self and consenting viewer replies -> earned/hidden separation survives reconnect. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
