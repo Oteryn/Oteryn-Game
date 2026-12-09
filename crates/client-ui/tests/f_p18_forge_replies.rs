@@ -1,5 +1,5 @@
 use oteryn_client_runtime::{
-    cui3::item_forge::Operation,
+    cui3::item_forge::{Operation, Request},
     server_mechanic::{CommandStatus, ServerMechanicResponse},
 };
 use oteryn_client_ui::item_forge::{ItemForgePanel, apply_result, control_request, panel_text};
@@ -68,7 +68,7 @@ fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Res
     let last_paid = panel.decoded.clone();
     panel.operation = Operation::DustToSlivers;
     panel.occurrence = [4; 16];
-    assert!(control_request(&mut panel).is_some());
+    let cooled_down_attempt = control_request(&mut panel).ok_or("cooldown attempt")?;
     assert!(control_request(&mut panel).is_none());
     apply_result(
         &mut panel,
@@ -80,9 +80,17 @@ fn forge_receipts_render_paid_outcomes_and_history_and_release_controls() -> Res
         },
     );
     assert!(!panel.pending);
-    assert!(panel.retry.is_none());
+    // The typed cooldown shares Busy with uncertain replies. The native control
+    // must retain this exact attempt and keep other paid requests blocked.
+    assert!(panel.retry_uncertain);
+    assert_eq!(panel.retry, Request::decode(&cooled_down_attempt.payload));
     assert_eq!(panel.decoded, last_paid);
-    assert_eq!(panel.feedback.as_deref(), Some("The Forge is busy."));
+    assert_eq!(
+        panel.feedback.as_deref(),
+        Some("The Forge is busy. Retry the same attempt."),
+    );
+    panel.occurrence = [5; 16];
+    assert!(control_request(&mut panel).is_none());
 
     panel.operation = Operation::QueryHistory;
     panel.occurrence = [0; 16];
