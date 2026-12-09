@@ -1,6 +1,8 @@
 //! C17a Haste and Strong Haste through native cast completion and PostgreSQL relogin.
 use super::autowalk_fixtures::{read, send};
-use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
+use super::death_ml_loss_composed_fixtures::{
+    current_fence, production_generation_with_source, production_input_with_source,
+};
 use super::house_transfer_fixtures::{
     RecoveryIdentifiers, RecoverySource, prepare_owned_session, resume_same_session,
 };
@@ -128,7 +130,11 @@ async fn cast_and_relogin(
     let source = include_bytes!(
         "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
     );
-    let (controller, pin) = production_generation_with_source(world, "content-1", Some(source))?;
+    let (controller, pin) = if access == Access::LearningRequired {
+        learning_generation(world, source)?
+    } else {
+        production_generation_with_source(world, "content-1", Some(source))?
+    };
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
     let room = pin.qualified_room();
@@ -141,17 +147,7 @@ async fn cast_and_relogin(
         room.map_revision_digest(),
         (2, 11, -7),
     );
-    let mut book = native.spell_book().clone();
-    // Both authored spells are automatically available. Exercise the shared
-    // refusal on the real cast route with the fixture spell gated on learning.
-    if access == Access::LearningRequired {
-        book.spells
-            .iter_mut()
-            .find(|spell| spell.name == name)
-            .ok_or("haste fixture spell")?
-            .learning_required = true;
-    }
-    let mut deps = Dependencies::with_content_and_capacity(cp, room.clone(), book, 2)?;
+    let mut deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
     {
         let mut runtime = deps.runtime.lock().await;
@@ -170,8 +166,21 @@ async fn cast_and_relogin(
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
     }
-    let (consumer, clock, _activation, _) = purchase_fixture::current(id(40));
-    let premium = SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()));
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
     deps.combat_room = Some(room.clone());
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &recovery.evidence;
@@ -862,4 +871,38 @@ async fn status_bytes(
     )
     .and_then(|status| status.encode())
     .ok_or_else(|| "condition status payload".into())
+}
+
+// The live spells are automatic. Activate a test catalogue with the same haste
+// implementation and an explicit learning gate to exercise the separate refusal.
+fn learning_generation(
+    world: WorldId,
+    source: &[u8],
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryContentPin,
+)> {
+    use sha2::{Digest, Sha256};
+    let mut input = production_input_with_source("content-1", Some(source))?;
+    let mut catalog: serde_json::Value = serde_json::from_slice(&input.catalog.bytes)?;
+    let row = catalog["bundles"]
+        .as_array_mut()
+        .ok_or("spell bundles")?
+        .iter_mut()
+        .find(|row| row["bundle"]["spell"]["name"] == "Haste")
+        .ok_or("haste spell")?;
+    row["bundle"]["spell"]["requirements"]["learning_required"] = true.into();
+    input.catalog.bytes = serde_json::to_vec(&catalog)?;
+    input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut selection: serde_json::Value = serde_json::from_slice(&input.source_selection.bytes)?;
+    selection["catalog_sha256"] = input.catalog.sha256.clone().into();
+    input.source_selection.bytes = serde_json::to_vec(&selection)?;
+    input.source_selection.sha256 = Sha256::digest(&input.source_selection.bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
