@@ -298,6 +298,17 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let request_was_fresh = request.is_some();
+    if request_was_fresh
+        && !admission.bind_use_receipt_owner(
+            command,
+            Some(super::super::session_ingress::UseReceipt::NpcCoinExchange(
+                fence,
+            )),
+        )
+    {
+        return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+    }
     let result = admission
         .root
         .exchange_carried_coins(
@@ -315,6 +326,20 @@ async fn execute(
         .await;
     match result {
         Ok(None) => None,
+        Err(error) if request_was_fresh && !error.issued => {
+            super::super::command_write::record_prewrite_read_error(&error.error);
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
+        Err(error)
+            if request_was_fresh
+                && matches!(
+                    error.error,
+                    crate::durability::DurabilityError::CommitRejected
+                        | crate::durability::DurabilityError::CommitTransactionTimeout
+                ) =>
+        {
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
             let intent = NpcTalkIntent {

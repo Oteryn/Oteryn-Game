@@ -94,6 +94,44 @@ fn from_code(value: i16) -> Result<CoinExchange, DurabilityError> {
 }
 
 impl DurabilityRoot {
+    /// Read a settled banker response under the original command and NPC binding.
+    pub async fn read_npc_coin_exchange_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        npc_identity: [u8; 16],
+        npc_generation: u64,
+    ) -> Result<Option<String>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock(&mut tx, command).await?;
+            let result = if let Some(row) = read(&mut tx, command).await? {
+                if row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
+                    || row.try_get::<Vec<u8>, _>("world")? != fence.runtime_scope.world_id().as_bytes()
+                    || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_some()
+                    || row.try_get::<Vec<u8>, _>("npc_identity")? != npc_identity
+                    || row.try_get::<String, _>("npc_generation")? != npc_generation.to_string()
+                {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let result = row.try_get::<i16, _>("result")?;
+                if result == 0 {
+                    None
+                } else {
+                    Some(receipt_line(from_code(row.try_get("exchange")?)?, result)?.to_owned())
+                }
+            } else { None };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await
+    }
+
     /// Read the result of the original plain coin USE under its session and command key.
     /// An accepted request with no final result has not applied an exchange.
     pub async fn read_coin_use_receipt(
@@ -260,12 +298,7 @@ impl DurabilityRoot {
                 }
                 *issued = true;
             }
-            let line = match result {
-                1 => "Here you are.",
-                2 | 3 => exchange.insufficient_coins(),
-                4 => "There is not enough room in your backpack.",
-                _ => return Err(DurabilityError::InvalidStoredState),
-            }.to_owned();
+            let line = receipt_line(exchange, result)?.to_owned();
             commit_exchange!(tx, "finalization")?;
             #[cfg(any(test, feature = "test-support"))]
             if result == 1
@@ -277,6 +310,15 @@ impl DurabilityRoot {
             Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line, changed: result == 1 }))
         })).await;
         result.map_err(|error| CoinExchangeFailure { error, issued: context.1 })
+    }
+}
+
+fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, DurabilityError> {
+    match result {
+        1 => Ok("Here you are."),
+        2 | 3 => Ok(exchange.insufficient_coins()),
+        4 => Ok("There is not enough room in your backpack."),
+        _ => Err(DurabilityError::InvalidStoredState),
     }
 }
 

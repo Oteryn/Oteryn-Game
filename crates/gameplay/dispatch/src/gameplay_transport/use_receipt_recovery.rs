@@ -1145,6 +1145,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .recover_item_mutation(reference, fence, mutation, &wire, lost)
                 .await;
         }
+        if let UseReceipt::NpcCoinExchange(original) = receipt {
+            use oteryn_protocol_oteryn::npc_service::{
+                NpcIntentDisposition, decode_npc_talk_intent,
+            };
+
+            if original != fence {
+                return None;
+            }
+            let intent = decode_npc_talk_intent(&wire).ok()?;
+            let line = self
+                .root
+                .read_npc_coin_exchange_receipt(
+                    self.character,
+                    fence,
+                    reference,
+                    intent.npc_actor.identity,
+                    intent.npc_actor.generation,
+                )
+                .await
+                .ok()?;
+            let disposition = if let Some(line) = line {
+                self.states
+                    .npc_conversations
+                    .retain_recovered_bank_lines(reference, vec![line])?;
+                NpcIntentDisposition::Ok
+            } else {
+                NpcIntentDisposition::Rejected
+            };
+            return ingress.complete_npc(reference, disposition);
+        }
         if matches!(receipt, UseReceipt::BankTalk) {
             let original =
                 oteryn_protocol_oteryn::npc_service::decode_npc_talk_intent(&wire).ok()?;
@@ -1243,6 +1273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::HouseDestroy(_)
             | UseReceipt::HousePodiumSet(_)
             | UseReceipt::BankTalk
+            | UseReceipt::NpcCoinExchange(_)
             | UseReceipt::NpcTrade(_, _)
             | UseReceipt::MountTaming(_)
             | UseReceipt::Mail(..)
