@@ -257,7 +257,7 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         run(async |admin| {
-            let harness = Harness::create_appearance(admin, "f_w01b_respawn").await?;
+            let harness = Harness::create_quest_reward(admin, "f_w01b_respawn", false).await?;
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
             let authority = harness
@@ -368,6 +368,7 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
                 );
             }
             owner.admit_progression_session(&mut admitted).await;
+            assert!(owner.progression_binding(session).is_some());
 
             let initial = owner
                 .observe_visible_entities(actor)
