@@ -1,7 +1,7 @@
 //! Client half of the PostgreSQL Game listener case in client_directory_game.rs.
 use oteryn_client::character_selection::{SelectionAction, TopologySelection};
 use oteryn_client::{
-    ClientBootstrap, NativeLoginConfig,
+    ClientBootstrap, GameplayEntryError,
     native_login::{LoginForm, LoginSettings},
 };
 use serde_json::{Value, json};
@@ -121,13 +121,15 @@ fn enter(scratch: &Path) -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     let root = scratch.join("game.der");
-    let mut config = NativeLoginConfig::from_env(|name| match name {
-        "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" => Some(base.clone()),
-        "OTERYN_OAUTH_CLIENT_ID" => Some(OAUTH_CLIENT.into()),
-        "OTERYN_DEV_ROOT" => Some(root.to_string_lossy().into_owned()),
-        _ => None,
-    })?
-    .ok_or("native configuration")?;
+    let mut form = LoginForm::new(LoginSettings::from_values([
+        base.clone(),
+        base,
+        OAUTH_CLIENT.into(),
+        world.into(),
+        character.into(),
+        root.to_string_lossy().into_owned(),
+    ]));
+    let mut config = form.submit()?;
     config.preference_path = None;
     config.open_browser = Arc::new(|url| browser_callback(url).is_ok());
     config.select_topology = Some(Arc::new(|worlds, _, invalid, _| {
@@ -155,15 +157,6 @@ fn enter(scratch: &Path) -> TestResult {
         let input = input.clone();
         move || serve(&listener, directory, &input)
     });
-    let mut form = LoginForm::new(LoginSettings::from_values([
-        base.clone(),
-        base,
-        OAUTH_CLIENT.into(),
-        world.into(),
-        character.into(),
-        root.to_string_lossy().into_owned(),
-    ]));
-    form.submit()?;
     let client = ClientBootstrap::new()?.with_native_login(config);
     let admitted = client.request_gameplay_entry();
     form.finish(admitted.as_ref().map(|_| ()).map_err(Clone::clone));
@@ -208,4 +201,18 @@ fn client_directory_enters_selected_game_channel() -> TestResult {
         .spawn(move || enter(Path::new(&scratch)))?
         .join()
         .map_err(|_| "native client thread failed")?
+}
+
+#[test]
+fn removed_directory_channel_shows_login_refusal() {
+    // The existing OAuth test drives revalidation and proves this error occurs before ticketing.
+    let mut form = LoginForm::new(LoginSettings::default());
+    form.finish(Err(GameplayEntryError::TopologyUnavailable));
+    assert_eq!(
+        form.alert(),
+        Some((
+            "Login Error",
+            "The selected World or Channel is unavailable. Choose again when signing in."
+        ))
+    );
 }
