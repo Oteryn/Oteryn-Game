@@ -2,7 +2,7 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
 use crate::native_admission_source::character_commands::{Decision, Input};
-use crate::native_admission_source::character_services_v2::CharacterCommandIntentV2;
+use crate::native_admission_source::character_services_v2::{CharacterCommandIntentV2, MAX_INTENT_TTL_SECONDS};
 use serde_json::{Value, json};
 use sqlx::Row;
 
@@ -14,9 +14,9 @@ async fn finalize(
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
 ) -> Result<bool, crate::durability::DurabilityError> {
-    let scanned_at = root.character_service_scan_time().await?.unwrap_or_default();
-    root.finalize_character_service_deletion(authority, node, scanned_at, &[])
-        .await
+    let page = root.finalize_character_service_deletion_page(authority, node, None).await?;
+    assert_eq!(page.failed, 0);
+    Ok(page.finalized != 0)
 }
 
 #[test]
@@ -413,9 +413,10 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 // A retained terminal session can still have a presence holder awaiting release.
                 sqlx::query("UPDATE game_durability_admission_account_guards SET presence_character_id=$2::uuid,holder_game_session_id=$3::uuid WHERE account_id=$1::uuid").bind(&account).bind(&character).bind(operation(24)).execute(&h.pool).await?;
                 let deadline:i64=sqlx::query_scalar("SELECT max(effective_at) FROM game_character_service_deletions").fetch_one(&h.pool).await?;
-                sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline).execute(&h.pool).await?;
-                sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline).execute(&h.pool).await?;
-                super::HOST_NOW.replace(Some(deadline));
+                let finalization_time = deadline + MAX_INTENT_TTL_SECONDS as i64;
+                sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+                sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+                super::HOST_NOW.replace(Some(finalization_time));
                 assert!(finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
                 assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(second).fetch_one(&h.pool).await?,4);
                 assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,3);
@@ -447,34 +448,34 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(9),9),Input::Intent(&raw)).await)?;
             let deadline: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
             assert_eq!(deadline-now,60*86400);
-            // Expiry/unsafe clock cannot shorten the deletion policy. At the boundary,
-            // finalization uses the durable deadline even without a new Platform command.
-            sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline).execute(&h.pool).await?;
-            sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline).execute(&h.pool).await?;
-            super::HOST_NOW.replace(Some(deadline));
-            source.clock.store(deadline as u64,std::sync::atomic::Ordering::SeqCst);
+            let finalization_time = deadline + MAX_INTENT_TTL_SECONDS as i64;
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+            sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+            super::HOST_NOW.replace(Some(finalization_time));
+            source.clock.store(finalization_time as u64,std::sync::atomic::Ordering::SeqCst);
             source.evidence.refresh_account(&h.root,&h.node,&account).await.map_err(debug)?;
-            let cancel_at_deadline=intent("cancel",10,revision+5,deadline,&account,&character,Some(9))?;
+            // The first second outside the grace window is still within the intent TTL.
+            let late_cancel=intent("cancel",10,revision+5,deadline+1,&account,&character,Some(9))?;
             stage.set("finalization and name retention boundary");
             if race {
                 let other=h.independent_root()?;
                 assert!(other.maintain_ready_once().await?);
                 let other_authority=other.open_character_authority(&seal).await.map_err(debug)?;
                 let cancel_operation=operation(10);
-                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation,10),Input::Intent(&cancel_at_deadline)),finalize(&other, &other_authority, &h.node));
+                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation,10),Input::Intent(&late_cancel)),finalize(&other, &other_authority, &h.node));
                 rejected(cancel,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
                 assert!(finalize.map_err(debug)?);
             } else {
-                rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(10),10),Input::Intent(&cancel_at_deadline)).await,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
+                rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(10),10),Input::Intent(&late_cancel)).await,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
                 assert!(finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             }
             assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,4);
-            sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline+30*86400).execute(&h.pool).await?;
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time+30*86400).execute(&h.pool).await?;
             sqlx::query("SELECT game_character_service_release_name($1)").bind(&held.0).execute(&h.pool).await?;
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_name_reservations WHERE name_key=$1").bind(&held.0).fetch_one(&h.pool).await?,0);
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,1);
-            let reuse_time=deadline+30*86400;
+            let reuse_time=finalization_time+30*86400;
             sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(reuse_time).execute(&h.pool).await?;
             super::HOST_NOW.replace(Some(reuse_time)); source.clock.store(reuse_time as u64,std::sync::atomic::Ordering::SeqCst);
             source.evidence.refresh_account(&h.root,&h.node,&other_account).await.map_err(debug)?;
@@ -633,7 +634,7 @@ async fn review_case(
             seed_deletion_obligation(h, tag, character).await?;
             let due: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions")
                 .fetch_one(&h.pool).await?;
-            sqlx::query("UPDATE service_test_clock SET value=$1").bind(due).execute(&h.pool).await?;
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(due + MAX_INTENT_TTL_SECONDS as i64).execute(&h.pool).await?;
             assert!(!finalize(&h.root, authority, &h.node).await.map_err(debug)?,
                     "{tag}: finalizer stranded an unresolved obligation");
             let not_finalized: bool = sqlx::query_scalar("SELECT finalized_at IS NULL FROM game_character_service_deletions")

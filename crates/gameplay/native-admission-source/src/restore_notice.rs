@@ -282,6 +282,24 @@ pub async fn publish_until_acknowledged(
     notice: &RestoreNotice,
     policy: RetryPolicy,
 ) -> Report {
+    publish(descriptor, notice, policy, false).await
+}
+
+/// A RECONCILING response proves the notice and its reopen rows are durable.
+pub async fn publish_until_recorded(
+    descriptor: &RestoreNoticeDescriptor,
+    notice: &RestoreNotice,
+    policy: RetryPolicy,
+) -> Report {
+    publish(descriptor, notice, policy, true).await
+}
+
+async fn publish(
+    descriptor: &RestoreNoticeDescriptor,
+    notice: &RestoreNotice,
+    policy: RetryPolicy,
+    accept_reconciling: bool,
+) -> Report {
     let body = match encode(notice) {
         Ok(body) => body,
         Err(_) => {
@@ -298,6 +316,7 @@ pub async fn publish_until_acknowledged(
         attempts += 1;
         let result = deliver(descriptor, &capacity, &body, &notice.restore_event_id).await;
         let stop = matches!(result, Ok(Ack::Acknowledged { .. }))
+            || (accept_reconciling && result.is_ok())
             || matches!(result, Err(error) if error.definite());
         if stop || attempts >= policy.attempts.max(1) {
             return Report { result, attempts };

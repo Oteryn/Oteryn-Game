@@ -316,14 +316,15 @@ build_revision="test-build"
         serde_json::to_value(still_pending)?["result"]["lifecycle"],
         "DELETION_PENDING"
     );
-    let scanned_at = root
-        .character_service_scan_time()
-        .await?
-        .ok_or("due deletion")?;
-    assert!(
-        root.finalize_character_service_deletion(&authority, &node, scanned_at, &[])
-            .await?
-    );
+    let finalization_time = deadline
+        + native_admission_source::character_services_v2::MAX_INTENT_TTL_SECONDS as i64;
+    sqlx::query("UPDATE deletion_test_clock SET value=$1")
+        .bind(finalization_time)
+        .execute(&pool)
+        .await?;
+    let page = root.finalize_character_service_deletion_page(&authority, &node, None).await?;
+    assert_eq!(page.finalized, 1);
+    assert_eq!(page.failed, 0);
     let terminal_request = request(62, 37)?;
     let terminal = agent
         .process(&terminal_request)
@@ -332,7 +333,7 @@ build_revision="test-build"
     let body = serde_json::to_value(&terminal)?;
     assert_eq!(body["result"]["lifecycle"], "DELETED");
     assert_eq!(body["result"]["tombstone_ref"], uuid(id(37)));
-    assert_eq!(body["result"]["finalized_at"], deadline.to_string());
+    assert_eq!(body["result"]["finalized_at"], finalization_time.to_string());
 
     let retained: Value = sqlx::query_scalar(
         "SELECT i.result FROM admin_idempotency i JOIN admin_command_ledger l

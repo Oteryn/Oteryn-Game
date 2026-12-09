@@ -90,7 +90,7 @@ that receipt. A contradictory binding cannot overwrite it.
 
 The `RestoreCharacter` service operation is represented on this wire by
 `CancelCharacterDeletion`. Game commits it only while the character is in
-`DELETION_PENDING`, the unexpired intent's `issued_at_source` is strictly before
+`DELETION_PENDING`, the unexpired intent's `issued_at_source` is at or before
 `deletion_effective_at`, `deletion_operation_id` matches the pending deletion generation,
 and `expected_character_revision` matches the current CharacterRevision. The
 same ownership, account-security, offline, process and recovery fences described
@@ -134,7 +134,7 @@ For a fresh decision, refusal precedence for a cancel, in the order Game decides
 9. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
 10. the session and Store-reservation checks;
 11. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
-12. intent submitted at or after `deletion_effective_at`:
+12. intent submitted after `deletion_effective_at`:
    `CHAR_CMD_DELETION_WINDOW_CLOSED`.
 
 Thus an expired cancel against a finalized character is refused with
@@ -155,7 +155,7 @@ can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
 (restore) against a finalized character is refused with
 `CHAR_CMD_DELETION_WINDOW_CLOSED`, decided after the intent-level checks of the
 cancel precedence above and before the revision check, the same
-code a cancel receives when submitted at or after the deadline
+code a cancel receives when submitted after the deadline
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
 Every other enabled character service command is refused with
 `CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. A command outside the
@@ -258,11 +258,11 @@ with independent cursors and the existing key retry, receipt quarantine,
 short-page rescan, eight-page/30-second rescan and 1–10-second backoff rules.
 V1 encoders and successful fixtures are unchanged. With v2 off, its source
 performs only the original v1 requests. The existing command worker drives
-the deciding entry and a bounded automatic-finalization pass. The worker sweeps
-pending v2 commands from the first key before finalizing schedules that were
-already due when that sweep began. An incomplete sweep or unreadable cancel
-defers finalization. A matching, timely, unexpired cancel that is still
-undecided defers its schedule under the finalizer's locks. Account security is
+the deciding entry and a bounded automatic-finalization pass. The worker pages independently over
+due schedules. Each schedule becomes eligible at its deadline plus the maximum
+intent TTL. The deciding transaction checks for a recorded timely cancel under
+the same root and schedule locks used by cancellation. A blocked schedule
+leaves later schedules eligible for their own decision. Account security is
 refreshed through the existing held-evidence path immediately before deciding.
 
 Both profiles use the issuer-wide operation advisory lock. Legacy creation,
@@ -327,7 +327,7 @@ From recovery generation 2 onward, the Character Services consumer replays
 surviving receipts under their existing publication fences. A
 `CancelCharacterDeletion` without a retained receipt can commit against the
 exact pending deletion operation and character revision if the intent was
-submitted before the grace deadline and remains unexpired, under the existing
+submitted at or before the grace deadline and remains unexpired, under the existing
 decision fences. The transaction consumes the
 schedule and stores the committed receipt in the current recovery generation.
 The generation gate defers other first decisions and cancels that fail eligibility

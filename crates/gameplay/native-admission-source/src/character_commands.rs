@@ -563,16 +563,7 @@ pub trait Decider: Send {
     ) -> impl Future<Output = Decision> + Send {
         async { Decision::Transient }
     }
-    /// Capture Game's trusted time before starting a pass from the first service key.
-    fn deletion_scan_time(&mut self) -> impl Future<Output = Option<i64>> + Send {
-        async { None }
-    }
-
-    fn maintain_services(
-        &mut self,
-        _scanned_at: i64,
-        _pending_cancels: &[PendingDeletionCancel],
-    ) -> impl Future<Output = ()> + Send {
+    fn maintain_services(&mut self) -> impl Future<Output = ()> + Send {
         async {}
     }
 
@@ -633,76 +624,6 @@ struct Known {
     not_before: Duration,
     attempt: u32,
     stopped: bool,
-    unresolved_cancel: Option<UnresolvedCancel>,
-}
-
-#[derive(Debug, Clone)]
-enum UnresolvedCancel {
-    Unreadable,
-    Intent(PendingDeletionCancel),
-}
-
-/// A listed cancel for which Game has no definitive decision yet.
-#[derive(Debug, Clone)]
-pub struct PendingDeletionCancel {
-    pub account_id: String,
-    pub character_id: String,
-    pub deletion_operation_id: String,
-    pub expected_character_revision: String,
-    pub issued_at: u64,
-    pub expires_at: u64,
-}
-
-impl PendingDeletionCancel {
-    fn from_intent(raw: &[u8], key: &Key) -> Option<Self> {
-        let intent = super::character_services_v2::CharacterCommandIntentV2::decode(raw).ok()?;
-        let text = |name| intent.field(name)?.as_str();
-        if text("command")? != "CancelCharacterDeletion"
-            || text("operation_id")? != key.operation_id
-            || text("source_revision")?.parse::<u64>().ok()? != key.source_revision
-        {
-            return None;
-        }
-        Some(Self {
-            account_id: text("account_id")?.into(),
-            character_id: text("character_id")?.into(),
-            deletion_operation_id: text("deletion_operation_id")?.into(),
-            expected_character_revision: text("expected_character_revision")?.into(),
-            issued_at: text("issued_at_source")?.parse().ok()?,
-            expires_at: text("expires_at_source")?.parse().ok()?,
-        })
-    }
-}
-
-struct DeletionScan {
-    started_at: i64,
-    visited: usize,
-    pending: Vec<PendingDeletionCancel>,
-}
-
-impl DeletionScan {
-    fn record_page(&mut self, entries: &[PendingEntry], cursor: &Cursor) -> bool {
-        self.visited += entries.len();
-        // Stay within the cursor's bound even if the source exceeds its backlog contract.
-        if self.visited > KNOWN_KEYS {
-            return false;
-        }
-        for entry in entries
-            .iter()
-            .filter(|entry| entry.command == "CancelCharacterDeletion")
-        {
-            let Some(known) = cursor.known.get(&entry.key) else {
-                // A cache eviction must not turn an unresolved cancel into proof of absence.
-                return false;
-            };
-            match known.unresolved_cancel.as_ref() {
-                Some(UnresolvedCancel::Unreadable) => return false,
-                Some(UnresolvedCancel::Intent(intent)) => self.pending.push(intent.clone()),
-                None => {}
-            }
-        }
-        true
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -811,16 +732,6 @@ impl Cursor {
 
     /// Record how a processed key ended.
     pub fn settle(&mut self, key: Key, settle: Settle, now: Duration) {
-        self.settle_with_cancel(key, settle, now, None);
-    }
-
-    fn settle_with_cancel(
-        &mut self,
-        key: Key,
-        settle: Settle,
-        now: Duration,
-        unresolved_cancel: Option<UnresolvedCancel>,
-    ) {
         let attempt = match settle {
             Settle::Done | Settle::Stopped => 0,
             Settle::Retry => self.known.get(&key).map_or(0, |k| k.attempt) + 1,
@@ -849,7 +760,6 @@ impl Cursor {
                 not_before: now.saturating_add(delay),
                 attempt,
                 stopped: settle == Settle::Stopped,
-                unresolved_cancel,
             },
         );
     }
@@ -899,13 +809,11 @@ pub struct Consumer<C, S, D> {
     source_authority: String,
     event: fn(&str),
     cursor: Cursor,
-    deletion_scan: Option<DeletionScan>,
 }
 
 /// Outcome of one key's exchanges.
 enum Step {
     Settled(Settle),
-    PendingCancel(UnresolvedCancel),
     /// A `429` or `503`: stop this page and back off.
     Throttled,
 }
@@ -925,7 +833,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             source_authority,
             event,
             cursor,
-            deletion_scan: None,
         }
     }
 
@@ -944,24 +851,10 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 }
                 continue;
             }
-            // A finalization sweep is bounded, so let it reach the tail
-            // without restarting at the ordinary cursor's rescan threshold.
-            let after = if self.services_wire && self.deletion_scan.is_some() {
-                self.cursor.after.clone()
-            } else {
-                self.cursor.next_request(self.clock.elapsed())
-            };
-            if self.services_wire && after.is_none() {
-                self.deletion_scan =
-                    self.decider
-                        .deletion_scan_time()
-                        .await
-                        .map(|started_at| DeletionScan {
-                            started_at,
-                            visited: 0,
-                            pending: Vec::new(),
-                        });
+            if self.services_wire {
+                self.decider.maintain_services().await;
             }
+            let after = self.cursor.next_request(self.clock.elapsed());
             let Ok(body) = self.list_body(after.as_ref()) else {
                 (self.event)("event=character_commands state=refused reason=request");
                 return;
@@ -1010,12 +903,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                         self.cursor
                             .settle(entry.key.clone(), settle, self.clock.elapsed());
                     }
-                    Step::PendingCancel(cancel) => self.cursor.settle_with_cancel(
-                        entry.key.clone(),
-                        Settle::Retry,
-                        self.clock.elapsed(),
-                        Some(cancel),
-                    ),
                     Step::Throttled => {
                         throttled = true;
                         break;
@@ -1033,21 +920,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             }
             backoff[wire] = POLL;
             let short = entries.len() < MAX_ENTRIES;
-            if self.services_wire
-                && let Some(scan) = self.deletion_scan.as_mut()
-            {
-                if !scan.record_page(&entries, &self.cursor) {
-                    self.deletion_scan = None;
-                } else if short {
-                    // A full sweep can only authorize schedules already due
-                    // when its first page was requested. Later deadlines get
-                    // their own sweep over all pending keys.
-                    self.decider
-                        .maintain_services(scan.started_at, &scan.pending)
-                        .await;
-                    self.deletion_scan = None;
-                }
-            }
             self.cursor.advance(&entries);
             if self.services_enabled {
                 due[wire] =
@@ -1079,7 +951,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         let operation_id = entry.key.operation_id.as_str();
         let started = self.clock.elapsed();
         let world_transfer = command == crate::transfer_placement::WORLD_TRANSFER_COMMAND;
-        let cancel = self.services_wire && command == "CancelCharacterDeletion";
         if world_transfer && (!self.services_wire || !self.world_transfer_receipts_enabled) {
             self.log("decide", Some(command), "not_issued", started);
             return Step::Settled(Settle::Done);
@@ -1113,7 +984,11 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                     );
                     return match failure {
                         f if f.backs_off() => Step::Throttled,
-                        _ if cancel => Step::PendingCancel(UnresolvedCancel::Unreadable),
+                        Failure::NotFound
+                            if self.services_wire && command == "CancelCharacterDeletion" =>
+                        {
+                            Step::Settled(Settle::Retry)
+                        }
                         Failure::NotFound => Step::Settled(Settle::Done),
                         _ => Step::Settled(Settle::Retry),
                     };
@@ -1206,12 +1081,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             }
             Decision::Transient => {
                 self.log("decide", Some(command), "transient", started);
-                if cancel
-                    && let Input::Intent(raw) = input
-                    && let Some(intent) = PendingDeletionCancel::from_intent(raw, &entry.key)
-                {
-                    return Step::PendingCancel(UnresolvedCancel::Intent(intent));
-                }
                 return Step::Settled(Settle::Retry);
             }
         };

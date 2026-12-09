@@ -675,6 +675,16 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                         let seal = store.seal_current().map_err(|error| {
                             Failure::Rejected(format!("restore fence: {error:?}"))
                         })?;
+                        // A new request must not advance an unfinished predecessor.
+                        operator
+                            .root
+                            .open_character_authority(&seal)
+                            .await
+                            .map_err(|error| {
+                                Failure::Rejected(format!(
+                                    "restore predecessor: {error:?}; finish the previous restore"
+                                ))
+                            })?;
                         seal.record().recovery_generation
                     };
                     let request = CharacterRestoreRequestFile {
@@ -697,18 +707,59 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             };
             let event_id = hex_bytes::<16>(&request.recovery_event_id)
                 .map_err(|_| Failure::Input("restore request".into()))?;
+            let generation = request
+                .expected_predecessor
+                .checked_add(1)
+                .ok_or_else(|| Failure::Rejected("restore generation exhausted".into()))?;
+            let notice = RestoreNotice {
+                source_authority: notice_config.source_authority,
+                restore_event_id: event_id,
+                restored_generation: request.expected_predecessor,
+                new_recovery_generation: generation,
+                restore_point: request.restore_point,
+                backup_label: request.backup_label,
+            };
+            restore_notice::encode(&notice).map_err(|_| Failure::Input("restore notice".into()))?;
             let transition = store
                 .begin_recovery(request.expected_predecessor, event_id, request.issued_at)
                 .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?;
-            match operator
-                .root
-                .reconcile_character_recovery(&transition)
-                .await
-            {
-                Ok(()) => {}
+            let restore = async {
+                let policy = restore_notice::RetryPolicy::default();
+                let report = operator
+                    .root
+                    .reconcile_character_restore(
+                        transition,
+                        &notice,
+                        restore_notice::publish_until_recorded(&descriptor, &notice, policy),
+                    )
+                    .await?;
+                // Platform may need receipts from the reopened Game worker
+                // before it can acknowledge completion.
+                if matches!(report.result, Ok(RestoreAck::Reconciling { .. })) {
+                    return Ok(restore_notice::publish_until_acknowledged(
+                        &descriptor,
+                        &notice,
+                        policy,
+                    )
+                    .await);
+                }
+                Ok(report)
+            };
+            let result = if let Some(client) = store_client {
+                tokio::select! {
+                    result = restore => result,
+                    () = oteryn_gameplay_dispatch::gameplay_transport::run_retained_store_reconciliation(
+                        &operator.root, client, generation,
+                    ) => return Err(Failure::Unavailable("Store reconciliation ended".into())),
+                }
+            } else {
+                restore.await
+            };
+            let report = match result {
+                Ok(report) => report,
                 Err(CharacterAuthorityError::Conflict) => {
                     return Err(Failure::Rejected(
-                        "restored store generation is not the register's predecessor; a restore below the latest generation needs the chained procedure".into(),
+                        "restore conflicts with the retained generation or notice; resume the retained request or use the chained procedure".into(),
                     ));
                 }
                 Err(error) => {
@@ -716,34 +767,6 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                         "restore admission: {error:?}; re-run with the same request"
                     )));
                 }
-            }
-            let record = transition.record();
-            let notice = RestoreNotice {
-                source_authority: String::new(),
-                restore_event_id: record.recovery_event_id,
-                restored_generation: record.predecessor_generation,
-                new_recovery_generation: record.recovery_generation,
-                restore_point: request.restore_point,
-                backup_label: request.backup_label,
-            };
-            let generation = notice.new_recovery_generation;
-            drop(transition);
-            let mut notice = notice;
-            notice.source_authority = notice_config.source_authority;
-            let publish = restore_notice::publish_until_acknowledged(
-                &descriptor,
-                &notice,
-                restore_notice::RetryPolicy::default(),
-            );
-            let report = if let Some(client) = store_client {
-                tokio::select! {
-                    report = publish => report,
-                    () = oteryn_gameplay_dispatch::gameplay_transport::run_retained_store_reconciliation(
-                        &operator.root, client, generation,
-                    ) => return Err(Failure::Unavailable("Store reconciliation ended".into())),
-                }
-            } else {
-                publish.await
             };
             match report.result {
                 Ok(RestoreAck::Acknowledged { reopened }) => {

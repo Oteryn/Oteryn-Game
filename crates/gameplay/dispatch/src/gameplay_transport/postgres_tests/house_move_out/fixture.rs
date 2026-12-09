@@ -204,23 +204,18 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
         "{decision:?}"
     );
 
-    sqlx::query(
+    use crate::native_admission_source::character_services_v2::MAX_INTENT_TTL_SECONDS;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
          STABLE SET search_path=pg_catalog,public AS
-         'SELECT effective_at FROM public.game_character_service_deletions LIMIT 1'",
-    )
+         'SELECT effective_at + {MAX_INTENT_TTL_SECONDS} FROM public.game_character_service_deletions LIMIT 1'",
+    )))
     .execute(&h.pool)
     .await?;
-    let scanned_at = h.root
-        .character_service_scan_time()
-        .await?
-        .ok_or("due deletion")?;
-    assert!(
-        h.root
-            .finalize_character_service_deletion(&authority, &h.node, scanned_at, &[])
-            .await
-            .map_err(debug)?
-    );
+    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+        .await.map_err(debug)?;
+    assert_eq!(page.finalized, 1);
+    assert_eq!(page.failed, 0);
     sqlx::query(
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
          STABLE SET search_path=pg_catalog,public AS 'SELECT public.game_account_closure_now()'",

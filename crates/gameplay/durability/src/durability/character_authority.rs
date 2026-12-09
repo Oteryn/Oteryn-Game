@@ -13,6 +13,7 @@ use crate::character_recovery_fence::{
     recovery_record_digest,
 };
 use crate::domain::{AccountId, CharacterId, CharacterRevision, WorldId};
+use crate::native_admission_source::restore_notice::{self, Report, RestoreNotice};
 use oteryn_gameplay_characters::character_authority_audit::{
     EVENT_SCHEMA_REVISION, EVENT_TYPE_CHARACTER_AUTHORITY_BOOTSTRAPPED, RETENTION_PROFILE,
     encode_bootstrap,
@@ -418,6 +419,9 @@ impl DurabilityRoot {
                         CharacterAuthorityCheck::RecoveryFence,
                         assert_recovery_fence(&mut tx, &checked).await,
                     )?;
+                    if restore_notice_pending(&mut tx, checked.recovery_generation).await? {
+                        return Err(DurabilityError::Unavailable);
+                    }
                     verify_character_integrity(&mut tx, definitions.as_deref()).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok::<(), CharacterAuthorityError>(()))
@@ -503,6 +507,42 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Admit the successor and retain the exact Platform notice atomically.
+    /// Serving remains fenced until Platform records that notice, including after a crash.
+    pub async fn reconcile_character_restore(
+        &self,
+        transition: CharacterRecoveryTransition<'_>,
+        notice: &RestoreNotice,
+        publish: impl Future<Output = Report>,
+    ) -> Result<Report> {
+        let record = transition.record();
+        if notice.restore_event_id != record.recovery_event_id
+            || notice.restored_generation != record.predecessor_generation
+            || notice.new_recovery_generation != record.recovery_generation
+        {
+            return Err(CharacterAuthorityError::Conflict);
+        }
+        let body = restore_notice::encode(notice).map_err(|_| CharacterAuthorityError::Rejected)?;
+        self.reconcile_character_recovery_with_notice(&transition, None, Some(body.clone())).await?;
+        let report = publish.await;
+        if report.result.is_ok() {
+            let generation = record.recovery_generation.to_string();
+            self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                let updated = sqlx::query(
+                    "UPDATE game_character_restore_notices SET platform_recorded=true
+                     WHERE recovery_generation=$1::numeric AND notice=$2",
+                ).bind(generation).bind(body).execute(&mut *tx).await?;
+                if updated.rows_affected() != 1 {
+                    return Err(DurabilityError::Unavailable);
+                }
+                commit_semantic_transaction(tx, deadline).await
+            })).await?;
+        }
+        drop(transition);
+        Ok(report)
+    }
+
     /// Reconcile a strict external successor while the exclusive generation guard is held.
     pub async fn reconcile_character_recovery(
         &self,
@@ -519,6 +559,17 @@ impl DurabilityRoot {
             std::sync::Arc<dyn super::character_proficiency::ProficiencyDefinitions>,
         >,
     ) -> Result<()> {
+        self.reconcile_character_recovery_with_notice(recovery, definitions, None).await
+    }
+
+    async fn reconcile_character_recovery_with_notice(
+        &self,
+        recovery: &CharacterRecoveryTransition<'_>,
+        definitions: Option<
+            std::sync::Arc<dyn super::character_proficiency::ProficiencyDefinitions>,
+        >,
+        notice: Option<String>,
+    ) -> Result<()> {
         let record = recovery.record().clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -533,10 +584,24 @@ impl DurabilityRoot {
             if current == record.recovery_generation {
                 assert_recovery_fence(&mut tx, &record).await?;
             } else if current == record.predecessor_generation {
+                if restore_notice_pending(&mut tx, current).await? {
+                    return Ok(Err(CharacterAuthorityError::Conflict));
+                }
                 assert_predecessor_admission(&mut tx, &record).await?;
                 insert_recovery_admission(&mut tx, &record).await?;
             } else {
                 return Ok(Err(CharacterAuthorityError::Conflict));
+            }
+            if let Some(notice) = notice {
+                sqlx::query("INSERT INTO game_character_restore_notices(recovery_generation,notice)
+                             VALUES($1::numeric,$2) ON CONFLICT DO NOTHING")
+                    .bind(record.recovery_generation.to_string()).bind(&notice).execute(&mut *tx).await?;
+                let retained: String = sqlx::query_scalar(
+                    "SELECT notice FROM game_character_restore_notices WHERE recovery_generation=$1::numeric",
+                ).bind(record.recovery_generation.to_string()).fetch_one(&mut *tx).await?;
+                if retained != notice {
+                    return Ok(Err(CharacterAuthorityError::Conflict));
+                }
             }
             // This is the explicit reconciliation point. Domain-specific integrity checks grow
             // here; restored receipts/audit/outbox never replace the external predecessor proof.
@@ -657,6 +722,16 @@ pub async fn lock_character_recovery_seal(
     seal: &SealedCharacterRecoveryFence<'_>,
 ) -> std::result::Result<(), DurabilityError> {
     assert_recovery_fence(tx, seal.record()).await
+}
+
+async fn restore_notice_pending(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    generation: u64,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM game_character_restore_notices
+                        WHERE recovery_generation=$1::numeric AND NOT platform_recorded)",
+    ).bind(generation.to_string()).fetch_one(&mut **tx).await?)
 }
 
 /// Compare the latest admission with `record`, holding it FOR SHARE.

@@ -76,7 +76,6 @@ use crate::native_admission_source::account_characters::{
 use crate::native_admission_source::bazaar::transport as bazaar_transport;
 use crate::native_admission_source::character_commands::{
     CommandDescriptor, Consumer, CreateSendability, Decider, Decision, Input, MtlsSource,
-    PendingDeletionCancel,
 };
 use crate::native_admission_source::descriptor::ProducerDescriptor;
 use crate::native_admission_source::public_projections::{
@@ -1729,6 +1728,7 @@ struct CommandDecider<'a, 'r, 'c> {
     authority: &'a ReconciledCharacterAuthority<'r, 'c>,
     proof: &'a NodeIncarnationProof,
     evidence: &'a FreshEvidenceSource,
+    deletion_cursor: Option<crate::durability::character_services::DeletionCursor>,
     source_authority: String,
 }
 
@@ -1742,6 +1742,10 @@ pub async fn decide_character_service_for_node(
     entry: (&str, &str, u64),
     input: Input<'_>,
 ) -> Decision {
+    if !crate::native_admission_source::character_commands::source_authority_valid(source_authority)
+    {
+        return Decision::Transient;
+    }
     let (command, operation_id, source_revision) = entry;
     let prior = match root
         .replay_character_service(
@@ -1883,33 +1887,23 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn deletion_scan_time(&mut self) -> Option<i64> {
-        match self.root.character_service_scan_time().await {
-            Ok(cutoff) => cutoff,
-            Err(_) => {
-                event("event=character_services state=pending reason=finalization_scan_clock");
-                None
-            }
-        }
-    }
-
-    async fn maintain_services(
-        &mut self,
-        scanned_at: i64,
-        pending_cancels: &[PendingDeletionCancel],
-    ) {
-        if self
+    async fn maintain_services(&mut self) {
+        match self
             .root
-            .finalize_character_service_deletion(
+            .finalize_character_service_deletion_page(
                 self.authority,
                 self.proof,
-                scanned_at,
-                pending_cancels,
+                self.deletion_cursor.as_ref(),
             )
             .await
-            .is_err()
         {
-            event("event=character_services state=pending reason=finalization_dependency");
+            Ok(page) => {
+                self.deletion_cursor = page.next;
+                if page.failed != 0 {
+                    event("event=character_services state=pending reason=finalization_dependency");
+                }
+            }
+            Err(_) => event("event=character_services state=pending reason=finalization_scan"),
         }
     }
 
@@ -2100,6 +2094,7 @@ pub async fn character_commands_loop(
         authority,
         proof,
         evidence,
+        deletion_cursor: None,
         source_authority: source_authority.clone(),
     };
     let publisher =
