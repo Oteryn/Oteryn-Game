@@ -248,8 +248,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
         fence
     ));
+    let capabilities: &[u32] = match case {
+        Case::HiddenTarget => &[6, 7, 17],
+        _ => &[6, 7],
+    };
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+        SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("spell capabilities")?;
 
     let clock = NativeOwnerClock::new(&owner);
