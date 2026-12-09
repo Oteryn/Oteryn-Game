@@ -527,8 +527,8 @@ async fn deadline(
     h: &Harness,
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
 ) -> TestResult {
-    // https://tibia.fandom.com/wiki/Soft_Boots gives four hours of equipped
-    // wear before transformation into Worn Soft Boots.
+    // Crystal 201189f8 data/items/items.xml:11083–11093 and
+    // https://tibia.fandom.com/wiki/Soft_Boots give four hours of equipped wear.
     const FULL_MS: u64 = 4 * 60 * 60 * 1000;
     let native = owner
         .active_generation
@@ -792,8 +792,8 @@ async fn cast_and_decay(
     // Age each persisted deadline independently in the disposable database so
     // the real wall-clock drain can observe a due stage without a twenty-hour wait.
     for (stage, key) in [
-        (0_i32, "oteryn:item.tibia.i330"),
-        (1_i32, "oteryn:item.tibia.i306"),
+        (1_i32, "oteryn:item.tibia.i330"),
+        (2_i32, "oteryn:item.tibia.i306"),
     ] {
         let changed = sqlx::query(
             "UPDATE game_spell_field_temporal_schedules SET expires_at_unix_ms=source_stage+1
@@ -806,7 +806,7 @@ async fn cast_and_decay(
         assert_eq!(changed.rows_affected(), 1);
         owner.clock_origin -= Duration::from_secs(2);
         owner.drain_source_item_deadlines().await;
-        custody(key, i64::from(stage) + 1).await?;
+        custody(key, i64::from(stage)).await?;
     }
     let terminal = native
         .item_index()
