@@ -372,7 +372,9 @@ fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() ->
                 let admitted = lose_ack_and_resume(
                     &owner, sender.admitted, ChatIntent::PrivateChannel(Room::Create), 92, CommitSignal::Receipt(&h),
                 ).await?;
-                let room = owner.private_channel_list(admitted).await.ok_or("resumed owner projection")?.own_channel.ok_or("replayed room")?;
+                let room = owner.root.read_private_channel_list(
+                    owner.character, owner.holder, admitted.item_fence.ok_or("resumed owner fence")?,
+                ).await?.ok_or("resumed owner projection")?.list.own_channel.ok_or("replayed room")?;
                 let admitted = lose_ack_and_resume(
                     &owner, admitted,
                     ChatIntent::PrivateChannel(Room::Invite { name: world::RECIPIENT_NAME.into() }),
