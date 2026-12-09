@@ -314,15 +314,14 @@ fn scenario() -> TestResult {
         );
         assert_eq!(reset_custody(&harness).await?, committed);
 
-        let unlocked = reply(
-            &owner,
-            &mut resumed,
-            CharmProgressionAction::Unlock {
-                charm: dodge,
-                expected_stage: 0,
-            },
-        )
-        .await?;
+        let request = wire::encode_charm_progression_request(&CharmProgressionAction::Unlock {
+            charm: dodge,
+            expected_stage: 0,
+        })
+        .map_err(debug)?;
+        let (status, unlocked_bytes) = exchange_payload(&owner, &mut resumed, &request).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let unlocked = wire::decode_charm_progression_reply(&unlocked_bytes).map_err(debug)?;
         assert_eq!(
             unlocked.outcome,
             CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
@@ -335,6 +334,21 @@ fn scenario() -> TestResult {
                 .iter()
                 .all(|charm| charm.assigned_race.is_none())
         );
+
+        let request = wire::encode_charm_progression_request(&CharmProgressionAction::Query)
+            .map_err(debug)?;
+        let (status, query_bytes) = exchange_payload(&owner, &mut resumed, &request).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let reloaded = wire::decode_charm_progression_reply(&query_bytes).map_err(debug)?;
+        assert_eq!(reloaded.outcome, CharmProgressionOutcome::Query);
+        assert_eq!(reloaded.charms, unlocked.charms);
+        assert_eq!(reloaded.bestiary, unlocked.bestiary);
+        if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::write(dir.join("p01-paid-reset.bin"), bytes)?;
+            std::fs::write(dir.join("p01-next-unlock.bin"), unlocked_bytes)?;
+            std::fs::write(dir.join("p01-reconnect-query.bin"), query_bytes)?;
+        }
         Ok(())
     })
 }
