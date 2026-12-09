@@ -198,6 +198,17 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         super::item_look_fixtures::seed_main_backpack(&harness, items).await?;
         if matches!(recover, MailRecovery::Post) {
             address_letters(&harness).await?;
+        } else {
+            let world = admitted.world_id.as_bytes().as_slice();
+            let channel = admitted.channel_id.as_bytes().as_slice();
+            sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+                .bind(id(41).as_slice()).execute(&harness.pool).await?;
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                .bind(world).bind(channel).execute(&harness.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                .bind(world).bind(channel).bind(identity.server_artifact_digest().as_slice())
+                .bind(identity.client_artifact_digest().as_slice()).bind(map.frame_binding_digest(admitted.world_id).as_slice())
+                .execute(&harness.pool).await?;
         }
         recover_mail(&harness, &owner, admitted, recover, reference(match recover {
             MailRecovery::Post => LETTER,
@@ -410,7 +421,13 @@ async fn recover_mail(
         client.write_all(&frame).await?;
         loop {
             match super::item_look_fixtures::read_frame(&mut client).await {
-                Ok(frame) => assert_ne!(decode_wire_envelope(&frame)?.message_type(), MessageType::CommandResult),
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                        return Err(format!("mail operation answered before recovery: {:?} {:?}", result.status, result.payload).into());
+                    }
+                }
                 Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::UnexpectedEof) => break,
                 Err(error) => return Err(error),
             }
