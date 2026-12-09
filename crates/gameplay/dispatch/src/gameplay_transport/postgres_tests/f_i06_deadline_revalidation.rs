@@ -6,7 +6,15 @@ use crate::durability::item_decay_retire::{
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_protocol_oteryn::{
+    container_tree::{ContainerViewIntent, ContainerViewOutcome},
+    item_view::{ItemHandle, ItemMoveIntent},
+    world_map::{MapItem, MapOrigin, WorldMapViewSnapshot},
+};
+use oteryn_session::{Session, SessionEvent};
 use sqlx::types::Uuid;
+use std::{cell::RefCell, collections::BTreeMap, time::Duration};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, DuplexStream};
 
 #[test]
 fn corpse_decay_revalidates_a_postponed_deadline() -> TestResult {
@@ -250,12 +258,8 @@ async fn connected_client(
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_protocol_oteryn::{
         browse_field::CAPABILITY_BROWSE_FIELD_V1,
-        container_tree::{ContainerViewIntent, ContainerViewOutcome},
-        item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition},
-        world_map::{MapOrigin, WorldMapViewSnapshot},
+        item_view::{ItemMoveDestination, ItemMoveOutcome, WorldTilePosition},
     };
-    use oteryn_session::SessionEvent;
-    use std::time::Duration;
 
     kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
     let corpse = owner
@@ -280,17 +284,8 @@ async fn connected_client(
     )
     .ok_or("corpse observer capabilities")?;
 
-    let dynamic_items = |map: &WorldMapViewSnapshot| {
-        map.tiles
-            .iter()
-            .flat_map(|tile| &tile.items)
-            .filter_map(|item| match item.origin {
-                MapOrigin::Handle(handle) => Some((handle, *item)),
-                _ => None,
-            })
-            .collect::<std::collections::BTreeMap<_, _>>()
-    };
-    super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, async |mut session| {
+    let wire = RefCell::new(Vec::new());
+    let replay = with_recorded_peer(owner, admitted, &wire, async |mut session| {
         let map = session.world_map_snapshot().ok_or("initial world map")?;
         let before = dynamic_items(&map);
         let body_tile = map
@@ -318,16 +313,15 @@ async fn connected_client(
             .ok_or("coins")?;
         assert_eq!(coins.count.get(), 7);
         let at = session.world_spatial().actor_position;
-        let drop = session
-            .move_item(&ItemMoveIntent {
-                source: coins.handle,
-                destination: ItemMoveDestination::Ground(WorldTilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor,
-                }),
-            })
-            .await?;
+        let ground_drop = ItemMoveIntent {
+            source: coins.handle,
+            destination: ItemMoveDestination::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            }),
+        };
+        let drop = session.move_item(&ground_drop).await?;
         assert_eq!(drop.outcome, ItemMoveOutcome::Moved);
         let after_drop = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -349,30 +343,12 @@ async fn connected_client(
         };
         assert_eq!(coins_on_ground.count, 7);
 
-        let opened = session
-            .container_view(ContainerViewIntent::Open {
-                handle: body_handle,
-                replace_view: None,
-            })
-            .await?;
-        assert_eq!(opened, Some(ContainerViewOutcome::Opened));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while session
-                .container_views()
-                .is_none_or(|views| views.views.is_empty())
-            {
-                session.wait_for_events(Duration::from_secs(5)).await?;
-            }
-            Ok::<_, oteryn_session::SessionError>(())
-        })
-        .await??;
-        let mut panel = oteryn_client_ui::container_tree::ContainerPanel::default();
-        panel.apply(session.container_views().cloned());
-        assert_eq!(
-            panel.current().ok_or("open corpse view")?.container_handle,
-            body_handle
-        );
-        assert_eq!(panel.rows().len(), children.len());
+        let open_intent = ContainerViewIntent::Open {
+            handle: body_handle,
+            replace_view: None,
+        };
+        let panel = open_panel(&mut session, open_intent, children.len()).await?;
+        let checkpoint = wire.borrow().len();
         session.take_events();
 
         let item = corpse.item.item_instance_id;
@@ -387,36 +363,244 @@ async fn connected_client(
                 .is_none()
         );
 
-        tokio::time::timeout(Duration::from_secs(5), async {
-            let mut closed = false;
-            let mut removed = false;
-            while !(closed && removed) {
-                for event in session.wait_for_events(Duration::from_secs(5)).await? {
-                    match event {
-                        SessionEvent::ContainerViews(delta) => {
-                            assert_eq!(delta.value, Default::default());
-                            panel.apply(Some(delta.value));
-                            closed = true;
-                        }
-                        SessionEvent::WorldMap(_) => {
-                            let map = session.world_map_snapshot().ok_or("retirement map")?;
-                            removed = !dynamic_items(&map).contains_key(&body_handle);
-                        }
-                        _ => {}
+        let replay = RetirementRecording {
+            checkpoint,
+            ground_drop,
+            open_intent,
+            body_handle,
+            ordinary: (**coins_handle, **coins_on_ground),
+            loot_rows: children.len(),
+        };
+        observe_retirement(&mut session, panel, &replay).await?;
+        Ok(replay)
+    })
+    .await?;
+    replay_retirement(admitted, &wire.into_inner(), &replay).await
+}
+
+fn dynamic_items(map: &WorldMapViewSnapshot) -> BTreeMap<ItemHandle, MapItem> {
+    map.tiles
+        .iter()
+        .flat_map(|tile| &tile.items)
+        .filter_map(|item| match item.origin {
+            MapOrigin::Handle(handle) => Some((handle, *item)),
+            _ => None,
+        })
+        .collect()
+}
+
+struct RetirementRecording {
+    checkpoint: usize,
+    ground_drop: ItemMoveIntent,
+    open_intent: ContainerViewIntent,
+    body_handle: ItemHandle,
+    ordinary: (ItemHandle, MapItem),
+    loot_rows: usize,
+}
+
+async fn open_panel(
+    session: &mut Session<DuplexStream>,
+    intent: ContainerViewIntent,
+    loot_rows: usize,
+) -> TestResult<oteryn_client_ui::container_tree::ContainerPanel> {
+    let opened = session.container_view(intent).await?;
+    assert_eq!(opened, Some(ContainerViewOutcome::Opened));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while session
+            .container_views()
+            .is_none_or(|views| views.views.is_empty())
+        {
+            session.wait_for_events(Duration::from_secs(5)).await?;
+        }
+        Ok::<_, oteryn_session::SessionError>(())
+    })
+    .await??;
+    let mut panel = oteryn_client_ui::container_tree::ContainerPanel::default();
+    panel.apply(session.container_views().cloned());
+    assert_eq!(panel.rows().len(), loot_rows);
+    let ContainerViewIntent::Open { handle, .. } = intent else {
+        return Err("expected an open corpse intent".into());
+    };
+    assert_eq!(
+        panel.current().ok_or("open corpse view")?.container_handle,
+        handle
+    );
+    Ok(panel)
+}
+
+async fn observe_retirement(
+    session: &mut Session<DuplexStream>,
+    mut panel: oteryn_client_ui::container_tree::ContainerPanel,
+    recording: &RetirementRecording,
+) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut closed = false;
+        let mut removed = false;
+        while !(closed && removed) {
+            for event in session.wait_for_events(Duration::from_secs(5)).await? {
+                match event {
+                    SessionEvent::ContainerViews(delta) => {
+                        assert_eq!(delta.value, Default::default());
+                        panel.apply(Some(delta.value));
+                        closed = true;
                     }
+                    SessionEvent::WorldMap(_) => {
+                        let map = session.world_map_snapshot().ok_or("retirement map")?;
+                        removed = !dynamic_items(&map).contains_key(&recording.body_handle);
+                    }
+                    _ => {}
                 }
             }
-            let final_map = dynamic_items(&session.world_map_snapshot().ok_or("final map")?);
-            assert_eq!(final_map.get(*coins_handle), Some(*coins_on_ground));
-            assert!(panel.current().is_none());
-            assert!(panel.rows().is_empty());
-            Ok::<_, Box<dyn std::error::Error>>(())
-        })
-        .await
-        .map_err(|_| "observer did not receive both final corpse deltas")??;
-        Ok(())
+        }
+        let final_map = dynamic_items(&session.world_map_snapshot().ok_or("final map")?);
+        assert_eq!(
+            final_map.get(&recording.ordinary.0),
+            Some(&recording.ordinary.1)
+        );
+        assert!(panel.current().is_none());
+        assert!(panel.rows().is_empty());
+        Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await
+    .map_err(|_| "observer did not receive both final corpse deltas")?
+}
+
+async fn replay_retirement(
+    admitted: AdmittedSession,
+    wire: &[u8],
+    recording: &RetirementRecording,
+) -> TestResult {
+    let (client, mut tape) = tokio::io::duplex(wire.len());
+    let (open, retire) = wire.split_at(recording.checkpoint);
+    tape.write_all(open).await?;
+    let mut session = admit_client(client, admitted).await?;
+    let dropped = session.move_item(&recording.ground_drop).await?;
+    assert_eq!(
+        dropped.outcome,
+        oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+    );
+    let panel = open_panel(&mut session, recording.open_intent, recording.loot_rows).await?;
+    let map = dynamic_items(
+        &session
+            .world_map_snapshot()
+            .ok_or("recorded map before expiry")?,
+    );
+    assert!(map.contains_key(&recording.body_handle));
+    assert_eq!(map.get(&recording.ordinary.0), Some(&recording.ordinary.1));
+    session.take_events();
+    tape.write_all(retire).await?;
+    observe_retirement(&mut session, panel, recording).await
+}
+
+async fn admit_client(
+    stream: DuplexStream,
+    admitted: AdmittedSession,
+) -> TestResult<Session<DuplexStream>> {
+    let fence = admitted.item_fence.ok_or("observer item fence")?;
+    Ok(Session::admit(
+        stream,
+        oteryn_session::Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: oteryn_protocol_oteryn::CharacterId::decode(
+                fence.character_id.as_bytes(),
+            )
+            .map_err(debug)?,
+            admission_material: b"corpse observer fixture",
+            client_build_id: "corpse-observer",
+            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: Duration::from_secs(5),
+        },
+    )
+    .await?)
+}
+
+async fn with_recorded_peer<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    wire: &RefCell<Vec<u8>>,
+    drive: impl AsyncFnOnce(Session<DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
+    use crate::gameplay_transport::{
+        connection::{IDLE_LIVENESS, serve_admitted},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted,
+    };
+    let (stream, client) = tokio::io::duplex(256 * 1024);
+    let serve = async {
+        let mut stream = RecordingStream { stream, wire };
+        let bootstrap = read_frame(&mut stream).await?;
+        assert_eq!(
+            decode_wire_envelope(&bootstrap)
+                .map_err(debug)?
+                .message_type(),
+            MessageType::ClientBootstrap
+        );
+        let accepted = encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: admitted.continuity.connection_generation,
+            current_server_sequence: admitted.continuity.server_sequence,
+            next_command_id: admitted.continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)?;
+        write_frame(&mut stream, &accepted).await?;
+        let _ = serve_admitted(&mut stream, admitted, owner, IDLE_LIVENESS).await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let drive = async { drive(admit_client(client, admitted).await?).await };
+    let ((), result) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::try_join!(serve, drive)
+    })
+    .await??;
+    Ok(result)
+}
+
+struct RecordingStream<'a> {
+    stream: DuplexStream,
+    wire: &'a RefCell<Vec<u8>>,
+}
+
+impl AsyncRead for RecordingStream<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for RecordingStream<'_> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        let written =
+            std::task::ready!(std::pin::Pin::new(&mut self.stream).poll_write(cx, bytes))?;
+        self.wire.borrow_mut().extend_from_slice(&bytes[..written]);
+        std::task::Poll::Ready(Ok(written))
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
 }
 
 async fn make_due(
@@ -873,8 +1057,6 @@ async fn batch_handoff(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    use std::time::Duration;
-
     for id in 60_000..60_002 {
         kill(owner, &admitted, "moonstone_miner", id).await?;
     }
