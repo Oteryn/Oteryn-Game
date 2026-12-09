@@ -705,7 +705,8 @@ async fn command(
                     disposition,
                     wait_seconds
                 },
-                "chat command {command_id}"
+                "chat command {command_id}: {:?}",
+                chat::decode_chat_intent(payload)
             );
         } else {
             assert_eq!(reply.status, CommandStatus::Rejected);
@@ -1024,66 +1025,57 @@ async fn delivery(
     name: &str,
 ) -> TestResult {
     let (mut send_server, mut send_client) = tokio::io::duplex(64 * 1024);
-    let (member_server, mut member_client) = tokio::io::duplex(64 * 1024);
-    let (former_server, mut former_client) = tokio::io::duplex(64 * 1024);
-    let (start_member, member_gate) = tokio::sync::oneshot::channel();
-    let (start_former, former_gate) = tokio::sync::oneshot::channel();
-    let serving = async {
-        super::fixture::join_two(
-            serve_admitted(&mut send_server, sender, source, IDLE_LIVENESS),
-            super::fixture::join_two(
-                serve_recipient(member_gate, member_server, member, receiver),
-                serve_recipient(former_gate, former_server, former_member, receiver),
-            ),
-        )
-        .await;
+    let (mut member_server, mut member_client) = tokio::io::duplex(64 * 1024);
+    let (mut former_server, mut former_client) = tokio::io::duplex(64 * 1024);
+    let mut sending = std::pin::pin!(serve_admitted(
+        &mut send_server,
+        sender,
+        source,
+        IDLE_LIVENESS
+    ));
+    let mut receiving = std::pin::pin!(serve_admitted(
+        &mut member_server,
+        member,
+        receiver,
+        IDLE_LIVENESS
+    ));
+    let mut excluded = std::pin::pin!(serve_admitted(
+        &mut former_server,
+        former_member,
+        receiver,
+        IDLE_LIVENESS
+    ));
+
+    // The peers use separate relay owners but share one durable fixture holder. Keep all three
+    // transports open and poll one server at a time so background reads do not contend for it.
+    let mut next = exchange_on(
+        sending.as_mut(),
+        join_rooms(&mut send_client, sender, false),
+    )
+    .await?;
+    exchange_on(
+        receiving.as_mut(),
+        join_rooms(&mut member_client, member, false),
+    )
+    .await?;
+    exchange_on(
+        excluded.as_mut(),
+        join_rooms(&mut former_client, former_member, true),
+    )
+    .await?;
+
+    source.states.chat.admit_level(sender.game_session_id, 2);
+    let expected = ChatLine::Room {
+        room: ChatRoom::Help,
+        speaker_name: name.into(),
+        text: "Where is the depot?".into(),
     };
-    let driving = async {
-        // Each join reconciles its Character through the shared fixture holder. Start the next
-        // connection after the previous snapshot and room replies have reached its peer.
-        for (start, client, session) in [
-            (None, &mut send_client, sender),
-            (Some(start_member), &mut member_client, member),
-            (Some(start_former), &mut former_client, former_member),
-        ] {
-            if let Some(start) = start {
-                start.send(()).map_err(|()| "recipient join gate closed")?;
-            }
-            await_snapshot(client).await?;
-            let mut next = session.continuity.next_command_id;
-            for room in [ChatRoom::Help, ChatRoom::World] {
-                command(
-                    client,
-                    session,
-                    &mut next,
-                    &encode(&ChatIntent::OpenRoom(room))?,
-                    Some((ChatDisposition::Ok, 0)),
-                )
-                .await?;
-            }
-            if session.game_session_id == former_member.game_session_id {
-                command(
-                    client,
-                    session,
-                    &mut next,
-                    &encode(&ChatIntent::CloseRoom(ChatRoom::Help))?,
-                    Some((ChatDisposition::Ok, 0)),
-                )
-                .await?;
-            }
-        }
-        source.states.chat.admit_level(sender.game_session_id, 2);
-        let mut next = sender.continuity.next_command_id + 2;
-        let expected = ChatLine::Room {
-            room: ChatRoom::Help,
-            speaker_name: name.into(),
-            text: "Where is the depot?".into(),
-        };
-        let barrier = ChatLine::Room {
-            room: ChatRoom::World,
-            speaker_name: name.into(),
-            text: "World relay checkpoint".into(),
-        };
+    let barrier = ChatLine::Room {
+        room: ChatRoom::World,
+        speaker_name: name.into(),
+        text: "World relay checkpoint".into(),
+    };
+    exchange_on(sending.as_mut(), async {
         command(
             &mut send_client,
             sender,
@@ -1102,34 +1094,61 @@ async fn delivery(
             })?,
             Some((ChatDisposition::Ok, 0)),
         )
-        .await?;
+        .await
+    })
+    .await?;
 
-        // The World line follows Help on the same ordered PostgreSQL relay. It gives both
-        // recipient streams an observable boundary for absence and duplicate assertions.
-        for (client, expected) in [
-            (&mut member_client, vec![expected, barrier.clone()]),
-            (&mut former_client, vec![barrier]),
-        ] {
-            for line in expected {
-                assert_eq!(read_room_line(client).await?, line);
-            }
-        }
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    tokio::pin!(serving);
+    // The World line follows Help on the ordered PostgreSQL relay and marks the boundary
+    // on both recipient sockets for the absence and duplicate assertions.
+    exchange_on(receiving.as_mut(), async {
+        assert_eq!(read_room_line(&mut member_client).await?, expected);
+        assert_eq!(read_room_line(&mut member_client).await?, barrier);
+        Ok(())
+    })
+    .await?;
+    exchange_on(excluded.as_mut(), async {
+        assert_eq!(read_room_line(&mut former_client).await?, barrier);
+        Ok(())
+    })
+    .await
+}
+
+async fn exchange_on<T>(
+    serving: std::pin::Pin<&mut impl std::future::Future<Output = ConnectionEnd>>,
+    driving: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
     tokio::select! {
         result = driving => result,
-        () = &mut serving => Err("public chat transport ended before delivery".into()),
+        end = serving => Err(format!("public chat transport ended before delivery: {end:?}").into()),
     }
 }
 
-async fn serve_recipient(
-    start: tokio::sync::oneshot::Receiver<()>,
-    mut server: tokio::io::DuplexStream,
+async fn join_rooms(
+    client: &mut tokio::io::DuplexStream,
     session: AdmittedSession,
-    receiver: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-) {
-    if start.await.is_ok() {
-        serve_admitted(&mut server, session, receiver, IDLE_LIVENESS).await;
+    leave_help: bool,
+) -> TestResult<u64> {
+    await_snapshot(client).await?;
+    let mut next = session.continuity.next_command_id;
+    for room in [ChatRoom::Help, ChatRoom::World] {
+        command(
+            client,
+            session,
+            &mut next,
+            &encode(&ChatIntent::OpenRoom(room))?,
+            Some((ChatDisposition::Ok, 0)),
+        )
+        .await?;
     }
+    if leave_help {
+        command(
+            client,
+            session,
+            &mut next,
+            &encode(&ChatIntent::CloseRoom(ChatRoom::Help))?,
+            Some((ChatDisposition::Ok, 0)),
+        )
+        .await?;
+    }
+    Ok(next)
 }
