@@ -134,14 +134,50 @@ pub(super) async fn exercise(
         },
         resources: Some(resources.clone()),
     };
+    let refusal_operation = stale.occurrence;
+    let balance_before_refusal: i64 = sqlx::query_scalar(
+        "SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(40).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     advance_ex_action(owner)?;
+    let refused = owner
+        .execute_gem_atelier(session, GemBuildCommand::Atelier(stale.clone()))
+        .await
+        .map_err(debug)?;
     assert!(matches!(
-        owner
-            .execute_gem_atelier(session, GemBuildCommand::Atelier(stale))
-            .await
-            .map_err(debug)?,
+        refused,
         GemBuildOutcome::Atelier(AtelierOutcome::Refused)
     ));
+    let refusal_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_atelier_refusal_receipts WHERE operation_id=encode($1,'hex')::uuid",
+    )
+    .bind(refusal_operation.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    advance_ex_action(owner)?;
+    let replayed = owner
+        .execute_gem_atelier(session, GemBuildCommand::Atelier(stale))
+        .await
+        .map_err(debug)?;
+    assert_eq!(format!("{replayed:?}"), format!("{refused:?}"));
+    let replay_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_atelier_refusal_receipts WHERE operation_id=encode($1,'hex')::uuid",
+    )
+    .bind(refusal_operation.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let balance_after_replay: i64 = sqlx::query_scalar(
+        "SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(40).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(replay_count, refusal_count);
+    assert_eq!(balance_after_replay, balance_before_refusal);
     assert_eq!(stored(h).await?, before);
     assert_eq!(footprint(h).await?, fp);
     // A fee refusal after the planned material BURN rolls back that material and its audit.
