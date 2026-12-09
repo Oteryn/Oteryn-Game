@@ -2,7 +2,7 @@ use super::super::fixture::{Harness, debug, run};
 use super::super::guild_bank_fixtures::bank_seed;
 use super::super::{Dependencies, TestResult, maintain_ready, prepare_current_session, reset};
 use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture::sid};
-use crate::foundation::{MessageType, decode_wire_envelope};
+use crate::foundation::{CommandId, CommandRef, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
     connection::{
@@ -162,10 +162,27 @@ fn scenario() -> TestResult {
         let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
             return Err(format!("unresolved write ended as {end:?}").into());
         };
-        assert_eq!(current.continuity.next_command_id, first + 1);
+        let reference = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(first + 1).map_err(debug)?,
+        );
+        assert_eq!(current.continuity.next_command_id, first + 2);
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(reference)
+        );
+        assert!(!owner.states.command_ingress.resumable(&current));
         sqlx::query("ALTER TABLE unavailable_game_guilds RENAME TO game_guilds")
             .execute(&h.pool)
             .await?;
+        let (_, reply) =
+            super::super::item_mutation_receipt::recover(&owner, current, reference).await?;
+        assert!(
+            reply.is_empty(),
+            "the reconciled write has no committed bank result"
+        );
         assert_eq!(bank_seed::financial_snapshot(&h).await?, finance);
         drop(owner);
         drop(authority);
