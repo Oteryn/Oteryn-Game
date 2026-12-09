@@ -305,6 +305,7 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                 drop(owner);
             }
             Case::LostReply => {
+                owner.states.command_ingress.admit(session);
                 exchange(&owner, &mut admitted, &payload, false).await?;
                 let committed = stored(&h).await?;
                 assert_ne!(committed.0, initial.0);
@@ -316,10 +317,25 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
                     .1;
                 assert_eq!(committed.4, [1]);
                 let old = admitted;
+                assert!(owner.states.command_ingress.resumable(&old));
+                let channel = Arc::clone(&owner.states);
                 let rooms = owner.rooms.clone();
                 drop(owner);
 
                 let mut restarted = deps.owner(&h, &authority);
+                // Keep the Channel's transport continuity. The rebuilt Wheel owner
+                // starts without a cached allocation and must read it from PostgreSQL.
+                restarted.states = channel;
+                assert!(
+                    restarted
+                        .states
+                        .wheel_sessions
+                        .lock()
+                        .map_err(|_| "Wheel projection lock")?
+                        .remove(&session)
+                        .flatten()
+                        .is_some()
+                );
                 restarted.active_generation = controller.active();
                 restarted.wheel_ruleset = Some(Arc::clone(&ruleset));
                 restarted.premium_coordinator = Some(&gate);
