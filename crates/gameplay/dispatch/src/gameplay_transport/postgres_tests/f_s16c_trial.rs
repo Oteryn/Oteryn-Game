@@ -16,7 +16,7 @@ use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use crate::spell::Vocation;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
-use oteryn_simulation_determinism::ExactI64;
+use oteryn_simulation_determinism::{ExactI64, SemanticTimeMicros};
 use oteryn_world_bundle::writer::*;
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ fn framed_trial_crossings_preserve_level_eight_vitals_refill_nine_and_nineteen_a
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("s16c-trial-boundaries", || {
-        // Crystal 201189f8 data-global/lib/others/dawnport.lua:97-118 and
+        // Crystal 201189f8 data-global/lib/others/dawnport.lua:91-115 and
         // data-global/scripts/movements/others/dawnport_vocation_trial.lua:323-355.
         // The per-level maxima use https://tibia.fandom.com/wiki/Vocation.
         for (level, experience) in [(8, 4_200), (9, 6_400), (19, 83_400), (20, 98_800)] {
@@ -608,7 +608,13 @@ async fn assert_refusal(
             let mut runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let hit = states
-                .apply_creature_damage(&mut runtime, actor, session, 100_000, owner.owner_now())
+                .apply_creature_damage(
+                    &mut runtime,
+                    actor,
+                    session,
+                    100_000,
+                    SemanticTimeMicros::from_micros(owner.owner_now().get()),
+                )
                 .ok_or("lethal damage")?;
             assert_eq!(hit.damage.health_after, 0);
             assert!(states.is_dead(actor));
