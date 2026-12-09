@@ -189,8 +189,9 @@ fn scenario(case: RouteCase) -> TestResult {
 }
 
 async fn seed_catalogue(h: &Harness, boss: &str) -> TestResult {
-    sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled) VALUES($1,'fixture-v1','oteryn:creature.fixture',1,1,1,1,900,'[]','oteryn:room.fixture','oteryn:reward.fixture',true)")
-        .bind(boss).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled) VALUES($1,'fixture-v1','oteryn:creature.fixture',1,1,1,1,900,'[]',$2,'oteryn:reward.fixture',true)")
+        .bind(boss).bind(format!("oteryn:room.fixture.{}", boss.trim_start_matches("oteryn:boss.")))
+        .execute(&h.pool).await?;
     Ok(())
 }
 
