@@ -450,6 +450,20 @@ async fn seed_locker_items(pool: &sqlx::PgPool) -> TestResult {
     .execute(&mut *tx)
     .await?;
     assert_eq!(moved.rows_affected(), 1);
+    sqlx::query(
+        "INSERT INTO game_character_depot_box_counters
+            (character_id,town_id,box_number,next_ordinal,committed)
+         SELECT character_id,town_id,box_number,ordinal+1,1
+         FROM game_item_character_depot_locations",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_character_inbox_counters (character_id,next_ordinal,committed)
+         SELECT character_id,ordinal+1,1 FROM game_item_character_inbox_locations",
+    )
+    .execute(&mut *tx)
+    .await?;
     // Tibia Wiki: https://tibia.fandom.com/wiki/Backpack (18.00 oz) and
     // https://tibia.fandom.com/wiki/Small_Diamond (0.10 oz/unit). Leave room for
     // exactly 37 units after stowing the full 100-unit source stack.
@@ -832,64 +846,47 @@ async fn recover_across_towns(
         ..admitted
     };
 
-    let mut input = Vec::new();
-    let local = encode_depot_intent(DepotIntent {
-        town: None,
-        box_number: 1,
-        page: 0,
-        action: DepotAction::Browse,
-    })
-    .map_err(debug)?;
-    let browse = encode_stash_intent(StashIntent {
-        page: 0,
-        action: StashAction::Browse,
-    })
-    .map_err(debug)?;
-    for (command_id, command_type, payload) in [
-        (1, COMMAND_TYPE_DEPOT_INTENT, local.as_slice()),
-        (2, COMMAND_TYPE_STASH_INTENT, browse.as_slice()),
-        (3, COMMAND_TYPE_STASH_INTENT, wire.as_slice()),
-    ] {
-        let frame = wire::encode_client_command(
-            1,
-            &wire::ClientCommandValue {
-                command_id,
-                command_type,
-                payload,
-            },
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let live = &*owner;
+    let serving = async move {
+        serve_admitted(
+            &mut server,
+            successor,
+            live,
+            crate::gameplay_transport::connection::IDLE_LIVENESS,
         )
-        .map_err(debug)?;
-        input.extend(u32::try_from(frame.len())?.to_be_bytes());
-        input.extend(frame);
-    }
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, successor, &input).await?;
-    let mut cursor = output.as_slice();
-    let mut replies = Vec::new();
-    while !cursor.is_empty() {
-        let size = u32::from_be_bytes(cursor.get(..4).ok_or("frame length")?.try_into()?) as usize;
-        let frame = cursor.get(4..4 + size).ok_or("frame")?;
-        cursor = &cursor[4 + size..];
-        let envelope = wire::decode_wire_envelope(frame).map_err(debug)?;
-        if envelope.message_type() == MessageType::CommandResult {
-            let reply = wire::decode_command_result(envelope.payload()).map_err(debug)?;
-            replies.push(reply);
-        }
-    }
-    let [depot, opened, stale] = replies.as_slice() else {
-        return Err("expected depot, stash and stale replay results".into());
+        .await
     };
-    for (index, reply) in replies.iter().enumerate() {
-        assert_eq!(reply.command_id, u64::try_from(index)? + 1);
-        assert_eq!(reply.status, CommandStatus::Accepted);
-    }
-    assert_eq!(
-        decode_depot_reply(depot.payload).map_err(debug)?.town,
-        Some(20)
+    let driving = async move {
+        wait_for_snapshot(&mut client).await?;
+        let local = encode_depot_intent(DepotIntent {
+            town: None,
+            box_number: 1,
+            page: 0,
+            action: DepotAction::Browse,
+        })
+        .map_err(debug)?;
+        let depot = accepted(&mut client, 1, COMMAND_TYPE_DEPOT_INTENT, &local).await?;
+        assert_eq!(decode_depot_reply(&depot).map_err(debug)?.town, Some(20));
+        let opened = stash_command(&mut client, 2, StashAction::Browse).await?;
+        let stale = accepted(&mut client, 3, COMMAND_TYPE_STASH_INTENT, &wire).await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>((
+            decode_stash_reply(&opened).map_err(debug)?,
+            decode_stash_reply(&stale).map_err(debug)?,
+        ))
+    };
+    let (end, replies) = tokio::time::timeout(
+        Duration::from_secs(45),
+        super::fixture::join_two(Box::pin(serving), Box::pin(driving)),
+    )
+    .await?;
+    let (opened, stale) = replies?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
     );
-    let opened = decode_stash_reply(opened.payload).map_err(debug)?;
     assert_eq!(opened.rows[0].quantity, 63);
-    let stale = decode_stash_reply(stale.payload).map_err(debug)?;
     assert_eq!(stale.outcome, StashOutcome::Stale);
     assert_ne!(
         stale.transaction.ok_or("successor refusal receipt")?,
