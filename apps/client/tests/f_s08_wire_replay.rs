@@ -248,6 +248,29 @@ fn f_s08_client_confirms_overridden_mode_and_skull_progression() -> TestResult {
                     let (mut session, mut peer) = open(confirmed).await?;
                     write_frame(
                         &mut peer,
+                        &wire::encode_state_delta(
+                            GAME_GENERATION - 1,
+                            2,
+                            expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
+                            1,
+                            2,
+                            1,
+                            &expert::encode_expert_fight_modes(&initial),
+                        )?,
+                    )
+                    .await?;
+                    assert!(matches!(
+                        session.wait_for_events(TIMEOUT).await,
+                        Err(SessionError::ConnectionGenerationMismatch {
+                            expected: 2,
+                            actual: 1
+                        })
+                    ));
+                    assert!(session.take_events().is_empty());
+
+                    let (mut session, mut peer) = open(confirmed).await?;
+                    write_frame(
+                        &mut peer,
                         &skull_frame(
                             2,
                             1,
