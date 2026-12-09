@@ -348,6 +348,23 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                     );
                     let retained = completion_totals(&h).await?;
                     assert_eq!(retained, (1, 1, 1, 1));
+                    let leaver = departed
+                        .and_then(|connection| connection.item_fence)
+                        .ok_or("non-survivor's current fence")?;
+                    assert_eq!(
+                        h.root
+                            .read_animus_masteries(&authority, fence.character_id)
+                            .await
+                            .map_err(debug)?,
+                        ["oteryn:creature.rat"],
+                    );
+                    assert!(
+                        h.root
+                            .read_animus_masteries(&authority, leaver.character_id)
+                            .await
+                            .map_err(debug)?
+                            .is_empty()
+                    );
                     drop(clock);
                     drop(instance);
                     drop(owner);
