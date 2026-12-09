@@ -370,7 +370,7 @@ async fn scenario(admin: String, field: Field) -> TestResult {
         )
         .await?;
         assert_eq!(decode_step_result(&step).map_err(debug)?, step_disposition);
-        {
+        let started = {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let state = states
