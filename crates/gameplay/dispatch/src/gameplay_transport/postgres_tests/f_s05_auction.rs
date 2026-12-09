@@ -50,13 +50,32 @@ fn bid(maximum: u64) -> Vec<u8> {
     intent(1, &amount)
 }
 
+async fn wait_for_lock(h: &Harness, blocker: i32) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                 AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock')",
+            )
+            .bind(blocker)
+            .fetch_one(&h.pool)
+            .await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    Ok(())
+}
+
 async fn committed_bid_without_reply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     mut admitted: AdmittedSession,
     payload: &[u8],
 ) -> TestResult<(AdmittedSession, CommandRef)> {
-    use std::time::Duration;
     let command = admitted.continuity.next_command_id;
     let reference = CommandRef::new(
         admitted.game_session_id,
@@ -72,22 +91,9 @@ async fn committed_bid_without_reply(
         .await?;
     {
         let mut route = std::pin::pin!(exchange(owner, &mut admitted, command, INTENT, payload));
-        let waiting =
-            tokio::time::timeout(Duration::from_secs(10), async {
-                loop {
-                    let blocked: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                     AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock')",
-                ).bind(blocker).fetch_one(&h.pool).await?;
-                    if blocked {
-                        return Ok::<_, sqlx::Error>(());
-                    }
-                    tokio::task::yield_now().await;
-                }
-            });
         tokio::select! {
             result = &mut route => return Err(format!("bid ended before receipt write: {result:?}").into()),
-            blocked = waiting => blocked??,
+            blocked = wait_for_lock(h, blocker) => blocked?,
         }
         lock.rollback().await?;
         let (reply, committed) = crate::durability::with_stalled_commit_response(route).await;
@@ -290,6 +296,31 @@ fn scenario(case: Case) -> TestResult {
                     .await,
                 ControlLossResult::Recorded
             );
+            // Pause the settlement worker's bid census before it can take the
+            // Premium or admission locks. Use a different durable holder for resume.
+            let worker = h.independent_root()?;
+            worker.await_ready().await?;
+            let worker_authority = worker
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let mut lock = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_house_bids IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *lock)
+                .await?;
+            let mut settling = std::pin::pin!(worker.house_settlement(
+                &worker_authority,
+                &h.node,
+                &gate,
+                settlement.clone()
+            ));
+            tokio::select! {
+                result = &mut settling => return Err(format!("settlement ended before the census barrier: {result:?}").into()),
+                blocked = wait_for_lock(&h, blocker) => blocked?,
+            }
             let (replacement, payload) = resume_replay_command(
                 &owner,
                 lost,
@@ -307,20 +338,11 @@ fn scenario(case: Case) -> TestResult {
                 payload,
                 wire::encode_house_result(wire::HouseDisposition::Ok, 0)
             );
-            assert_eq!(money(&h).await?, (10, 90, 1));
-            assert_eq!(title(&h).await?, (2, None, None));
-            assert_eq!(
-                h.root
-                    .house_settlement(&authority, &h.node, &gate, settlement.clone())
-                    .await
-                    .map_err(debug)?,
-                HouseOwnershipOutcome::NotDue
-            );
             let stale = admitted
                 .item_fence
                 .ok_or("missing original controller fence")?;
-            // A fresh command from the superseded controller tries to lower the bid
-            // just before settlement. A live controller could release 10 gold here.
+            // An old controller's fresh ordinal must be fenced even with
+            // settlement in flight and a deadline that still admits bids.
             let stale_bid = HouseBidRequest {
                 operation_id: id(77),
                 command: CommandRef::new(stale.game_session_id, CommandId::new(20).map_err(debug)?),
@@ -336,6 +358,11 @@ fn scenario(case: Case) -> TestResult {
                     .await,
                 Err(HouseOwnershipError::AuthorityRejected)
             ));
+            lock.rollback().await?;
+            assert_eq!(
+                settling.await.map_err(debug)?,
+                HouseOwnershipOutcome::NotDue
+            );
             assert_eq!(money(&h).await?, (10, 90, 1));
             assert_eq!(title(&h).await?, (2, None, None));
             admitted = replacement;
