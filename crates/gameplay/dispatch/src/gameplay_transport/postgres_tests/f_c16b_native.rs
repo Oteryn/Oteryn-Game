@@ -1,7 +1,7 @@
 //! Paralyze (3165) through the admitted USE connection and PostgreSQL.
 use super::boss_encounter_fixtures::maintain_ready;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
-use super::e2e_eqp_wire::{disconnected, publish_loss, read_result, send_command};
+use super::e2e_eqp_wire::{disconnected, publish_loss, send_command};
 use super::fixture::{Harness, debug, id, join_two};
 use super::house_transfer_fixtures::RecoverySource;
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
@@ -42,7 +42,7 @@ use oteryn_protocol_oteryn::world_object::{
     encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use oteryn_protocol_oteryn::{CommandStatus, decode_snapshot_chunk};
+use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_snapshot_chunk};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use std::time::Duration;
 use tokio::io::DuplexStream;
@@ -120,6 +120,17 @@ fn run_case(name: &'static str, case: Scenario) -> TestResult {
 }
 
 async fn scenario(admin: String, case: Scenario) -> TestResult {
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) = production_generation_with_source(
+        world,
+        "content-1",
+        Some(include_bytes!(
+            "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+        )),
+    )?;
+    let active = controller.active().ok_or("active generation")?;
+    let native = active.native_gameplay().ok_or("native gameplay")?;
+    let room = pin.qualified_room().clone();
     let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
     prepare_current_session(&harness).await?;
     let player = matches!(
@@ -142,17 +153,6 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     } else {
         None
     };
-    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = production_generation_with_source(
-        world,
-        "content-1",
-        Some(include_bytes!(
-            "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
-        )),
-    )?;
-    let active = controller.active().ok_or("active generation")?;
-    let native = active.native_gameplay().ok_or("native gameplay")?;
-    let room = pin.qualified_room().clone();
     let channel_pin = ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
@@ -334,7 +334,11 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     super::tutorial_vitals_fixture::publish_native_activation(&harness, &pin).await?;
     if player {
         super::tutorial_vitals_fixture::native_asset_revisions(&harness, active).await?;
-        prepare_target(&owner, &harness, victim, Case::ParalyzePlayer).await?;
+        if case == Scenario::Player {
+            publish_open_pvp(&harness).await?;
+        } else {
+            prepare_target(&owner, &harness, victim, Case::ParalyzePlayer).await?;
+        }
     } else if case != Scenario::Immune {
         prepare_target(&owner, &harness, victim, Case::ParalyzeMonster).await?;
     }
@@ -437,13 +441,26 @@ async fn cast(
 ) -> TestResult {
     let payload = encode_item_use_intent(intent).map_err(debug)?;
     send_command(client, generation, id, COMMAND_TYPE_USE_INTENT, &payload).await?;
-    let reply = read_result(client, generation, id, status).await?;
-    assert_eq!(
-        decode_use_result(&reply).map_err(debug)?,
-        code,
-        "Paralyze command {id}"
-    );
-    Ok(())
+    loop {
+        let frame = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+        if envelope.message_type() != MessageType::CommandResult {
+            continue;
+        }
+        let result = decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(envelope.connection_generation(), generation);
+        assert_eq!(result.command_id, id);
+        assert_eq!(
+            (
+                result.status,
+                decode_use_result(result.payload).map_err(debug)?
+            ),
+            (status, code),
+            "Paralyze command {id}",
+        );
+        return Ok(());
+    }
 }
 
 async fn drive(
@@ -520,6 +537,20 @@ async fn drive(
         assert_durable(harness, (2, 1, 1)).await?;
         return Ok(None);
     }
+    assert!(
+        login_protected(harness, session).await?,
+        "the caster is still in the committed login window"
+    );
+    cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
+    assert_durable(harness, (3, 0, 0)).await?;
+    assert_eq!(
+        paralysis(owner, target, target_session, owner.owner_now().get()).await?,
+        None
+    );
+    command_id += 1;
+    super::pvp_live_fixtures::wait_for_login_protection_to_expire(&harness.pool, session).await?;
+    assert!(!login_protected(harness, session).await?);
+
     let stale = UseIntent {
         use_with: Some(EntityRef {
             generation: victim.generation + 1,
@@ -533,16 +564,6 @@ async fn drive(
         paralysis(owner, target, target_session, owner.owner_now().get()).await?,
         None
     );
-    command_id += 1;
-
-    let original_decision = set_login_time(harness, session, None).await?;
-    cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
-    assert_durable(harness, (3, 0, 0)).await?;
-    assert_eq!(
-        paralysis(owner, target, target_session, owner.owner_now().get()).await?,
-        None
-    );
-    set_login_time(harness, session, Some(original_decision)).await?;
     command_id += 1;
 
     // Native Thalom cells: (1,10) is PZ, x4/y9..15 is a clear column,
@@ -685,30 +706,25 @@ async fn place(
     Ok(())
 }
 
-async fn set_login_time(
-    harness: &Harness,
-    session: GameSessionId,
-    restore: Option<i64>,
-) -> TestResult<i64> {
-    // Seed the single policy timestamp independently of content startup time.
-    let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    let previous = sqlx::query_scalar(
-        "WITH owned AS (
-            SELECT r.replay_key, r.authorization_decided_at
-            FROM game_durability_fresh_admission_receipts r
-            JOIN game_durability_reconnect_sessions s
-              ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
-            WHERE s.game_session_id=encode($1,'hex')::uuid
-         ) UPDATE game_durability_fresh_admission_receipts r
-            SET authorization_decided_at=COALESCE($2,floor(extract(epoch FROM clock_timestamp()))::bigint)
-           FROM owned WHERE r.replay_key=owned.replay_key
-         RETURNING owned.authorization_decided_at"
-    ).bind(session.as_bytes().as_slice()).bind(restore).fetch_one(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(previous)
+async fn publish_open_pvp(harness: &Harness) -> TestResult {
+    // Authorize this world independently while the real fresh receipt is still active.
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(101).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+        .bind(id(42).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
+        .bind(id(42).as_slice()).execute(&harness.pool).await?;
+    Ok(())
+}
+
+async fn login_protected(harness: &Harness, session: GameSessionId) -> TestResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.authorization_decided_at > floor(extract(epoch FROM clock_timestamp()))::bigint-10
+         FROM game_durability_fresh_admission_receipts r
+         JOIN game_durability_reconnect_sessions s
+           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+         WHERE s.game_session_id=encode($1,'hex')::uuid",
+    ).bind(session.as_bytes().as_slice()).fetch_one(&harness.pool).await?)
 }
 
 async fn readmit_target(
