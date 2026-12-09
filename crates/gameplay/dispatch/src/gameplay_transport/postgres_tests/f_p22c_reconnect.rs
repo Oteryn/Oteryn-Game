@@ -177,8 +177,11 @@ async fn replay_unread_add(
         payload: &payload,
         target: None,
     };
+    // The client cannot acknowledge a sequence from the discarded reply.
+    let mut client_view = lost;
+    client_view.continuity.server_sequence = admitted.continuity.server_sequence;
     let (resumed, _, replay) =
-        signed_successor(&h.pool, owner, lost, (72, &token), &original).await?;
+        signed_successor(&h.pool, owner, client_view, (72, &token), &original).await?;
     assert_eq!(resumed.continuity.connection_generation, generation + 1);
     let reply = decode_snapshot(&replay).ok_or("tracker replay reply")?;
     let current = owner
