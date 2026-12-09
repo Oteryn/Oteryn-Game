@@ -242,11 +242,12 @@ async fn magic_receipts(h: &Harness) -> TestResult<i64> {
 }
 
 async fn carried(h: &Harness) -> TestResult<[i64; 3]> {
-    let quantity = |key| {
+    let character = id(41);
+    let quantity = |key: &'static str| {
         sqlx::query_scalar::<_, i64>(
         "SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
          WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2",
-    ).bind(id(41).as_slice()).bind(key).fetch_one(&h.pool)
+    ).bind(character.as_slice()).bind(key).fetch_one(&h.pool)
     };
     let charges = sqlx::query_scalar::<_, i32>(
         "SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid",
