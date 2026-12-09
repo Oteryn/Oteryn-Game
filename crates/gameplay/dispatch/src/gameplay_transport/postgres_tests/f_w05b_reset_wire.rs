@@ -25,6 +25,10 @@ use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
 use oteryn_world_bundle::{bundle, layers::Layer, sector};
 use std::collections::BTreeMap;
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the reset fixture has a private mount in the world-event tests; reuse it without editing that fixture"
+)]
 #[path = "support/world_event/reset_fixture.rs"]
 mod reset_fixture;
 
