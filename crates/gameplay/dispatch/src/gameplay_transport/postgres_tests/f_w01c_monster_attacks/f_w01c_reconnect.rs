@@ -17,8 +17,8 @@ use crate::gameplay_transport::{
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, FoundationProtocolError, MessageType, actor_spell, attack,
-    decode_command_result,
-    decode_snapshot_chunk, decode_wire_envelope, encode_client_command_for_session,
+    decode_command_result, decode_snapshot_chunk, decode_wire_envelope,
+    encode_client_command_for_session,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -221,9 +221,13 @@ async fn attack_cancel_without_ack(
     admitted: AdmittedSession,
     command_id: u64,
 ) -> TestResult<(AdmittedSession, Vec<Vec<u8>>)> {
-    let (end, frames) =
-        drive_attack_cancel(owner, admitted, command_id, admitted.continuity.connection_generation)
-            .await?;
+    let (end, frames) = drive_attack_cancel(
+        owner,
+        admitted,
+        command_id,
+        admitted.continuity.connection_generation,
+    )
+    .await?;
     Ok((
         super::super::e2e_eqp_wire::disconnected(end, "attack cancellation")?,
         frames,
@@ -317,7 +321,9 @@ async fn replay_successor_snapshot(
     let send = async {
         let bootstrap = oteryn_session::read_frame(&mut peer).await?;
         assert_eq!(
-            decode_wire_envelope(&bootstrap).map_err(debug)?.message_type(),
+            decode_wire_envelope(&bootstrap)
+                .map_err(debug)?
+                .message_type(),
             MessageType::ClientBootstrap
         );
         // Only the test peer's acceptance is scripted. The snapshot frames
@@ -331,7 +337,8 @@ async fn replay_successor_snapshot(
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
             selected_capabilities: selected,
-        }).map_err(debug)?;
+        })
+        .map_err(debug)?;
         oteryn_session::write_frame(&mut peer, &accepted).await?;
         for original in original_frames {
             let envelope = decode_wire_envelope(original).map_err(debug)?;
@@ -343,25 +350,38 @@ async fn replay_successor_snapshot(
         Err("the captured join snapshot has no commit".into())
     };
     let receive = async {
-        let mut view = Session::admit(client, Admission {
-            appearance_items: None,
-            schema_revision: 1,
-            character_id: oteryn_protocol_oteryn::CharacterId::decode(
-                fence.character_id.as_bytes(),
-            ).map_err(debug)?,
-            admission_material: b"w01c snapshot replay",
-            client_build_id: "w01c-replay",
-            supported_capabilities: selected,
-            deadline: Duration::from_secs(5),
-        }).await?;
-        assert_eq!(view.actor_vitals().map(|vitals| vitals.health), Some(expected_health));
-        assert!(view.take_events().iter().all(|event| !matches!(event, SessionEvent::Presentation(_))));
+        let mut view = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(
+                    fence.character_id.as_bytes(),
+                )
+                .map_err(debug)?,
+                admission_material: b"w01c snapshot replay",
+                client_build_id: "w01c-replay",
+                supported_capabilities: selected,
+                deadline: Duration::from_secs(5),
+            },
+        )
+        .await?;
+        assert_eq!(
+            view.actor_vitals().map(|vitals| vitals.health),
+            Some(expected_health)
+        );
+        assert!(
+            view.take_events()
+                .iter()
+                .all(|event| !matches!(event, SessionEvent::Presentation(_)))
+        );
         Ok::<(), Box<dyn std::error::Error>>(())
     };
     let (sent, received): (TestResult, _) = tokio::time::timeout(
         Duration::from_secs(10),
         super::super::fixture::join_two(send, receive),
-    ).await?;
+    )
+    .await?;
     sent?;
     received
 }
