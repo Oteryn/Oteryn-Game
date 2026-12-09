@@ -71,8 +71,8 @@ fn invalid_content_pin_rejects_rope_before_relocation() -> TestResult {
 }
 
 #[test]
-fn agent_rope_declines_stone_pile_and_lets_the_pick_open_it() -> TestResult {
-    exercise("m07_pick_fallback", Scenario::TerrainFallback)
+fn agent_rope_declines_stone_pile_and_terrain_fallback_opens_it() -> TestResult {
+    exercise("m07_terrain_fallback", Scenario::TerrainFallback)
 }
 
 #[test]
@@ -509,7 +509,7 @@ fn qualified_rope_bundle(
     let (bytes, mut pins) = floor_bundle();
     let mut bundle = oteryn_world_bundle::bundle::read(&bytes)?;
     bundle.manifest.palette.truncate(1);
-    let reference = |key| index.definition_ref("Item", key, "definition-r1");
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
     let keys = match scenario {
         Scenario::TerrainFallback => &["oteryn:item.tibia.i593", "oteryn:item.tibia.i594"][..],
         _ => &["oteryn:item.tibia.i385"][..],
