@@ -206,7 +206,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Settle committed item successors while this owner still holds its live lease.
         if !self.reconcile_pending_item_effects(actor, session).await
-            || !self.settle_taming_before_release(admitted).await
+            || !self.settle_pending_world_use_before_release(admitted).await
         {
             return ReleaseAttempt::Retry;
         }

@@ -66,3 +66,8 @@ fn numbered_key_door_recovers_committed_quest_credit_after_receipt_read_failure_
 fn numbered_key_door_closes_on_a_confirmed_quest_receipt_miss_postgres() -> TestResult {
     super::classic_quest_native_fixtures::run("key-door-rollback")
 }
+
+#[test]
+fn numbered_key_door_closes_after_grace_when_quest_write_rolled_back_postgres() -> TestResult {
+    super::classic_quest_native_fixtures::run("key-door-rollback-grace")
+}

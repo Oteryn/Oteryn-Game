@@ -27,6 +27,65 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn settle_pending_world_use_before_release(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> bool {
+        let ingress = &self.states.command_ingress;
+        let Some(Some((command, _, receipt))) =
+            ingress.pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        else {
+            return true;
+        };
+        if !ingress.pending_reconciliation(command) {
+            return true;
+        }
+        match receipt {
+            UseReceipt::MountTaming(taming) if taming.has_reserved_subject() => {
+                let Some(fence) = admitted.item_fence else {
+                    return false;
+                };
+                self.recover_mount_taming(command, fence, &taming)
+                    .await
+                    .is_some()
+            }
+            UseReceipt::QuestDoor(fence, opening) if admitted.item_fence == Some(fence) => self
+                .recover_quest_door(command, fence, &opening)
+                .await
+                .is_some(),
+            UseReceipt::QuestDoor(..) => false,
+            _ => true,
+        }
+    }
+
+    async fn recover_quest_door(
+        &self,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        opening: &super::quest_door_uses::Receipt,
+    ) -> Option<()> {
+        let committed = self
+            .root
+            .reconcile_native_quest_door(
+                self.character,
+                fence.character_id,
+                reference,
+                &opening.durable,
+            )
+            .await
+            .ok()?;
+        let disposition = if committed.is_some() {
+            self.schedule_quest_refresh(reference.game_session_id());
+            UseDisposition::Committed
+        } else {
+            opening.rollback(self)?;
+            UseDisposition::Rejected
+        };
+        self.states
+            .command_ingress
+            .complete_item_use(reference, disposition)
+    }
+
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return;
@@ -554,24 +613,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if *original != fence {
                 return None;
             }
-            let committed = self
-                .root
-                .reconcile_native_quest_door(
-                    self.character,
-                    fence.character_id,
-                    reference,
-                    &opening.durable,
-                )
-                .await
-                .ok()?;
-            let disposition = if committed.is_some() {
-                self.schedule_quest_refresh(reference.game_session_id());
-                UseDisposition::Committed
-            } else {
-                opening.rollback(self)?;
-                UseDisposition::Rejected
-            };
-            return ingress.complete_item_use(reference, disposition);
+            return self.recover_quest_door(reference, fence, opening).await;
         }
         if let UseReceipt::RewardMint = receipt {
             let committed = self

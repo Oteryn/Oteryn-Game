@@ -246,8 +246,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
-            if !self.settle_taming_before_release(&admitted).await {
-                pending("mount_taming");
+            if !self
+                .settle_pending_world_use_before_release(&admitted)
+                .await
+            {
+                pending("world_use");
                 deferred(DeferReason::ItemEffects, expired, attempts);
                 tokio::time::sleep(next_backoff()).await;
                 continue;

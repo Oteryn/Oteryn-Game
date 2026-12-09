@@ -61,7 +61,7 @@ fn start(route: &str) -> TestResult<Position> {
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
-        "key-door-recovery" | "key-door-rollback" => p(32679, 31673, 10),
+        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => p(32679, 31673, 10),
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
         "devil" => p(32575, 32216, 15),
@@ -243,7 +243,7 @@ pub(super) fn world(
                 crop(5, (32812, 31576, 32814, 31578))?,
             ]
         }
-        "key-door-recovery" | "key-door-rollback" => vec![crop(10, (32674, 31669, 32681, 31675))?],
+        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => vec![crop(10, (32674, 31669, 32681, 31675))?],
         "keys" => {
             extras = &[2773, 1282, 1772];
             let around = |point: Position| {
@@ -819,8 +819,9 @@ pub(super) async fn exercise(
                 assert_eq!(at(owner, admitted).await?, destination);
             }
         }
-        "key-door-recovery" => key_door_recovery(owner, *admitted, h, false).await?,
-        "key-door-rollback" => key_door_recovery(owner, *admitted, h, true).await?,
+        "key-door-recovery" => key_door_recovery(owner, *admitted, h, KeyDoorFault::CommitAcknowledgement).await?,
+        "key-door-rollback" => key_door_recovery(owner, *admitted, h, KeyDoorFault::Rollback).await?,
+        "key-door-rollback-grace" => key_door_recovery(owner, *admitted, h, KeyDoorFault::RollbackAtGrace).await?,
         "keys" => {
             for ((position, number, ordinal), door) in KEY_SOURCES.into_iter().zip(KEY_DOORS) {
                 if number == 3003 {
@@ -1723,12 +1724,20 @@ async fn devil(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyDoorFault {
+    CommitAcknowledgement,
+    Rollback,
+    RollbackAtGrace,
+}
+
 async fn key_door_recovery(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     h: &Harness,
-    roll_back: bool,
+    fault: KeyDoorFault,
 ) -> TestResult {
+    let roll_back = fault != KeyDoorFault::CommitAcknowledgement;
     use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
     use crate::durability::quest_state::native_doors::with_stalled_native_door_commit;
     use oteryn_protocol_oteryn::item_view::ItemHandle;
@@ -1783,6 +1792,15 @@ async fn key_door_recovery(
         .execute(&h.pool).await?;
     assert_eq!(unavailable, None);
     assert!(ingress.pending_reconciliation(original));
+    if fault == KeyDoorFault::RollbackAtGrace {
+        use crate::gameplay_transport::connection::GraceExpiryResult;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
+            GraceExpiryResult::Released,
+        );
+        assert!(!walkable(owner, door), "grace expiry must settle an absent quest transition");
+        return Ok(());
+    }
     let (_, replay) = super::item_mutation_receipt::resume_replay_command(
         owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,
     ).await?;

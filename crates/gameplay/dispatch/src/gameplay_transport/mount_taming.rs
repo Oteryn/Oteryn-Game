@@ -165,6 +165,12 @@ pub(super) struct Receipt {
     subject: Option<TamingSubject>,
 }
 
+impl Receipt {
+    pub(super) fn has_reserved_subject(&self) -> bool {
+        self.subject.is_some()
+    }
+}
+
 struct TamingSubject {
     actor: ExactActorRef,
     event: [u8; 16],
@@ -236,29 +242,6 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn settle_taming_before_release(
-        &self,
-        admitted: &super::connection::AdmittedSession,
-    ) -> bool {
-        use super::session_ingress::UseReceipt;
-
-        let ingress = &self.states.command_ingress;
-        let Some(Some((command, _, UseReceipt::MountTaming(taming)))) =
-            ingress.pending_use_receipt(admitted.game_session_id, admitted.item_fence)
-        else {
-            return true;
-        };
-        if taming.subject.is_none() || !ingress.pending_reconciliation(command) {
-            return true;
-        }
-        let Some(fence) = admitted.item_fence else {
-            return false;
-        };
-        self.recover_mount_taming(command, fence, &taming)
-            .await
-            .is_some()
-    }
-
     pub(super) async fn recover_mount_taming(
         &self,
         command: CommandRef,
