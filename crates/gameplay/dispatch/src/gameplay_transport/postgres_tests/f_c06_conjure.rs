@@ -28,6 +28,9 @@ enum Case {
     Soul,
     Vocation,
     Premium,
+    WireAttack,
+    WireHeal,
+    WireMint,
 }
 
 impl Case {
@@ -56,8 +59,10 @@ impl Case {
 
     fn rune(self) -> Option<(&'static str, i64)> {
         match self {
-            Self::Heal | Self::HealLevel | Self::HealMagic => Some((HEALING_RUNE, 1)),
-            Self::Attack => Some((SUDDEN_DEATH, 3)),
+            Self::Heal | Self::HealLevel | Self::HealMagic | Self::WireHeal => {
+                Some((HEALING_RUNE, 1))
+            }
+            Self::Attack | Self::WireAttack => Some((SUDDEN_DEATH, 3)),
             _ => None,
         }
     }
@@ -65,7 +70,14 @@ impl Case {
     fn refusal(self) -> Option<(u32, SpellCastDisposition)> {
         use SpellCastDisposition::{LevelTooLow, NotAvailable, NotEnoughMana, NotEnoughSoul};
         match self {
-            Self::Mint | Self::Heal | Self::HealLevel | Self::HealMagic | Self::Attack => None,
+            Self::Mint
+            | Self::Heal
+            | Self::HealLevel
+            | Self::HealMagic
+            | Self::Attack
+            | Self::WireAttack
+            | Self::WireHeal
+            | Self::WireMint => None,
             Self::Level => Some((3152, LevelTooLow)),
             Self::Mana => Some((3152, NotEnoughMana)),
             Self::Soul => Some((3152, NotEnoughSoul)),
@@ -118,6 +130,14 @@ fn sudden_death_hits_the_selected_creature_and_debits_one_charge() -> TestResult
     run_cases(
         "sudden_death_hits_the_selected_creature_and_debits_one_charge",
         &[Case::Attack],
+    )
+}
+
+#[test]
+fn framed_rune_and_conjure_intents_update_live_state_and_postgres_before_reply() -> TestResult {
+    run_cases(
+        "framed_rune_and_conjure_intents_update_live_state_and_postgres_before_reply",
+        &[Case::WireAttack, Case::WireHeal, Case::WireMint],
     )
 }
 
@@ -368,6 +388,13 @@ async fn scenario(
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
+        verify_framed_cast(&h, &owner, deps.admitted, &intent, case).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if case.rune().is_some() {
         verify_rune_use(&h, &owner, actor, session, case).await?;
         drop(owner);
@@ -705,6 +732,208 @@ async fn verify_rune_use(
     assert_eq!(owner.observe_vitals(actor, session).await, Some(healed));
     assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
     assert_eq!(receipt_count(h).await?, 1);
+    Ok(())
+}
+
+async fn verify_framed_cast(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    conjure: &SpellCastIntent,
+    case: Case,
+) -> TestResult {
+    use super::item_look_fixtures::read_frame;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::capabilities::{
+        RUNE_USE_OFFERED, SelectedCapabilities, test_command,
+    };
+    use crate::gameplay_transport::connection::{
+        ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    };
+    use crate::gameplay_transport::item_fence_of;
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        actor_spell::{
+            COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, decode_spell_cast_result,
+            encode_spell_cast_intent,
+        },
+        decode_command_result, decode_snapshot_chunk,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory},
+        world_object::{
+            COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
+            encode_item_use_intent,
+        },
+        world_spatial_entities::EntityRef,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("admitted caster")?;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    admitted.item_fence = Some(item_fence_of(current).ok_or("current controller")?);
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22])
+            .ok_or("native rune selection")?;
+
+    let victim = {
+        let runtime = owner.runtime.lock().await;
+        let visible = runtime.visible_entities();
+        match case {
+            Case::WireAttack => Some(*visible.creatures.first().ok_or("SD target")?),
+            Case::WireHeal => {
+                let mut states = owner.states.spell_states.lock().await;
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("caster")?
+                    .set_health_for_test(1);
+                Some(
+                    *visible
+                        .players
+                        .iter()
+                        .find(|entry| entry.actor == actor)
+                        .ok_or("own player")?,
+                )
+            }
+            Case::WireMint => None,
+            _ => return Err("expected framed case".into()),
+        }
+    };
+    let before = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("initial vitals")?;
+    let first = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let exchange = async move {
+        let mut source = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&frame).map_err(debug)?;
+            if frame.message_type() == MessageType::SnapshotChunk {
+                let (_, domains) = decode_snapshot_chunk(frame.payload()).map_err(debug)?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory =
+                            decode_character_inventory(domain.payload).map_err(debug)?;
+                        let [item] = inventory.entries.as_slice() else {
+                            return Err("expected only the cast source in the backpack".into());
+                        };
+                        source = Some(item.handle);
+                    }
+                }
+            }
+            if frame.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let (kind, payload) = match victim {
+            Some(victim) => (
+                COMMAND_TYPE_USE_INTENT,
+                encode_item_use_intent(&UseIntent {
+                    target: UseTarget::Item(source.ok_or("carried source handle")?),
+                    use_with: Some(EntityRef {
+                        identity: victim.actor.placement_identity(),
+                        generation: victim.generation,
+                    }),
+                    use_with_map_item: None,
+                    use_with_position: None,
+                })
+                .map_err(debug)?,
+            ),
+            None => (
+                COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                encode_spell_cast_intent(conjure),
+            ),
+        };
+        let count = if matches!(case, Case::WireHeal) { 2 } else { 1 };
+        // Queue both distinct intents before either result. Only one can consume the last charge.
+        for id in first..first + count {
+            let frame = test_command(id, kind, &payload);
+            client.write_u32(u32::try_from(frame.len())?).await?;
+            client.write_all(&frame).await?;
+        }
+        for id in first..first + count {
+            loop {
+                let raw = read_frame(&mut client).await?;
+                let frame = decode_wire_envelope(&raw).map_err(debug)?;
+                assert_ne!(frame.message_type(), MessageType::ProtocolError);
+                if frame.message_type() != MessageType::CommandResult {
+                    continue;
+                }
+                let result = decode_command_result(frame.payload()).map_err(debug)?;
+                assert_eq!(
+                    (result.command_id, result.status),
+                    (id, CommandStatus::Accepted)
+                );
+                if matches!(case, Case::WireMint) {
+                    assert_eq!(
+                        decode_spell_cast_result(result.payload).map_err(debug)?,
+                        SpellCastDisposition::Cast
+                    );
+                } else {
+                    assert_eq!(
+                        decode_use_result(result.payload).map_err(debug)?,
+                        if id == first {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::StaleState
+                        }
+                    );
+                }
+                break;
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, exchange)
+    })
+    .await?;
+    result?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    assert_eq!(receipt_count(h).await?, 1);
+    let after = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("post-cast vitals")?;
+    match case {
+        Case::WireAttack => {
+            let target = victim.ok_or("attack target")?;
+            let health = owner
+                .runtime
+                .lock()
+                .await
+                .live_creature_health(target.actor)
+                .ok_or("remaining target health")?;
+            // Crystal 201189f8 data/scripts/runes/sudden_death.lua:6-11,24-33.
+            assert!((121..=189).contains(&(500 - health)));
+            assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
+            assert_eq!(after, before);
+        }
+        Case::WireHeal => {
+            // Crystal 201189f8 data/scripts/runes/intense_healing_rune.lua:8-11,51-56.
+            assert!((87..=147).contains(&(after.1.health - before.1.health)));
+            assert_eq!((after.1.mana, after.1.soul), (before.1.mana, before.1.soul));
+            assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
+        }
+        Case::WireMint => {
+            assert_eq!(
+                (after.1.mana, after.1.soul),
+                (before.1.mana - 120, before.1.soul - 2)
+            );
+            assert_eq!(quantity(h, BLANK).await?, 1);
+            assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+        }
+        _ => return Err("expected framed case".into()),
+    }
     Ok(())
 }
 
