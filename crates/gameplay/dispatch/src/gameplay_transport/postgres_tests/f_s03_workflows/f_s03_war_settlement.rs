@@ -207,7 +207,7 @@ fn scenario(timeout_tie: bool) -> TestResult {
                 &accept
             )
             .await?,
-            (CommandStatus::Accepted, declared),
+            (CommandStatus::Accepted, declared.clone()),
         );
         assert_eq!(balances(&h, declaring, opposing).await?, (16_000, 9_000));
 
