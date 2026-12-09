@@ -46,13 +46,36 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, activation) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let active = controller.active().ok_or("expedition content activation")?;
+    let room = activation.qualified_room();
+    let start = activation.entry_start();
+    let frame = activation.frame_binding().digest();
+    let pin = ChannelContentPin::from_activation(
+        world,
+        activation.activation_sequence(),
+        active.identity().server_artifact_digest(),
+        active.identity().client_artifact_digest(),
+        frame,
+        room.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
     let deps = Dependencies::with_content_and_capacity(
-        ChannelContentPin::test(world),
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        pin,
+        room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         4,
     )?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(active.identity().server_artifact_digest().as_slice())
+        .bind(active.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&h.pool).await?;
     let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(active);
     let admitted = deps.admitted;
     deps.runtime
         .lock()
