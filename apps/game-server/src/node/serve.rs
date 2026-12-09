@@ -90,7 +90,7 @@ use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_gameplay_social::platform_streams::StreamPuller;
+use oteryn_gameplay_social::platform_streams::{StreamPuller, enabled_identity_paths};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::future::{Future, poll_fn};
@@ -628,16 +628,6 @@ fn leaf_spki(chain: &[CertificateDer<'_>]) -> Option<Vec<u8>> {
 }
 
 const STORE_CLIENT_CERTIFICATE: &str = "platform.store.client_certificate_file";
-const PLATFORM_ENV_IDENTITIES: [&str; 8] = [
-    "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_SANCTION_STREAM_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_LOYALTY_STREAM_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_SECURITY_REVOCATION_STREAM_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_ENFORCEMENT_READER_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_ENFORCEMENT_RESULTS_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_PROFILE_B_AUTHORITY_CLIENT_IDENTITY_PEM",
-    "OTERYN_PLATFORM_PROFILE_B_CHANGES_CLIENT_IDENTITY_PEM",
-];
 
 fn store_descriptor(
     config: &NodeConfig,
@@ -684,10 +674,8 @@ fn store_descriptor(
     {
         check_identity(key, &read_chain(key, path)?)?;
     }
-    for key in PLATFORM_ENV_IDENTITIES {
-        if let Some(path) = std::env::var_os(key) {
-            check_identity(key, &read_chain(key, Path::new(&path))?)?;
-        }
+    for (key, path) in enabled_identity_paths(|key| std::env::var_os(key)) {
+        check_identity(key, &read_chain(key, Path::new(&path))?)?;
     }
     ProducerDescriptor::new(
         platform.source_authority.clone(),
@@ -1007,13 +995,11 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                         path,
                     )?);
                 }
-                for name in PLATFORM_ENV_IDENTITIES {
-                    if let Some(path) = std::env::var_os(name) {
-                        other_chains.push(chain(
-                            "platform.character_services.identity_separation",
-                            Path::new(&path),
-                        )?);
-                    }
+                for (_, path) in enabled_identity_paths(|key| std::env::var_os(key)) {
+                    other_chains.push(chain(
+                        "platform.character_services.identity_separation",
+                        Path::new(&path),
+                    )?);
                 }
                 let others: Vec<_> = other_chains.iter().map(Vec::as_slice).collect();
                 platform_client_leaves.push(platform_client_leaf(
@@ -6110,6 +6096,170 @@ source_authority = "OTERYN_GAME_JOURNAL"
             }))
         ));
         assert!(build(&status, Some(&status.0)).is_err());
+    }
+
+    #[test]
+    fn g1loc_node_boot_gates_peer_credentials() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_social::platform_streams::{
+            LOYALTY_ENABLED_VAR, LOYALTY_IDENTITY_VAR, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR,
+            enforcement::{
+                ENABLED_VAR,
+                transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR},
+            },
+            profile_b::transport::{
+                AUTHORITY_ENABLED_VAR, AUTHORITY_IDENTITY_VAR, CHANGES_IDENTITY_VAR,
+            },
+        };
+        use std::os::unix::fs::PermissionsExt;
+
+        const PROBE: &str = "OTERYN_TEST_LOCATOR_NODE_CONFIG";
+        if let Some(path) = std::env::var_os(PROBE) {
+            let path = Path::new(&path);
+            if std::env::var_os(LOYALTY_ENABLED_VAR).as_deref() == Some("true".as_ref()) {
+                assert!(matches!(
+                    load(path),
+                    Err(BootError::Startup(StartupError::File {
+                        key: LOYALTY_IDENTITY_VAR,
+                        ..
+                    }))
+                ));
+                return Ok(());
+            }
+            let material = load(path).map_err(|error| error.to_string())?;
+            let locator = material
+                .runtime_status
+                .as_ref()
+                .and_then(|status| status.recovery_locator.lock().ok())
+                .is_some_and(|locator| locator.is_some());
+            assert!(locator, "disabled Journal suppressed locator loading");
+
+            // Cancel at registration after the real Platform startup checks.
+            let stop = CancellationToken::new();
+            stop.cancel();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            return runtime.block_on(async {
+                let root =
+                    DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+                boot_and_serve(&root, &material, None, None, &stop)
+                    .await
+                    .map_err(|error| error.to_string().into())
+            });
+        }
+
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let write = |name: &str, bytes: &str| -> std::io::Result<_> {
+            let path = directory.path().join(name);
+            std::fs::write(&path, bytes)?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(path)
+        };
+        let pem = |label, der: &[u8]| {
+            use base64::Engine as _;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n")
+        };
+        let ca = fixture_tls_ca()?;
+        let ca_path = write("platform-roots.pem", &pem("CERTIFICATE", ca.der().as_ref()))?;
+        let issue = |name: &str, usage| -> Result<_, Box<dyn std::error::Error>> {
+            let mut params = rcgen::CertificateParams::new(vec![format!("{name}.test")])?;
+            params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, name);
+            params.extended_key_usages = vec![usage];
+            let key = rcgen::KeyPair::generate()?;
+            let cert = params.signed_by(&key, &ca)?;
+            let key_pem = pem("PRIVATE KEY", &key.serialize_der());
+            write(&format!("{name}.key"), &key_pem)?;
+            write(
+                &format!("{name}.crt"),
+                &format!("{}{key_pem}", pem("CERTIFICATE", cert.der().as_ref())),
+            )
+            .map_err(Into::into)
+        };
+        use rcgen::ExtendedKeyUsagePurpose::{ClientAuth, ServerAuth};
+        issue("gameplay", ServerAuth)?;
+        for name in ["platform-client", "store", "status", "locator"] {
+            issue(name, ClientAuth)?;
+        }
+        let authority = issue("profile-authority", ClientAuth)?;
+        let reader = issue("enforcement-reader", ClientAuth)?;
+        let results = issue("enforcement-results", ClientAuth)?;
+        write(
+            "launch.json",
+            &format!(
+                r#"{{"version":1,"secret":"{}","launch_binding":"locator-test","supersedes":null}}"#,
+                "11".repeat(32)
+            ),
+        )?;
+        let document = format!(
+            r#"{}
+{STORE_SECTION}
+[platform.runtime_status]
+client_certificate_file = "/etc/oteryn/node/status.crt"
+client_key_file = "/etc/oteryn/node/status.key"
+assignment_epoch = 1
+
+[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/locator.crt"
+client_key_file = "/etc/oteryn/node/locator.key"
+
+[journal]
+source_authority = "OTERYN_GAME_JOURNAL"
+client_certificate_file = "/etc/oteryn/node/missing-journal.crt"
+client_key_file = "/etc/oteryn/node/locator.key"
+"#,
+            super::super::config::tests::NODE
+                .replace(
+                    "/var/lib/oteryn-ops/launch-node-a.json",
+                    "/etc/oteryn/node/launch.json"
+                )
+                .replace(
+                    "s2_authorization_file = \"/var/lib/oteryn-ops/s2-fresh-store.json\"",
+                    ""
+                )
+        )
+        .replace("/etc/oteryn/node", &directory.path().to_string_lossy());
+        let config = write("node.toml", &document)?;
+
+        for enabled in ["false", "true"] {
+            let output = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "node::serve::tests::g1loc_node_boot_gates_peer_credentials",
+                    "--nocapture",
+                ])
+                .env_clear()
+                .env("RUST_MIN_STACK", (64 << 20).to_string())
+                .env(PROBE, &config)
+                .env(LOYALTY_ENABLED_VAR, enabled)
+                .env(
+                    LOYALTY_IDENTITY_VAR,
+                    directory.path().join("missing-loyalty.pem"),
+                )
+                .env(AUTHORITY_ENABLED_VAR, "true")
+                .env(AUTHORITY_IDENTITY_VAR, &authority)
+                .env(
+                    CHANGES_IDENTITY_VAR,
+                    directory.path().join("missing-changes.pem"),
+                )
+                .env(ENABLED_VAR, "true")
+                .env(READER_IDENTITY_VAR, &reader)
+                .env(RESULTS_IDENTITY_VAR, &results)
+                .env(STREAMS_URL_VAR, "https://localhost")
+                .env(STREAMS_PLATFORM_CA_VAR, &ca_path)
+                .output()?;
+            assert!(
+                output.status.success(),
+                "Loyalty enabled={enabled}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+        }
+        Ok(())
     }
 
     const STORE_SECTION: &str = r#"

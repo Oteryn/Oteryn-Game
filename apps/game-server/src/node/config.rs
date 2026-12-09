@@ -1259,7 +1259,11 @@ impl NodeConfig {
         if let Some(v) = &platform.account_characters {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
-        if let Some(v) = &platform.character_services {
+        if let Some(v) = platform
+            .character_services
+            .as_ref()
+            .filter(|_| platform.services_v2_enabled)
+        {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
         if let Some(v) = &platform.character_commands {
@@ -1268,13 +1272,17 @@ impl NodeConfig {
         if let Some(v) = &platform.bazaar {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
-        if let Some(v) = &platform.public_projections {
+        if let Some(v) = platform.public_projections.as_ref().filter(|v| v.enabled) {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
-        if let Some(v) = &platform.world_event_outcomes {
+        if let Some(v) = platform.world_event_outcomes.as_ref().filter(|v| v.enabled) {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
-        if let Some(v) = &self.journal {
+        if let Some(v) = self
+            .journal
+            .as_ref()
+            .filter(|_| self.game_journal_items_export_enabled)
+        {
             taken.extend([&v.client_certificate_file, &v.client_key_file]);
         }
         for (key, path) in [

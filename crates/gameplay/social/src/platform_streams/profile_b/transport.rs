@@ -1,8 +1,6 @@
 //! Purpose-separated B1/B2 clients. No endpoint, product or credential can come from a body.
 use super::*;
-use crate::platform_streams::enforcement::transport::{
-    Failure, READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR,
-};
+use crate::platform_streams::enforcement::transport::Failure;
 use crate::platform_streams::{self, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR};
 use crate::premium::client::{
     ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
@@ -100,22 +98,15 @@ impl Clients {
             (authority, AUTHORITY_IDENTITY_VAR),
             (changes, CHANGES_IDENTITY_VAR),
         ] {
-            if enabled || lookup(key).is_some() {
+            if enabled {
                 own.push((key, read(key)?));
             }
         }
         let mut identities = Vec::new();
-        for key in [
-            platform_streams::SANCTION_IDENTITY_VAR,
-            platform_streams::LOYALTY_IDENTITY_VAR,
-            platform_streams::SECURITY_REVOCATION_IDENTITY_VAR,
-            crate::premium::client::IDENTITY_VAR,
-            READER_IDENTITY_VAR,
-            RESULTS_IDENTITY_VAR,
-        ] {
-            if lookup(key).is_some() {
-                identities.push((key, read(key)?));
-            }
+        for (key, path) in platform_streams::enabled_identity_paths(&lookup)
+            .filter(|(key, _)| ![AUTHORITY_IDENTITY_VAR, CHANGES_IDENTITY_VAR].contains(key))
+        {
+            identities.push((key, read_platform_pem(Some(path), key, FileClass::Secret)?));
         }
         identities.extend(own.clone());
         platform_streams::check_identities(
@@ -144,11 +135,6 @@ impl Clients {
         let mut authority_client = None;
         let mut changes_client = None;
         for (key, pem) in own {
-            if key == AUTHORITY_IDENTITY_VAR && !authority
-                || key == CHANGES_IDENTITY_VAR && !changes
-            {
-                continue;
-            }
             let (http, origin) = platform_http(&PremiumClientConfig {
                 origin: origin.clone(),
                 identity_pem: pem,

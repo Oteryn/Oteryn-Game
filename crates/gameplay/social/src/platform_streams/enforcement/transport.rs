@@ -31,17 +31,10 @@ impl Clients {
         let reader = read(READER_IDENTITY_VAR)?;
         let results = read(RESULTS_IDENTITY_VAR)?;
         let mut identities = Vec::new();
-        for var in [
-            super::super::SANCTION_IDENTITY_VAR,
-            super::super::LOYALTY_IDENTITY_VAR,
-            super::super::SECURITY_REVOCATION_IDENTITY_VAR,
-            crate::premium::client::IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::AUTHORITY_IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::CHANGES_IDENTITY_VAR,
-        ] {
-            if lookup(var).is_some() {
-                identities.push((var, read(var)?));
-            }
+        for (var, path) in super::super::enabled_identity_paths(&lookup)
+            .filter(|(var, _)| ![READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR].contains(var))
+        {
+            identities.push((var, read_platform_pem(Some(path), var, FileClass::Secret)?));
         }
         identities.push((READER_IDENTITY_VAR, reader.clone()));
         identities.push((RESULTS_IDENTITY_VAR, results.clone()));
@@ -272,6 +265,10 @@ mod tests {
                 (RESULTS_IDENTITY_VAR, results.clone().into_os_string()),
             ]);
             if results == &second {
+                values.insert(
+                    super::super::super::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    OsString::from("true"),
+                );
                 values.insert(
                     super::super::super::SECURITY_REVOCATION_IDENTITY_VAR,
                     second.clone().into_os_string(),
