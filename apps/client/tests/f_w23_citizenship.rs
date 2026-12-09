@@ -200,73 +200,77 @@ fn f_w23_private_citizenship_confirmation_and_temple_return_reach_play_view() ->
         .stack_size(64 << 20)
         .spawn(|| -> TestResult {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-            runtime.block_on(tokio::time::timeout(WAIT, async {
-                let (client, server) = tokio::io::duplex(64 * 1024);
-                let (return_to_temple, moved_away) = tokio::sync::oneshot::channel();
-                let peer = tokio::spawn(peer(server, moved_away));
-                let session = Session::admit(
-                    client,
-                    Admission {
-                        appearance_items: None,
-                        schema_revision: 1,
-                        character_id: CharacterId::decode(&id(4))?,
-                        admission_material: b"w23-client-fixture",
-                        client_build_id: "w23-client-test",
-                        supported_capabilities: &[CAPABILITY_CHAT_V1],
-                        deadline: WAIT,
-                    },
-                )
-                .await?;
-                let (link, commands, outbox) = play_channel();
-                let session_task = tokio::spawn(run_session(session, commands, outbox));
-                let mut view = PlayView::new(TileCoord::new(START.x, START.y), START.floor, &[])?;
-                link.request(StepDir::East);
-                let mut confirmed = false;
-                let mut stepped = false;
-                let mut away = false;
-                while !(confirmed && stepped && away) {
-                    match event(&link).await {
-                        PlayEvent::Stepped(outcome) => {
-                            assert_eq!(outcome.disposition, StepDisposition::Moved);
-                            view.apply(&outcome)?;
-                            assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
-                            stepped = true;
-                        }
-                        PlayEvent::Pushed(push) => {
-                            if !push.chat_lines.is_empty() {
-                                assert_eq!(
-                                    push.chat_lines,
-                                    [ChatLine::Private {
-                                        speaker_name: "Game".into(),
-                                        text: TEXT.into(),
-                                    }]
-                                );
-                                confirmed = true;
+            runtime.block_on(async {
+                tokio::time::timeout(WAIT, async {
+                    let (client, server) = tokio::io::duplex(64 * 1024);
+                    let (return_to_temple, moved_away) = tokio::sync::oneshot::channel();
+                    let peer = tokio::spawn(peer(server, moved_away));
+                    let session = Session::admit(
+                        client,
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: CharacterId::decode(&id(4))?,
+                            admission_material: b"w23-client-fixture",
+                            client_build_id: "w23-client-test",
+                            supported_capabilities: &[CAPABILITY_CHAT_V1],
+                            deadline: WAIT,
+                        },
+                    )
+                    .await?;
+                    let (link, commands, outbox) = play_channel();
+                    let session_task = tokio::spawn(run_session(session, commands, outbox));
+                    let mut view =
+                        PlayView::new(TileCoord::new(START.x, START.y), START.floor, &[])?;
+                    link.request(StepDir::East);
+                    let mut confirmed = false;
+                    let mut stepped = false;
+                    let mut away = false;
+                    while !(confirmed && stepped && away) {
+                        match event(&link).await {
+                            PlayEvent::Stepped(outcome) => {
+                                assert_eq!(outcome.disposition, StepDisposition::Moved);
+                                view.apply(&outcome)?;
+                                assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
+                                stepped = true;
                             }
-                            view.apply_pushed(&push)?;
-                            away |= view.own() == TileCoord::new(9, 11);
+                            PlayEvent::Pushed(push) => {
+                                if !push.chat_lines.is_empty() {
+                                    assert_eq!(
+                                        push.chat_lines,
+                                        [ChatLine::Private {
+                                            speaker_name: "Game".into(),
+                                            text: TEXT.into(),
+                                        }]
+                                    );
+                                    confirmed = true;
+                                }
+                                view.apply_pushed(&push)?;
+                                away |= view.own() == TileCoord::new(9, 11);
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
-                }
-                return_to_temple
-                    .send(())
-                    .map_err(|_| "wire peer exited before temple return")?;
-                loop {
-                    if let PlayEvent::Pushed(push) = event(&link).await
-                        && push.own.is_some()
-                    {
-                        view.apply_pushed(&push)?;
-                        assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
-                        assert_eq!(view.floor(), TEMPLE.floor);
-                        break;
+                    return_to_temple
+                        .send(())
+                        .map_err(|_| "wire peer exited before temple return")?;
+                    loop {
+                        if let PlayEvent::Pushed(push) = event(&link).await
+                            && push.own.is_some()
+                        {
+                            view.apply_pushed(&push)?;
+                            assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
+                            assert_eq!(view.floor(), TEMPLE.floor);
+                            break;
+                        }
                     }
-                }
-                drop(link);
-                session_task.await?;
-                peer.await??;
-                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-            }))???;
+                    drop(link);
+                    session_task.await?;
+                    peer.await??;
+                    Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                })
+                .await
+            })???;
             Ok(())
         })?
         .join()
