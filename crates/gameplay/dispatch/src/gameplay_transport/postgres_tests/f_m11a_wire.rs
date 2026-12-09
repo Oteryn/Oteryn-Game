@@ -323,7 +323,17 @@ async fn scenario(
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
+    let capacity = if matches!(expected, Expected::OccupiedLanding(_)) {
+        4
+    } else {
+        2
+    };
+    let deps = Dependencies::with_content_and_capacity(
+        channel_pin,
+        room.clone(),
+        native.spell_book().clone(),
+        capacity,
+    )?;
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
     let premium = if bundle.is_some() {
         use crate::gameplay_transport::spell_premium_coordinator::{
