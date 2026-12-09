@@ -36,11 +36,16 @@ const TEMPLE: ActorPosition = ActorPosition {
     floor: 7,
 };
 const TEXT: &str = "You are now a citizen of Carlin.";
-// W23 legacy chat line payload (private, Game, Carlin).
+// StateDelta payloads captured by the dispatch PostgreSQL wire citizenship case.
 const PRIVATE_LINE: &[u8] = b"\x08\x02\x22\x04Game\x3a\x20You are now a citizen of Carlin.";
-// Domain 1 position payload for the Carlin temple in the dispatch PostgreSQL fixture.
-const TEMPLE_POSITION: &[u8] =
-    b"\x0a\x20\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x12\x06\x08\x10\x10\x16\x18\x0e";
+const TEMPLE_POSITION: &[u8] = &[
+    10, 32, 81, 34, 235, 183, 159, 116, 69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8,
+    251, 192, 11, 69, 70, 145, 107, 211, 163, 147, 141, 207, 50, 191, 18, 6, 8, 16, 16, 22, 24, 14,
+];
+const CONTENT_GENERATION: [u8; 32] = [
+    81, 34, 235, 183, 159, 116, 69, 205, 252, 240, 171, 195, 212, 58, 162, 155, 239, 8, 251, 192,
+    11, 69, 70, 145, 107, 211, 163, 147, 141, 207, 50, 191,
+];
 
 fn id(last: u8) -> [u8; 16] {
     [
@@ -77,7 +82,7 @@ async fn peer(
                 revision: 1,
                 snapshot_type: SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
                 payload: &encode_world_spatial(&WorldSpatialObservation {
-                    content_generation: [1; 32],
+                    content_generation: CONTENT_GENERATION,
                     actor_position: START,
                 }),
             },
@@ -155,7 +160,7 @@ async fn peer(
             3,
             DELTA_TYPE_WORLD_SPATIAL_V1,
             &encode_world_spatial(&WorldSpatialObservation {
-                content_generation: [1; 32],
+                content_generation: CONTENT_GENERATION,
                 actor_position: ActorPosition { x: 9, ..TEMPLE },
             }),
         )?,
