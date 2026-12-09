@@ -1,11 +1,14 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::raid_schedule::RaidSchedulerCheck;
-use crate::foundation::ScopeOwnershipGeneration;
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId, ScopeOwnershipGeneration};
+use crate::map::overlay::TilePos;
+use crate::map::view;
 
 #[test]
-fn f_w05d_cake_final_layer_expires_at_1115_and_completes_at_1116() -> TestResult {
-    const NAME: &str = "f_w05d_cake_final_layer_expires_at_1115_and_completes_at_1116";
+fn f_w05d_cake_opens_bridge_then_final_layer_expires_at_1115_and_completes_at_1116() -> TestResult {
+    const NAME: &str =
+        "f_w05d_cake_opens_bridge_then_final_layer_expires_at_1115_and_completes_at_1116";
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!("POSTGRES_CASE_COMPLETED {NAME} route_less=true");
         return Ok(());
@@ -37,14 +40,85 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let deps = Dependencies::new()?;
+    let mut deps = Dependencies::new()?;
     let world = deps.admitted.world_id;
+    let channel = deps.admitted.channel_id;
     let world_id = world.as_bytes().as_slice();
-    let bundle = [7_u8; 32];
+    let channel_id = channel.as_bytes().as_slice();
+    let (controller, pin) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let active = controller.active().ok_or("active Cake content")?;
+    let native = active.native_gameplay().ok_or("native Cake gameplay")?;
+    // Crystal 201189f8 data-global/scripts/lib/a_piece_of_cake_config.lua:249-255.
+    let bridge = TilePos {
+        x: 33303,
+        y: 32059,
+        floor: -7,
+    };
+    let start = TilePos { y: 32060, ..bridge };
+    let terrain = super::source_world_crop::world(
+        TilePos {
+            x: 33300,
+            y: 32052,
+            ..bridge
+        },
+        TilePos { x: 33306, ..start },
+        start,
+        native,
+    )?;
+    let cells = terrain
+        .movement_cells(pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let room = super::rust_lottery_fixtures::bundle_action_room(
+        pin.qualified_room(),
+        &terrain,
+        world,
+        &cells,
+    )?;
+    let content = ChannelContentPin::from_activation(
+        world,
+        pin.activation_sequence(),
+        pin.identity().server_artifact_digest(),
+        pin.identity().client_artifact_digest(),
+        room.frame_binding().digest(),
+        room.map_revision_digest(),
+        (i32::from(start.x), i32::from(start.y), 7),
+    );
+    deps.runtime = tokio::sync::Mutex::new(
+        ChannelRuntimeV1::from_committed_assignment(
+            world,
+            channel,
+            NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            content,
+        )
+        .map_err(debug)?,
+    );
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(active);
+    owner.movement_cells = (&cells).into();
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    owner.reset_epoch = 1;
+    let map = owner.bundle_map().ok_or("Cake bridge map")?;
+    let bundle = map.overlay.base().digest();
+
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(world_id).bind(channel_id).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(world_id).bind(channel_id).bind(pin.identity().server_artifact_digest().as_slice())
+        .bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice())
+        .execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_epochs
         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-        VALUES(encode($1,'hex')::uuid,1,$2,'cake-test-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 05:00:00+00','2026-02')")
-        .bind(world_id).bind(bundle.as_slice()).execute(&h.pool).await?;
+        VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 05:00:00+00','2026-02')")
+        .bind(world_id).bind(bundle.as_slice()).bind(terrain.map_revision())
+        .bind(pin.identity().server_artifact_digest().as_slice())
+        .bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice())
+        .execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
         .bind(world_id)
         .execute(&h.pool)
@@ -74,6 +148,16 @@ async fn exercise(h: &Harness) -> TestResult {
         .execute(&mut *seed)
         .await?;
     seed.commit().await?;
+
+    assert!(owner.refresh_cake_world_map().await);
+    let tile = view::compose_tile(&map.overlay, &map.facts, bridge)
+        .map_err(debug)?
+        .ok_or("bridge tile")?;
+    let [deck] = tile.entries.as_slice() else {
+        return Err("one deck item on the bridge tile".into());
+    };
+    assert_eq!(deck.facts.appearance_id, 48227);
+    assert!(terrain.enterable(bridge));
 
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let now = sqlx::query_scalar::<_, i64>(
