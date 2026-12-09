@@ -23,6 +23,20 @@ use std::{
     sync::Arc,
 };
 
+const BATTLE_AXE_START: TilePos = TilePos {
+    x: 32301,
+    y: 32257,
+    floor: -8,
+};
+const BATTLE_AXE_SHAFT: TilePos = TilePos {
+    x: 32302,
+    ..BATTLE_AXE_START
+};
+const BATTLE_AXE_LANDING: TilePos = TilePos {
+    floor: -9,
+    ..BATTLE_AXE_SHAFT
+};
+
 pub(super) fn run(filter: Option<&str>) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
     let chest_cases = chests::cases()?;
@@ -165,7 +179,10 @@ fn run_chests(
                     y: chest.position.1,
                     floor: chest.position.2,
                 };
-                let Some((start, path)) = approach(&world, target) else {
+                let battle_axe = quest == "oteryn:quest.battle_axe_quest";
+                let Some((start, path)) =
+                    approach(&world, target, battle_axe.then_some(BATTLE_AXE_LANDING))
+                else {
                     skipped(quest, "Explore: pinned map has no local walking approach");
                     continue;
                 };
@@ -183,8 +200,9 @@ fn run_chests(
                     catalogue,
                     channel,
                     ChestJourney {
-                        start,
+                        start: if battle_axe { BATTLE_AXE_START } else { start },
                         path: &path,
+                        battle_axe,
                         chest,
                         key: placement.bundle_placement_key,
                         transition,
@@ -367,6 +385,7 @@ fn validate_terminal(
 fn approach(
     world: &BundleWorld,
     chest: TilePos,
+    start: Option<TilePos>,
 ) -> Option<(TilePos, Vec<(StepDirection, TilePos)>)> {
     let directions = [
         (0, -1, StepDirection::South),
@@ -397,7 +416,7 @@ fn approach(
         }
     }
     while let Some(at) = queue.pop_front() {
-        if distance(at) >= 3 {
+        if start.map_or_else(|| distance(at) >= 3, |start| at == start) {
             let mut path = Vec::new();
             let mut cursor = at;
             while let Some((direction, next)) = visited[&cursor] {
@@ -425,6 +444,7 @@ fn approach(
 struct ChestJourney<'a> {
     start: TilePos,
     path: &'a [(StepDirection, TilePos)],
+    battle_axe: bool,
     chest: &'a CatalogueChest,
     key: u64,
     transition: Option<&'a str>,
@@ -441,6 +461,7 @@ async fn play(
     let ChestJourney {
         start,
         path,
+        battle_axe,
         chest,
         key,
         transition,
@@ -600,15 +621,45 @@ async fn play(
     owner.quest_catalogue = Some(Arc::clone(catalogue));
     owner.movement_cells = (&cells).into();
     install_rooms(&mut owner, &room, true);
+    let capabilities: &[u32] = if battle_axe {
+        &[4, 6, 11, 15, 18]
+    } else {
+        &[4, 6]
+    };
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6],
+            capabilities,
         )
         .ok_or("journey map capabilities")?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     deps.initialize(&owner).await;
+    if battle_axe {
+        // The closed shaft must leave the actor upstairs.
+        step(
+            &mut owner,
+            &mut admitted,
+            StepDirection::East,
+            BATTLE_AXE_SHAFT,
+        )
+        .await?;
+        step(
+            &mut owner,
+            &mut admitted,
+            StepDirection::West,
+            BATTLE_AXE_START,
+        )
+        .await?;
+        open_battle_axe_shaft(&owner, &mut admitted, harness).await?;
+        step(
+            &mut owner,
+            &mut admitted,
+            StepDirection::East,
+            BATTLE_AXE_LANDING,
+        )
+        .await?;
+    }
     for &(direction, to) in path {
         step(&mut owner, &mut admitted, direction, to).await?;
     }
@@ -619,6 +670,91 @@ async fn play(
         expected_revision: world.facts().object_revision(key),
     };
     reward(&owner, &mut admitted, harness, chest, &target, transition).await
+}
+
+async fn open_battle_axe_shaft(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    harness: &Harness,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+
+    const PICK: &str = "oteryn:item.tibia.i3456";
+    let index = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("native item index")?;
+    let pick = index
+        .definition_ref("Item", PICK, "definition-r1")
+        .ok_or("pick definition")?;
+    let shaft =
+        super::questpc8_authored_programmes_fixtures::object_target(owner, BATTLE_AXE_SHAFT, 0)?;
+    assert_eq!(shaft.expected_revision, 0);
+    let map = owner.bundle_map().ok_or("Battle Axe map")?;
+    assert_eq!(
+        map.overlay
+            .base()
+            .tile(
+                BATTLE_AXE_SHAFT.x,
+                BATTLE_AXE_SHAFT.y,
+                BATTLE_AXE_SHAFT.floor
+            )
+            .and_then(|tile| tile.appearance(0)),
+        Some(355),
+    );
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(pick),
+        use_with_map_item: Some(MapUseTarget::Object(shaft.clone())),
+        use_with: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "pick fence")?
+        .ok_or("pick fence")?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: Position {
+                x: BATTLE_AXE_START.x,
+                y: BATTLE_AXE_START.y,
+                floor: BATTLE_AXE_START.floor,
+            },
+            item: PICK.into(),
+            count: 1,
+        },
+        60,
+        true,
+    )
+    .await?;
+    let (next, outcome, _) = super::item_craft_fixtures::exchange(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(pick),
+    )
+    .await?;
+    *admitted = next;
+    assert_eq!(
+        outcome,
+        UseDisposition::Committed,
+        "the pick must open the shaft"
+    );
+    let state: (i64, i64) = sqlx::query_as(
+        "SELECT state_item_id, object_revision FROM game_terrain_tool_transforms WHERE placement = $1",
+    )
+    .bind(shaft.placement)
+    .fetch_one(&harness.pool).await?;
+    assert_eq!(state, (394, 1));
+    Ok(())
 }
 
 async fn step(
