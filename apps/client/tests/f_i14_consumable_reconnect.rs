@@ -82,8 +82,6 @@ async fn snapshot(
         },
     )
     .map_err(|e| format!("{e:?}"))?;
-    let overlay =
-        world_object::encode_world_object_overlay_snapshot(&[]).map_err(|e| format!("{e:?}"))?;
     let inventory = item_view::encode_character_inventory_with_equip_drop(inventory, true)
         .map_err(|e| format!("{e:?}"))?;
     let vitals = actor_spell::encode_actor_vitals(vitals).map_err(|e| format!("{e:?}"))?;
@@ -106,7 +104,6 @@ async fn snapshot(
             entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
             spatial,
         ),
-        (2, 1, overlay),
         (3, 1, vitals),
         (9, 1, inventory),
         (11, 1, open_container),
