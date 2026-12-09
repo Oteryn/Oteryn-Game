@@ -21,9 +21,9 @@ fn signed_staff_mute_returns_the_original_result_on_retry_and_applies_once() -> 
 }
 
 #[test]
-fn unsigned_expired_wrong_scope_and_invalid_duration_staff_requests_leave_no_audit() -> TestResult {
+fn unsigned_wrong_issuer_expired_wrong_scope_and_invalid_duration_are_refused() -> TestResult {
     run_case(
-        "unsigned_expired_wrong_scope_and_invalid_duration_staff_requests_leave_no_audit",
+        "unsigned_wrong_issuer_expired_wrong_scope_and_invalid_duration_are_refused",
         false,
     )
 }
@@ -166,6 +166,37 @@ fn scenario(apply: bool) -> TestResult {
             assert!(owner.staff_muted(target).await);
             assert!(!owner.staff_muted(issuer.game_session_id).await);
         } else {
+            let mut ordinary = issuer;
+            ordinary.game_session_id = target;
+            ordinary.runtime_actor = Some(observer::initialize(&deps, &owner).await?);
+            ordinary.controller = None;
+            let ordinary_fence = owner
+                .current_quest_fence(target)
+                .await
+                .map_err(|_| "ordinary player fence")?
+                .ok_or("missing ordinary player fence")?
+                .item_fence();
+            ordinary.item_fence = Some(ordinary_fence);
+            ordinary.continuity.connection_generation = ordinary_fence.connection_generation.get();
+            assert_eq!(
+                harness
+                    .root
+                    .staff_live_status(&authority, owner.holder, ordinary_fence)
+                    .await?
+                    .group,
+                0,
+            );
+            assert_eq!(
+                serve(
+                    &owner,
+                    &mut ordinary,
+                    &[(command, staff::encode_envelope(&envelope)?)],
+                )
+                .await?,
+                [(CommandStatus::Rejected, Vec::new())],
+                "negotiating staff tools did not let an ordinary player use another character's proof",
+            );
+
             let mut expired = inspect.clone();
             expired.issued_at = (now - 600_001).to_string();
             let mut wrong_scope = inspect.clone();
