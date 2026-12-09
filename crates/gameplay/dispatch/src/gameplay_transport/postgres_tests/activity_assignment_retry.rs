@@ -2,10 +2,11 @@ use super::fixture::{Harness, debug, run};
 use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
 use super::{TestResult, reset};
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, captured_boss_levers};
+use crate::durability::DurabilityError;
 use crate::durability::quest_state::soul_war::SoulWarCommand;
 use crate::durability::runtime_scope_assignment::{
-    AssignmentCommand, AssignmentOutcome, AssignmentRequest, AssignmentState, ControlActor,
-    OperationKey, RuntimeScopeAssignmentWriter,
+    AssignmentCommand, AssignmentError, AssignmentOutcome, AssignmentRequest, AssignmentState,
+    ControlActor, OperationKey, RegistrationError, RuntimeScopeAssignmentWriter,
 };
 use crate::foundation::{CommandStatus, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
@@ -26,7 +27,7 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(Some(AssignmentReadFault::UnavailableOnce), false)
+    boss_lever(Fault::Read(AssignmentReadFault::UnavailableOnce))
 }
 
 #[test]
@@ -35,7 +36,7 @@ fn activity_assignment_retry_refuses_persistent_unavailability_without_writes_po
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(Some(AssignmentReadFault::Unavailable), false)
+    boss_lever(Fault::Read(AssignmentReadFault::Unavailable))
 }
 
 #[test]
@@ -43,7 +44,7 @@ fn activity_assignment_retry_rejects_invalid_stored_state_without_retry_postgres
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(Some(AssignmentReadFault::InvalidStoredState), false)
+    boss_lever(Fault::Read(AssignmentReadFault::InvalidStoredState))
 }
 
 #[test]
@@ -51,7 +52,7 @@ fn activity_assignment_retry_releases_transition_during_backoff_postgres() -> Te
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(Some(AssignmentReadFault::UnavailableOnce), true)
+    boss_lever(Fault::Backoff)
 }
 
 #[test]
@@ -59,10 +60,40 @@ fn activity_assignment_retry_rejects_revocation_before_registration_postgres() -
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(None, false)
+    boss_lever(Fault::RevokeAssignment)
 }
 
-fn boss_lever(fault: Option<AssignmentReadFault>, check_transition: bool) -> TestResult {
+#[test]
+fn activity_assignment_retry_rejects_node_revocation_before_registration_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::RevokeNode)
+}
+
+#[test]
+fn activity_assignment_retry_rejects_invalid_registration_reread_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::CorruptAssignmentHistory)
+}
+
+#[derive(Clone, Copy)]
+enum Fault {
+    Read(AssignmentReadFault),
+    Backoff,
+    RevokeAssignment,
+    RevokeNode,
+    CorruptAssignmentHistory,
+}
+
+fn boss_lever(scenario: Fault) -> TestResult {
+    let fault = match scenario {
+        Fault::Read(fault) => Some(fault),
+        Fault::Backoff => Some(AssignmentReadFault::UnavailableOnce),
+        _ => None,
+    };
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
         run(async move |admin| {
             reset();
@@ -157,7 +188,7 @@ fn boss_lever(fault: Option<AssignmentReadFault>, check_transition: bool) -> Tes
                     let pause = Arc::new(tokio::sync::Barrier::new(2));
                     let revoke = async {
                         pause.wait().await;
-                        let result = revoke_assignment(&h, destination).await;
+                        let result = change_registration_authority(&h, destination, scenario).await;
                         pause.wait().await;
                         result
                     };
@@ -170,7 +201,7 @@ fn boss_lever(fault: Option<AssignmentReadFault>, check_transition: bool) -> Tes
                 };
                 ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
                     tokio::pin!(command);
-                    if check_transition {
+                    if matches!(scenario, Fault::Backoff) {
                         use std::{future::Future, task::Poll};
 
                         std::future::poll_fn(|cx| match command.as_mut().poll(cx) {
@@ -307,4 +338,39 @@ async fn revoke_assignment(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult 
     };
     assert_eq!(receipt.assignment.state, AssignmentState::Revoked);
     Ok(())
+}
+
+
+async fn change_registration_authority(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    fault: Fault,
+) -> TestResult {
+    match fault {
+        Fault::RevokeAssignment => revoke_assignment(h, scope).await,
+        Fault::RevokeNode => {
+            h.root.revoke_node_registration(h.node.fact()).await.map_err(debug)?;
+            assert!(matches!(
+                h.root.require_current_node_registration(&h.node).await,
+                Err(RegistrationError::NotCurrent)
+            ));
+            Ok(())
+        }
+        Fault::CorruptAssignmentHistory => {
+            let changed = sqlx::query(
+                "UPDATE game_runtime_scope_assignment_writer
+                 SET source_revision_high_water = source_revision_high_water + 1
+                 WHERE writer_id = 1",
+            )
+            .execute(&h.pool)
+            .await?;
+            assert_eq!(changed.rows_affected(), 1);
+            assert!(matches!(
+                h.root.read_runtime_scope_assignment(scope).await,
+                Err(AssignmentError::Unavailable(DurabilityError::InvalidStoredState))
+            ));
+            Ok(())
+        }
+        _ => Err("expected a change to registration authority".into()),
+    }
 }
