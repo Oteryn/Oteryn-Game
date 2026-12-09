@@ -464,12 +464,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         } else {
             anniversary.as_slice()
         };
-        if matches!(case, Case::Changed | Case::Nested) {
-            let retained = if case == Case::Nested {
-                BACKPACK
-            } else {
-                MUSIC_BOX
-            };
+        if case == Case::Changed {
             let position = entries
                 .iter()
                 .position(|entry| *entry == (MUSIC_BOX, 1))
