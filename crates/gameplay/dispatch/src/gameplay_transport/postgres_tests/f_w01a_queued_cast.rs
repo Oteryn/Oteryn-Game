@@ -72,7 +72,10 @@ fn f_w01a_pending_cast_refuses_replaced_target_then_commits_one_fresh_occurrence
             runtime
                 .initialize_source_pinned_lab_player_position(actor, session, at)
                 .map_err(debug)?;
-            assert_eq!(actor.placement_identity(), deps.actor.placement_identity());
+            assert_eq!(
+                actor.chain_local_actor_id(),
+                deps.actor.chain_local_actor_id()
+            );
             assert!(actor.actor_local_generation() > deps.actor.actor_local_generation());
             actor
         };
