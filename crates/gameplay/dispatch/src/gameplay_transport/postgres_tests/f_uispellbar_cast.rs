@@ -9,6 +9,9 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
+use crate::durability::character_progression::{
+    ExperienceAwardRequest, ExperienceRewardOccurrence,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -105,6 +108,18 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
     let mut admitted = deps.admitted;
     let session = admitted.game_session_id;
     let actor = deps.actor;
+    owner.admit_progression_session(&mut admitted).await;
+    let progression = owner
+        .progression_binding(session)
+        .ok_or("paladin progression")?;
+    let level = 20;
+    let experience = progression
+        .policy
+        .thresholds
+        .iter()
+        .find(|threshold| threshold.level == level)
+        .ok_or("paladin level threshold")?
+        .minimum_experience;
     let formula = native.training_formula().ok_or("training formula")?;
     let build =
         convert_vocation(formula, &DurableBuildState::default(), "paladin").map_err(debug)?;
@@ -121,6 +136,22 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
                 pruned_stance: None,
             },
             formula,
+        )
+        .await
+        .map_err(debug)?;
+    h.root
+        .commit_character_experience(
+            &authority,
+            &h.node,
+            current_fence(&owner, session).await?,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
+                amount: experience,
+                context: progression.context.clone(),
+                policy_revision: progression.policy_revision.clone(),
+                reward_revision: progression.reward_revision.clone(),
+                policy: progression.policy.clone(),
+            },
         )
         .await
         .map_err(debug)?;
@@ -145,7 +176,7 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
                 session,
                 CharacterCastFacts {
                     vocation: crate::spell::Vocation::Paladin,
-                    level: 50,
+                    level,
                     max_mana: 2000,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
