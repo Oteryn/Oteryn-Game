@@ -567,6 +567,7 @@ fn replay_recipient_chat_frames(frames: &[Vec<u8>]) -> TestResult {
                     assert!(!text.contains("only for you"));
                     assert!(!panel.console.tab_unread(Some(&room)));
                     assert!(panel.console.tab_unread(Some(&tell)));
+                    panel.console.select(ConsoleTab::All);
                     saw_exclusion = true;
                 }
                 panel.console.sync_private(Some(&list));
