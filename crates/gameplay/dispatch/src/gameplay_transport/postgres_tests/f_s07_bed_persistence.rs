@@ -231,6 +231,11 @@ mod replay {
                 let request = request()?;
                 let other = id(81);
                 let waking_session = id(82);
+                let waking_account = id(83);
+                sqlx::query("INSERT INTO game_character_account_guards VALUES (encode($1,'hex')::uuid)")
+                    .bind(waking_account.as_slice())
+                    .execute(&h.pool)
+                    .await?;
                 sqlx::query(
                     "INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,
                        character_revision,profile_revision,ruleset_revision,content_revision,
@@ -241,7 +246,7 @@ mod replay {
                 )
                 .bind(other.as_slice())
                 .bind(request.fence.character_id.as_bytes().as_slice())
-                .bind(id(83).as_slice())
+                .bind(waking_account.as_slice())
                 .execute(&h.pool)
                 .await?;
                 sqlx::query(
