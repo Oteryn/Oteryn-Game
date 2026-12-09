@@ -106,7 +106,7 @@ fn run(case: Case, name: &str) -> TestResult {
 mod wire {
     use super::super::fixture::{Harness, debug, id, join_two};
     use super::super::item_look_fixtures::read_frame;
-    use super::{Case, FIELD, TestResult};
+    use super::{BAG, Case, FIELD, TestResult};
     use crate::gameplay_transport::ComposedFreshAdmission;
     use crate::gameplay_transport::browse_field::FENCE_READ_BARRIER;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -119,10 +119,10 @@ mod wire {
         self as tree, ContainerView, ContainerViewIntent as View, ContainerViewOutcome as Outcome,
         ContainerViews,
     };
-    use protocol::item_view::{self as items, CharacterInventory, ItemHandle, ItemMoveDestination};
+    use protocol::item_view::{self as items, CharacterInventory, ItemHandle};
     use protocol::world_map as map;
     use protocol::world_spatial::{self, StepDirection, StepDisposition};
-    use std::{cell::Cell, sync::Arc, time::Duration};
+    use std::{cell::Cell, num::NonZeroU32, sync::Arc, time::Duration};
     use tokio::io::{AsyncWriteExt, DuplexStream};
     use tokio::sync::Notify;
 
@@ -137,6 +137,18 @@ mod wire {
         harness: &Harness,
         case: Case,
     ) -> TestResult<Option<Vec<u8>>> {
+        let bag_definition = owner
+            .active_generation
+            .ok_or("active generation")?
+            .native_gameplay()
+            .ok_or("native gameplay")?
+            .item_index()
+            .ok_or("item index")?
+            .definition_ref("Item", BAG, "definition-r1")
+            .ok_or("bag item definition")?;
+        if case != Case::MissingParent {
+            seed_ground_bag(owner, admitted, harness).await?;
+        }
         if case == Case::Paging {
             seed_nested_bag(harness).await?;
         }
@@ -151,13 +163,19 @@ mod wire {
         let peer = async move {
             let (inventory, map) = snapshot(&mut client).await?;
             let response = if case == Case::Legacy {
-                legacy(&mut client, &inventory, &map, harness).await?;
+                legacy(
+                    &mut client,
+                    &inventory,
+                    ground_bag_handle(&map, bag_definition)?,
+                    harness,
+                )
+                .await?;
                 None
             } else if case == Case::FencedObservation {
                 fenced_observation(
                     &mut client,
                     &inventory,
-                    &map,
+                    ground_bag_handle(&map, bag_definition)?,
                     harness,
                     admitted,
                     &client_barrier,
@@ -165,7 +183,7 @@ mod wire {
                 .await?;
                 None
             } else {
-                scenario(&mut client, &inventory, harness, case).await?
+                scenario(&mut client, &inventory, bag_definition, harness, case).await?
             };
             client.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>(response)
@@ -200,6 +218,7 @@ mod wire {
     async fn scenario(
         client: &mut DuplexStream,
         inventory: &CharacterInventory,
+        bag_definition: NonZeroU32,
         harness: &Harness,
         case: Case,
     ) -> TestResult<Option<Vec<u8>>> {
@@ -217,24 +236,17 @@ mod wire {
             assert_eq!(receipts(harness).await?, 0);
             return Ok(None);
         }
-        let carried = inventory
+        let field = by_id(&opened, field_id)?;
+        let (bag, next) = if let Some(bag) = field
             .entries
             .iter()
-            .find(|entry| entry.count.get() == 1)
-            .ok_or("carried bag")?;
-        drop_bag(client, 2, carried.handle).await?;
-        let first = views(client).await?;
-        let field = by_id(&first, field_id)?;
-        let bag = field
-            .entries
-            .iter()
-            .find(|entry| entry.item_definition_ref == carried.item_definition_ref);
-        let (bag, next) = if let Some(bag) = bag {
-            (bag.handle, 3)
+            .find(|entry| entry.item_definition_ref == bag_definition)
+        {
+            (bag.handle, 2)
         } else {
             browse(
                 client,
-                3,
+                2,
                 BrowseFieldIntent::Seek {
                     view_id: field_id,
                     index: 30,
@@ -245,9 +257,9 @@ mod wire {
             let bag = by_id(&second, field_id)?
                 .entries
                 .iter()
-                .find(|entry| entry.item_definition_ref == carried.item_definition_ref)
+                .find(|entry| entry.item_definition_ref == bag_definition)
                 .ok_or("ground bag on second page")?;
-            (bag.handle, 4)
+            (bag.handle, 3)
         };
         let opened_bag = open(client, next, bag).await?;
         let bag_view = by_handle(&opened_bag, bag)?;
@@ -255,7 +267,7 @@ mod wire {
         assert_ne!(bag_id, field_id);
         let original = by_id(&opened_bag, field_id)?;
         let next = next + 1;
-        assert_eq!(receipts(harness).await?, 1);
+        assert_eq!(receipts(harness).await?, 0);
         match case {
             Case::Closed => {
                 container(
@@ -423,8 +435,8 @@ mod wire {
         }
         assert_eq!(
             receipts(harness).await?,
-            1,
-            "only the actual bag drop is durable"
+            0,
+            "navigation does not write item move receipts"
         );
         Ok(None)
     }
@@ -432,14 +444,13 @@ mod wire {
     async fn legacy(
         client: &mut DuplexStream,
         inventory: &CharacterInventory,
-        binding: &map::MapViewBinding,
+        ground: ItemHandle,
         harness: &Harness,
     ) -> TestResult {
         let backpack = inventory.main_backpack.ok_or("main backpack")?.handle;
-        let ground_handle = advertise_ground_bag(client, inventory, binding).await?;
         let retained = open(client, 2, backpack).await?;
-        let two = open(client, 3, ground_handle).await?;
-        let child = by_handle(&two, ground_handle)?;
+        let two = open(client, 3, ground).await?;
+        let child = by_handle(&two, ground)?;
         assert!(child.parent_handle.is_none());
         assert_eq!(two.views.len(), 2);
         container(
@@ -461,19 +472,18 @@ mod wire {
         )
         .await?;
         assert_eq!(views(client).await?, retained);
-        assert_eq!(receipts(harness).await?, 1);
+        assert_eq!(receipts(harness).await?, 0);
         Ok(())
     }
 
     async fn fenced_observation(
         client: &mut DuplexStream,
         inventory: &CharacterInventory,
-        binding: &map::MapViewBinding,
+        ground: ItemHandle,
         harness: &Harness,
         admitted: AdmittedSession,
         barrier: &(Notify, Notify),
     ) -> TestResult {
-        let ground = advertise_ground_bag(client, inventory, binding).await?;
         let backpack = inventory.main_backpack.ok_or("main backpack")?.handle;
         let retained = open(client, 2, backpack).await?;
         let two = open(client, 3, ground).await?;
@@ -517,51 +527,72 @@ mod wire {
         )
         .await?;
         assert_eq!(views(client).await?, retained);
-        assert_eq!(receipts(harness).await?, 1);
+        assert_eq!(receipts(harness).await?, 0);
         Ok(())
     }
 
-    async fn advertise_ground_bag(
-        client: &mut DuplexStream,
-        inventory: &CharacterInventory,
-        binding: &map::MapViewBinding,
+    fn ground_bag_handle(
+        snapshot: &map::WorldMapViewSnapshot,
+        definition: NonZeroU32,
     ) -> TestResult<ItemHandle> {
-        let bag = inventory
-            .entries
+        let tile = snapshot
+            .tiles
             .iter()
-            .find(|entry| entry.count.get() == 1)
-            .ok_or("carried bag")?;
-        drop_bag(client, 1, bag.handle).await?;
-        loop {
-            let frame = read_frame(client).await?;
-            let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
-            if envelope.message_type() != MessageType::StateDelta {
-                continue;
-            }
-            let delta = protocol::decode_state_delta(envelope.payload()).map_err(debug)?;
-            if delta.domain_id == map::STATE_DOMAIN_WORLD_MAP_VIEW {
-                let delta = map::decode_world_map_delta(binding, delta.payload).map_err(debug)?;
-                let tile = delta
-                    .tiles
-                    .iter()
-                    .find(|tile| {
-                        (tile.position.x, tile.position.y, tile.position.floor)
-                            == (FIELD.x, FIELD.y, FIELD.floor)
-                    })
-                    .ok_or("dropped bag tile")?;
-                let item = tile
-                    .items
-                    .iter()
-                    .find(|item| {
-                        item.definition == map::MapDefinition::Item(bag.item_definition_ref)
-                    })
-                    .ok_or("dropped bag map item")?;
-                let map::MapOrigin::Handle(handle) = item.origin else {
-                    return Err("dropped bag map handle absent".into());
-                };
-                return ItemHandle::new(handle.get()).ok_or_else(|| "invalid map handle".into());
-            }
-        }
+            .find(|tile| {
+                (tile.position.x, tile.position.y, tile.position.floor)
+                    == (FIELD.x, FIELD.y, FIELD.floor)
+            })
+            .ok_or("ground bag tile")?;
+        let item = tile
+            .items
+            .iter()
+            .find(|item| item.definition == map::MapDefinition::Item(definition))
+            .ok_or("ground bag map item")?;
+        let map::MapOrigin::Handle(handle) = item.origin else {
+            return Err("ground bag map handle absent".into());
+        };
+        ItemHandle::new(handle.get()).ok_or_else(|| "invalid map handle".into())
+    }
+
+    async fn seed_ground_bag(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: AdmittedSession,
+        harness: &Harness,
+    ) -> TestResult {
+        use crate::durability::map_item_mint_audit::map_item_spatial_position;
+        let fence = admitted.item_fence.ok_or("item fence")?;
+        let base = owner.bundle_map().ok_or("bundle map")?.overlay.base();
+        let (content_digest, placement) = {
+            let runtime = owner.runtime.lock().await;
+            (
+                runtime.content_pin().server_artifact_digest(),
+                runtime.content_pin().frame_binding_digest(),
+            )
+        };
+        let content = format!(
+            "sha256:{}",
+            content_digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        let cell = map_item_spatial_position(
+            FIELD.x.try_into()?,
+            FIELD.y.try_into()?,
+            (-FIELD.floor).try_into()?,
+        );
+        // Start the scenario with a real durable Ground container. Command 21 owns
+        // navigation and the test can measure its receipts from a clean baseline.
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        let placed = sqlx::query("WITH moved AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid RETURNING *) INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal) SELECT item_instance_id,world_id,encode($2,'hex')::uuid,$3::text::numeric,$4,convert_to('OTERYN_ITEM_LOOP_DROP/v1:fixture','UTF8'),$5,$6,$7,nextval('game_item_ground_stack_ordinal_seq') FROM moved")
+            .bind(id(72).as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string()).bind(cell)
+            .bind(crate::map::overlay::map_revision(base)).bind(content).bind(placement.as_slice()).execute(&mut *tx).await?;
+        assert_eq!(placed.rows_affected(), 1);
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn seed_nested_bag(harness: &Harness) -> TestResult {
@@ -621,7 +652,7 @@ mod wire {
             )
             .await?;
             assert!(views(&mut client).await?.views.is_empty());
-            assert_eq!(receipts(harness).await?, 1);
+            assert_eq!(receipts(harness).await?, 0);
             client.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
@@ -640,9 +671,9 @@ mod wire {
 
     async fn snapshot(
         client: &mut DuplexStream,
-    ) -> TestResult<(CharacterInventory, map::MapViewBinding)> {
+    ) -> TestResult<(CharacterInventory, map::WorldMapViewSnapshot)> {
         let mut inventory = None;
-        let mut map_header = None;
+        let mut world_map = None;
         let mut empty_views = false;
         loop {
             let frame = read_frame(client).await?;
@@ -673,10 +704,9 @@ mod wire {
                                 empty_views = true;
                             }
                             map::STATE_DOMAIN_WORLD_MAP_VIEW => {
-                                map_header = Some(
+                                world_map = Some(
                                     map::decode_world_map_snapshot(domain.payload)
-                                        .map_err(debug)?
-                                        .header,
+                                        .map_err(debug)?,
                                 );
                             }
                             _ => {}
@@ -690,7 +720,7 @@ mod wire {
                     );
                     return Ok((
                         inventory.ok_or("inventory snapshot absent")?,
-                        map_header.ok_or("map snapshot absent")?,
+                        world_map.ok_or("map snapshot absent")?,
                     ));
                 }
                 _ => {}
@@ -818,42 +848,6 @@ mod wire {
         )
         .await?;
         views(client).await
-    }
-
-    async fn drop_bag(
-        client: &mut DuplexStream,
-        command_id: u64,
-        source: ItemHandle,
-    ) -> TestResult {
-        let payload = items::encode_item_move_intent_for(
-            &items::ItemMoveIntent {
-                source,
-                destination: ItemMoveDestination::Ground(FIELD),
-            },
-            items::ItemMoveSelection {
-                equip_drop: true,
-                container_tree: true,
-                world_interaction: false,
-                manual_sort: false,
-            },
-        )
-        .map_err(debug)?;
-        send(
-            client,
-            command_id,
-            items::COMMAND_TYPE_ITEM_MOVE_INTENT,
-            &payload,
-        )
-        .await?;
-        assert_eq!(
-            items::decode_item_move_result_with_equip_drop(
-                &accepted(client, command_id).await?,
-                true
-            )
-            .map_err(debug)?,
-            items::ItemMoveOutcome::Moved
-        );
-        Ok(())
     }
 
     fn by_id(views: &ContainerViews, id: u8) -> TestResult<&ContainerView> {
