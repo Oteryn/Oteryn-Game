@@ -257,7 +257,7 @@ async fn connected_client(
     use oteryn_session::SessionEvent;
     use std::time::Duration;
 
-    kill(owner, &admitted, "moonstone_miner", 60_000).await?;
+    kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
     let corpse = owner
         .runtime
         .lock()
@@ -582,7 +582,7 @@ async fn species_deadlines(
             "{species}"
         );
 
-        let schedules: Vec<(String, String, i64)> = sqlx::query_as(
+        let schedules: Vec<(String, Option<String>, i64)> = sqlx::query_as(
             "SELECT p.definition_production_key, p.target_production_key,
                     p.expires_at_unix_ms - m.materialized_at
              FROM game_spell_field_temporal_schedules p JOIN game_item_mint_receipts m USING(item_instance_id)
@@ -591,20 +591,20 @@ async fn species_deadlines(
         ).bind(item).fetch_all(&h.pool).await?;
         let mut elapsed = 0;
         let mut expected = Vec::new();
-        for pair in chain.windows(2) {
-            let [(source, duration), (target, _)] = pair else {
-                return Err("expected one source and one target stage".into());
-            };
+        for (stage, (source, duration)) in chain.iter().enumerate() {
             elapsed += duration;
             expected.push((
                 format!("oteryn:item.tibia.i{source}"),
-                format!("oteryn:item.tibia.i{target}"),
+                chain
+                    .get(stage + 1)
+                    .map(|(target, _)| format!("oteryn:item.tibia.i{target}")),
                 elapsed,
             ));
         }
         assert_eq!(schedules, expected, "{species}: authored stage deadlines");
 
         for (from, to, boundary) in expected {
+            let Some(to) = to else { continue };
             for (age, expected_stage) in [(boundary - 3_000, &from), (boundary, &to)] {
                 set_age(h, item, age).await?;
                 owner
