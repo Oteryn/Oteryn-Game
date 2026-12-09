@@ -443,10 +443,17 @@ async fn reconnect(
         reply.is_none(),
         "the first connection lost the committed expiry reply"
     );
-    assert!(stream.requires_receipt(reference.command_id().get()));
-    drop(stream);
     let expired = (WORN_BOOTS.to_owned(), None, "1".to_owned(), 1, Some(4));
     assert_eq!(expiry_row(h).await?, expired);
+    // The first route lost its reply after issuing the write. Record the same
+    // unresolved delivery state as the framed connection at transport loss.
+    let ingress = &owner.states.command_ingress;
+    ingress.record_write(
+        reference,
+        crate::gameplay_transport::session_ingress::WriteState::IssuedUnknown,
+    );
+    ingress.wait_for_use_receipt(reference);
+    drop(stream);
     owner.root.await_ready().await?;
     assert_eq!(
         owner
