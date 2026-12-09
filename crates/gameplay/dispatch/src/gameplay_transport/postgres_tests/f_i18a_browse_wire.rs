@@ -23,6 +23,9 @@ enum Case {
     Backpack,
     Duplicate,
     ReplacedGeneration,
+    MixedStack,
+    ReconnectMoving,
+    ReconnectLostAck,
     Approach,
 }
 
@@ -103,6 +106,30 @@ fn generation_replaced_during_browse_read_cannot_publish_stale_view() -> TestRes
     )
 }
 
+#[test]
+fn mixed_tile_browse_reverses_item_order_and_excludes_terrain() -> TestResult {
+    run_case(
+        Case::MixedStack,
+        "mixed_tile_browse_reverses_item_order_and_excludes_terrain",
+    )
+}
+
+#[test]
+fn disconnect_mid_approach_then_resume_requires_a_fresh_browse_view() -> TestResult {
+    run_case(
+        Case::ReconnectMoving,
+        "disconnect_mid_approach_then_resume_requires_a_fresh_browse_view",
+    )
+}
+
+#[test]
+fn lost_opened_ack_then_resume_requires_a_fresh_browse_view() -> TestResult {
+    run_case(
+        Case::ReconnectLostAck,
+        "lost_opened_ack_then_resume_requires_a_fresh_browse_view",
+    )
+}
+
 mod wire {
     use super::super::fixture::{Harness, debug, join_two};
     use super::super::item_look_fixtures::read_frame;
@@ -137,6 +164,30 @@ mod wire {
         harness: &Harness,
         case: Case,
     ) -> TestResult<Option<Vec<u8>>> {
+        if matches!(
+            case,
+            Case::Approach | Case::ReconnectMoving | Case::ReconnectLostAck
+        ) {
+            let session =
+                crate::gameplay_transport::FreshAdmissionStore::from_root(owner.root.clone())
+                    .current_session_at(admitted.game_session_id)
+                    .await?
+                    .0;
+            owner
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    admitted.runtime_actor.ok_or("active actor")?,
+                    admitted.game_session_id,
+                    session.current_character_lease(),
+                )
+                .map_err(debug)?;
+        }
+        if matches!(case, Case::ReconnectMoving | Case::ReconnectLostAck) {
+            reconnect(owner, admitted, harness, case == Case::ReconnectLostAck).await?;
+            return Ok(None);
+        }
         match case {
             Case::NoCapability => {
                 admitted.continuity.selected_capabilities =
@@ -175,7 +226,7 @@ mod wire {
             serve_admitted(&mut server, admitted, owner, LIVENESS),
         );
         let client_task = async move {
-            snapshot(&mut client).await?;
+            let inventory = snapshot(&mut client).await?;
             let target = match case {
                 // Crystal 201189f8 src/game/game.cpp:5021-5049 walks only
                 // outside areInRange<1, 1> and retries the original tile.
@@ -185,6 +236,13 @@ mod wire {
             let open = encode_browse_field_intent(&BrowseFieldIntent::Open { position: target })
                 .map_err(debug)?;
             let lost = match case {
+                Case::ReconnectMoving | Case::ReconnectLostAck => {
+                    unreachable!("served by reconnect")
+                }
+                Case::MixedStack => {
+                    mixed_stack(&mut client, &inventory.ok_or("inventory snapshot")?).await?;
+                    None
+                }
                 Case::Malformed | Case::NoCapability | Case::Budget => {
                     let payload = if case == Case::Malformed {
                         &[]
@@ -353,8 +411,200 @@ mod wire {
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
             "{end:?}"
         );
-        assert_eq!(receipts(harness).await?, 0);
+        assert_eq!(
+            receipts(harness).await?,
+            i64::from(case == Case::MixedStack)
+        );
         Ok(replay)
+    }
+
+    async fn reconnect(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: AdmittedSession,
+        harness: &Harness,
+        drop_opened_ack: bool,
+    ) -> TestResult {
+        use super::super::e2e_eqp_wire::{disconnected, publish_loss, send_command};
+        use super::super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+        use protocol::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+        use protocol::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles;
+
+        let recovery = RecoverySource::start(harness).await?;
+        let mut owner = owner.clone();
+        owner.evidence = &recovery.evidence;
+        let target = if drop_opened_ack {
+            FIELD
+        } else {
+            WorldTilePosition { x: 9, ..FIELD }
+        };
+        let payload = encode_browse_field_intent(&BrowseFieldIntent::Open { position: target })
+            .map_err(debug)?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let serving = serve_admitted(&mut server, admitted, &owner, LIVENESS);
+        let driving = async {
+            snapshot(&mut client).await?;
+            send(&mut client, 1, &payload).await?;
+            if drop_opened_ack {
+                // The transport receives the result, but the player disconnects
+                // before applying either the confirmation or the attached view.
+                outcome(
+                    &mut client,
+                    1,
+                    CommandStatus::Accepted,
+                    ContainerViewOutcome::Opened,
+                )
+                .await?;
+            } else {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(envelope.message_type(), MessageType::CommandResult);
+                    if envelope.message_type() == MessageType::StateDelta {
+                        let delta =
+                            protocol::decode_state_delta(envelope.payload()).map_err(debug)?;
+                        assert_ne!(delta.domain_id, STATE_DOMAIN_CONTAINER_VIEWS);
+                        if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            let movement = decode_world_spatial_entities_delta_with_item_handles(
+                                delta.payload,
+                            )
+                            .map_err(debug)?;
+                            if movement.actor_position.x != 6 {
+                                assert_eq!(
+                                    movement.actor_position.x, 7,
+                                    "disconnect after first approach step"
+                                );
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            drop(client);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, driven) =
+            tokio::time::timeout(Duration::from_secs(60), join_two(serving, driving)).await?;
+        driven?;
+        let lost = disconnected(end, "initial browse")?;
+        assert_eq!(receipts(harness).await?, 0);
+        publish_loss(&owner, lost).await?;
+
+        let resumed = resume_same_session(
+            &owner,
+            lost.game_session_id,
+            &RecoverySource::token(72)?,
+            72,
+            lost.continuity.selected_capabilities.as_slice(),
+        )
+        .await?;
+        assert_eq!(resumed.continuity.connection_generation, 2);
+        assert_eq!(resumed.game_session_id, lost.game_session_id);
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let serving = serve_admitted(&mut server, resumed, &owner, LIVENESS);
+        let driving = async move {
+            snapshot(&mut client).await?;
+            let id = resumed.continuity.next_command_id;
+            send_command(
+                &mut client,
+                2,
+                id,
+                COMMAND_TYPE_BROWSE_FIELD_INTENT,
+                &payload,
+            )
+            .await?;
+            outcome(
+                &mut client,
+                id,
+                CommandStatus::Accepted,
+                ContainerViewOutcome::Opened,
+            )
+            .await?;
+            let opened = views(&mut client).await?;
+            assert_eq!(opened.views.len(), 1);
+            assert_eq!(
+                opened.views[0].browse.ok_or("resumed field")?.position,
+                target
+            );
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, driven) =
+            tokio::time::timeout(Duration::from_secs(60), join_two(serving, driving)).await?;
+        driven?;
+        disconnected(end, "successor browse")?;
+        assert_eq!(receipts(harness).await?, 0);
+        Ok(())
+    }
+
+    async fn mixed_stack(
+        client: &mut DuplexStream,
+        inventory: &protocol::item_view::CharacterInventory,
+    ) -> TestResult {
+        use super::super::e2e_eqp_wire::send_command;
+        use protocol::item_view::{
+            COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
+            ItemMoveSelection, decode_item_move_result_with_equip_drop,
+            encode_item_move_intent_for,
+        };
+        let coin = inventory
+            .entries
+            .iter()
+            .find(|item| item.count.get() == 7)
+            .ok_or("fixture coins")?;
+        let bag = inventory
+            .entries
+            .iter()
+            .find(|item| item.count.get() == 1)
+            .ok_or("fixture bag")?;
+        let tile = WorldTilePosition { x: 6, ..FIELD };
+        let drop = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: coin.handle,
+                destination: ItemMoveDestination::Ground(tile),
+            },
+            ItemMoveSelection {
+                equip_drop: true,
+                container_tree: true,
+                world_interaction: false,
+                manual_sort: false,
+            },
+        )
+        .map_err(debug)?;
+        send_command(client, 1, 1, COMMAND_TYPE_ITEM_MOVE_INTENT, &drop).await?;
+        let (status, payload) = result(client, 1).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_item_move_result_with_equip_drop(&payload, true).map_err(debug)?,
+            ItemMoveOutcome::Moved
+        );
+
+        let open = encode_browse_field_intent(&BrowseFieldIntent::Open { position: tile })
+            .map_err(debug)?;
+        send(client, 2, &open).await?;
+        outcome(
+            client,
+            2,
+            CommandStatus::Accepted,
+            ContainerViewOutcome::Opened,
+        )
+        .await?;
+        let views = views(client).await?;
+        assert_eq!(views.views.len(), 1);
+        let view = &views.views[0];
+        // Crystal 201189f8 src/items/containers/container.cpp:61-77 iterates
+        // the item vector (excluding terrain) and pushes each eligible item
+        // to the front. The authored bag precedes the later ground coin.
+        assert_eq!(view.browse.ok_or("mixed tile")?.total, 2);
+        let actual: Vec<_> = view
+            .entries
+            .iter()
+            .map(|item| (item.item_definition_ref, item.count.get()))
+            .collect();
+        assert_eq!(
+            actual,
+            [(coin.item_definition_ref, 7), (bag.item_definition_ref, 1)]
+        );
+        Ok(())
     }
 
     pub(super) async fn replay(
@@ -393,7 +643,10 @@ mod wire {
         Ok(())
     }
 
-    async fn snapshot(client: &mut DuplexStream) -> TestResult {
+    async fn snapshot(
+        client: &mut DuplexStream,
+    ) -> TestResult<Option<protocol::item_view::CharacterInventory>> {
+        let mut inventory = None;
         loop {
             let frame = read_frame(client).await?;
             let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
@@ -403,6 +656,16 @@ mod wire {
                         .map_err(debug)?
                         .1
                     {
+                        if domain.domain_id == protocol::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                        {
+                            inventory = Some(
+                                protocol::item_view::decode_character_inventory_with_equip_drop(
+                                    domain.payload,
+                                    true,
+                                )
+                                .map_err(debug)?,
+                            );
+                        }
                         if domain.domain_id == STATE_DOMAIN_CONTAINER_VIEWS {
                             assert!(
                                 decode_container_views_for(domain.payload, true)
@@ -413,7 +676,7 @@ mod wire {
                         }
                     }
                 }
-                MessageType::SnapshotCommit => return Ok(()),
+                MessageType::SnapshotCommit => return Ok(inventory),
                 other => assert_ne!(other, MessageType::CommandResult),
             }
         }
