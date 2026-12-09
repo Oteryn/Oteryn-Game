@@ -299,11 +299,7 @@ async fn connected_client(
         .and_then(|generation| generation.native_gameplay())
         .and_then(|native| native.item_index())
         .and_then(|index| {
-            index.definition_ref(
-                &body.definition_family,
-                &body.definition_production_key,
-                &body.definition_revision_ref,
-            )
+            index.definition_ref(&body.family, &body.production_key, &body.revision_ref)
         })
         .ok_or("corpse map definition")?;
     let wire = RefCell::new(Vec::new());
