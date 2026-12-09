@@ -78,7 +78,10 @@ async fn with_party_owner(
             .fetch_one(&h.pool)
             .await?;
     let recovery_source = if recovering {
-        Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
+        Some(
+            super::house_transfer_fixtures::RecoverySource::start_on(&h.root, &h.node, None)
+                .await?,
+        )
     } else {
         None
     };
