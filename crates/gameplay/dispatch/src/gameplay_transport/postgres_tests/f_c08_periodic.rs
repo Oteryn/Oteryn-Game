@@ -338,7 +338,7 @@ fn lethal() -> TestResult {
                     session,
                     occurrence,
                     TickFacts::default(),
-                    owner.owner_now(),
+                    SemanticTimeMicros::from_micros(owner.owner_now().get()),
                 )
                 .ok_or("lethal condition turn")?;
             assert_eq!(death.damage, 10);
@@ -368,7 +368,7 @@ fn lethal() -> TestResult {
                         session,
                         occurrence,
                         TickFacts::default(),
-                        owner.owner_now(),
+                        SemanticTimeMicros::from_micros(owner.owner_now().get()),
                     )
                     .is_none()
             );

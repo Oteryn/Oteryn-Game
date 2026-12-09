@@ -300,7 +300,9 @@ fn scenario(case: Case) -> TestResult {
                     session,
                     oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(id(92)),
                     Default::default(),
-                    owner.owner_now(),
+                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                        owner.owner_now().get(),
+                    ),
                 )
                 .ok_or("first poison pulse")?;
             assert_eq!(receipt.damage, 7);
