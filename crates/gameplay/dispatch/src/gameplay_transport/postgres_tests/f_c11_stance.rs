@@ -962,12 +962,13 @@ async fn check_tiger_roll(
             .map_err(debug)?;
         Ok(min + i64::try_from(decision % u64::try_from(max - min + 1)?)?)
     };
-    // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:15–19, 59–66.
-    // Unarmed inputs are attack 7 and callback skill 0. Zero Harmony keeps the
-    // base bounds, and player.cpp:12486–12489 clamps the paid spender to one.
-    // Crystal 201189f8 src/creatures/players/player_wheel.cpp:4194–4210 and
-    // src/game/game.cpp:7681–7685, 7708–7721: the level and stage terms scale
-    // the roll bounds. The separate flat Mantra grant lands after defenses.
+    // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:3-19, 59-66
+    // and data/scripts/lib/register_spells.lua:602-619 define the unblocked
+    // base roll. Unarmed inputs are attack 7 and callback skill 0.
+    // src/creatures/players/player.cpp:12486-12489 sets the one-charge floor.
+    // Tibia news 8944 scales the Harmony level term with Virtue and charges.
+    // Crystal src/creatures/players/wheel/player_wheel.cpp:4194-4210 and
+    // src/game/game.cpp:7681-7685, 7708-7721 place flat Mantra after defenses.
     let (attack, fist, element, multiplier, flat) = if ascetic {
         use crate::content::ReferenceItemField::Known;
         let claws = native
@@ -1016,6 +1017,9 @@ async fn check_tiger_roll(
         raw as f64
     };
     let policy = &target.state.policy;
+    // Neither the physical nor Earth Tiger Clash enables armor or shield blocks.
+    assert!(policy.armor.is_some_and(|armor| armor > 0));
+    assert!(policy.defense.is_some_and(|defense| defense > 0));
     let mitigation = policy.mitigation.ok_or("target mitigation")?;
     let mitigation_percent =
         (mitigation.numerator as f64 / mitigation.denominator as f64).min(30.0);
