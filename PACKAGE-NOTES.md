@@ -22,3 +22,13 @@ No W10 production changes or tests were reverted. The all-target Cargo check pas
 - `crates/gameplay/dispatch/src/gameplay_transport/daily_boost.rs` rejects a query when the current content supplies no candidate pools, so a cached boost cannot be returned as current. `f_w13_query_without_candidate_pools_refuses_cached_boost` received the cached epoch-zero boost with `Accepted` before the fix and an empty `Rejected` reply with the fix.
 
 No W13 production changes or tests were reverted. The existing client/server daily boost fixture rejected its first command on the prior production code too. Its setup now binds the current actor lease before dispatch, and the existing assertions pass unchanged. Both crates passed their all-target Cargo check. Seven new dispatch cases, three existing daily boost cases and one new client replay passed.
+
+## f-w15b
+
+- Reverted the entry-chest trade refusal in `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs` and removed its dedicated `active_player_trade_blocks_chest_claim` test and fixture setup. The test observed `Committed` with an offered trade under the staging behavior. PLAYER-TRADE-0 §4 specifies that issuing a backpack mutation, including a reward mint, cancels a trade before transfer. The refusal would change that public contract. [Accepted trade decision](docs/architecture/reviews/OTERYN_GAME_PLAYER_TRADE0_DIRECT_PLAYER_TRADE_DECISION_2026-09-30.md#4-trade-session-trade-1-runtime)
+
+Both catalogue fixtures initially failed with `StartNotEnterable`. The fixture uses Alawar’s east approach and selects an enterable neighbor for Ornamented Shield after booting the retained map. Its exact reward assertions are unchanged. The client replay fixtures now negotiate the required ITEM_USE_V1 capability, load the admitted map, and wait for the inventory projection before clicking. Both crates passed the all-target Cargo check. Twelve retained dispatch cases, four existing chest cases and two new client replay cases passed.
+
+## Open BUGS.md items
+
+- W15b remains an open product decision about whether entry chest claims should have a special trade refusal rule. [BUGS.md](BUGS.md#w15b)

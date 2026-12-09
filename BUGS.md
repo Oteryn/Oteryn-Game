@@ -12,3 +12,7 @@
 ## W13
 
 - FIXED W13 `crates/gameplay/dispatch/src/gameplay_transport/daily_boost.rs:123`. A served query with empty candidate pools should return an empty rejection. It returned Accepted with the cached epoch 0 selection. Fix commit `9805ac8ea846ff2e7134a411cc96aa354cea2fb7`.
+
+## W15b
+
+- **Open product decision.** The branch proposed returning `Rejected` with zero mints when an entry chest is used with an open trade and room in the backpack. The staging behavior returned `Committed`. The package excludes `0a98226fae1908aea32e46e866093ca17cb243da` because refusing the claim would change the accepted trade cancellation rule for issued backpack mutations. [PLAYER-TRADE-0 §4](docs/architecture/reviews/OTERYN_GAME_PLAYER_TRADE0_DIRECT_PLAYER_TRADE_DECISION_2026-09-30.md#4-trade-session-trade-1-runtime)
