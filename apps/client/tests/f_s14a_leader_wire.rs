@@ -219,7 +219,8 @@ async fn edit_remove_and_relog() -> TestResult {
         5,
         logout::COMMAND_TYPE_LOGOUT_INTENT,
         &[],
-        &logout::encode_logout_result(logout::LogoutResult::Accepted)?,
+        &logout::encode_logout_result(logout::LogoutResult::Accepted)
+            .map_err(|error| format!("{error:?}"))?,
     )
     .await?;
     task.await?;
