@@ -147,7 +147,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
     world_scenario!(
         "c20a_refusals",
         |h,
-         request,
+         _request,
          seal,
          authority,
          world_id,
