@@ -1,9 +1,15 @@
-//! Original dispatch envelopes from f_m11a_wire.rs. Only the bootstrap
+//! Original dispatch envelopes captured by f_m11a_wire.rs. The admission
 //! acceptance is reconstructed from the captured admitted-session metadata.
-use crate::play::capture_test_support::{self as replay, Command, Epoch, Error};
-use crate::play::{BarAction, PlayView, play_channel, run_session};
+use oteryn_client::play::{BarAction, PlayEvent, PlayView, play_channel, run_session};
+use oteryn_protocol_oteryn as wire;
+use oteryn_session::{Admission, AppliedDelta, Session, StepDisposition, StepOutcome};
 use serde_json::Value;
-use std::{num::NonZeroU32, time::Duration};
+use std::{
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
 
 #[test]
 fn f_m11a_native_bad_direction_keeps_position_and_shows_private_feedback() -> Result<(), Error> {
@@ -11,7 +17,7 @@ fn f_m11a_native_bad_direction_keeps_position_and_shows_private_feedback() -> Re
 }
 
 #[test]
-fn f_m11a_native_success_applies_authoritative_floor_and_clears_prediction() -> Result<(), Error> {
+fn f_m11a_native_success_applies_authoritative_floor_and_clears_movement() -> Result<(), Error> {
     run("up", UP, true)
 }
 
@@ -23,117 +29,228 @@ fn run(direction: &'static str, captured_exchange: &'static str, moved: bool) ->
                 .enable_all()
                 .build()?
                 .block_on(async {
-                    tokio::time::timeout(Duration::from_secs(10), async {
-                        let join: Value = serde_json::from_str(JOIN)?;
-                        let exchange: Value = serde_json::from_str(captured_exchange)?;
-                        let character = replay::hex(&join["character_id"])?
-                            .try_into()
-                            .map_err(|_| "invalid captured character")?;
-                        let epoch = replay::epoch(
-                            join["metadata"].clone(),
-                            character,
-                            replay::frames(&join["initial"])?,
-                            Some(Command::read(&exchange["command"])?),
-                            replay::frames(&exchange["frames"])?,
-                        )
-                        .await?;
-                        let mut view = PlayView::from_join(epoch.session.join_snapshot())?;
-                        let before = epoch
-                            .session
-                            .actor_vitals()
-                            .copied()
-                            .ok_or("initial vitals")?;
-                        let origin = view.own();
-                        let floor = view.floor;
-                        let (link, commands, outbox) = play_channel();
-                        let Epoch {
-                            session,
-                            trigger,
-                            peer,
-                        } = epoch;
-                        let runner = tokio::spawn(run_session(session, commands, outbox));
-                        while !link
-                            .spell_catalog_panel()
-                            .catalog
-                            .entries()
-                            .iter()
-                            .any(|spell| spell.name == "Levitate")
-                        {
-                            tokio::task::yield_now().await;
-                        }
-                        view.tick(&link)
-                            .map_err(|error| format!("native join: {error:?}"))?;
-                        if moved {
-                            let predicted = oteryn_renderer::TileCoord::new(origin.x + 1, origin.y);
-                            view.place(oteryn_session::ActorPosition {
-                                x: predicted.x,
-                                y: predicted.y,
-                                floor,
-                            });
-                            view.prewalk = Some((
-                                oteryn_session::ActorPosition {
-                                    x: origin.x,
-                                    y: origin.y,
-                                    floor,
-                                },
-                                predicted,
-                            ));
-                            view.walk = oteryn_client_simulation::walk::Glide::new(
-                                origin,
-                                predicted,
-                                Duration::from_secs(1),
-                            )
-                            .map(|glide| (glide, std::time::Instant::now()));
-                            assert!(view.walk.is_some());
-                        }
-                        assert!(link.assign_bar_action(
-                            0,
-                            BarAction::Text {
-                                text: format!("exani hur \"{direction}\""),
-                                send_automatically: true
-                            },
-                        ));
-                        link.cast_spell_slot(NonZeroU32::MIN);
-                        loop {
-                            view.tick(&link)
-                                .map_err(|error| format!("native render: {error:?}"))?;
-                            if moved {
-                                if view.floor != floor
-                                    && link
-                                        .actor_vitals()
-                                        .is_some_and(|value| value.mana == before.mana - 50)
-                                {
-                                    assert_eq!(view.floor, floor - 1);
-                                    assert_eq!(
-                                        view.own(),
-                                        oteryn_renderer::TileCoord::new(origin.x, origin.y - 1)
-                                    );
-                                    assert!(link.spell_parameter_feedback().is_none());
-                                    break;
-                                }
-                            } else if let Some(feedback) = link.spell_parameter_feedback() {
-                                assert_eq!(feedback, "Sorry, not possible.");
-                                assert_eq!((view.own(), view.floor), (origin, floor));
-                                assert_eq!(link.actor_vitals(), Some(before));
-                                break;
-                            }
-                            tokio::task::yield_now().await;
-                        }
-                        assert!(view.prewalk.is_none());
-                        assert!(view.walk.is_none());
-                        assert!(!view.in_flight);
-                        assert!(view.inputs.is_empty());
-                        drop(link);
-                        runner.await?;
-                        trigger.send(()).await?;
-                        peer.await??;
-                        Ok::<(), Error>(())
-                    })
+                    tokio::time::timeout(
+                        Duration::from_secs(10),
+                        replay(direction, captured_exchange, moved),
+                    )
                     .await?
                 })
         })?
         .join()
         .map_err(|_| "M11a native replay thread panicked")?
+}
+
+async fn replay(direction: &str, captured_exchange: &str, moved: bool) -> Result<(), Error> {
+    let join: Value = serde_json::from_str(JOIN)?;
+    let exchange: Value = serde_json::from_str(captured_exchange)?;
+    let (session, finish, peer) = connect(&join, &exchange).await?;
+    let mut view = PlayView::from_join(session.join_snapshot())?;
+    let before = session.actor_vitals().copied().ok_or("initial vitals")?;
+    let origin = session.world_spatial().actor_position;
+    let (link, commands, outbox) = play_channel();
+    let runner = tokio::spawn(run_session(session, commands, outbox));
+
+    while !link
+        .spell_catalog_panel()
+        .catalog
+        .entries()
+        .iter()
+        .any(|spell| spell.name == "Levitate")
+    {
+        tokio::task::yield_now().await;
+    }
+    while let Some(event) = link.poll() {
+        if let PlayEvent::Pushed(pushed) = event {
+            view.apply_pushed(&pushed)?;
+        }
+    }
+    if moved {
+        // Leave an eastward camera glide from the preceding step in the view.
+        view.apply(&StepOutcome {
+            command_id: 0,
+            status: wire::CommandStatus::Accepted,
+            disposition: StepDisposition::Moved,
+            result_server_sequence: 0,
+            step_wait_ms: 1_000,
+            world_spatial_delta: Some(AppliedDelta {
+                server_sequence: 0,
+                base_revision: 0,
+                new_revision: 1,
+                value: oteryn_session::WorldSpatialObservation {
+                    content_generation: [0; 32],
+                    actor_position: wire::world_spatial::ActorPosition {
+                        x: origin.x + 1,
+                        ..origin
+                    },
+                },
+            }),
+            world_object_overlay_delta: None,
+            gate_message_id: None,
+        })?;
+        assert!(view.camera_offset(Instant::now()).is_some());
+    }
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Text {
+            text: format!("exani hur \"{direction}\""),
+            send_automatically: true,
+        }
+    ));
+    link.cast_spell_slot(NonZeroU32::MIN);
+
+    let expected_effect = if moved { 11 } else { 3 };
+    let expected_mana = if moved { before.mana - 50 } else { before.mana };
+    let mut saw_effect = false;
+    loop {
+        while let Some(event) = link.poll() {
+            match event {
+                PlayEvent::Pushed(pushed) => {
+                    saw_effect |= pushed.visuals.iter().any(|effect| matches!(
+                        effect,
+                        oteryn_session::PresentationEventKind::MagicEffect { effect_id, source: wire::presentation::PresentationSource::Own, .. }
+                            if *effect_id == expected_effect
+                    ));
+                    view.apply_pushed(&pushed)?;
+                }
+                PlayEvent::Ended(end) => {
+                    return Err(format!("native session ended early: {end:?}").into());
+                }
+                _ => {}
+            }
+        }
+        if saw_effect
+            && link
+                .actor_vitals()
+                .is_some_and(|vitals| vitals.mana == expected_mana)
+            && (!moved || view.floor() != origin.floor)
+        {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    let expected_position = if moved {
+        (origin.x, origin.y - 1, origin.floor - 1)
+    } else {
+        (origin.x, origin.y, origin.floor)
+    };
+    assert_eq!(view.map_center(), expected_position);
+    assert!(view.camera_offset(Instant::now()).is_none());
+    assert_eq!(view.next_step(), None);
+    let result = parameter_result(&exchange)?;
+    let (feedback, _) =
+        oteryn_client_ui::spell_action_bar::parameter_cast_feedback(&result, origin);
+    assert_eq!(feedback, if moved { "" } else { "Sorry, not possible." });
+    drop(link);
+    runner.await?;
+    finish
+        .send(())
+        .map_err(|_| "native replay peer closed early")?;
+    peer.await??;
+    Ok(())
+}
+
+fn bytes(value: &Value) -> Result<Vec<u8>, Error> {
+    let hex = value.as_str().ok_or("expected captured hex bytes")?;
+    if !hex.len().is_multiple_of(2) {
+        return Err("odd captured hex length".into());
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            let pair = hex.get(i..i + 2).ok_or("invalid hex boundary")?;
+            Ok(u8::from_str_radix(pair, 16)?)
+        })
+        .collect()
+}
+
+fn frames(value: &Value) -> Result<Vec<Vec<u8>>, Error> {
+    value
+        .as_array()
+        .ok_or("expected captured frame list")?
+        .iter()
+        .map(bytes)
+        .collect()
+}
+
+fn parameter_result(
+    exchange: &Value,
+) -> Result<wire::actor_spell_v2::ParameterSpellCastResult, Error> {
+    for frame in frames(&exchange["frames"])? {
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        if envelope.message_type() == wire::MessageType::CommandResult {
+            let response = wire::decode_command_result(envelope.payload())?;
+            return wire::actor_spell_v2::decode_parameter_spell_cast_result(response.payload)
+                .map_err(|error| format!("captured parameter reply: {error:?}").into());
+        }
+    }
+    Err("missing captured parameter result".into())
+}
+
+type CaptureConnection = (
+    Session<tokio::io::DuplexStream>,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<Result<(), Error>>,
+);
+
+async fn connect(join: &Value, exchange: &Value) -> Result<CaptureConnection, Error> {
+    let metadata = &join["metadata"];
+    let number = |key: &str| {
+        metadata[key]
+            .as_u64()
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    let selected: Vec<u32> = serde_json::from_value(metadata["selected_capabilities"].clone())?;
+    let generation = number("connection_generation")?;
+    let command_id = number("next_command_id")?;
+    let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+        game_session_id: wire::GameSessionId::decode(&bytes(&metadata["game_session_id"])?)?,
+        world_id: wire::WorldId::decode(&bytes(&metadata["world_id"])?)?,
+        channel_id: wire::ChannelId::decode(&bytes(&metadata["channel_id"])?)?,
+        connection_generation: generation,
+        current_server_sequence: number("current_server_sequence")?,
+        next_command_id: command_id,
+        schema_revision: u32::try_from(number("schema_revision")?)?,
+        selected_capabilities: &selected,
+    })?;
+    let initial = frames(&join["initial"])?;
+    let updates = frames(&exchange["frames"])?;
+    let payload = bytes(&exchange["command"]["payload"])?;
+    let kind = exchange["command"]["kind"]
+        .as_u64()
+        .ok_or("captured command type")?;
+    let (client, mut server) = tokio::io::duplex(64 * 1024);
+    let (finish, finished) = tokio::sync::oneshot::channel();
+    let peer = tokio::spawn(async move {
+        oteryn_session::read_frame(&mut server).await?;
+        oteryn_session::write_frame(&mut server, &accepted).await?;
+        for frame in initial {
+            oteryn_session::write_frame(&mut server, &frame).await?;
+        }
+        let frame = oteryn_session::read_frame(&mut server).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(generation)?;
+        assert_eq!(command.command_id, command_id);
+        assert_eq!(u64::from(command.command_type), kind);
+        assert_eq!(command.payload, payload);
+        for frame in updates {
+            oteryn_session::write_frame(&mut server, &frame).await?;
+        }
+        finished.await?;
+        Ok(())
+    });
+    let session = Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: u32::try_from(number("schema_revision")?)?,
+            character_id: wire::CharacterId::decode(&bytes(&join["character_id"])?)?,
+            admission_material: b"levitate-wire-capture",
+            client_build_id: "f-m11a-native-replay",
+            supported_capabilities: &selected,
+            deadline: Duration::from_secs(5),
+        },
+    )
+    .await?;
+    Ok((session, finish, peer))
 }
 
 const JOIN: &str = r#"{
