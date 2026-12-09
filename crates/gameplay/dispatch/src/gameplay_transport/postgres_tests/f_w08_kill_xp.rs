@@ -163,7 +163,19 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
                         .map_err(debug)?;
                     target
                 };
-                let before: (i64, i64, i64) = reward_totals(&h).await?;
+                let experience = async || {
+                    Ok::<_, Box<dyn std::error::Error>>(
+                        h.root
+                            .read_character_progression(&authority, fence.character_id)
+                            .await
+                            .map_err(debug)?
+                            .ok_or("Character progression")?
+                            .total_experience
+                            .get(),
+                    )
+                };
+                let before_xp = experience().await?;
+                let before = reward_totals(&h).await?;
                 lethal_creature(
                     &owner,
                     &admitted,
@@ -176,6 +188,7 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
                 // The hatchling gives 185 raw XP. Truncate the mastery increase
                 // before applying triple XP, and pay the duplicate lethal event once.
                 assert_eq!(after, (before.0 + 1, before.1 + base, before.2 + award));
+                assert_eq!(experience().await? - before_xp, award);
             }
 
             drop(owner);
