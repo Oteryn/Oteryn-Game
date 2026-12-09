@@ -1,9 +1,11 @@
-use super::autowalk_fixtures::{COIN, DOOR, at, bundle, pos, read, send};
+use super::autowalk_fixtures::{COIN, DOOR, at, bundle, pos, read};
 use super::fixture::{Harness, debug, id, join_two, run};
+use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, fresh_capability_selection, serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, fresh_capability_selection,
+    serve_admitted,
 };
 use crate::map::boot::{BootPins, BundleWorld, boot};
 use crate::map::facts::ItemDefinition;
@@ -32,24 +34,37 @@ fn f_w24_wire_walk_starts_city_loop_and_clears_at_exit() -> TestResult {
     {
         return isolated_clock_case(NAME);
     }
-    run_case(NAME, true)
+    run_case(NAME, Case::Walk { ambient: true })
 }
 
 #[test]
 fn f_w24_wire_walk_without_ambient_capability_suppresses_loop_and_revisions() -> TestResult {
     run_case(
         "f_w24_wire_walk_without_ambient_capability_suppresses_loop_and_revisions",
-        false,
+        Case::Walk { ambient: false },
     )
 }
 
-fn run_case(name: &str, ambient: bool) -> TestResult {
+#[test]
+fn f_w24_wire_reconnect_replaces_an_unapplied_clear_once() -> TestResult {
+    run_case(
+        "f_w24_wire_reconnect_replaces_an_unapplied_clear_once",
+        Case::Reconnect,
+    )
+}
+
+enum Case {
+    Walk { ambient: bool },
+    Reconnect,
+}
+
+fn run_case(name: &str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || walk(ambient).map_err(|error| error.to_string()))?
+        .spawn(move || serve_case(case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "W24 wire walk panicked")??;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
@@ -168,11 +183,18 @@ fn city_world(
     .map_err(debug)
 }
 
-fn walk(ambient: bool) -> TestResult {
+fn serve_case(case: Case) -> TestResult {
     run(async |admin| {
         reset();
         let harness = Harness::create_with_admission_seed(admin, "f_w24_wire", true, false).await?;
-        prepare_current_session(&harness).await?;
+        let recovery = if matches!(case, Case::Reconnect) {
+            let source = RecoverySource::start(&harness).await?;
+            prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -273,7 +295,7 @@ fn walk(ambient: bool) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         // Keep the shared sound refresh active even without ambient negotiation.
         let mut caps = vec![6];
-        if ambient {
+        if !matches!(case, Case::Walk { ambient: false }) {
             caps.push(CAPABILITY_AMBIENT_SOUND_V1);
         }
         caps.push(CAPABILITY_ITEM_EFFECTS_V1);
@@ -281,6 +303,10 @@ fn walk(ambient: bool) -> TestResult {
             .await
             .ok_or("wire selection")?;
         assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &caps);
+        let Case::Walk { ambient } = case else {
+            owner.evidence = &recovery.as_ref().ok_or("recovery source")?.evidence;
+            return reconnect_after_lost_clear(&owner, admitted).await;
+        };
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let client_flow = async {
             let outcome = walk_wire(&mut client, ambient).await;
@@ -329,9 +355,7 @@ fn current_thais_cue() -> TestResult<u32> {
 
 async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
     let mut received = AmbientFrames::default();
-    while !received.snapshot_finished {
-        received.read(client).await?;
-    }
+    received.wait_for_snapshot(client).await?;
     assert_eq!(received.snapshot_revision, ambient.then_some(0));
     if ambient {
         received.wait_for_cues(client, 1).await?;
@@ -382,30 +406,54 @@ async fn step(
     id: u64,
     status: CommandStatus,
 ) -> TestResult {
-    send(
-        client,
-        id,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        &encode_step_intent(StepDirection::South),
-    )
-    .await?;
-    while received.read(client).await?.is_none() {}
-    assert_eq!(
-        received.reply.take(),
-        Some((id, status, StepDisposition::Moved))
-    );
-    Ok(())
+    received
+        .step(client, id, StepDirection::South, status)
+        .await
 }
 
 #[derive(Default)]
 struct AmbientFrames {
     snapshot_finished: bool,
+    generation: u64,
+    sequence: u64,
+    payloads: Vec<Vec<u8>>,
     snapshot_revision: Option<u64>,
     cues: Vec<u32>,
     reply: Option<(u64, CommandStatus, StepDisposition)>,
 }
 
 impl AmbientFrames {
+    async fn wait_for_snapshot(&mut self, client: &mut DuplexStream) -> TestResult {
+        while !self.snapshot_finished {
+            self.read(client).await?;
+        }
+        Ok(())
+    }
+
+    async fn step(
+        &mut self,
+        client: &mut DuplexStream,
+        id: u64,
+        direction: StepDirection,
+        status: CommandStatus,
+    ) -> TestResult {
+        let frame = oteryn_protocol_oteryn::encode_client_command(
+            self.generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: id,
+                command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                payload: &encode_step_intent(direction),
+            },
+        )?;
+        crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
+        while self.read(client).await?.is_none() {}
+        assert_eq!(
+            self.reply.take(),
+            Some((id, status, StepDisposition::Moved))
+        );
+        Ok(())
+    }
+
     async fn wait_for_cues(&mut self, client: &mut DuplexStream, count: usize) -> TestResult {
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
             while self.cues.len() < count {
@@ -420,6 +468,7 @@ impl AmbientFrames {
     async fn read(&mut self, client: &mut DuplexStream) -> TestResult<Option<()>> {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;
+        self.sequence = self.sequence.max(envelope.server_sequence());
         match envelope.message_type() {
             MessageType::SnapshotChunk => {
                 let (_, domains) = decode_snapshot_chunk(envelope.payload())?;
@@ -430,11 +479,15 @@ impl AmbientFrames {
                     }
                 }
             }
-            MessageType::SnapshotCommit => self.snapshot_finished = true,
+            MessageType::SnapshotCommit => {
+                self.snapshot_finished = true;
+                self.generation = envelope.connection_generation();
+            }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload())?;
                 match delta.domain_id {
                     STATE_DOMAIN_AMBIENT_SOUND => {
+                        assert_eq!(envelope.connection_generation(), self.generation);
                         let events = decode_presentation_batch(delta.payload).map_err(debug)?;
                         let [
                             PresentationEvent {
@@ -448,6 +501,7 @@ impl AmbientFrames {
                         assert_eq!(delta.base_revision, u64::try_from(self.cues.len())?);
                         assert_eq!(delta.new_revision, delta.base_revision + 1);
                         self.cues.push(*cue_id);
+                        self.payloads.push(delta.payload.to_vec());
                     }
                     STATE_DOMAIN_ITEM_EFFECTS => {
                         return Err("STEP unexpectedly emitted an item-effect delta".into());
@@ -468,4 +522,179 @@ impl AmbientFrames {
         }
         Ok(None)
     }
+}
+
+async fn reconnect_after_lost_clear(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::connection::{
+        ControlLossResult, FreshAdmissionAuthority, admit_frame,
+    };
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::recovery::{
+        ClientResumeValue, decode_server_resume_accepted, encode_client_resume,
+    };
+    use std::time::Duration;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let original = async {
+        let mut received = AmbientFrames::default();
+        received.wait_for_snapshot(&mut client).await?;
+        assert_eq!(received.snapshot_revision, Some(0));
+        received.wait_for_cues(&mut client, 1).await?;
+        assert_eq!(received.cues, [0]);
+        let before = current_thais_cue()?;
+        step(&mut client, &mut received, 1, CommandStatus::Accepted).await?;
+        received.wait_for_cues(&mut client, 2).await?;
+        assert!([before, current_thais_cue()?].contains(&received.cues[1]));
+        step(&mut client, &mut received, 2, CommandStatus::Accepted).await?;
+        assert_eq!(
+            received.cues.len(),
+            2,
+            "the client has applied the exit reply only"
+        );
+        let applied = received.sequence;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>((received, applied))
+    };
+    let (end, original) = join_two(
+        DurabilityRoot::with_holder_owner(serve_admitted(
+            &mut server,
+            admitted,
+            owner,
+            IDLE_LIVENESS,
+        )),
+        original,
+    )
+    .await;
+    let (mut original, applied) = original?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("original connection ended with {end:?}").into());
+    };
+    // Inspect the clear still buffered on the abandoned connection, without adding it
+    // to the sequence the replacement client reports having applied.
+    drop(server);
+    original.wait_for_cues(&mut client, 3).await?;
+    assert_eq!(original.cues.last(), Some(&0));
+    assert!(applied < original.sequence && original.sequence <= lost.continuity.server_sequence);
+    drop(client);
+    record_ambient_capture(&original)?;
+
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let token = RecoverySource::token(7)?;
+    let resume = encode_client_resume(&ClientResumeValue {
+        game_session_id: lost.game_session_id,
+        reconnect_material: token.as_bytes(),
+        last_applied_server_sequence: applied,
+        schema_revision: 1,
+        client_build_id: "w24-reconnect",
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+    })?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let frame = read_frame(&mut server).await?;
+        let resumed = admit_frame(&mut server, &frame, owner, &RecoveryIdentifiers(10))
+            .await
+            .map_err(|error| format!("replacement admission: {error:?}"))?;
+        assert_eq!(resumed.game_session_id, lost.game_session_id);
+        assert_eq!(resumed.runtime_actor, lost.runtime_actor);
+        assert_eq!(resumed.continuity.next_command_id, 3);
+        assert_eq!(
+            resumed.continuity.connection_generation,
+            lost.continuity.connection_generation + 1
+        );
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await,
+        )
+    };
+    let driving = async {
+        let result = async {
+            write_frame(&mut client, &resume).await?;
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            assert_eq!(envelope.message_type(), MessageType::ServerResumeAccepted);
+            let accepted = decode_server_resume_accepted(envelope.payload())?;
+            assert_eq!(accepted.connection_generation, 2);
+            assert_eq!(
+                accepted.selected_capabilities,
+                lost.continuity.selected_capabilities.as_slice()
+            );
+
+            let mut received = AmbientFrames::default();
+            received.wait_for_snapshot(&mut client).await?;
+            assert_eq!(received.snapshot_revision, Some(0));
+            assert_eq!(received.generation, 2);
+            received.wait_for_cues(&mut client, 1).await?;
+            assert_eq!(
+                received.cues,
+                [0],
+                "resume must replace the abandoned city loop"
+            );
+            let before = current_thais_cue()?;
+            received
+                .step(
+                    &mut client,
+                    3,
+                    StepDirection::North,
+                    CommandStatus::Accepted,
+                )
+                .await?;
+            received.wait_for_cues(&mut client, 2).await?;
+            received
+                .step(
+                    &mut client,
+                    3,
+                    StepDirection::North,
+                    CommandStatus::DuplicateReplay,
+                )
+                .await?;
+            let after = current_thais_cue()?;
+            assert_eq!(received.cues.len(), 2);
+            assert!([before, after].contains(&received.cues[1]));
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        client.shutdown().await?;
+        result
+    };
+    let (end, driving) = join_two(DurabilityRoot::with_holder_owner(serving), driving).await;
+    driving?;
+    assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
+    let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session_at(lost.game_session_id)
+        .await?;
+    assert_eq!(current.current_connection_generation().get(), 2);
+    let actor = lost.runtime_actor.ok_or("missing actor")?;
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(position, at(1, 2));
+    Ok(())
+}
+
+fn record_ambient_capture(received: &AmbientFrames) -> TestResult {
+    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        return Ok(());
+    };
+    let directory = std::path::PathBuf::from(directory);
+    std::fs::write(directory.join("w24-city.bin"), &received.payloads[1])?;
+    std::fs::write(directory.join("w24-outside.bin"), &received.payloads[2])?;
+    std::fs::write(
+        directory.join("w24-expected.txt"),
+        format!("outside=0\ncity={}\n", received.cues[1]),
+    )?;
+    Ok(())
 }
