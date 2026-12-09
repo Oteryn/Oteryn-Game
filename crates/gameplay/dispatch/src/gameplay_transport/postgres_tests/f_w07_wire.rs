@@ -233,7 +233,7 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                                     expected_revision: 0,
                                 })),
                                 use_with_position: None,
-                            }).map_err(|error| debug(error).into())
+                            }).map_err(debug)
                         }, matches!(case, Case::CompletedFight), &mut frames,
                     ).await?;
                     let expected_status = if expected == UseDisposition::Rejected {
