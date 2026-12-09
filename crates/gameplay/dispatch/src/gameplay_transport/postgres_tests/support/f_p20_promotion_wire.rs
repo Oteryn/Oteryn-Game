@@ -25,6 +25,12 @@ pub(super) enum Confirmation {
     DropReply,
 }
 
+pub(super) fn record(label: &str, payload: &[u8]) {
+    if std::env::var_os("OTERYN_P20_RECORD").is_some() {
+        println!("P20_RECORD {label} {payload:?}");
+    }
+}
+
 pub(super) async fn assert_promotion_dialogue(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -39,8 +45,8 @@ pub(super) async fn assert_promotion_dialogue(
         decode_npc_intent_result, encode_npc_talk_intent,
     };
     use oteryn_protocol_oteryn::{
-        ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
-        decode_wire_envelope, encode_client_command,
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
     };
     use oteryn_session::{read_frame, write_frame};
 
@@ -58,8 +64,17 @@ pub(super) async fn assert_promotion_dialogue(
     let driving = async {
         loop {
             let frame = read_frame(&mut peer).await?;
-            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
-                break;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotCommit => break,
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == 1 {
+                            record("current-spawn", domain.payload);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         let confirm_at = if matches!(confirmation, Confirmation::Expired) {
@@ -128,6 +143,9 @@ pub(super) async fn assert_promotion_dialogue(
                     MessageType::StateDelta => {
                         let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                         if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
+                            if command_id == 3 && expected == "You are now promoted." {
+                                record("promotion-confirmed", delta.payload);
+                            }
                             conversation =
                                 Some(decode_npc_conversation(delta.payload).map_err(debug)?);
                         }

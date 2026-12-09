@@ -1,7 +1,7 @@
 //! First-entry relocation and the snapshot served after the placement commits.
 use super::character_home_town_fixtures::towns;
 use super::f_p20_promotion_wire::{
-    Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+    Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse, record,
 };
 use super::fixture::{Harness, debug, fence, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
@@ -71,6 +71,8 @@ async fn relocate(
 ) -> TestResult {
     let source = RecoverySource::start(h).await?;
     let request = if buy_promotion {
+        // Production first entry initializes native Prey against a committed world save.
+        super::daily_reward_fixtures::epoch(h, 1).await?;
         prepare_owned_session_request(h).await?
     } else {
         prepare_current_session(h).await?
@@ -278,6 +280,7 @@ async fn relocate(
         )
         .await?;
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
+        record_vocation(&owner, purchased, "current-vocation").await?;
         assert_eq!(
             owner.logout_session(purchased).await,
             LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
@@ -323,6 +326,7 @@ async fn relocate(
                 .get(&admitted.game_session_id),
             Some(&false)
         );
+        record_vocation(&login, admitted, "expired-vocation").await?;
         admitted
     } else {
         let (outcome, item_fence, _) = Box::pin(login.initialize_first_entry(
@@ -395,6 +399,7 @@ async fn relocate(
                 for domain in decode_snapshot_chunk(envelope.payload())?.1 {
                     if domain.domain_id == 1 {
                         assert!(position.is_none());
+                        record("expired-spawn", domain.payload);
                         position = Some(
                             decode_world_spatial(domain.payload)
                                 .map_err(debug)?
@@ -439,6 +444,9 @@ async fn wire_login(
 ) -> TestResult<AdmittedSession> {
     use crate::foundation::{CharacterId, GameSessionId};
     use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::cyclopedia_character::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_V1, CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+    };
     use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
     use oteryn_protocol_oteryn::{ClientBootstrapValue, encode_client_bootstrap};
 
@@ -459,7 +467,11 @@ async fn wire_login(
         character_id: CharacterId::decode(&id(41))?,
         admission_material: grant.as_bytes(),
         client_build_id: "p20-promotion-relogin",
-        supported_capabilities: &[CAPABILITY_NPC_SERVICE_V1],
+        supported_capabilities: &[
+            CAPABILITY_NPC_SERVICE_V1,
+            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+        ],
     })?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let admitted = Box::pin(admit_frame(&mut server, &frame, owner, &Identifiers(nonce)))
@@ -480,6 +492,37 @@ async fn wire_login(
         admitted.continuity.connection_generation
     );
     Ok(admitted)
+}
+
+async fn record_vocation(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    label: &str,
+) -> TestResult {
+    use oteryn_protocol_oteryn::cyclopedia_character::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        CharacterTab,
+    };
+    if std::env::var_os("OTERYN_P20_RECORD").is_none() {
+        return Ok(());
+    }
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1)
+    );
+    let payload = owner
+        .cyclopedia_character_wire(
+            admitted,
+            10,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &[CharacterTab::GeneralStats as u8, 0, 0, 10],
+        )
+        .await
+        .map_err(|()| "Cyclopedia general stats recording refused")?;
+    record(label, &payload);
+    Ok(())
 }
 
 fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {
