@@ -10,7 +10,7 @@ use crate::durability::character_death::PublicDeathCause;
 use crate::durability::item_fee_burn::test_support::item;
 use crate::durability::pvp_death_consequences::{PvpContributorKind, PvpDeathContributor};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
@@ -452,27 +452,14 @@ async fn purchase_on_wire(
     use oteryn_protocol_oteryn::{self as wire, MessageType, npc_service};
     use tokio::io::AsyncWriteExt;
 
-    let offers = [
-        OfferedCapability {
-            id: 3,
-            requires: &[6],
-        },
-        OfferedCapability {
-            id: 4,
-            requires: &[6],
-        },
-        OfferedCapability {
-            id: 6,
-            requires: &[],
-        },
-        OfferedCapability {
-            id: 629,
-            requires: &[3, 4],
-        },
-    ];
+    let requested = [3, 4, 6, 199, 382, 503, 584, 629];
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(&offers, &[3, 4, 6, 199, 382, 503, 584, 629])
+        SelectedCapabilities::select(owner.offered_capabilities(), &requested)
             .ok_or("purchase capabilities")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        requested
+    );
     let before = *admitted;
     let generation = before.continuity.connection_generation;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
