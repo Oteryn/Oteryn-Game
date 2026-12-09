@@ -526,7 +526,7 @@ async fn project_appearance(
                 Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
                     tokio::task::yield_now().await;
                 }
-                Err(error) => return Err(debug(error).into()),
+                Err(error) => return Err(debug(error)),
             }
         }
     })
