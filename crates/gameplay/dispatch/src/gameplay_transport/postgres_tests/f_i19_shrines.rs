@@ -102,6 +102,7 @@ enum Case {
     Shrine,
     Refused(UseDisposition),
     LostReply,
+    LostCommitAck,
     Superseded,
     Weapons(usize),
 }
@@ -112,6 +113,15 @@ fn lost_shrine_reply_replays_after_resume_and_charges_once() -> TestResult {
         AZURE,
         Case::LostReply,
         "lost_shrine_reply_replays_after_resume_and_charges_once",
+    )
+}
+
+#[test]
+fn shrine_commit_ack_loss_recovers_original_outcome_and_applies_vitals_once() -> TestResult {
+    check(
+        AZURE,
+        Case::LostCommitAck,
+        "shrine_commit_ack_loss_recovers_original_outcome_and_applies_vitals_once",
     )
 }
 
@@ -181,7 +191,10 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let recovery = if matches!(case, Case::LostReply | Case::Superseded) {
+        let recovery = if matches!(
+            case,
+            Case::LostReply | Case::LostCommitAck | Case::Superseded
+        ) {
             Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
         } else {
             None
@@ -386,10 +399,11 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 UseWire::Resolve {
                     intent,
                     definition,
-                    discard_reply: case == Case::LostReply,
+                    discard_reply: false,
                 },
                 1,
                 1,
+                None,
             )
             .await?;
             assert_eq!(
@@ -403,10 +417,11 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 UseWire::Resolve {
                     intent,
                     definition,
-                    discard_reply: case == Case::LostReply,
+                    discard_reply: matches!(case, Case::LostReply | Case::LostCommitAck),
                 },
                 1,
                 1,
+                (case == Case::LostCommitAck).then_some(&harness.pool),
             )
             .await?;
             if case == Case::LostReply {
@@ -416,13 +431,45 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 assert_eq!(durable().await?, Some((0, 0)));
                 let resumed = resume(&owner, lost).await?;
                 let generation = resumed.continuity.connection_generation;
-                let (after, replay, _) =
-                    exchange(&owner, resumed, UseWire::Replay(original), generation, 1).await?;
+                let (after, replay, _) = exchange(
+                    &owner,
+                    resumed,
+                    UseWire::Replay(original),
+                    generation,
+                    1,
+                    None,
+                )
+                .await?;
                 assert_eq!(
                     replay,
                     Some((CommandStatus::DuplicateReplay, UseDisposition::Committed))
                 );
                 assert_eq!(after.continuity.next_command_id, 2);
+            } else if case == Case::LostCommitAck {
+                assert_eq!(reply, None);
+                assert_eq!(durable().await?, Some((0, 0)));
+                let command = crate::foundation::CommandRef::new(
+                    lost.game_session_id,
+                    crate::foundation::CommandId::new(1).map_err(debug)?,
+                );
+                assert!(owner.states.command_ingress.pending_reconciliation(command));
+                record_control_loss(&owner, lost).await?;
+                let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                    &owner,
+                    lost,
+                    command,
+                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    &original,
+                    admitted.continuity.server_sequence,
+                )
+                .await?;
+                assert_eq!(resumed.continuity.next_command_id, 2);
+                assert_eq!(
+                    oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                        .map_err(debug)?,
+                    UseDisposition::Committed
+                );
+                assert!(!owner.states.command_ingress.pending_reconciliation(command));
             } else {
                 assert_eq!(
                     reply,
@@ -613,11 +660,10 @@ async fn weapon_matrix(
     Ok(())
 }
 
-async fn resume(
+async fn record_control_loss(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
-) -> TestResult<AdmittedSession> {
-    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+) -> TestResult {
     use crate::gameplay_transport::connection::ControlLossResult;
     super::maintain_ready(owner.root).await?;
     assert_eq!(
@@ -626,6 +672,15 @@ async fn resume(
             .await,
         ControlLossResult::Recorded
     );
+    Ok(())
+}
+
+async fn resume(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+) -> TestResult<AdmittedSession> {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    record_control_loss(owner, lost).await?;
     let token = RecoverySource::token(80)?;
     let resumed =
         resume_same_session(owner, lost.game_session_id, &token, 80, &[4, 6, 11, 15, 18]).await?;
@@ -654,6 +709,7 @@ async fn exchange(
     wire: UseWire,
     generation: u64,
     command_id: u64,
+    commit_fault: Option<&sqlx::PgPool>,
 ) -> TestResult<(AdmittedSession, Reply, Vec<u8>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let client_task = async {
@@ -743,15 +799,20 @@ async fn exchange(
         }
     };
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let connection = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if let Some(pool) = commit_fault {
+            lose_craft_commit_ack(pool, connection).await?
+        } else {
+            connection.await
+        };
         drop(server);
-        end
+        Ok::<_, Box<dyn std::error::Error>>(end)
     };
     let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         tokio::join!(serving, client_task)
     })
     .await?;
-    let admitted = match end {
+    let admitted = match end? {
         ConnectionEnd::AdmittedThenDisconnected(admitted)
         | ConnectionEnd::AdmittedThenClosed(
             admitted,
@@ -761,4 +822,59 @@ async fn exchange(
     };
     let (reply, actual) = result?;
     Ok((admitted, reply, actual))
+}
+
+// Gate the fresh craft transaction at its deferred trigger. Snapshot and receipt
+// probes finish before the COMMIT response fault is armed.
+async fn lose_craft_commit_ack(
+    pool: &sqlx::PgPool,
+    serving: impl std::future::Future<Output = ConnectionEnd>,
+) -> TestResult<ConnectionEnd> {
+    sqlx::raw_sql(
+        "CREATE FUNCTION fi19_wait_at_craft_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           PERFORM set_config('lock_timeout', '0', true);
+           PERFORM pg_advisory_xact_lock(590349);
+           RETURN NEW;
+         END $$;
+         CREATE CONSTRAINT TRIGGER fi19_craft_commit_gate
+           AFTER INSERT ON game_item_craft_records DEFERRABLE INITIALLY DEFERRED
+           FOR EACH ROW EXECUTE FUNCTION fi19_wait_at_craft_commit();",
+    )
+    .execute(pool)
+    .await?;
+    let mut gate = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(590349)")
+        .execute(&mut *gate)
+        .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *gate)
+        .await?;
+    let blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                                AND $1=ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let mut serving = std::pin::pin!(serving);
+    tokio::select! {
+        early = &mut serving => return Err(format!("connection ended before craft COMMIT: {early:?}").into()),
+        ready = blocked => ready?,
+    }
+    gate.rollback().await?;
+    let (end, lost) = crate::durability::with_stalled_commit_response(serving).await;
+    assert!(
+        lost,
+        "the fault withheld the response after the actual PostgreSQL COMMIT"
+    );
+    Ok(end)
 }
