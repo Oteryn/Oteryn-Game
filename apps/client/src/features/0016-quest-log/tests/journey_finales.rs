@@ -76,6 +76,17 @@ fn sanctum_journal_shows_the_north_passage_after_maior_falls() -> Result<(), Str
     )
 }
 
+#[test]
+fn mammoth_journal_replaces_the_search_with_the_report_to_sven() -> Result<(), String> {
+    open_finale(
+        "The Ice Islands Quest",
+        "Barbarian Test 3: The Mammoth Pushing",
+        "Find a mammoth north-west of Svargrond and knock it over.",
+        "Talk to Sven about the mammoth pushing.",
+        false,
+    )
+}
+
 fn open_finale(
     title: &str,
     mission: &str,
