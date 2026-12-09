@@ -101,7 +101,12 @@ fn scenario() -> TestResult {
             map_floor: 7,
         };
         let payload = wire::encode_player_report_request(&report).map_err(debug)?;
-        let (lost, _) = exchange(&owner, admitted, &payload, false).await?;
+        let report_command = ClientCommandValue {
+            command_id: 1,
+            command_type: wire::COMMAND_TYPE_PLAYER_REPORT,
+            payload: &payload,
+        };
+        let (lost, _) = exchange(&owner, admitted, &report_command, false).await?;
         assert_eq!(lost.continuity.next_command_id, 2);
         let committed = queue(&harness).await?;
         let [(report_no, category, comment, x, y, floor)] = committed.as_slice() else {
@@ -130,7 +135,7 @@ fn scenario() -> TestResult {
             resumed.continuity.connection_generation,
             lost.continuity.connection_generation + 1
         );
-        let (_, reply) = exchange(&owner, resumed, &payload, true).await?;
+        let (_, reply) = exchange(&owner, resumed, &report_command, true).await?;
         let (status, bytes) = reply.ok_or("missing report replay")?;
         assert_eq!(status, CommandStatus::DuplicateReplay);
         assert_eq!(
@@ -169,21 +174,14 @@ async fn queue(harness: &Harness) -> TestResult<Vec<QueueRow>> {
     ).fetch_all(&harness.pool).await?)
 }
 
-async fn exchange(
+pub(super) async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    payload: &[u8],
+    command: &ClientCommandValue<'_>,
     read_reply: bool,
 ) -> TestResult<(AdmittedSession, Option<(CommandStatus, Vec<u8>)>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let frame = encode_client_command(
-        admitted.continuity.connection_generation,
-        &ClientCommandValue {
-            command_id: 1,
-            command_type: wire::COMMAND_TYPE_PLAYER_REPORT,
-            payload,
-        },
-    )?;
+    let frame = encode_client_command(admitted.continuity.connection_generation, command)?;
     write_frame(&mut client, &frame).await?;
     client.shutdown().await?;
     let end = tokio::time::timeout(
@@ -207,7 +205,7 @@ async fn exchange(
         let envelope = decode_wire_envelope(&cursor[4..4 + len]).map_err(debug)?;
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
-            assert_eq!(result.command_id, 1);
+            assert_eq!(result.command_id, command.command_id);
             assert_eq!(
                 envelope.connection_generation(),
                 admitted.continuity.connection_generation

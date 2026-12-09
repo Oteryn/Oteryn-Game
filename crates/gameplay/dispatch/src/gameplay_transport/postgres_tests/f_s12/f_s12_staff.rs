@@ -3,6 +3,7 @@ use super::super::fixture::{Harness, debug, id, run};
 use super::super::staff_fixtures::{Signing, canonical, hex, sha};
 use super::super::store_fixtures::serve;
 use super::super::{Dependencies, TestResult, prepare_current_session};
+use super::f_s12_report_reconnect::exchange;
 use crate::durability::staff::rules;
 use crate::foundation::{CharacterId, CharacterLease, CommandStatus, GameSessionId};
 use crate::gameplay_transport::{
@@ -181,8 +182,12 @@ fn scenario(case: Case) -> TestResult {
                 assert!(!owner.staff_muted(target).await);
                 // Disconnect after the server processes the request. Discard the first
                 // result at the peer and send the identical signed intent on a new stream.
-                let _lost_result =
-                    serve(&owner, &mut issuer, &[(command, payload.clone())]).await?;
+                let request = oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: issuer.continuity.next_command_id,
+                    command_type: command,
+                    payload: &payload,
+                };
+                (issuer, _) = exchange(&owner, issuer, &request, false).await?;
                 let stored: (Vec<u8>, i64, i64) = sqlx::query_as(
                     "SELECT o.outcome, s.starts_at_ms, s.ends_at_ms
                      FROM game_staff_operations o JOIN game_character_sanctions s
