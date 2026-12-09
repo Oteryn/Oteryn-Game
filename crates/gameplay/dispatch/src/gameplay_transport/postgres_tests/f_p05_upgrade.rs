@@ -9,9 +9,7 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
-use crate::gameplay_transport::item_move::{
-    EquipmentMove, EquipmentMoveResult, LoopMove, LoopMoveResult, LoopTarget,
-};
+use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_gameplay_quests::quest::task_board;
@@ -261,21 +259,35 @@ async fn buy_and_equip(
     assert_eq!(reply.refusal, 0);
     let item = purchase_proof(h).await?;
     let actor = admitted.runtime_actor.ok_or("attacker")?;
-    assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                item_command(admitted, 900_001),
-                LoopMove {
-                    item: ItemKey::InboxEntry(item),
-                    count: None,
-                    target: LoopTarget::MainBackpack,
-                    slot: None
-                },
+    // The combat fixture stays in Thalom's open hunting cells. Prepare the
+    // carried item through the same fenced withdrawal writer the locker uses.
+    {
+        use crate::durability::item_loop_move::DepotSearchRetrieval;
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("withdrawal lane")?;
+        let native = owner
+            .active_generation
+            .ok_or("active generation")?
+            .native_gameplay()
+            .ok_or("native gameplay")?;
+        let withdrawal = owner
+            .root
+            .withdraw_mail_root(
+                &permit,
+                owner.character,
+                owner.holder,
+                admitted.item_fence.ok_or("withdrawal fence")?,
+                CommandRef::new(admitted.game_session_id, CommandId::new(900_001)?),
+                &NativeItemWeights(native).for_admission(owner),
+                item,
             )
-            .await,
-        LoopMoveResult::Committed,
-    );
+            .await?;
+        assert_eq!(withdrawal, Ok(DepotSearchRetrieval::Retrieved(1)));
+    }
     assert_eq!(
         owner
             .move_equipment(
