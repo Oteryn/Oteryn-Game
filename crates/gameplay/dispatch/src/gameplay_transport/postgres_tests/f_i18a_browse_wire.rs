@@ -329,18 +329,22 @@ mod wire {
                     assert_eq!(first.views.len(), 1);
                     let field = &first.views[0];
                     assert_eq!(field.browse.ok_or("first page")?.index, 0);
-                    send_seek(&mut client, 3, field.view_id, 31).await?;
+                    // A visible row that is not a page boundary and an aligned
+                    // index past the last row must both leave the view alone.
+                    for (id, invalid_index) in [(3, 1), (4, 60)] {
+                        send_seek(&mut client, id, field.view_id, invalid_index).await?;
+                        outcome(
+                            &mut client,
+                            id,
+                            CommandStatus::Accepted,
+                            ContainerViewOutcome::Stale,
+                        )
+                        .await?;
+                    }
+                    send_seek(&mut client, 5, field.view_id, 30).await?;
                     outcome(
                         &mut client,
-                        3,
-                        CommandStatus::Accepted,
-                        ContainerViewOutcome::Stale,
-                    )
-                    .await?;
-                    send_seek(&mut client, 4, field.view_id, 30).await?;
-                    outcome(
-                        &mut client,
-                        4,
+                        5,
                         CommandStatus::Accepted,
                         ContainerViewOutcome::Opened,
                     )
