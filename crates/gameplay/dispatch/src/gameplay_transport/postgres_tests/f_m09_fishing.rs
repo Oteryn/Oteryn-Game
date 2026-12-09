@@ -26,6 +26,7 @@ enum Case {
     CatchBoundary,
     LostAck,
     IceYield { roll: u32, item: u16 },
+    ClientFrames,
 }
 
 #[test]
@@ -77,6 +78,14 @@ fn ice_fishing_reaches_each_donor_yield_tier_and_refuses_a_spent_hole() -> TestR
     )
 }
 
+#[test]
+fn fishing_wire_updates_client_inventory_and_map_without_a_phantom_second_catch() -> TestResult {
+    run_cases(
+        [Case::ClientFrames],
+        "fishing_wire_updates_client_inventory_and_map_without_a_phantom_second_catch",
+    )
+}
+
 fn run_cases<const N: usize>(cases: [Case; N], name: &str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -121,7 +130,7 @@ fn scenario(case: Case) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("index")?;
-        let water = if matches!(case, Case::IceYield { .. }) {
+        let water = if matches!(case, Case::IceYield { .. } | Case::ClientFrames) {
             "oteryn:item.tibia.i7236"
         } else {
             "oteryn:item.tibia.i4597"
@@ -269,6 +278,37 @@ fn scenario(case: Case) -> TestResult {
         let session = deps.admitted.game_session_id;
         let draw_root = GameplayDecisionRoot::from_bytes(native.source_digest());
         let mut admitted = deps.admitted;
+        if matches!(case, Case::ClientFrames) {
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence);
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+                    .ok_or("craft offer selectable")?;
+            let refs = [
+                rod,
+                worm,
+                nail,
+                "oteryn:item.tibia.i7158",
+                "oteryn:item.tibia.i3580",
+                "oteryn:item.tibia.i7159",
+                "oteryn:item.tibia.i3578",
+            ]
+            .map(|key| reference(key).ok_or("fishing client item reference"));
+            let [rod_ref, worm_ref, nail_ref, trout, pike, perch, fish] = refs;
+            observe_fishing_frames(
+                &owner,
+                admitted,
+                intent,
+                [rod_ref?, worm_ref?, nail_ref?, trout?, pike?, perch?, fish?],
+                native.source_digest(),
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let payload = if matches!(case, Case::LostAck) {
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -303,6 +343,7 @@ fn scenario(case: Case) -> TestResult {
             Case::MissingWorm => vec![(10_000, UseDisposition::NothingToUse)],
             Case::StaleWater => vec![(10_000, UseDisposition::StaleState)],
             Case::LostAck | Case::IceYield { .. } => vec![(10_000, UseDisposition::Committed)],
+            Case::ClientFrames => return Err("client fishing was not exercised".into()),
             Case::CatchBoundary => vec![
                 (10_001, UseDisposition::NothingToUse),
                 (10_000, UseDisposition::Committed),
@@ -498,6 +539,131 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn observe_fishing_frames(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    mut intent: UseIntent,
+    refs: [std::num::NonZeroU32; 7],
+    digest: [u8; 32],
+) -> TestResult {
+    use oteryn_client_ui::inventory::InventoryPanel;
+    use oteryn_protocol_oteryn::{CommandStatus, world_object::decode_use_result};
+
+    super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, async |mut client| {
+        let mut panel = InventoryPanel::default();
+        panel.apply(client.inventory().cloned());
+        let original = panel.rows();
+        let rod = original
+            .iter()
+            .find(|item| item.item_definition_ref == refs[0])
+            .ok_or("rod absent from original inventory")?
+            .handle;
+        assert_client_hole(&client, 7236)?;
+        intent.target = UseTarget::Item(rod);
+        let bytes = encode_item_use_intent(&intent).map_err(debug)?;
+        let caught = async {
+            for _ in 0..128 {
+                let reply = client.world_context_use(&bytes).await?;
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                match decode_use_result(&reply.payload).map_err(debug)? {
+                    UseDisposition::Committed => return Ok(reply.command_id),
+                    UseDisposition::NothingToUse => {
+                        panel.apply(client.inventory().cloned());
+                        assert_eq!(panel.rows(), original);
+                        assert_client_hole(&client, 7236)?;
+                    }
+                    disposition => {
+                        return Err(format!("unexpected cast reply {disposition:?}").into());
+                    }
+                }
+            }
+            Err::<u64, Box<dyn std::error::Error>>("no ice catch in 128 wire commands".into())
+        }
+        .await?;
+        let roll = crate::gameplay_transport::item_craft::gathering_roll(
+            digest,
+            admitted.game_session_id,
+            caught,
+            &bytes,
+        )
+        .ok_or("draw for the committed reply")?;
+        let expected_fish = match roll {
+            1..=1_000 => refs[3],
+            1_001..=4_000 => refs[4],
+            4_001..=10_000 => refs[5],
+            _ => refs[6],
+        };
+        loop {
+            panel.apply(client.inventory().cloned());
+            if panel
+                .rows()
+                .iter()
+                .any(|entry| entry.item_definition_ref == expected_fish)
+                && assert_client_hole(&client, 7237).is_ok()
+            {
+                break;
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+        let quantities = |panel: &InventoryPanel| {
+            refs.map(|reference| {
+                panel
+                    .rows()
+                    .iter()
+                    .filter(|entry| entry.item_definition_ref == reference)
+                    .map(|entry| entry.count.get())
+                    .sum::<u32>()
+            })
+        };
+        let mut expected = [1, 1, 3, 0, 0, 0, 0];
+        expected[refs
+            .iter()
+            .position(|reference| *reference == expected_fish)
+            .ok_or("yield ref")?] = 1;
+        assert_eq!(quantities(&panel), expected);
+        assert_eq!(panel.rows().len(), original.len() + 1);
+        let Some(MapUseTarget::Object(hole)) = &mut intent.use_with_map_item else {
+            return Err("missing ice-hole placement".into());
+        };
+        hole.expected_revision = 1;
+        let refused = client
+            .world_context_use(&encode_item_use_intent(&intent).map_err(debug)?)
+            .await?;
+        assert_eq!(
+            decode_use_result(&refused.payload).map_err(debug)?,
+            UseDisposition::NothingToUse
+        );
+        panel.apply(client.inventory().cloned());
+        assert_eq!(quantities(&panel), expected);
+        assert_client_hole(&client, 7237)?;
+        Ok(())
+    })
+    .await
+}
+
+fn assert_client_hole(
+    client: &oteryn_session::Session<tokio::io::DuplexStream>,
+    expected: u16,
+) -> TestResult {
+    let snapshot = client.world_map_snapshot().ok_or("no client map")?;
+    let tile = snapshot
+        .tiles
+        .iter()
+        .find(|tile| (tile.position.x, tile.position.y, tile.position.floor) == (7, 0, 7))
+        .ok_or("no client fishing tile")?;
+    let appearances: Vec<_> = tile
+        .items
+        .iter()
+        .filter_map(|item| matches!(item.appearance_id, 7236 | 7237).then_some(item.appearance_id))
+        .collect();
+    if appearances.as_slice() != [expected] {
+        return Err(
+            format!("client hole appearances {appearances:?}, expected [{expected}]").into(),
+        );
+    }
+    Ok(())
 }
 
 async fn disconnect_during_committed_cast(
