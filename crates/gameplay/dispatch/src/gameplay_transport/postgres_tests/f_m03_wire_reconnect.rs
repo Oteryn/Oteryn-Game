@@ -1,3 +1,4 @@
+use super::death_ml_loss_composed_fixtures::current_fence;
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
@@ -78,6 +79,21 @@ fn scenario(lose_ack: bool) -> TestResult {
         let actor = deps.actor;
         let mut admitted = deps.admitted;
         let session = admitted.game_session_id;
+        let fence = current_fence(&owner, session).await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                actor,
+                session,
+                crate::foundation::CharacterLease::new(
+                    fence.character_id,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+
         owner
             .runtime
             .lock()

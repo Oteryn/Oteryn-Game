@@ -1,3 +1,4 @@
+use super::death_ml_loss_composed_fixtures::current_fence;
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -74,6 +75,21 @@ fn exercise(name: &'static str, entrance_x: i32, stale: bool) -> TestResult {
         owner.movement_cells = (&cells).into();
         let actor = deps.actor;
         let session = deps.admitted.game_session_id;
+        let fence = current_fence(&owner, session).await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                actor,
+                session,
+                crate::foundation::CharacterLease::new(
+                    fence.character_id,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+
         let initial = {
             let mut runtime = deps.runtime.lock().await;
             runtime
