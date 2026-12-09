@@ -127,24 +127,48 @@ fn chameleon_recorded_item_look_draws_item_pixels_instead_of_the_actor_marker() 
         let mut marker = initial.clone();
         marker.look = None;
         scene.set_presentations(&[marker], 0)?;
-        let marker = scene.sprites().instances().to_vec();
+        let marker = sprite_pixels(&scene);
 
         scene.set_presentations(&[initial], 0)?;
-        let outfit = scene.sprites().instances().to_vec();
+        let outfit = sprite_pixels(&scene);
         assert_ne!(outfit, marker, "the test must load the outfit assets");
         apply_frame(&mut session, &mut peer, 4).await?;
         scene.set_presentations(&[player(&session)?], 0)?;
-        assert_ne!(
-            scene.sprites().instances(),
-            marker,
-            "mimic must draw the item"
-        );
-        assert_ne!(scene.sprites().instances(), outfit);
+        assert_ne!(sprite_pixels(&scene), marker, "mimic must draw the item");
+        assert_ne!(sprite_pixels(&scene), outfit);
         apply_frame(&mut session, &mut peer, 5).await?;
         scene.set_presentations(&[player(&session)?], 0)?;
-        assert_eq!(scene.sprites().instances(), outfit);
+        assert_eq!(sprite_pixels(&scene), outfit);
         Ok(())
     })
+}
+
+fn sprite_pixels(scene: &oteryn_client::scene::Scene) -> Vec<Vec<u8>> {
+    let atlas = scene.atlas();
+    scene
+        .sprites()
+        .instances()
+        .iter()
+        .map(|quad| {
+            let [u0, v0, u1, v1] = quad.uv;
+            let (x0, x1) = (
+                (u0 * atlas.width() as f32).round() as usize,
+                (u1 * atlas.width() as f32).round() as usize,
+            );
+            let (y0, y1) = (
+                (v0 * atlas.height() as f32).round() as usize,
+                (v1 * atlas.height() as f32).round() as usize,
+            );
+            let row_bytes = atlas.width() as usize * 4;
+            let mut pixels = Vec::new();
+            for y in y0..y1 {
+                pixels.extend_from_slice(
+                    &atlas.rgba()[y * row_bytes + x0 * 4..y * row_bytes + x1 * 4],
+                );
+            }
+            pixels
+        })
+        .collect()
 }
 
 fn run(future: impl Future<Output = TestResult> + Send + 'static) -> TestResult {
