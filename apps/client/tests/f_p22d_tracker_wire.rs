@@ -10,6 +10,26 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPABILITIES: &[u32] = &[tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1];
 
+// Domain 98 join payload and live delta envelopes recorded from the P22d PostgreSQL
+// boundary scenario at Rat 99 → 100 and Ferumbras 2 → 3. The peer below supplies
+// handshake metadata and delays the corresponding read replies until after each delta.
+const JOIN: &[u8] = &[
+    0, 0, 1, 19, 111, 116, 101, 114, 121, 110, 58, 99, 114, 101, 97, 116, 117, 114, 101, 46, 114,
+    97, 116, 0, 0, 0, 99, 0, 0, 0, 10, 0, 0, 0, 100, 0, 0, 0, 250, 0, 1, 0, 1, 25, 111, 116, 101,
+    114, 121, 110, 58, 99, 114, 101, 97, 116, 117, 114, 101, 46, 102, 101, 114, 117, 109, 98, 114,
+    97, 115, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 5, 0,
+];
+const DELTA_1: &[u8] = &[
+    8, 9, 16, 1, 24, 2, 34, 56, 8, 98, 16, 1, 24, 2, 32, 1, 42, 46, 1, 0, 1, 25, 111, 116, 101,
+    114, 121, 110, 58, 99, 114, 101, 97, 116, 117, 114, 101, 46, 102, 101, 114, 117, 109, 98, 114,
+    97, 115, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 5, 0,
+];
+const DELTA_2: &[u8] = &[
+    8, 9, 16, 1, 24, 4, 34, 50, 8, 98, 16, 2, 24, 3, 32, 1, 42, 40, 0, 0, 1, 19, 111, 116, 101,
+    114, 121, 110, 58, 99, 114, 101, 97, 116, 117, 114, 101, 46, 114, 97, 116, 0, 0, 0, 100, 0, 0,
+    0, 10, 0, 0, 0, 100, 0, 0, 0, 250, 0,
+];
+
 #[test]
 fn both_tracker_deltas_survive_delayed_details_and_rejoin() -> TestResult {
     std::thread::Builder::new()
@@ -25,9 +45,10 @@ fn both_tracker_deltas_survive_delayed_details_and_rejoin() -> TestResult {
 }
 
 async fn scenario() -> TestResult {
-    let initial = [tracker_payload(false, 9)?, tracker_payload(true, 2)?];
-    let updated = [tracker_payload(false, 10)?, tracker_payload(true, 3)?];
-    let join = join_frames(1, 1, &initial)?;
+    let (old_bestiary, old_bosstiary) =
+        tracker::decode_domain_snapshot(JOIN).ok_or("recorded tracker join")?;
+    let exchanges = [(old_bosstiary, DELTA_1), (old_bestiary, DELTA_2)];
+    let join = join_frames(1, 1, JOIN)?;
     let (session, mut peer) = admit(&join).await?;
     // Replay the first join to retain the last acknowledged continuity. The replacement
     // transport must converge even when recovery starts from before the live refreshes.
@@ -36,9 +57,9 @@ async fn scenario() -> TestResult {
 
     let (link, commands, outbox) = play_channel();
     let serving = async {
-        await_counts(&link, [9, 2]).await;
-        for (slot, (before, after)) in initial.iter().zip(&updated).enumerate() {
-            let boss = slot == 1;
+        await_counts(&link, [99, 2]).await;
+        for (slot, (before, delta)) in exchanges.iter().enumerate() {
+            let boss = before.boss;
             link.cyclopedia_tracker_change(boss, Intent::Read, "");
             let frame = read_frame(&mut peer).await?;
             let envelope = wire::decode_wire_envelope(&frame)?;
@@ -53,21 +74,9 @@ async fn scenario() -> TestResult {
             );
             assert!(request.payload.is_empty());
 
-            let revision = u64::try_from(slot)? + 1;
-            let sequence = 2 * revision;
-            write_frame(
-                &mut peer,
-                &wire::encode_state_delta(
-                    1,
-                    sequence,
-                    tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
-                    revision,
-                    revision + 1,
-                    tracker::DELTA_TYPE_CYCLOPEDIA_TRACKER_V1,
-                    after,
-                )?,
-            )
-            .await?;
+            let sequence = 2 * (u64::try_from(slot)? + 1);
+            write_frame(&mut peer, delta).await?;
+            let stale = tracker::encode_snapshot(before).ok_or("stale tracker detail")?;
             write_frame(
                 &mut peer,
                 &wire::encode_command_result(
@@ -75,7 +84,7 @@ async fn scenario() -> TestResult {
                     sequence + 1,
                     request.command_id,
                     wire::CommandStatus::Accepted,
-                    before,
+                    &stale,
                 )?,
             )
             .await?;
@@ -85,9 +94,9 @@ async fn scenario() -> TestResult {
             assert_eq!(
                 counts(&link),
                 if boss {
-                    [Some(10), Some(3)]
+                    [Some(99), Some(3)]
                 } else {
-                    [Some(10), Some(2)]
+                    [Some(100), Some(3)]
                 }
             );
         }
@@ -97,6 +106,9 @@ async fn scenario() -> TestResult {
     let ((), result) = tokio::join!(run_session(session, commands, outbox), serving);
     result?;
 
+    let rejoined =
+        tracker::encode_domain_snapshot(&recorded_update(DELTA_2)?, &recorded_update(DELTA_1)?)
+            .ok_or("paired reconnect snapshot")?;
     let (transport, mut peer) = tokio::io::duplex(4096);
     let resume_peer = async {
         let frame = read_frame(&mut peer).await?;
@@ -118,7 +130,7 @@ async fn scenario() -> TestResult {
             })?,
         )
         .await?;
-        send_join(&mut peer, &join_frames(2, 5, &updated)?).await
+        send_join(&mut peer, &join_frames(2, 5, &rejoined)?).await
     };
     let (resumed, reply) = tokio::join!(
         Session::resume(
@@ -137,7 +149,7 @@ async fn scenario() -> TestResult {
     reply?;
     let (link, commands, outbox) = play_channel();
     let observe = async {
-        await_counts(&link, [10, 3]).await;
+        await_counts(&link, [100, 3]).await;
         drop(peer);
     };
     tokio::join!(run_session(resumed?, commands, outbox), observe);
@@ -162,32 +174,14 @@ fn id(mark: u8) -> [u8; 16] {
     id
 }
 
-fn tracker_payload(boss: bool, kill_count: u32) -> TestResult<Vec<u8>> {
-    let (creature_key, thresholds) = if boss {
-        ("oteryn:creature.ferumbras", [1, 3, 5])
-    } else {
-        ("oteryn:creature.rat", [10, 100, 250])
-    };
-    tracker::encode_snapshot(&tracker::TrackerSnapshot {
-        boss,
-        entries: vec![tracker::TrackerEntry {
-            creature_key: creature_key.into(),
-            kill_count,
-            thresholds,
-            completed: false,
-        }],
-    })
-    .ok_or_else(|| "invalid tracker payload".into())
+fn recorded_update(frame: &[u8]) -> TestResult<tracker::TrackerSnapshot> {
+    let envelope = wire::decode_wire_envelope(frame)?;
+    let delta = wire::decode_state_delta(envelope.payload())?;
+    assert_eq!(delta.domain_id, tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER);
+    tracker::decode_snapshot(delta.payload).ok_or_else(|| "recorded tracker delta payload".into())
 }
 
-fn join_frames(
-    generation: u64,
-    sequence: u64,
-    payloads: &[Vec<u8>; 2],
-) -> TestResult<[Vec<u8>; 3]> {
-    let bestiary = tracker::decode_snapshot(&payloads[0]).ok_or("Bestiary payload")?;
-    let bosstiary = tracker::decode_snapshot(&payloads[1]).ok_or("Bosstiary payload")?;
-    let domain = tracker::encode_domain_snapshot(&bestiary, &bosstiary).ok_or("tracker domain")?;
+fn join_frames(generation: u64, sequence: u64, domain: &[u8]) -> TestResult<[Vec<u8>; 3]> {
     let spatial =
         wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
             content_generation: [0x11; 32],
@@ -220,7 +214,7 @@ fn join_frames(
                 domain_id: tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
                 revision: 1,
                 snapshot_type: tracker::SNAPSHOT_TYPE_CYCLOPEDIA_TRACKER_V1,
-                payload: &domain,
+                payload: domain,
             },
         ],
     )?)
