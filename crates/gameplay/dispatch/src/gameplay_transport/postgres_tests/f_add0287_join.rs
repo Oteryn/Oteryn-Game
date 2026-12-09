@@ -746,7 +746,7 @@ async fn read_first_catalog_replacement(
                 (delta.base_revision, delta.new_revision, delta.delta_type),
                 (1, 2, 1)
             );
-            return decode_catalog(delta.payload).map_err(|error| debug(error).into());
+            return decode_catalog(delta.payload).map_err(debug);
         }
     }
 }
