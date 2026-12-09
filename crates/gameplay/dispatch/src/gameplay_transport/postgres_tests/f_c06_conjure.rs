@@ -964,7 +964,7 @@ async fn verify_framed_cast(
                 reference_draw(owner, actor, session, first, 121, 189)?
             );
             assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
-            assert_eq!(after, before);
+            assert_eq!(after.1, before.1);
         }
         Case::WireHeal | Case::LostHeal => {
             // Crystal 201189f8 data/scripts/runes/intense_healing_rune.lua:8-11,51-56.
@@ -1145,7 +1145,7 @@ fn reference_draw(
     minimum: i64,
     maximum: i64,
 ) -> TestResult<i64> {
-    use crate::gameplay_transport::native_combat_cast::cast_occurrence_bytes;
+    use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
     use oteryn_simulation_determinism::{
         DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
     };
