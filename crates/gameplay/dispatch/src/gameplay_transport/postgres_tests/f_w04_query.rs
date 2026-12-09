@@ -1,5 +1,5 @@
 use super::cyclopedia_fixtures::support;
-use super::fixture::{Harness, debug};
+use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::DurabilityRoot;
@@ -69,7 +69,7 @@ fn query_refusal(name: &'static str, payload: &'static [u8], negotiated: bool) -
                 let mut runtime = ChannelRuntimeV1::from_committed_assignment(
                     admitted.world_id,
                     admitted.channel_id,
-                    NodeId::decode(&super::fixture::id(1)).map_err(debug)?,
+                    NodeId::decode(&id(1)).map_err(debug)?,
                     1,
                     1,
                     1,
