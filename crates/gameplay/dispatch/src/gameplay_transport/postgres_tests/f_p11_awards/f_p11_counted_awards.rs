@@ -35,7 +35,7 @@ const TOOL: &str = "oteryn:item.tibia.i3308";
 const SOURCE: &str = "oteryn:terrain-tool";
 // Crystal 201189f8 data-crystal/scripts/lib/register_actions.lua:233–252.
 const THRESHOLD: i64 = 100;
-const POLICY: LivenessPolicy = LivenessPolicy {
+pub(super) const POLICY: LivenessPolicy = LivenessPolicy {
     interval: Duration::from_secs(1),
     missed_limit: 5,
 };
@@ -270,7 +270,9 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
     })
 }
 
-async fn snapshot(client: &mut tokio::io::DuplexStream) -> TestResult<AchievementWatermark> {
+pub(super) async fn snapshot(
+    client: &mut tokio::io::DuplexStream,
+) -> TestResult<AchievementWatermark> {
     loop {
         let frame = read_frame(client).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -284,7 +286,9 @@ async fn snapshot(client: &mut tokio::io::DuplexStream) -> TestResult<Achievemen
     }
 }
 
-async fn live_notices(client: &mut tokio::io::DuplexStream) -> TestResult<Vec<AchievementEarned>> {
+pub(super) async fn live_notices(
+    client: &mut tokio::io::DuplexStream,
+) -> TestResult<Vec<AchievementEarned>> {
     let mut notices = Vec::new();
     let mut probes = 0;
     while probes < 3 {
