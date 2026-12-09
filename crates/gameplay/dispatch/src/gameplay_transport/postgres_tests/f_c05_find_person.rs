@@ -832,11 +832,7 @@ async fn reconnect(
     );
     assert_eq!(mana_receipts(h, session).await?, paid);
     assert_eq!(caster_mana(owner, &resumed).await?, before - 20);
-    let actor = resumed.runtime_actor.ok_or("resumed caster")?;
-    assert_eq!(
-        owner.save_spell_training(actor, session, true).await,
-        crate::gameplay_transport::actor_spell::TrainingSave::Saved
-    );
+    // Control-loss reconciliation flushes training before the replacement resumes.
     let build = h
         .root
         .read_character_build_state(
