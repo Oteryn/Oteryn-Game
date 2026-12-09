@@ -344,7 +344,7 @@ async fn rotation(
     .await?;
     sqlx::query(
         "CREATE TRIGGER w05b_fixture_clock BEFORE INSERT ON game_world_reset_epochs
-         FOR EACH ROW WHEN (NEW.reset_epoch > 0) EXECUTE FUNCTION w05b_fixture_clock()",
+         FOR EACH ROW EXECUTE FUNCTION w05b_fixture_clock()",
     )
     .execute(&h.pool)
     .await?;
