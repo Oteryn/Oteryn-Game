@@ -655,6 +655,26 @@ fn track(owner: &ComposedFreshAdmission<'_, '_, '_>, dependencies: &Dependencies
     Ok(())
 }
 
+async fn initialize_positioned_actor_with_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+) -> TestResult {
+    let actor = dependencies.actor;
+    let session = dependencies.admitted.game_session_id;
+    let current = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session(session)
+        .await?;
+    dependencies.initialize(owner).await;
+    let mut runtime = owner.runtime.lock().await;
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(debug)?;
+    runtime
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
+    Ok(())
+}
+
 #[cfg(oteryn_pg_shard_primary)]
 #[test]
 fn shutdown_flush_saves_live_monk_values_and_skips_untracked_actors() -> TestResult {
