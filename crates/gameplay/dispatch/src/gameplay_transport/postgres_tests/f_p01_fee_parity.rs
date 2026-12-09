@@ -73,6 +73,51 @@ async fn purse(harness: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     ).fetch_one(&harness.pool).await?)
 }
 
+async fn fill_backpack(harness: &Harness) -> TestResult {
+    use crate::durability::item_fee_burn::test_support::{item, uuid};
+
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for slot in 2_u8..=20 {
+        let tag = 100 + slot;
+        let row = format!(
+            "{} INSERT INTO game_item_container_entries
+             (character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
+             VALUES ({},{},{},{},{slot},{});",
+            item(tag, "oteryn:item.tibia.i2854", "definition-r1", 1),
+            uuid(41), uuid(70), uuid(tag), uuid(42), uuid(150 + slot),
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(row))
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn remove_backpack_fillers(harness: &Harness) -> TestResult {
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let count = sqlx::query(
+        "WITH fillers AS (
+             DELETE FROM game_item_container_entries WHERE placement_ordinal BETWEEN 2 AND 20
+             RETURNING item_instance_id
+         )
+         DELETE FROM game_item_instances USING fillers
+         WHERE game_item_instances.item_instance_id = fillers.item_instance_id",
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    assert_eq!(count, 19);
+    tx.commit().await?;
+    Ok(())
+}
+
 fn scenario() -> TestResult {
     run(async |admin| {
         let harness =
@@ -199,6 +244,22 @@ fn scenario() -> TestResult {
 
         let before = purse(&harness).await?;
         assert_eq!((before.1, before.2, before.3), (40, 0, 0));
+
+        fill_backpack(&harness).await?;
+        let no_change_room = reply(
+            &owner,
+            &mut admitted,
+            CharmProgressionAction::Remove { charm: dodge },
+        )
+        .await?;
+        assert_eq!(
+            no_change_room.outcome,
+            CharmProgressionOutcome::Remove(CharmRemoveDisposition::ChangeDoesNotFit)
+        );
+        assert_eq!(no_change_room.fee_gold, 0);
+        assert_eq!(no_change_room.charms, assigned.charms);
+        assert_eq!(purse(&harness).await?, before);
+        remove_backpack_fillers(&harness).await?;
 
         // TibiaWiki, Charm Expansion and Charms: level times 100 gold, with
         // 25% off. At level 50 the carried 40 platinum need exactly 250 gold
