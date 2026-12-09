@@ -169,10 +169,7 @@ fn browse_field_close_removes_window_and_previous_status() -> Result {
                 field.views[0].entries[0].handle,
                 oteryn_session::ItemMoveDestination::MainBackpack,
             );
-            assert!(matches!(
-                commands.try_recv()?,
-                PlayCommand::BrowseFieldMove(_)
-            ));
+            assert!(outbox.fixture_item_move(&commands.try_recv()?).is_some());
             outbox.bevy_browse_field_moved();
         }
         app.update();

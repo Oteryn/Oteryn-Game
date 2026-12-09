@@ -625,11 +625,11 @@ fn shrine_use_opens_imbuement_panel_through_command_85() -> Result<(), Box<dyn s
     link.imbue_item(item);
     let menu = shrine_menu(&mut view, &link, 25_202)?;
     assert!(view.world_context_choose(&link, &menu, Action::Use));
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("shrine USE did not send command 85".into());
     };
     assert!(commands.try_recv().is_err());
-    let sent = wire::decode_imbuement_request(&wire::encode_imbuement_request(&command.0).map_err(wire_err)?).map_err(wire_err)?;
+    let sent = wire::decode_imbuement_request(&wire::encode_imbuement_request(&command).map_err(wire_err)?).map_err(wire_err)?;
     assert_eq!(sent.item, item);
     assert_eq!(sent.action, wire::ImbuementAction::Query);
 

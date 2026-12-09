@@ -618,10 +618,9 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
                 9.try_into().unwrap_or_else(|_| unreachable!("non-zero")),
                 Some(2),
             )));
-            match commands.try_recv() {
-                Ok(PlayCommand::MoveItem(request)) => Some(request.destination),
-                _ => None,
-            }
+            commands.try_recv().ok()
+                .and_then(|marker| outbox.fixture_item_move(&marker))
+                .map(|request| request.destination)
         };
         let container = 9.try_into()?;
         assert!(!link.container_manual_sort_active());
@@ -629,7 +628,9 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
             drop(&mut commands),
             Some(ItemMoveDestination::Container(container, None))
         );
-        lock(&link.mailbox).item_movement.pending = false;
+        outbox.item_move_result(Some(oteryn_client_runtime::inventory::MoveResponse {
+            outcome: oteryn_session::ItemMoveOutcome::Moved, detail: None,
+        }));
         assert_eq!(shift_s(), selected, "510 negotiated: {selected}");
         assert_eq!(link.container_manual_sort_active(), selected);
         let slot = selected.then_some(2);
@@ -637,7 +638,9 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
             drop(&mut commands),
             Some(ItemMoveDestination::Container(container, slot))
         );
-        lock(&link.mailbox).item_movement.pending = false;
+        outbox.item_move_result(Some(oteryn_client_runtime::inventory::MoveResponse {
+            outcome: oteryn_session::ItemMoveOutcome::Moved, detail: None,
+        }));
         assert_eq!(shift_s(), selected);
         assert!(!link.container_manual_sort_active());
         assert_eq!(

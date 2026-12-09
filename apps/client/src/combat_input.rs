@@ -56,7 +56,6 @@ impl ChatCompletion {
 pub enum PlayCommand {
     HudStamina(u64),
     SkillsCombat(oteryn_client_runtime::cyclopedia_character::CharacterTab),
-    BrowseFieldMove(oteryn_session::ItemMoveIntent),
     /// A depot request and, for a deposit in Manual Sort Mode, its box slot.
     Depot(oteryn_session::DepotIntent, Option<u32>),
     DepotContainer(oteryn_session::ItemHandle),
@@ -77,7 +76,6 @@ pub enum PlayCommand {
         serial: u64,
     },
     TargetWalk(oteryn_session::ActorPosition),
-    MoveItem(oteryn_client_runtime::inventory::MoveRequest),
     ContainerView(oteryn_client_runtime::container_tree::ContainerViewIntent),
     WorldContext(oteryn_client_runtime::world_interaction::Command),
     Combat(CombatCommand),
@@ -101,7 +99,6 @@ pub enum PlayCommand {
     PlayerTyping(oteryn_client_runtime::player_typing::PlayerTypingCommand),
     DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand),
     BossRewards(oteryn_client_runtime::boss_rewards::BossRewardsCommand),
-    Imbue(oteryn_client_runtime::imbue::ImbueCommand),
     /// Capability-60 direct player-trade intent.
     PlayerTrade(oteryn_client_runtime::player_trade::PlayerTradeCommand),
     Vip(oteryn_client_runtime::vip::VipCommand),

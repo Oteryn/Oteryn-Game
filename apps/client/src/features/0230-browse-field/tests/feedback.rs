@@ -136,10 +136,7 @@ impl Field {
     fn moving(&mut self, tile: WorldTilePosition) -> Case {
         self.link
             .browse_field_move(ItemHandle::MIN, ItemMoveDestination::Ground(tile));
-        assert!(matches!(
-            self.commands.try_recv()?,
-            PlayCommand::BrowseFieldMove(_)
-        ));
+        assert!(self.outbox.fixture_item_move(&self.commands.try_recv()?).is_some());
         Ok(())
     }
 

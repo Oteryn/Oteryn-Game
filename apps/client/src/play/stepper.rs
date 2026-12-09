@@ -1,7 +1,7 @@
 //! Session seam and feature defaults used by the production driver and synthetic scenarios.
 pub use super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp;
 use crate::combat_input::{CombatCommand, CombatReport};
-use oteryn_client_runtime::{imbue::ImbueResponse, prey::PreyResponse, stash::StashResponse};
+use oteryn_client_runtime::{prey::PreyResponse, stash::StashResponse};
 use oteryn_session::{
     LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome, WorldSpatialEntity,
 };
@@ -203,13 +203,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     }
     fn imbue_selected(&self) -> bool {
         false
-    }
-    fn imbue(
-        &mut self,
-        _command: &oteryn_client_runtime::imbue::ImbueCommand,
-    ) -> impl Future<Output = Result<ImbueResponse, SessionError>> + Send
-    {
-        async { Err(SessionError::CapabilityNotSelected { capability: 68 }) }
     }
     fn player_trade_items(&self) -> oteryn_client_runtime::player_trade::TradeItems {
         Default::default()

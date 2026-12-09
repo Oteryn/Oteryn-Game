@@ -124,7 +124,7 @@ fn imbuement_picker_excludes_equipped_handles_and_clears_selection_on_equip() ->
     lock(&link.mailbox).depot.items.inventory.entries.push(item);
     assert_eq!(link.imbue_carried_items(), vec![item]);
     assert!(link.imbue_carried_item(item.handle));
-    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Imbue(_)));
+    assert!(outbox.fixture_imbue_request(commands.try_recv()?).is_some());
     {
         let mut mailbox = lock(&link.mailbox);
         mailbox.depot.items.inventory.entries.clear();

@@ -143,7 +143,15 @@ fn bevy_press_and_drop_supply_bound_container_target_then_normalized_release_que
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
     });
     route(&mut app, viewport, end, button(ButtonState::Released))?;
-    let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+    let Some(request) = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .fixture_item_move(&rx.try_recv()?)
+    else {
         return Err("container move missing".into());
     };
     assert_eq!(request.source, 7.try_into()?);
@@ -222,7 +230,15 @@ fn bevy_carried_drag_to_world_uses_physical_letterboxed_tile_and_unmatched_overl
         }
         route(&mut app, viewport, point, button(ButtonState::Released))?;
         if hit == 0 {
-            let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+            let Some(request) = app
+                .world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .fixture_item_move(&rx.try_recv()?)
+            else {
                 return Err("carried ground drop missing".into());
             };
             assert_eq!(request.source, 8.try_into()?);

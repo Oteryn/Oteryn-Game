@@ -49,12 +49,23 @@ impl ExchangeProjection for TrainingExchange {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
+    fn ends_before_drain(&self, mailbox: &Mailbox, reply: &ExchangeReply) -> bool {
+        if let ExchangeReply::Feature(reply) = reply {
+            return oteryn_client_ui::training::apply(
+                &mut mailbox.properties.training.clone(),
+                &self.command,
+                reply,
+            );
+        }
+        false
+    }
+
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
         let ExchangeReply::Feature(reply) = reply else {
             return ExchangeReduction::Applied;
         };
         if super::super::protocol::apply_to_mailbox(mailbox, &self.command, &reply) {
-            return ExchangeReduction::Terminal(TerminalDisposition::Ended);
+            return ExchangeReduction::Terminal(TerminalDisposition::Training);
         }
         ExchangeReduction::Applied
     }

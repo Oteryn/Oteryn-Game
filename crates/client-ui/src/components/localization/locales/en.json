@@ -973,5 +973,12 @@
  "\n{} · placement {} · quantity {}": "\n{} · placement {} · quantity {}",
  "\r\n#{}: {} {} ({} → {}) — {}: {}": "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold": "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",
- "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)"
+ "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)": "Opposing guild stake (gold, blank to match, 0 for no stake, plus a 1,000-gold fee)",
+ "Imbuement confirmed.": "Imbuement confirmed.",
+ "Check the item before trying the imbuement again. The operation may have completed.": "Check the item before trying the imbuement again. The operation may have completed.",
+ "Check the house before repeating the action. The change may have been applied.": "Check the house before repeating the action. The change may have been applied.",
+ "Check both locations before moving the item again. It may already have moved.": "Check both locations before moving the item again. It may already have moved.",
+ "Server error {code}.": "Server error {code}.",
+ "Server error {code}. Connection trace {trace}.": "Server error {code}. Connection trace {trace}.",
+ "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed."
 }
