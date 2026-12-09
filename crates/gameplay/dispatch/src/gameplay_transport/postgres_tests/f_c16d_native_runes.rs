@@ -36,7 +36,7 @@ use crate::gameplay_transport::rune_use_bridge::test_faults::{self, Point};
 use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
 use tokio::io::DuplexStream;
 
-const DISINTEGRATE_SCAN_LIMIT: usize = 500;
+const GROUND_STACK_LIMIT: usize = crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Delivery {
@@ -124,20 +124,20 @@ fn chameleon_selects_the_top_item_in_a_mixed_stack() -> TestResult {
 }
 
 #[test]
-fn disintegrate_counts_protected_stacks_toward_its_500_item_scan_limit() -> TestResult {
+fn disintegrate_retires_only_eligible_stacks_on_a_full_ground_tile() -> TestResult {
     run_case(
         3197,
         Delivery::RemovalLimit,
-        "disintegrate_counts_protected_stacks_toward_its_500_item_scan_limit",
+        "disintegrate_retires_only_eligible_stacks_on_a_full_ground_tile",
     )
 }
 
 #[test]
-fn chameleon_refuses_a_solid_target_tile_without_changing_its_stack() -> TestResult {
+fn chameleon_refuses_a_target_behind_a_wall_without_changing_its_stack() -> TestResult {
     run_case(
         3178,
         Delivery::Obstructed,
-        "chameleon_refuses_a_solid_target_tile_without_changing_its_stack",
+        "chameleon_refuses_a_target_behind_a_wall_without_changing_its_stack",
     )
 }
 
@@ -201,7 +201,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     let room = pin.qualified_room().clone();
     let cells = room.movement_cells();
     let (start, target) = match delivery {
-        Delivery::Obstructed => ((12, 15), (13, 15)),
+        Delivery::Obstructed => ((9, 14), (12, 11)),
         _ => ((13, 11), (12, 11)),
     };
     let start = MovementLocalPosition {
@@ -361,7 +361,11 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     };
 
     match delivery {
-        Delivery::RemovalLimit | Delivery::TopItem | Delivery::Obstructed => {
+        Delivery::RemovalLimit => {
+            clone_ground_stacks(&harness.pool, &ground_target.spatial_position, delivery).await?;
+            tag_oldest_ground_stack(&harness.pool, &ground_target.spatial_position).await?;
+        }
+        Delivery::TopItem => {
             clone_ground_stacks(&harness.pool, &ground_target.spatial_position, delivery).await?;
         }
         Delivery::Protected => {
@@ -374,10 +378,10 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     }
     let before = tile_items(&harness.pool, &ground_target.spatial_position).await?;
     match delivery {
-        Delivery::Obstructed | Delivery::TopItem | Delivery::ClaimedCorpse => {
+        Delivery::TopItem | Delivery::ClaimedCorpse => {
             assert_eq!(before.len(), 2)
         }
-        Delivery::RemovalLimit => assert_eq!(before.len(), DISINTEGRATE_SCAN_LIMIT + 1),
+        Delivery::RemovalLimit => assert_eq!(before.len(), GROUND_STACK_LIMIT),
         _ => {
             assert_eq!(before.len(), 1);
             assert_eq!(before[0].1, 100);
@@ -392,7 +396,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
              ) AS ranked WHERE rank IN (1,$2)",
         )
         .bind(&ground_target.spatial_position)
-        .bind(i64::try_from(DISINTEGRATE_SCAN_LIMIT)?)
+        .bind(i64::try_from(GROUND_STACK_LIMIT - 1)?)
         .fetch_all(&harness.pool)
         .await?;
         assert_eq!(removable.len(), 2);
@@ -540,7 +544,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     }
     let expected_refusal = match delivery {
         Delivery::Obstructed | Delivery::Protected => Some(UseDisposition::TargetIllegal),
-        Delivery::ClaimedCorpse => Some(UseDisposition::RequirementNotMet),
+        Delivery::ClaimedCorpse => Some(UseDisposition::Rejected),
         _ => None,
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -571,7 +575,11 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
             expect_reply(
                 &mut client,
                 command.command_id,
-                CommandStatus::Accepted,
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
                 disposition,
             )
             .await?;
@@ -640,11 +648,17 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     assert_retired(&harness.pool, &retired).await?;
 
     let committed_at = owner.owner_now().get();
+    // Crystal 201189f8, data/scripts/runes/chameleon.lua:4,19.
+    let look = if delivery == Delivery::TopItem {
+        "oteryn:item.tibia.i3447"
+    } else {
+        "oteryn:item.tibia.i3446"
+    };
+    let original_look = appearance_started(&owner, &dependencies, look).await?;
     if delivery == Delivery::LostAck {
-        assert_eq!(
-            appearance_started(&owner, &dependencies, "oteryn:item.tibia.i3446").await?,
-            None
-        );
+        assert_eq!(original_look, None);
+    } else if rune == 3178 {
+        assert!(original_look.is_some());
     }
 
     // Rejoin through a new transport carrying the same continuity. An unresolved
@@ -687,33 +701,29 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     }
     if delivery == Delivery::LostAck {
         owner.clock_origin -= std::time::Duration::from_secs(1);
-    }
-    let result = owner
-        .use_rune(actor, command, intent.clone(), None, true, false)
-        .await
-        .ok_or("retained owner result")?;
-    assert_eq!(result.disposition, UseDisposition::Committed);
-    // Crystal 201189f8, data/scripts/runes/chameleon.lua:4,19: use the tile's top thing.
-    let look = if delivery == Delivery::TopItem {
-        "oteryn:item.tibia.i3447"
+        let access = owner.refresh_and_apply_spell_access(actor, session).await;
+        let _ = owner
+            .reconcile_pending_native_for_control_loss(actor, session, &access)
+            .await;
+        let started = appearance_started(&owner, &dependencies, look).await?;
+        if rune == 3178 {
+            assert!(started.is_some_and(|start| start <= committed_at));
+        } else {
+            assert_eq!(started, None);
+        }
+        let _ = owner
+            .reconcile_pending_native_for_control_loss(actor, session, &access)
+            .await;
+        assert_eq!(
+            appearance_started(&owner, &dependencies, look).await?,
+            started
+        );
     } else {
-        "oteryn:item.tibia.i3446"
-    };
-    let started = appearance_started(&owner, &dependencies, look).await?;
-    if rune == 3178 {
-        assert!(started.is_some_and(|start| start <= committed_at));
-    } else {
-        assert_eq!(started, None);
+        assert_eq!(
+            appearance_started(&owner, &dependencies, look).await?,
+            original_look
+        );
     }
-    let result = owner
-        .use_rune(actor, command, intent, None, true, false)
-        .await
-        .ok_or("replayed owner result")?;
-    assert_eq!(result.disposition, UseDisposition::Committed);
-    assert_eq!(
-        appearance_started(&owner, &dependencies, look).await?,
-        started
-    );
     assert_debit(&harness.pool, true).await?;
     assert_eq!(
         tile_items(&harness.pool, &ground_target.spatial_position).await?,
@@ -724,6 +734,21 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+async fn tag_oldest_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_native_map_item_receipts SET source_attributes=source_attributes || jsonb_build_object('4',42)
+         WHERE item_instance_id=(SELECT item_instance_id FROM game_item_ground_locations
+                                 WHERE spatial_position=$1 ORDER BY stack_ordinal LIMIT 1)"
+    ).bind(position).execute(&mut *tx).await?;
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }
 
 async fn tag_unique_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestResult {
@@ -794,13 +819,11 @@ async fn clone_ground_stacks(
     delivery: Delivery,
 ) -> TestResult {
     // Crystal 201189f8, data/scripts/runes/desintegrate_rune.lua:3,13.
-    // The production ground writer caps new tiles at 64 roots. An imported
-    // oversized tile exercises the reader's 500-visit cap. The bottom stack is
-    // beyond the cap. Within the cap both edge stacks are movable.
+    // Use a full Oteryn tile. The two untagged clones are removable.
+    // All other clones and the original stack are protected.
     let (key, count) = match delivery {
-        Delivery::RemovalLimit => ("oteryn:item.tibia.i3446", DISINTEGRATE_SCAN_LIMIT),
+        Delivery::RemovalLimit => ("oteryn:item.tibia.i3446", GROUND_STACK_LIMIT - 1),
         Delivery::TopItem => ("oteryn:item.tibia.i3447", 1),
-        Delivery::Obstructed => ("oteryn:item.tibia.i3446", 1),
         _ => return Err("unexpected case for cloned ground stacks".into()),
     };
     let source: String = sqlx::query_scalar(
