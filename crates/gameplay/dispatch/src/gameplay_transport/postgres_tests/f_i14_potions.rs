@@ -738,7 +738,7 @@ async fn record_wire(
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS, serve_admitted};
-    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use crate::gameplay_transport::tcp_tls::read_frame;
     use oteryn_protocol_oteryn as wire;
     use tokio::io::AsyncWriteExt;
     use wire::actor_spell::{STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals};
@@ -813,7 +813,7 @@ async fn record_wire(
         .await?;
         let before = decode_actor_vitals(vitals_before).map_err(debug)?;
         let after = decode_actor_vitals(&drink_vitals).map_err(debug)?;
-        assert!((125..=175).contains(&(after.health - before.health)));
+        assert!((before.health + 125..=before.health + 175).contains(&after.health));
         assert_eq!(before.mana, after.mana);
         let inventory =
             decode_character_inventory_with_equip_drop(&drink_inventory, true).map_err(debug)?;
