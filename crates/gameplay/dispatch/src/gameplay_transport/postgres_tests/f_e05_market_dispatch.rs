@@ -54,6 +54,10 @@ async fn market_payload(
     client: &mut Session<DuplexStream>,
     payload: &[u8],
 ) -> TestResult<wire::MarketReply> {
+    wire::decode_reply(&market_frame(client, payload).await?).map_err(debug)
+}
+
+async fn market_frame(client: &mut Session<DuplexStream>, payload: &[u8]) -> TestResult<Vec<u8>> {
     let result = client
         .gated_command(
             wire::CAPABILITY_MARKET_V1,
@@ -62,7 +66,7 @@ async fn market_payload(
         )
         .await?;
     assert_eq!(result.status, CommandStatus::Accepted);
-    wire::decode_reply(&result.payload).map_err(debug)
+    Ok(result.payload)
 }
 
 async fn premium_for(
@@ -590,17 +594,20 @@ fn matching() -> TestResult {
                     offers.push(placed.offer);
                 }
                 with_step_peer(&owner, buyer, async |mut buyer| {
-                    let placed = market(
-                        &mut buyer,
-                        wire::MarketRequest {
-                            action: 5,
-                            definition,
-                            amount: 1,
-                            price: 85,
-                            ..EMPTY
-                        },
-                    )
-                    .await?;
+                    let buy = wire::MarketRequest {
+                        action: 5,
+                        definition,
+                        amount: 1,
+                        price: 85,
+                        ..EMPTY
+                    };
+                    let capture = std::env::var_os("OTERYN_E05_WIRE_CAPTURE_DIR")
+                        .map(std::path::PathBuf::from);
+                    let placed = if let Some(directory) = &capture {
+                        capture_market_reply(&mut buyer, directory, "matched", buy).await?
+                    } else {
+                        market(&mut buyer, buy).await?
+                    };
                     assert_eq!((placed.action, placed.code), (5, 1));
                     assert_eq!(offer_state(&h, offers[0]).await?, (1, 1, 1));
                     assert_eq!(offer_state(&h, offers[1]).await?, (2, 0, 0));
@@ -611,6 +618,10 @@ fn matching() -> TestResult {
                         (START_GOLD - 60 + 70, START_GOLD - 20 - 70, 0, 80)
                     );
                     assert_eq!(super::e2e_mkt_rows::custody(&h, 201).await?, (0, 0, 0, 1));
+                    if let Some(directory) = &capture {
+                        capture_history_pages(&mut buyer, directory, definition, placed.offer)
+                            .await?;
+                    }
                     Ok(())
                 })
                 .await
@@ -623,6 +634,91 @@ fn matching() -> TestResult {
             h.cleanup().await
         }
     )
+}
+
+async fn capture_history_pages(
+    client: &mut Session<DuplexStream>,
+    directory: &std::path::Path,
+    definition: u32,
+    matched_offer: [u8; 16],
+) -> TestResult {
+    // A real second page requires at least 33 terminal rows. The crossing buy
+    // supplies the oldest row, and these cancellations fill page zero.
+    let buy = wire::MarketRequest {
+        action: 5,
+        definition,
+        amount: 1,
+        price: 1,
+        ..EMPTY
+    };
+    let mut cancelled_offer = [0; 16];
+    for ordinal in 0..32 {
+        let placed = market(client, buy).await?;
+        assert_eq!((placed.action, placed.code), (5, 1));
+        let cancel = wire::MarketRequest {
+            action: 7,
+            offer: placed.offer,
+            ..EMPTY
+        };
+        if ordinal == 31 {
+            cancelled_offer = placed.offer;
+            let own = capture_market_reply(
+                client,
+                directory,
+                "own-before",
+                wire::MarketRequest { action: 3, ..EMPTY },
+            )
+            .await?;
+            assert_eq!(
+                own.rows.iter().map(|row| row.offer).collect::<Vec<_>>(),
+                [cancelled_offer]
+            );
+            let outcome = capture_market_reply(client, directory, "cancel", cancel).await?;
+            assert_eq!((outcome.action, outcome.code), (7, 1));
+        } else {
+            assert_eq!(market(client, cancel).await?.code, 1);
+        }
+    }
+    let own = capture_market_reply(
+        client,
+        directory,
+        "own-after",
+        wire::MarketRequest { action: 3, ..EMPTY },
+    )
+    .await?;
+    assert_eq!((own.action, own.code, own.rows.len()), (3, 1, 0));
+    let history = wire::MarketRequest { action: 4, ..EMPTY };
+    let page_zero = capture_market_reply(client, directory, "history-zero", history).await?;
+    let page_one = capture_market_reply(
+        client,
+        directory,
+        "history-one",
+        wire::MarketRequest { page: 1, ..history },
+    )
+    .await?;
+    assert_eq!(
+        (page_zero.action, page_zero.code, page_zero.rows.len()),
+        (4, 1, 32)
+    );
+    assert_eq!(page_zero.rows[0].offer, cancelled_offer);
+    assert_eq!(
+        (page_one.action, page_one.code, page_one.rows.len()),
+        (4, 1, 1)
+    );
+    assert_eq!(page_one.rows[0].offer, matched_offer);
+    Ok(())
+}
+
+async fn capture_market_reply(
+    client: &mut Session<DuplexStream>,
+    directory: &std::path::Path,
+    name: &str,
+    request: wire::MarketRequest,
+) -> TestResult<wire::MarketReply> {
+    let request = wire::encode_request(request).map_err(debug)?;
+    let frame = market_frame(client, &request).await?;
+    std::fs::write(directory.join(format!("{name}.bin")), &frame)?;
+    wire::decode_reply(&frame).map_err(debug)
 }
 
 async fn recovery_buyer(
