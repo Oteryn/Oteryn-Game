@@ -5,6 +5,7 @@ use crate::foundation::{ChannelId, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::{boot, overlay::TilePos};
+use crate::native_admission_source::account_characters::{EpochFence, FenceUnusable};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 use oteryn_protocol_oteryn::world_event::{
     COMMAND_TYPE_WORLD_EVENT_QUERY, decode_world_event_state,
@@ -195,13 +196,41 @@ async fn rotation(
         .await
         .map_err(debug)?;
 
+    h.root
+        .t94_initialize(
+            &authority,
+            "oteryn:game:primary",
+            &mut TestEpochFence::default(),
+        )
+        .await?;
+    h.root
+        .t94_start_world(
+            &authority,
+            world,
+            &Default::default(),
+            "oteryn:game:primary",
+        )
+        .await?;
     sqlx::query(
-        "CREATE FUNCTION w05b_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$          BEGIN NEW.activated_at = TIMESTAMPTZ '2026-06-13 06:00 Europe/Berlin'             + (NEW.reset_epoch::integer - 1) * interval '1 day';          NEW.reset_month = '2026-06'; RETURN NEW; END $$",
-    ).execute(&h.pool).await?;
+        "CREATE FUNCTION w05b_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             NEW.activated_at = TIMESTAMPTZ '2026-06-13 06:00 Europe/Berlin'
+                 + (NEW.reset_epoch::integer - 1) * interval '1 day';
+             NEW.reset_month = '2026-06';
+             RETURN NEW;
+         END $$",
+    )
+    .execute(&h.pool)
+    .await?;
     sqlx::query(
-        "CREATE TRIGGER w05b_fixture_clock BEFORE INSERT ON game_world_reset_epochs          FOR EACH ROW WHEN (NEW.reset_epoch > 0) EXECUTE FUNCTION w05b_fixture_clock()",
-    ).execute(&h.pool).await?;
-    reset_fixture::reset_epochs(&h, &authority, room, world, channel, epoch).await?;
+        "CREATE TRIGGER w05b_fixture_clock BEFORE INSERT ON game_world_reset_epochs
+         FOR EACH ROW WHEN (NEW.reset_epoch > 0) EXECUTE FUNCTION w05b_fixture_clock()",
+    )
+    .execute(&h.pool)
+    .await?;
+    reset_fixture::reset_epochs(&h, &authority, room, world, channel, epoch)
+        .await
+        .map_err(|error| format!("world reset to epoch {epoch}: {error:?}"))?;
     assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
     let changes = h.root.world_change_snapshot(world, epoch).await?;
     assert_eq!(
@@ -366,4 +395,18 @@ async fn rotation(
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+#[derive(Default)]
+struct TestEpochFence(u64);
+
+impl EpochFence for TestEpochFence {
+    fn read(&mut self) -> Result<u64, FenceUnusable> {
+        Ok(self.0)
+    }
+
+    fn persist(&mut self, epoch: u64) -> Result<(), FenceUnusable> {
+        self.0 = epoch;
+        Ok(())
+    }
 }
