@@ -12,16 +12,16 @@ use oteryn_session::{ActorPosition, item_view, read_frame, world_map, write_fram
 use std::time::Duration;
 use wire::{BoxError, ORIGIN, envelope, field, handle, message, scalar};
 
-fn delta(sequence: u64, domain: u64, base: u64, kind: u64, payload: &[u8]) -> Vec<u8> {
+fn delta(sequence: u64, domain: u32, base: u64, kind: u32, payload: &[u8]) -> Vec<u8> {
     envelope(
         9,
         1,
         sequence,
         &message(&[
-            scalar(1, domain),
+            scalar(1, u64::from(domain)),
             scalar(2, base),
             scalar(3, base + 1),
-            scalar(4, kind),
+            scalar(4, u64::from(kind)),
             field(5, payload),
         ]),
     )
@@ -62,7 +62,17 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
             },
         )
         .map_err(|error| format!("oven tile: {error:?}"))?;
-        write_frame(&mut peer, &delta(41, 17, 1, 1, &map)).await?;
+        write_frame(
+            &mut peer,
+            &delta(
+                41,
+                world_map::STATE_DOMAIN_WORLD_MAP_VIEW,
+                1,
+                world_map::DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1,
+                &map,
+            ),
+        )
+        .await?;
 
         // Domain 9 fixtures use local handle and definition references. The oven result
         // payload is the committed USE payload captured by the I11 qualification row.
@@ -74,7 +84,17 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
         } else {
             vec![8, 1]
         };
-        write_frame(&mut peer, &delta(42, 9, 1, 1, &dough)).await?;
+        write_frame(
+            &mut peer,
+            &delta(
+                42,
+                item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                1,
+                item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+                &dough,
+            ),
+        )
+        .await?;
 
         let (link, commands, outbox) = play_channel();
         let driver = tokio::spawn(run_session(session, commands, outbox));
@@ -137,7 +157,17 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
         assert!(!link.inventory_use_with());
         let reply = message(&[scalar(1, 7), scalar(2, 1), field(5, &result)]);
         write_frame(&mut peer, &envelope(8, 1, 43, &reply)).await?;
-        write_frame(&mut peer, &delta(44, 9, 2, 1, &bread)).await?;
+        write_frame(
+            &mut peer,
+            &delta(
+                44,
+                item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                2,
+                item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+                &bread,
+            ),
+        )
+        .await?;
 
         tokio::time::timeout(Duration::from_secs(5), async {
             while !link
