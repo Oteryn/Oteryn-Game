@@ -310,24 +310,18 @@ async fn admit_peer(peer: &mut DuplexStream) -> Result<(), Error> {
     let container =
         wire::item_view::encode_open_container(&wire::item_view::OpenContainer::default())
             .map_err(debug)?;
-    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[]).map_err(debug)?;
-    let domains = [
-        (1, &spatial),
-        (2, &overlay),
-        (9, &inventory),
-        (11, &container),
-        (17, &map),
-    ]
-    .map(|(domain_id, payload)| wire::DomainSnapshot {
-        domain_id,
-        revision: 1,
-        snapshot_type: if domain_id == 1 {
-            SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2
-        } else {
-            1
+    let domains = [(1, &spatial), (9, &inventory), (11, &container), (17, &map)].map(
+        |(domain_id, payload)| wire::DomainSnapshot {
+            domain_id,
+            revision: 1,
+            snapshot_type: if domain_id == 1 {
+                SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2
+            } else {
+                1
+            },
+            payload,
         },
-        payload,
-    });
+    );
     for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
         write_frame(peer, &frame).await?;
     }
