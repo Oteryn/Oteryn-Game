@@ -8,14 +8,10 @@ use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{AuthenticatedTransportRefV1, ChannelContentPin, ChannelId, GameSessionId};
-use crate::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
-};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
-use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
@@ -31,8 +27,6 @@ enum Case {
     TargetReplaced,
     StepClock,
 }
-
-const CAPS: &[u32] = &[4, 6, 11, 13, 30, 82];
 
 fn player_push_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -120,18 +114,12 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                 owner.active_generation = Some(active);
                 owner.rooms = SeamRooms::new(None, Some(&room));
                 owner.movement_cells = (&cells).into();
-                owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-                    &[11, 30], scope, 1, "policy-1", BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                ).map_err(debug)?;
-
                 let store = FreshAdmissionStore::from_root(h.root.clone());
                 let mut primary = deps.admitted;
                 primary.first_entry = FirstEntryOutcome::Positioned;
-                primary.continuity.selected_capabilities =
-                    SelectedCapabilities::select(owner.offered_capabilities(), CAPS)
-                        .ok_or("push capability selection")?;
                 let current = store.current_session(primary.game_session_id).await?;
                 primary.item_fence = item_fence_of(current);
+                owner.states.command_ingress.admit(primary.game_session_id);
                 {
                     let mut runtime = owner.runtime.lock().await;
                     runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
@@ -241,7 +229,7 @@ async fn replace_controller(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
             last_applied_server_sequence: old.continuity.server_sequence,
-            supported_capabilities: CAPS,
+            supported_capabilities: &[],
         })
         .await
         .map_err(debug)?;
