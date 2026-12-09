@@ -33,9 +33,10 @@ pub(super) async fn exercise(
     let frames = support::events(owner, *admitted, &commands).await?;
     let mut replies = 0;
     let mut statuses = Vec::new();
+    let mut first_reply_payload = None;
     let mut equipped = false;
-    for frame in frames {
-        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
+    for frame in &frames {
+        let envelope = protocol::decode_wire_envelope(frame).map_err(debug)?;
         match envelope.message_type() {
             protocol::MessageType::CommandResult => {
                 let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
@@ -48,6 +49,14 @@ pub(super) async fn exercise(
                     wire::decode_reply(result.payload).map_err(debug)?,
                     protocol::item_view::ItemMoveOutcome::Moved
                 );
+                if let Some(first_reply_payload) = first_reply_payload {
+                    assert_eq!(
+                        result.payload, first_reply_payload,
+                        "duplicate replay must return the original reply bytes"
+                    );
+                } else {
+                    first_reply_payload = Some(result.payload);
+                }
                 replies += 1;
             }
             protocol::MessageType::StateDelta => {
