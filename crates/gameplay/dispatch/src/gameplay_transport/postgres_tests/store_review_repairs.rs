@@ -367,9 +367,15 @@ fn case(case: Case) -> TestResult {
                     .execute(&h.pool)
                     .await?;
                     fail_intent.store(true, Ordering::SeqCst);
+                    let expected = wire::encode_purchase_result(&wire::StorePurchaseResult {
+                        code: wire::StorePurchaseCode::OfferUnavailable,
+                        order_id: None,
+                        operation_id: None,
+                    })
+                    .map_err(debug)?;
                     assert_eq!(
                         serve(&owner, &mut admitted, &[command]).await?,
-                        [(CommandStatus::Rejected, Vec::new())]
+                        [(CommandStatus::Rejected, expected)]
                     );
                     assert!(
                         owner
