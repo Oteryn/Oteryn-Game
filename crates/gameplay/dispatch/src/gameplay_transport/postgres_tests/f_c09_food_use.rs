@@ -183,6 +183,19 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     .ok_or("actor state")?
                     .restore_saved_vitals(100, 0);
             }
+            // The seeded actor bypassed first-entry admission, so register the
+            // same last-position owner that normally checkpoints vitals at logout.
+            let gameplay_fence = crate::gameplay_transport::character_gameplay_fence::current(
+                &owner, session, false,
+            )
+            .await
+            .ok_or("initial gameplay fence")?;
+            assert!(owner.track_restored(
+                session,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                gameplay_fence,
+            ));
             let payload = hotkey(fish)?;
             let ordinal = admitted.continuity.next_command_id;
             let (retained, lost_reply) =
@@ -294,6 +307,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 owner.logout_session(retained).await,
                 LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
             );
+
+            let (health, mana, rest): (i32, i32, Vec<i32>) = sqlx::query_as(
+                "SELECT health, mana, rest FROM game_character_last_positions WHERE character_id = encode($1, 'hex')::uuid",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((health, mana), (102, 2));
+            assert_eq!(rest[1..], [138_000, 0, 1000]);
 
             let fresh_deps = Dependencies::with_content(
                 channel_pin,
