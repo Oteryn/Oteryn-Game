@@ -536,10 +536,38 @@ type BazaarTransportMaterial = (
     bool,
 );
 
+struct PreparedRecoveryLocator {
+    descriptor: RecoveryLocatorDescriptor,
+    leaf: CertificateDer<'static>,
+}
+
+impl PreparedRecoveryLocator {
+    fn for_serving<'a>(
+        self,
+        cast: Option<&'a crate::gameplay_transport::cast::CastRuntimeConfig>,
+        journal: Option<&'a journal_worker::PreparedJournal>,
+        peers: impl IntoIterator<Item = &'a CertificateDer<'static>>,
+    ) -> Result<RecoveryLocatorDescriptor, BootError> {
+        let invalid_identity = || invalid("platform.recovery_locator.client_certificate_file");
+        let own = leaf_spki(std::slice::from_ref(&self.leaf)).ok_or_else(invalid_identity)?;
+        for peer in peers
+            .into_iter()
+            .chain(cast.map(|cast| cast.access.client_leaf()))
+            .chain(journal.map(|journal| &journal.leaf))
+        {
+            let other = leaf_spki(std::slice::from_ref(peer)).ok_or_else(invalid_identity)?;
+            if own == other {
+                return Err(invalid_identity());
+            }
+        }
+        Ok(self.descriptor)
+    }
+}
+
 struct RuntimeReportingMaterial {
     status: std::sync::Arc<RuntimeStatusDescriptor>,
     epoch: u64,
-    recovery_locator: std::sync::Mutex<Option<RecoveryLocatorDescriptor>>,
+    recovery_locator: std::sync::Mutex<Option<PreparedRecoveryLocator>>,
 }
 
 /// Everything read before any socket is bound (D1).
@@ -551,7 +579,7 @@ struct Material {
     intents: ProducerDescriptor,
     platform_client_leaves: Vec<CertificateDer<'static>>,
     store: ProducerDescriptor,
-    coins: std::sync::Mutex<Option<crate::native_admission_source::coins::CoinClient>>,
+    coins: std::sync::Mutex<Option<[crate::native_admission_source::coins::CoinClient; 2]>>,
     /// Reporting credentials and their shared assignment epoch.
     runtime_status: Option<RuntimeReportingMaterial>,
     /// `ListCharactersForAccount` publisher: its identity, source authority
@@ -1208,7 +1236,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         secret,
     )?;
     platform_client_leaves.extend(store_leaf);
-    let coins = crate::native_admission_source::coins::CoinClient::configured()
+    let coins = crate::native_admission_source::coins::CoinClient::configured_pair()
         .map_err(|_| BootError::Serve)?;
     if let (Some(locator), Some(reporting)) = (&platform.recovery_locator, &mut runtime_status) {
         let started = tokio::time::Instant::now();
@@ -1219,23 +1247,12 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             &gameplay_chain,
             &roots,
             owner,
-            coins.as_ref().and_then(|client| client.client_leaf()),
+            coins.as_ref().and_then(|[client, _]| client.client_leaf()),
         ) {
             Ok(reporter) => {
                 reporting.recovery_locator = std::sync::Mutex::new(Some(reporter));
             }
-            Err(_) => {
-                use crate::native_admission_source::recovery_locator::OPERATION;
-                event_traced(
-                    &format!(
-                        "event={OPERATION} world_id={} channel_id={} result=invalid_identity elapsed_ms={}",
-                        config.scope.world_id,
-                        config.scope.channel_id,
-                        started.elapsed().as_millis(),
-                    ),
-                    None,
-                );
-            }
+            Err(_) => log_locator_identity_error(&config, started),
         }
     }
 
@@ -4026,6 +4043,19 @@ fn enforcement_startup(
     Ok(clients)
 }
 
+fn log_locator_identity_error(config: &NodeConfig, started: tokio::time::Instant) {
+    use crate::native_admission_source::recovery_locator::OPERATION;
+    event_traced(
+        &format!(
+            "event={OPERATION} world_id={} channel_id={} result=invalid_identity elapsed_ms={}",
+            config.scope.world_id,
+            config.scope.channel_id,
+            started.elapsed().as_millis(),
+        ),
+        None,
+    );
+}
+
 fn load_recovery_locator(
     config: &NodeConfig,
     locator: &super::config::RecoveryLocatorConfig,
@@ -4034,12 +4064,7 @@ fn load_recovery_locator(
     roots: &[CertificateDer<'static>],
     owner: u32,
     coin_leaf: Option<&CertificateDer<'static>>,
-) -> Result<RecoveryLocatorDescriptor, BootError> {
-    use oteryn_gameplay_social::platform_streams::{
-        LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
-        enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR},
-        profile_b::transport::{AUTHORITY_IDENTITY_VAR, CHANGES_IDENTITY_VAR},
-    };
+) -> Result<PreparedRecoveryLocator, BootError> {
     const CERT: &str = "platform.recovery_locator.client_certificate_file";
     const KEY: &str = "platform.recovery_locator.client_key_file";
     let read_chain = |key, path: &Path| {
@@ -4065,36 +4090,10 @@ fn load_recovery_locator(
     )
     .map_err(BootError::from)
     .and_then(|pem| private_key(KEY, &pem));
-    let mut other_chains = Vec::new();
-    for identity in [
-        crate::premium::client::IDENTITY_VAR,
-        LOYALTY_IDENTITY_VAR,
-        SANCTION_IDENTITY_VAR,
-        SECURITY_REVOCATION_IDENTITY_VAR,
-        READER_IDENTITY_VAR,
-        RESULTS_IDENTITY_VAR,
-        AUTHORITY_IDENTITY_VAR,
-        CHANGES_IDENTITY_VAR,
-    ] {
-        if let Some(path) = std::env::var_os(identity) {
-            other_chains.push(read_chain(identity, Path::new(&path))?);
-        }
-    }
-    if let Some(journal) = config
-        .journal
-        .as_ref()
-        .filter(|_| config.game_journal_items_export_enabled)
-    {
-        other_chains.push(read_chain(
-            "journal.client_certificate_file",
-            &journal.client_certificate_file,
-        )?);
-    }
     let others = native_leaves
         .iter()
         .map(std::slice::from_ref)
         .chain(std::iter::once(gameplay_chain))
-        .chain(other_chains.iter().map(Vec::as_slice))
         .chain(coin_leaf.map(std::slice::from_ref))
         .collect::<Vec<_>>();
     // An unusable certificate can still accompany a readable, reused key.
@@ -4111,15 +4110,18 @@ fn load_recovery_locator(
         return Err(invalid(CERT));
     }
     let platform = &config.platform;
-    RecoveryLocatorDescriptor::new(
+    let chain = chain?;
+    let leaf = platform_client_leaf(&chain, CERT)?;
+    let descriptor = RecoveryLocatorDescriptor::new(
         (platform.endpoint.ip().to_string(), platform.endpoint.port()),
         platform.peer_name.clone(),
         roots.to_vec(),
-        chain?,
+        chain,
         key?,
         &others,
     )
-    .map_err(|_| invalid("platform.recovery_locator"))
+    .map_err(|_| invalid("platform.recovery_locator"))?;
+    Ok(PreparedRecoveryLocator { descriptor, leaf })
 }
 
 fn platform_client_identity_paths(config: &NodeConfig) -> Vec<(&'static str, &Path)> {
@@ -4425,6 +4427,38 @@ async fn boot_and_serve(
     )
     .map_err(|_| BootError::Serve)?;
     let coins = material.coins.lock().map_err(|_| BootError::Serve)?.take();
+    let (coins, worker_coins) = coins.map_or((None, None), |[gameplay, worker]| {
+        (Some(gameplay), Some(worker))
+    });
+    let locator_material = material.runtime_status.as_ref().and_then(|reporting| {
+        let prepared = reporting.recovery_locator.lock().ok()?.take()?;
+        let peers = premium_client
+            .iter()
+            .map(|client| client.client_leaf())
+            .chain(
+                stream_pullers
+                    .iter()
+                    .map(|puller| puller.prepared_identity().1),
+            )
+            .chain(
+                enforcement_clients
+                    .iter()
+                    .flat_map(|clients| clients.serving_leaves()),
+            )
+            .chain(
+                profile_b_clients
+                    .iter()
+                    .flat_map(|clients| clients.serving_leaves()),
+            );
+        let started = tokio::time::Instant::now();
+        match prepared.for_serving(cast.as_ref(), journal.as_ref(), peers) {
+            Ok(descriptor) => Some(descriptor),
+            Err(_) => {
+                log_locator_identity_error(config, started);
+                None
+            }
+        }
+    });
     boot_report::ok(Step::ServingConfig);
     with_retries(
         root,
@@ -4693,7 +4727,7 @@ async fn boot_and_serve(
     });
     let locator_started = tokio::time::Instant::now();
     let recovery_locator = material.runtime_status.as_ref().and_then(|reporting| {
-        let descriptor = reporting.recovery_locator.lock().ok()?.take()?;
+        let descriptor = locator_material?;
         let epoch = i64::try_from(reporting.epoch)
             .ok()
             .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))?;
@@ -4839,6 +4873,7 @@ async fn boot_and_serve(
         owners,
         material,
         journal,
+        worker_coins,
         readiness: &readiness,
         reporter,
         shutdown: &shutdown,
@@ -4941,29 +4976,240 @@ mod tests {
     use super::*;
 
     #[test]
+    fn g1loc_node_refuses_cast_shared_key() -> Result<(), Box<dyn std::error::Error>> {
+        locator_serving_peers(LocatorPeer::Cast)
+    }
+
+    #[test]
+    fn g1loc_node_refuses_rotated_serving_journal_key() -> Result<(), Box<dyn std::error::Error>> {
+        locator_serving_peers(LocatorPeer::Journal)
+    }
+
+    #[test]
+    fn g1loc_node_refuses_rotated_active_stream_key() -> Result<(), Box<dyn std::error::Error>> {
+        locator_serving_peers(LocatorPeer::Loyalty)
+    }
+
+    #[test]
+    fn g1loc_node_allows_missing_credential_for_disabled_stream()
+    -> Result<(), Box<dyn std::error::Error>> {
+        locator_serving_peers(LocatorPeer::DisabledLoyalty)
+    }
+
+    #[derive(PartialEq)]
+    enum LocatorPeer {
+        Cast,
+        Journal,
+        Loyalty,
+        DisabledLoyalty,
+    }
+
+    fn locator_serving_peers(peer: LocatorPeer) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::gameplay_transport::cast::CastRuntimeConfig;
+        use oteryn_gameplay_social::{
+            cast::access::CastAccessClient,
+            platform_streams::{
+                LOYALTY_ENABLED_VAR, LOYALTY_IDENTITY_VAR, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR,
+            },
+        };
+        use std::{ffi::OsString, os::unix::fs::PermissionsExt, sync::Arc};
+
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let write = |name, bytes: &[u8]| -> std::io::Result<_> {
+            let path = directory.path().join(name);
+            std::fs::write(&path, bytes)?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(path)
+        };
+        let pem = |label, der: &[u8]| {
+            use base64::Engine as _;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n")
+        };
+        let ca = fixture_tls_ca()?;
+        let ca_pem = pem("CERTIFICATE", ca.der().as_ref());
+        let issue =
+            |name| fixture_tls_leaf(&ca, name, vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth]);
+        let gameplay = fixture_tls_leaf(
+            &ca,
+            "game.test",
+            vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth],
+        )?;
+        let gameplay_chain = std::slice::from_ref(gameplay.cert.der());
+        let locator = issue("locator.test")?;
+        let other = issue("other.test")?;
+        let old_peer = issue("old-peer.test")?;
+        // Reissue the locator key under a different cert and subject to prove
+        // this is a key separation test.
+        let mut params = rcgen::CertificateParams::new(vec!["peer.test".into()])?;
+        params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+        let shared = params.signed_by(&locator.signing_key, &ca)?;
+        assert_ne!(shared.der(), locator.cert.der());
+
+        let ca_path = write("ca.pem", ca_pem.as_bytes())?;
+        let other_path = write(
+            "other.pem",
+            pem("CERTIFICATE", other.cert.der().as_ref()).as_bytes(),
+        )?;
+        let locator_config = super::super::config::RecoveryLocatorConfig {
+            client_certificate_file: write(
+                "locator.pem",
+                pem("CERTIFICATE", locator.cert.der().as_ref()).as_bytes(),
+            )?,
+            client_key_file: write(
+                "locator.key",
+                pem("PRIVATE KEY", &locator.signing_key.serialize_der()).as_bytes(),
+            )?,
+        };
+        let peer_path = directory.path().join("peer.pem");
+        let lookup = |key: &str| -> Option<OsString> {
+            match key {
+                LOYALTY_ENABLED_VAR if peer == LocatorPeer::Loyalty => Some("true".into()),
+                LOYALTY_ENABLED_VAR if peer == LocatorPeer::DisabledLoyalty => Some("false".into()),
+                LOYALTY_IDENTITY_VAR
+                    if matches!(peer, LocatorPeer::Loyalty | LocatorPeer::DisabledLoyalty) =>
+                {
+                    Some(peer_path.clone().into_os_string())
+                }
+                STREAMS_PLATFORM_CA_VAR => Some(ca_path.clone().into_os_string()),
+                STREAMS_URL_VAR => Some("https://localhost".into()),
+                _ => None,
+            }
+        };
+        let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+        config.platform.trust_roots_file = ca_path.clone();
+        config.platform.client_certificate_file = other_path;
+        if let Some(outcomes) = &mut config.platform.world_event_outcomes {
+            outcomes.enabled = false;
+        }
+        if peer == LocatorPeer::Journal {
+            config.game_journal_items_export_enabled = true;
+            config.journal = Some(super::super::config::JournalConfig {
+                source_authority: "OTERYN_GAME_JOURNAL".into(),
+                client_certificate_file: write(
+                    "peer.pem",
+                    pem("CERTIFICATE", old_peer.cert.der().as_ref()).as_bytes(),
+                )?,
+                client_key_file: write(
+                    "journal.key",
+                    pem("PRIVATE KEY", &old_peer.signing_key.serialize_der()).as_bytes(),
+                )?,
+            });
+        }
+        if peer == LocatorPeer::Loyalty {
+            write(
+                "peer.pem",
+                format!(
+                    "{}{}",
+                    pem("CERTIFICATE", old_peer.cert.der().as_ref()),
+                    pem("PRIVATE KEY", &old_peer.signing_key.serialize_der())
+                )
+                .as_bytes(),
+            )?;
+        }
+        let prepared = load_recovery_locator(
+            &config,
+            &locator_config,
+            std::slice::from_ref(other.cert.der()),
+            gameplay_chain,
+            std::slice::from_ref(ca.der()),
+            effective_uid(),
+            None,
+        );
+        // Rotate after the node's initial credential load.
+        let shared_pem = format!(
+            "{}{}",
+            pem("CERTIFICATE", shared.der().as_ref()),
+            pem("PRIVATE KEY", &locator.signing_key.serialize_der())
+        );
+        if peer == LocatorPeer::Journal {
+            write(
+                "peer.pem",
+                pem("CERTIFICATE", shared.der().as_ref()).as_bytes(),
+            )?;
+            write(
+                "journal.key",
+                pem("PRIVATE KEY", &locator.signing_key.serialize_der()).as_bytes(),
+            )?;
+        }
+        if peer == LocatorPeer::Loyalty {
+            write("peer.pem", shared_pem.as_bytes())?;
+        }
+        let journal = journal_worker::prepare(&config, gameplay_chain);
+        assert_eq!(journal.is_some(), peer == LocatorPeer::Journal);
+        let (_, streams) = prepare_platform_stream_clients(lookup, [other.cert.der()])
+            .map_err(|error| error.to_string())?;
+        assert_eq!(streams.len(), usize::from(peer == LocatorPeer::Loyalty));
+        let cast = if peer == LocatorPeer::Cast {
+            Some(CastRuntimeConfig {
+                access: Arc::new(
+                    CastAccessClient::new(
+                        "https://localhost",
+                        [1; 16],
+                        shared_pem.as_bytes(),
+                        ca_pem.as_bytes(),
+                    )
+                    .map_err(|error| format!("{error:?}"))?,
+                ),
+                node_capacity: 1,
+            })
+        } else {
+            None
+        };
+        let result = prepared.and_then(|prepared| {
+            prepared.for_serving(
+                cast.as_ref(),
+                journal.as_ref(),
+                streams.iter().map(|stream| stream.prepared_identity().1),
+            )
+        });
+        if peer == LocatorPeer::DisabledLoyalty {
+            assert!(
+                result.is_ok(),
+                "disabled peer blocked locator: {:?}",
+                result.err()
+            );
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Err(BootError::Startup(StartupError::Invalid {
+                        key: "platform.recovery_locator.client_certificate_file",
+                    }))
+                ),
+                "serving peer shared the locator key: {:?}",
+                result.err()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn recovery_locator_loads_trusted_coin_config_and_public_der()
     -> Result<(), Box<dyn std::error::Error>> {
-        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Absolute)
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Absolute, false)
     }
 
     #[test]
     fn recovery_locator_accepts_relative_coin_config() -> Result<(), Box<dyn std::error::Error>> {
-        locator_with_coin_paths(CoinPath::Relative, CoinPath::Absolute)
+        locator_with_coin_paths(CoinPath::Relative, CoinPath::Absolute, false)
     }
 
     #[test]
     fn recovery_locator_accepts_relative_coin_der() -> Result<(), Box<dyn std::error::Error>> {
-        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Relative)
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Relative, false)
     }
 
     #[test]
     fn recovery_locator_accepts_symlinked_coin_config() -> Result<(), Box<dyn std::error::Error>> {
-        locator_with_coin_paths(CoinPath::Symlink, CoinPath::Absolute)
+        locator_with_coin_paths(CoinPath::Symlink, CoinPath::Absolute, false)
     }
 
     #[test]
     fn recovery_locator_accepts_symlinked_coin_der() -> Result<(), Box<dyn std::error::Error>> {
-        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Symlink)
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Symlink, false)
     }
 
     #[test]
@@ -5076,6 +5322,12 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn g1loc_node_both_coin_clients_keep_the_validated_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        locator_with_coin_paths(CoinPath::Absolute, CoinPath::Absolute, true)
+    }
+
     #[derive(Clone, Copy)]
     enum CoinPath {
         Absolute,
@@ -5086,6 +5338,7 @@ mod tests {
     fn locator_with_coin_paths(
         config_path: CoinPath,
         der_path: CoinPath,
+        rotate: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -5116,6 +5369,8 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;
             Ok(path)
         };
+        let locator_leaf = locator.cert.der().clone();
+        let locator_key = locator.signing_key.serialize_der();
         let locator = super::super::config::RecoveryLocatorConfig {
             client_certificate_file: write(
                 "locator.pem",
@@ -5167,7 +5422,9 @@ mod tests {
             )?,
             config_path,
         )?;
-        let coins = crate::native_admission_source::coins::CoinClient::from_config(&coin_config)?;
+        use crate::native_admission_source::coins::CoinClient;
+        let [coins, worker] = CoinClient::pair_from_config(&coin_config)?;
+        assert_eq!(worker.client_leaf(), coins.client_leaf());
         let config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
         let result = load_recovery_locator(
             &config,
@@ -5190,6 +5447,13 @@ mod tests {
             "valid public Coin material must not disable the locator: {:?}",
             result.err(),
         );
+        if rotate {
+            write("coin.der", locator_leaf.as_ref(), 0o644)?;
+            write("coin.key", &locator_key, 0o600)?;
+            let reloaded = CoinClient::from_config(&coin_config)?;
+            assert_eq!(reloaded.client_leaf(), Some(&locator_leaf));
+            assert_eq!(worker.client_leaf(), coins.client_leaf());
+        }
         Ok(())
     }
 
@@ -6941,7 +7205,7 @@ assignment_epoch = 1
             .split_once("Ok(Material {")
             .expect("material construction")
             .0;
-        assert!(load.contains("CoinClient::configured()"));
+        assert!(load.contains("CoinClient::configured_pair()"));
         assert!(source.contains("boot_report::complete(Step::Configuration, load(config_path))?"));
         for loader in [
             "prepare_platform_stream_clients(",

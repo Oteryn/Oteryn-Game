@@ -8,6 +8,7 @@ use crate::premium::client::{
     ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
 };
 use oteryn_gameplay_node_files::secure_file::FileClass;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::{
     ffi::OsString,
     sync::{
@@ -36,7 +37,7 @@ pub struct Clients {
     pub authority: Option<Client>,
     pub changes: Option<Client>,
     pub products: Vec<(String, u64)>,
-    leaves: Vec<(&'static str, String)>,
+    leaves: Vec<(&'static str, CertificateDer<'static>)>,
 }
 #[cfg(test)]
 impl Clients {
@@ -127,9 +128,9 @@ impl Clients {
         let leaves = own
             .iter()
             .map(|(key, pem)| {
-                platform_streams::leaf_certificate(pem)
+                CertificateDer::from_pem_slice(pem)
                     .map(|leaf| (*key, leaf))
-                    .ok_or(ClientConfigError::Invalid(key))
+                    .map_err(|_| ClientConfigError::Invalid(key))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let origin = lookup(STREAMS_URL_VAR)
@@ -200,13 +201,24 @@ impl Clients {
             leaves,
         }))
     }
+    pub fn serving_leaves(&self) -> impl Iterator<Item = &CertificateDer<'static>> {
+        self.leaves.iter().filter_map(|(purpose, leaf)| {
+            let serving = if *purpose == AUTHORITY_IDENTITY_VAR {
+                self.authority.is_some()
+            } else {
+                self.changes.is_some()
+            };
+            serving.then_some(leaf)
+        })
+    }
+
     pub fn check_other_identities(
         &self,
         others: &[(&'static str, Vec<u8>)],
     ) -> Result<(), ClientConfigError> {
         for (key, pem) in others {
             let leaf =
-                platform_streams::leaf_certificate(pem).ok_or(ClientConfigError::Invalid(key))?;
+                CertificateDer::from_pem_slice(pem).map_err(|_| ClientConfigError::Invalid(key))?;
             if let Some((key, _)) = self.leaves.iter().find(|(_, own)| *own == leaf) {
                 return Err(ClientConfigError::Invalid(key));
             }

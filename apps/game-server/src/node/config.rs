@@ -8,7 +8,7 @@
 
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use super::metrics_exporter::MetricsConfig;
 
@@ -129,7 +129,13 @@ pub struct PlatformConfig {
     /// `oteryn-game-native-runtime-status-v1` §3. Absent: reporting is off
     /// (§15 rollback).
     pub runtime_status: Option<RuntimeStatusConfig>,
-    #[serde(default, deserialize_with = "optional_recovery_locator")]
+    #[serde(
+        default,
+        rename = "recovery_locator",
+        deserialize_with = "optional_recovery_locator"
+    )]
+    recovery_locator_input: Option<RecoveryLocatorInput>,
+    #[serde(skip)]
     pub recovery_locator: Option<RecoveryLocatorConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
@@ -216,18 +222,39 @@ pub struct RecoveryLocatorConfig {
     pub client_key_file: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecoveryLocatorInput {
+    certificate: Option<PathBuf>,
+    key: Option<PathBuf>,
+    delivery: Option<RecoveryLocatorConfig>,
+}
+
 fn optional_recovery_locator<'de, D>(
     deserializer: D,
-) -> Result<Option<RecoveryLocatorConfig>, D::Error>
+) -> Result<Option<RecoveryLocatorInput>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    match toml::Value::deserialize(deserializer)?.try_into() {
-        Ok(locator) => Ok(Some(locator)),
-        Err(_) => {
-            log_locator_config_error("platform.recovery_locator");
-            Ok(None)
-        }
+    let value = toml::Value::deserialize(deserializer)?;
+    let path = |field| value.get(field)?.as_str().map(PathBuf::from);
+    Ok(Some(RecoveryLocatorInput {
+        certificate: path("client_certificate_file"),
+        key: path("client_key_file"),
+        delivery: value.try_into().ok(),
+    }))
+}
+
+impl PlatformConfig {
+    /// Independently checkable references, even if delivery configuration failed.
+    pub fn recovery_locator_credential_files(&self) -> (Option<&Path>, Option<&Path>) {
+        self.recovery_locator_input
+            .as_ref()
+            .map_or((None, None), |input| {
+                (
+                    input.certificate.as_deref().filter(|path| absolute(path)),
+                    input.key.as_deref().filter(|path| absolute(path)),
+                )
+            })
     }
 }
 
@@ -652,11 +679,14 @@ impl NodeConfig {
             return reject("platform.world_transfer_recovery_enabled");
         }
         config.validate()?;
-        if let Some(locator) = &config.platform.recovery_locator
-            && let Err(error) = config.check_recovery_locator(locator)
-        {
-            log_locator_config_error(error.key);
-            config.platform.recovery_locator = None;
+        if let Some(input) = &config.platform.recovery_locator_input {
+            match &input.delivery {
+                Some(locator) => match config.check_recovery_locator(locator) {
+                    Ok(()) => config.platform.recovery_locator = Some(locator.clone()),
+                    Err(error) => log_locator_config_error(error.key),
+                },
+                None => log_locator_config_error("platform.recovery_locator"),
+            }
         }
         Ok(config)
     }

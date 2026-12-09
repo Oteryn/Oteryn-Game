@@ -9,20 +9,12 @@ pub(super) async fn run(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     world: WorldId,
+    client: Option<crate::native_admission_source::coins::CoinClient>,
     stop: &CancellationToken,
 ) {
-    let mut client = match crate::native_admission_source::coins::CoinClient::configured() {
-        Ok(Some(client)) => client,
-        Ok(None) => {
-            stop.cancelled().await;
-            return;
-        }
-        Err(_) => {
-            workers::started(Worker::Coin);
-            pass(Worker::Coin, "coin_configuration", None).finish(false);
-            stop.cancelled().await;
-            return;
-        }
+    let Some(mut client) = client else {
+        stop.cancelled().await;
+        return;
     };
     workers::started(Worker::Coin);
     let mut ticks = tokio::time::interval(Duration::from_secs(1));

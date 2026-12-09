@@ -309,6 +309,11 @@ async fn rent_eviction(h: &Harness, inactivity: bool) -> TestResult {
     let (_, _, peer) = enter_house(h).await?;
     peer.abort();
     assert_row(h, Some((true, 2))).await?;
+    evict_house(h, inactivity).await?;
+    assert_row(h, Some((false, 3))).await
+}
+
+async fn evict_house(h: &Harness, inactivity: bool) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     if inactivity {
@@ -333,7 +338,54 @@ async fn rent_eviction(h: &Harness, inactivity: bool) -> TestResult {
     assert_eq!(sqlx::query_scalar::<_, i16>(
         "SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid"
     ).bind(uuid(61)).fetch_one(&h.pool).await?, 3);
-    assert_row(h, Some((false, 3))).await
+    Ok(())
+}
+
+#[test]
+fn g1loc_pg_upgrade_tombstones_legacy_house_logout() -> TestResult {
+    run("locator_legacy_logout", async |h| {
+        legacy_house_terminal(h, false).await
+    })
+}
+
+#[test]
+fn g1loc_pg_upgrade_tombstones_legacy_house_eviction() -> TestResult {
+    run("locator_legacy_eviction", async |h| {
+        legacy_house_terminal(h, true).await
+    })
+}
+
+async fn legacy_house_terminal(h: &Harness, eviction: bool) -> TestResult {
+    // Restore the exact 3701 locator schema and writer before committing
+    // placement and terminal transitions. The fixture has no outbox rows yet.
+    let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
+    let legacy = migrator.iter().find(|m| m.version == 3701).ok_or("3701 migration")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SELECT game_drop_recovery_locator_outbox()")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 3704")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::migrate::Migrate::apply(&mut *tx, "_sqlx_migrations", legacy).await?;
+    tx.commit().await?;
+
+    let (_, _, peer) = enter_house(h).await?;
+    peer.abort();
+    if eviction {
+        evict_house(h, false).await?;
+    } else {
+        let store =
+            FreshAdmissionStore::from_root(h.root.clone()).with_house_lifecycle_owner(&h.node);
+        let released = store
+            .release_logout_session(session(61)?, &uuid(40), transport(9)?)
+            .await?;
+        assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
+    }
+    assert_row(h, Some((true, 1))).await?;
+
+    migrator.run(&h.pool).await?;
+    super::recovery_locator_reporter::assert_upgrade_tombstone(h).await
 }
 
 #[test]

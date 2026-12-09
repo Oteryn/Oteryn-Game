@@ -274,6 +274,10 @@ pub(super) async fn exercise_offline(h: &Harness, bound: bool) -> TestResult {
             .execute(&h.pool)
             .await?;
     }
+    offline_logout(h, bound).await
+}
+
+pub(super) async fn offline_logout(h: &Harness, bound: bool) -> TestResult {
     h.root
         .revoke_node_registration(h.node.fact())
         .await
@@ -457,7 +461,12 @@ fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() 
                     let rows: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
                     let assignment: serde_json::Value = sqlx::query_scalar(binding).fetch_one(&mut connection).await?;
                     assert_eq!(rows.len(), 2);
-                    oteryn_gameplay_durability::GAME_MIGRATOR.run(&mut connection).await?;
+                    // The fixture has no session custody. Check 3702's
+                    // wire compatibility before 3704 repairs orphaned PRESENT rows.
+                    let delivery = oteryn_gameplay_durability::GAME_MIGRATOR
+                        .iter().find(|migration| migration.version == 3702)
+                        .ok_or("3702 migration")?;
+                    sqlx::migrate::Migrate::apply(&mut connection, "_sqlx_migrations", delivery).await?;
                     let upgraded: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
                     assert_eq!(upgraded, rows);
                     assert_eq!(sqlx::query_scalar::<_, serde_json::Value>(binding).fetch_one(&mut connection).await?, assignment);
