@@ -1,14 +1,17 @@
+use oteryn_client::input::StepDir;
 use oteryn_client::play::{PlayEvent, PlayView, play_channel, run_session};
 use oteryn_protocol_oteryn::world_map::{
     MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewDelta,
     WorldMapViewSnapshot, encode_world_map_delta, encode_world_map_snapshot,
 };
 use oteryn_protocol_oteryn::world_spatial::{
-    ActorPosition, WorldSpatialObservation, encode_world_spatial,
+    ActorPosition, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
+    WorldSpatialObservation, decode_step_intent, encode_step_result, encode_world_spatial,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, FoundationProtocolError, GameSessionId, ServerAcceptedValue,
-    WorldId, encode_server_accepted, encode_snapshot, encode_state_delta,
+    ChannelId, CommandStatus, DomainSnapshot, FoundationProtocolError, GameSessionId,
+    ServerAcceptedValue, WorldId, decode_wire_envelope, encode_command_result,
+    encode_server_accepted, encode_snapshot, encode_state_delta,
 };
 use oteryn_renderer::{QuadInstance, TileCoord};
 use oteryn_session::{Admission, CharacterId, Session, SessionError, read_frame, write_frame};
@@ -182,6 +185,10 @@ async fn apply_map(
                     return Ok(map);
                 }
             }
+            Some(PlayEvent::Stepped(outcome)) => view.apply(&outcome)?,
+            Some(PlayEvent::Ended(_)) => {
+                return Err("client ended before publishing the map".into());
+            }
             Some(_) | None => tokio::task::yield_now().await,
         }
     }
@@ -221,10 +228,10 @@ fn replayed_join_walk_and_floor_shift_replace_viewport_geometry() -> Result<(), 
             },
         )
         .map_err(|error| format!("walk recording: {error:?}"))?;
-        let movement = encode_state_delta(1, 2, 17, 1, 2, 1, &delta)?;
+        let movement = encode_state_delta(1, 3, 17, 1, 2, 1, &delta)?;
         let spatial = encode_state_delta(
             1,
-            1,
+            2,
             1,
             1,
             2,
@@ -237,7 +244,7 @@ fn replayed_join_walk_and_floor_shift_replace_viewport_geometry() -> Result<(), 
         let replacement = transfer(
             1,
             3,
-            3,
+            4,
             LANDING,
             &map_payload(LANDING, vec![tile(landing_detail)])?,
         )?;
@@ -249,6 +256,20 @@ fn replayed_join_walk_and_floor_shift_replace_viewport_geometry() -> Result<(), 
         assert!(has_quad(&view, old));
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session, commands, outbox));
+        link.request(StepDir::East);
+        let request = read_frame(&mut peer).await?;
+        let command = decode_wire_envelope(&request)?.client_command(1)?;
+        assert_eq!(command.command_id, 1);
+        assert_eq!(command.command_type, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
+        assert_eq!(decode_step_intent(command.payload)?, StepDirection::East);
+        let result = encode_command_result(
+            1,
+            1,
+            command.command_id,
+            CommandStatus::Accepted,
+            &encode_step_result(StepDisposition::Moved),
+        )?;
+        write_frame(&mut peer, &result).await?;
         write_frame(&mut peer, &spatial).await?;
         write_frame(&mut peer, &movement).await?;
         let walked = apply_map(&link, &mut view).await?;
