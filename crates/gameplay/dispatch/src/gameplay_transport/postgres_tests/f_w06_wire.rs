@@ -240,7 +240,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         .await
         .kills()
         .enable_qualification_echo_portal();
-    owner.states.test_owner_time.store(400_000_000, Relaxed);
+    owner.states.test_owner_time.store(400_000_001, Relaxed);
     attack_until_dead(&owner, &mut admitted, target).await?;
 
     let visible_at = owner
@@ -249,10 +249,11 @@ async fn lifecycle(h: &Harness) -> TestResult {
         .await
         .next_echo_due_ms()
         .ok_or("portal scheduled by client kill")?;
+    // The fixed owner clock encodes time plus one to reserve zero for real time.
     owner
         .states
         .test_owner_time
-        .store(visible_at * 1_000, Relaxed);
+        .store(visible_at * 1_000 + 1, Relaxed);
     let stop = oteryn_foundation::CancellationToken::new();
     let observe_appearance = async {
         let appeared = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -321,7 +322,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
     owner
         .states
         .test_owner_time
-        .store((visible_at + 1_600) * 1_000, Relaxed);
+        .store((visible_at + 1_600) * 1_000 + 1, Relaxed);
     let step_id = admitted.continuity.next_command_id;
     let reply = command(
         &owner,
