@@ -9,11 +9,6 @@ use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::pvp_death_consequences::{PvpContributorKind, PvpDeathContributor};
 use crate::durability::pvp_state::{PvpDeadlineKinds, PvpWriteAhead};
 
-#[path = "../pvp_character_fixture.rs"]
-mod pvp_character_fixture;
-#[path = "../pvp_ledger_fixture.rs"]
-mod pvp_ledger_fixture;
-
 const KILLER: u8 = 60;
 
 // Tibia's Open PvP values use full frags at 3/5/10 for red and 6/10/20
@@ -72,7 +67,20 @@ async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestR
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    pvp_character_fixture::seed_root(&h.pool, CHARACTER, KILLER, WORLD).await?;
+    sqlx::query(
+        "INSERT INTO game_character_roots
+         (character_id, account_id, world_id, lifecycle, character_revision,
+          profile_revision, ruleset_revision, content_revision, starter_template_revision, name)
+         SELECT encode($2,'hex')::uuid, account_id, encode($3,'hex')::uuid, lifecycle, 1,
+                profile_revision, ruleset_revision, content_revision, starter_template_revision,
+                'Threshold Killer'
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(CHARACTER).as_slice())
+    .bind(id(KILLER).as_slice())
+    .bind(id(WORLD).as_slice())
+    .execute(&h.pool)
+    .await?;
     h.root
         .write_ahead_pvp_deadlines(
             &owner,
@@ -91,7 +99,16 @@ async fn settle_thresholds(h: &Harness, hours: i32, red: u8, black: u8) -> TestR
     let sequencer = CharacterRevisionSequencer::new();
 
     for count in 1..=black {
-        pvp_ledger_fixture::insert(&h.pool, CHARACTER, KILLER, true, Some(1), "0 seconds").await?;
+        // Compact damage evidence qualifies the contributor in the real death transaction.
+        sqlx::query(
+            "INSERT INTO game_character_pvp_ledger
+             (victim_character_id, contributor_character_id, buckets, last_at, compact, compact_kind)
+             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, '[]', clock_timestamp(), true, 1)",
+        )
+        .bind(id(CHARACTER).as_slice())
+        .bind(id(KILLER).as_slice())
+        .execute(&h.pool)
+        .await?;
         let mut request = pvp_death_request(89 + count)?;
         request.pvp_contributors = vec![PvpDeathContributor {
             character_id: killer,
