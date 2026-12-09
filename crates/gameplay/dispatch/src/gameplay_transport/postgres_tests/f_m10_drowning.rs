@@ -3,12 +3,16 @@ use super::autowalk_fixtures::at;
 use super::creature_push_fixtures::bundle;
 use super::e2e_mkt_rows::record_activation;
 use super::fixture::{Harness, debug, id, run};
+use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::quest_world_callbacks_fixtures::callback;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::ChannelContentPin;
-use crate::gameplay_transport::connection::regression_routed_step;
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, regression_routed_step,
+};
+use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown;
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
@@ -20,6 +24,7 @@ use std::sync::atomic::Ordering::Relaxed;
 enum Case {
     Cadence,
     RefusedCallback,
+    Reconnect,
 }
 
 #[test]
@@ -35,6 +40,14 @@ fn m10_drowning_refused_water_callback_leaves_dry_actor_unharmed() -> TestResult
     on_thread(
         Case::RefusedCallback,
         "m10_drowning_refused_water_callback_leaves_dry_actor_unharmed",
+    )
+}
+
+#[test]
+fn m10_drowning_reconnect_does_not_replay_a_hit_and_dry_successor_stops_drowning() -> TestResult {
+    on_thread(
+        Case::Reconnect,
+        "m10_drowning_reconnect_does_not_replay_a_hit_and_dry_successor_stops_drowning",
     )
 }
 
@@ -55,12 +68,17 @@ fn on_thread(case: Case, name: &str) -> TestResult {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     reset();
-    let tag = if matches!(case, Case::Cadence) {
-        "m10_cadence"
-    } else {
-        "m10_refusal"
+    let tag = match case {
+        Case::Cadence => "m10_cadence",
+        Case::RefusedCallback => "m10_refusal",
+        Case::Reconnect => "m10_reconnect",
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+    let recovery = if matches!(case, Case::Reconnect) {
+        Some(RecoverySource::start(&harness).await?)
+    } else {
+        None
+    };
     prepare_current_session(&harness).await?;
     sqlx::query(
         "INSERT INTO game_character_equipment_state(character_id, revision) \
@@ -165,6 +183,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     );
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.movement_cells = (&cells).into();
     deps.initialize(&owner).await;
 
@@ -327,7 +348,40 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         );
     }
     owner.states.test_owner_time.store(due + 1_000_001, Relaxed);
-    let exited = regression_routed_step(&owner, deps.admitted, actor, StepDirection::North).await?;
+    let successor = if matches!(case, Case::Reconnect) {
+        // No connection receives the first periodic result. The authority
+        // records control loss and the replacement transport resumes the actor.
+        let mut lost = deps.admitted;
+        lost.first_entry = FirstEntryOutcome::Positioned;
+        lost.item_fence = item_fence_of(current);
+        assert_eq!(
+            owner
+                .lose_control(lost, std::time::Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded,
+        );
+        let token = RecoverySource::token(92)?;
+        let resumed = resume_same_session(&owner, session, &token, 92, &[]).await?;
+        assert_eq!(resumed.runtime_actor, Some(actor));
+        assert_eq!(resumed.game_session_id, session);
+        assert_eq!(
+            resumed.continuity.connection_generation,
+            lost.continuity.connection_generation + 1
+        );
+        let (durable, _) = FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session_at(session)
+            .await?;
+        assert_eq!(
+            durable.current_connection_generation().get(),
+            resumed.continuity.connection_generation
+        );
+        assert_eq!(tick(due).await, None);
+        assert_eq!(health().await?, initial - 20);
+        resumed
+    } else {
+        deps.admitted
+    };
+    let exited = regression_routed_step(&owner, successor, actor, StepDirection::North).await?;
     assert_eq!(exited.disposition, StepDisposition::Moved);
     assert_eq!(
         owner
@@ -346,6 +400,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         "dry player must not take the second hit"
     );
 
+    if matches!(case, Case::Reconnect) {
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
     let reentered_at = due + 5_000_000;
     owner
         .states
