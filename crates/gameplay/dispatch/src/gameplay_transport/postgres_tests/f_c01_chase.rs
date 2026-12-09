@@ -284,6 +284,7 @@ fn chase(reconnect: bool) -> TestResult {
                 secure: false,
                 ..FightModes::DEFAULT
             };
+            let _clock = owner.freeze_owner_clock_for_test();
             command(
                 &owner,
                 &mut admitted,
@@ -296,6 +297,14 @@ fn chase(reconnect: bool) -> TestResult {
                 .await
                 .ok_or("combat")?;
             assert_eq!((combat.target, combat.modes), (Some(target), modes));
+            assert!(owner.chase_step_now(actor, session).await.is_none());
+            assert!(owner.chase_search_waiting_now(actor, session).await);
+            // The Channel serves a search only after its first owner window closes.
+            let clock = &owner.states.test_owner_time;
+            clock.fetch_add(
+                crate::combat_attack::CHASE_WINDOW_MICROS,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             for x in [1, 0] {
                 let (step, duration) = owner
                     .chase_step_now(actor, session)
@@ -315,6 +324,7 @@ fn chase(reconnect: bool) -> TestResult {
                 // creature.hpp:84-86. Speed 129 gives step speed 321. The two
                 // destination tiles have ground speed 100, so 311 ms rounds to 350 ms.
                 assert_eq!(duration, Some(Duration::from_millis(350)));
+                clock.fetch_add(350_000, std::sync::atomic::Ordering::Relaxed);
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
                 if x == 1 {
