@@ -961,40 +961,69 @@ async fn lose_ack_and_resume(
     )
     .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = crate::durability::with_stalled_commit_response(serve_admitted(
-        &mut server,
-        *admitted,
-        owner,
-        IDLE_LIVENESS,
-    ));
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut client).await?;
-            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_spell_parameter_results IN SHARE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let ((end, withheld), committed) = {
+        let serving = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS);
+        tokio::pin!(serving);
+        let writer_at_receipt = async {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
             }
-        }
-        write_frame(&mut client, &request).await?;
-        loop {
-            let rows = receipts(h, session).await?;
-            if let [receipt] = rows.as_slice() {
-                assert_eq!(receipt.0, payload);
-                assert!(receipt.2.is_some());
-                let receipt = receipt.clone();
-                client.shutdown().await?;
-                return Ok::<_, Box<dyn std::error::Error>>(receipt);
+            write_frame(&mut client, &request).await?;
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                       AND query LIKE 'INSERT INTO game_spell_parameter_results%')",
+                )
+                .bind(blocker_pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if waiting {
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                tokio::task::yield_now().await;
             }
-            assert!(rows.is_empty());
-            tokio::task::yield_now().await;
+        };
+        tokio::select! {
+            end = &mut serving => return Err(format!("Levitate ended before its receipt write: {end:?}").into()),
+            ready = tokio::time::timeout(Duration::from_secs(15), writer_at_receipt) => ready??,
         }
+        // The join also uses durability transactions. Arm the fault only once
+        // the Levitate writer is blocked at its own INSERT.
+        let serving = crate::durability::with_stalled_commit_response(&mut serving);
+        let disconnect_after_commit = async {
+            blocker.rollback().await?;
+            loop {
+                let rows = receipts(h, session).await?;
+                if let [receipt] = rows.as_slice() {
+                    assert_eq!(receipt.0, payload);
+                    assert!(receipt.2.is_some());
+                    let receipt = receipt.clone();
+                    client.shutdown().await?;
+                    return Ok::<_, Box<dyn std::error::Error>>(receipt);
+                }
+                assert!(rows.is_empty());
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(
+            Duration::from_secs(45),
+            super::fixture::join_two(serving, disconnect_after_commit),
+        )
+        .await?
     };
-    let ((end, withheld), committed) = tokio::time::timeout(
-        Duration::from_secs(45),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
     let committed = committed?;
     assert!(
         withheld,
