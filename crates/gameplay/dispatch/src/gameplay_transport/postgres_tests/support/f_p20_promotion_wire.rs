@@ -47,8 +47,9 @@ pub(super) async fn assert_promotion_dialogue(
     let clock = NativeOwnerClock::new(owner);
     let base = owner.owner_now().get();
     let (mut server, mut peer) = tokio::io::duplex(1 << 20);
-    let serving = async {
+    let serving = async move {
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
         match end {
             ConnectionEnd::AdmittedThenDisconnected(session) => Ok(session),
             otherwise => Err(format!("promotion connection ended as {otherwise:?}")),
@@ -104,7 +105,13 @@ pub(super) async fn assert_promotion_dialogue(
             let mut acknowledged = false;
             let mut conversation = None;
             while !acknowledged || conversation.is_none() {
-                let frame = read_frame(&mut peer).await?;
+                let frame = match read_frame(&mut peer).await {
+                    Ok(frame) => frame,
+                    Err(error) => {
+                        let durable = purse(h).await?;
+                        return Err(format!("NPC command {command_id} ({text:?}) ended before its reply: {error}; durable purchase state {durable:?}").into());
+                    }
+                };
                 let envelope = decode_wire_envelope(&frame)?;
                 match envelope.message_type() {
                     MessageType::CommandResult => {
