@@ -15,6 +15,11 @@
 | E02 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | E03 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | E04 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| E05 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| E06 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| E07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| E08 | FULL | NONE | PARTIAL | PARTIAL | FULL | M |
+| E09 | FULL | PARTIAL | PARTIAL | PARTIAL | FULL | M |
 
 ### I19 Zaklinanie klejnotów i broni
 
@@ -195,3 +200,63 @@ Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_tr
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0060-player-trade/tests/play.rs:97–154 and :242–278 check session commands, incoming offer and terminal updates. | Recorded two-client completion/cancel/refusal streams → panels close/reset and show correct inventory once. |
 
 Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E05 Oferty i historia rynku
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_mkt_lifecycle.rs:324–359 verifies placed and accepted receipts, stock, fee, reservation and settlement through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:8; :611–628 verifies history projection. | Native client posts and accepts across two accounts → offer, history, Inbox and bank reconcile. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:695–742 and :897–936 check prohibited stock, bounds and capability refusal through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:8. | Table-drive remaining invalid action, premium, self-accept, stale quantity/price, insufficient funds and Inbox reservation refusals → exact wire code and no fee. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_mkt_lifecycle.rs:444–475 and :654–695 assert loss recovery, signed resume refusals and unchanged durable effects via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:8. | Race two partial fills across generation takeover → accepted sum equals stock and every charge has one receipt. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/scenarios/s2_economy.rs:182–217 verifies fee and accepted quantities via market exchange; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:736–742 pins cap and lifetime. | Reference cases at fee min/max and matching tie → exact rounding and price/time priority. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0063-market/tests/play.rs:89–147 asserts commands, result rows and insufficient-funds feedback via market feature. | Recorded matching, cancellation and paged history → correct row identities and terminal UI. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E06 Wygaszanie ofert i zwroty
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market.rs:318–345 checks `advance_market`, the durable caller used at apps/game-server/src/node/market_scheduler.rs:32, and asserts refund/expiry; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_mkt_lifecycle.rs:611–632 checks real history wire. | Run node scheduler against due offers without player traffic → refund and state visible on next history query. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market.rs:255–280 and crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:576–629 check busy/partial expiry via read-side market settlement. | Lose world ownership mid-pass → old node cannot expire or refund; retry under successor succeeds. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market.rs:334–345 and crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_mkt_lifecycle.rs:621–632 verify repeated scheduler operation and history without extra refund through `advance_market` and market route. | Cut expiry commit ack and race scheduled settlement with cancel/history → one refund, one terminal state and conserved escrow. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:782–801 checks 29 vs 30 days through market route. | Exact boundary ±1 microsecond and partially filled buy/sell → expiry time and residual refund match reference. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Expiry is server-owned. If exposed in history, replay recorded expired entry → expired status, remaining amount and returned stock shown. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E07 Depot, skrzynka i magazyn
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/stash_cases.rs:604–668 verifies framed open/stow/withdraw through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:9; :343–401 checks durable balance. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/mail_cases.rs:850–932 verifies locker Inbox and nested parcel projection. | One live client uses a locker across towns → correct depot, shared stash and Inbox custody. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/stash_cases.rs:160–174, :468 and :625–664 check AmountLimit, NoRoom, Unsupported, Insufficient and Stale through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:9. | Exercise remaining unavailable locker, capability, unsupported item and wrong custody branches → exact outcome and preserved item. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/stash_cases.rs:303–314 and :343–401 check faulted stow and receipt identity/fence through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:9. | Disconnect after partial withdrawal ack loss and re-enter another town → one debit and one mint; no cross-generation reuse. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/stash_cases.rs:496–542 checks shared stash and withdrawal across towns and :147–174 pins maximums through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:9. | Source stack/weight boundaries and depot/Inbox routing precedence → exact counts and destinations. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0062-stash/tests/play.rs:329–371 checks session price flow and restored page via stash feature. | Recorded locker and Inbox snapshots plus stash stow/withdraw → same items, quantities and refusal text. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E08 Wyszukiwanie i odbiór z depotu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/depot_search.rs:35–71 sends search and Retrieve All through crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:138 and asserts returned counts, PG custody and move receipts. | Mixed depot, stash and Inbox retrieval → aggregate and moved custody correspond. |
+| refusals (every refusal code/branch of the route) | NONE | — | Malformed payload, stale fence, actor away from locker, missing ID, insufficient capacity and unavailable storage → exact result for each branch and no partial move. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/depot_search.rs:72–91 replays over a new connection through crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:138 and checks one move footprint. | Drop reply on a multi-item batch then resume → retained count and unchanged custody; superseded generation → no move. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/depot_search.rs:35–69 checks exact counts and stable instance transfer via crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:204. | Source-based depot/Inbox/stash ordering, tiers and Retrieve One vs All → exact locations and quantity. |
+| client side (feature test, wire-recorded fixture) | FULL | apps/client/src/features/0153-depot-search/tests/e2e_n03.rs:277–343 asserts native paging and selected Retrieve One using capture input when configured and fixture fallback; apps/client/src/features/0153-depot-search/tests/play.rs:107–168 checks Retrieve All projection. | Recorded mixed-location capacity refusal → actionable panel and unchanged quantities. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E09 Listy i przesyłki
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/mail_cases.rs:1105–1180 checks framed Post, Posted and durable custody through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs:6; :313–332 asserts stamped parcel and nested label through crates/gameplay/dispatch/src/gameplay_transport/mail.rs:129. | Live sender and recipient → posted item opens in recipient Inbox with same contents. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/mail_cases.rs:184–212 tests wrong/far mailbox, unknown recipient and intact source via crates/gameplay/dispatch/src/gameplay_transport/mail.rs:55 and :129. | Full Inbox, sender cooldown, unaddressed parcel and replay conflict → exact MailOutcome and unchanged custody. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/mail_cases.rs:639–719 asserts lost ack recovery, stale generation and original receipt via the mail move path crates/gameplay/dispatch/src/gameplay_transport/mail.rs:129. | Concurrent parcel replay while recipient retrieves → one delivery of same parcel UUID and one retrieval. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/mail_cases.rs:308–332 asserts stamped ID and preserved nested label via crates/gameplay/dispatch/src/gameplay_transport/mail.rs:129. | Source address parsing, stamping order and throttle boundary → exact outcomes and retained label. |
+| client side (feature test, wire-recorded fixture) | FULL | apps/client/src/features/0115-mail/tests/play.rs:297–316 and :330–364 replay optional recorded write/post/unknown responses through the mail feature, with default synthesized payloads. | Recorded recipient view and Inbox-full outcome → matching item and actionable feedback. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
