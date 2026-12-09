@@ -101,15 +101,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     if let Some(evidence) = &evidence {
         owner.evidence = &evidence.evidence;
     }
-    for (character, name) in [(60, "Ada"), (61, "Ben"), (62, "Cora")] {
+    for character in [60, 61, 62] {
         pvp_source_death_fixture::seed_root(&h.pool, 41, character, 42).await?;
-        sqlx::query(
-            "UPDATE game_character_roots SET name=$2 WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(character).as_slice())
-        .bind(name)
-        .execute(&h.pool)
-        .await?;
     }
     let committed_kill = if matches!(case, Case::Consent) {
         Some(settle_unjustified_death(&h, &owner).await?)
@@ -194,7 +187,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 exchange(&owner, &mut admitted, 1, TAB, &target).await?,
                 (
                     CommandStatus::Accepted,
-                    kill_page(at, KillStatus::Unjustified, "Ben")?
+                    kill_page(at, KillStatus::Unjustified, "Pvpcj")?
                 )
             );
             fixture_checkout(h.root.checkout_ready())
@@ -262,7 +255,7 @@ async fn resume_page(
     let page = [3, 0, 0, 1];
     stage_kill(h, 41, 60, 90, at, false).await?.commit().await?;
     let unapplied_sequence = admitted.continuity.server_sequence;
-    let expected = kill_page(at, KillStatus::Unjustified, "Ada")?;
+    let expected = kill_page(at, KillStatus::Unjustified, "Pvpci")?;
     // The next kill's write is in flight before the page reads committed history.
     let arriving = stage_kill(h, 41, 61, 91, at + 1, false).await?;
     admitted = disconnect_without_reading_page(owner, admitted, &page).await?;
@@ -303,7 +296,7 @@ async fn resume_page(
         exchange(owner, &mut resumed, 2, TAB, &page).await?,
         (
             CommandStatus::Accepted,
-            kill_page(at + 1, KillStatus::Unjustified, "Ben")?
+            kill_page(at + 1, KillStatus::Unjustified, "Pvpcj")?
         )
     );
     let ledger: (i64, Option<i64>) =
@@ -436,9 +429,9 @@ async fn reference_pages(
         .commit()
         .await?;
     for (offset, expected) in [
-        kill_page(at + 1, KillStatus::Unjustified, "Cora")?,
-        kill_page(at, KillStatus::GuildWar, "Ben")?,
-        kill_page(at, KillStatus::Unjustified, "Ada")?,
+        kill_page(at + 1, KillStatus::Unjustified, "Pvpck")?,
+        kill_page(at, KillStatus::GuildWar, "Pvpcj")?,
+        kill_page(at, KillStatus::Unjustified, "Pvpci")?,
         vec![3, 0, 0],
     ]
     .into_iter()
