@@ -103,14 +103,14 @@ fn query_refusal(name: &'static str, payload: &'static [u8], negotiated: bool) -
                 deps.initialize(&owner).await;
                 admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
                 let selected =
-                    fresh_capability_selection(&owner, &[4, 6, CAPABILITY_RAID_SCHEDULE_V1])
+                    fresh_capability_selection(&owner, &[6, CAPABILITY_RAID_SCHEDULE_V1])
                         .await
                         .ok_or("raid schedule capability selection")?;
                 assert!(selected.contains(CAPABILITY_RAID_SCHEDULE_V1));
                 admitted.continuity.selected_capabilities = if negotiated {
                     selected
                 } else {
-                    fresh_capability_selection(&owner, &[4, 6])
+                    fresh_capability_selection(&owner, &[6])
                         .await
                         .ok_or("legacy capability selection")?
                 };
