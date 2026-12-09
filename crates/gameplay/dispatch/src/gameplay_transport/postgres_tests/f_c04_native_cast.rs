@@ -11,15 +11,21 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, MessageType, decode_wire_envelope};
-use crate::gameplay_transport::actor_spell::TrainingSave;
+use crate::gameplay_transport::actor_spell::{
+    TrainingSave, native_combat_cast::NativeCastDispatch,
+};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     ResumeAttempt, serve_admitted,
 };
+use crate::gameplay_transport::spell_access_facts::{
+    AccessFactsError, CurrentSpellAccessOwner, owner_registration,
+};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding, CurrentProjection};
 use oteryn_protocol_oteryn::actor_spell::{self, ActorVitals, SpellCastDisposition as Cast};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, FoundationProtocolError, decode_command_result,
@@ -29,6 +35,28 @@ use oteryn_protocol_oteryn::{
 use oteryn_protocol_oteryn::{attack, world_spatial_entities::EntityRef};
 use std::{num::NonZeroU32, time::Duration};
 use tokio::io::{AsyncWriteExt, DuplexStream};
+
+struct NonPremiumAccess;
+
+impl owner_registration::Registered for NonPremiumAccess {}
+
+impl CurrentSpellAccessOwner for NonPremiumAccess {
+    fn read_current(
+        &self,
+        binding: &CastFactsBinding,
+        now_micros: u64,
+    ) -> Result<AccessProjections, AccessFactsError> {
+        Ok(AccessProjections {
+            premium: Some(CurrentProjection {
+                binding: binding.clone(),
+                authority_revision: 1,
+                valid_until_micros: now_micros + 1_000_000,
+                value: false,
+            }),
+            ..AccessProjections::default()
+        })
+    }
+}
 
 #[test]
 fn indexed_heal_replies_with_exact_payment_and_reloads_mana_training() -> TestResult {
@@ -151,7 +179,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         book.clone(),
         if secondary { 5 } else { 2 },
     )?;
-    deps.combat_room = Some(room);
+    deps.combat_room = Some(room.clone());
     let premium = if secondary {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -174,6 +202,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = premium.as_ref();
     owner.active_generation = Some(active);
+    if matches!(case, Case::Refusals) {
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+    }
     if let Some(source) = &recovery {
         owner.evidence = &source.evidence;
     }
@@ -306,7 +337,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         );
         assert!(states.load_owned_build(&runtime, actor, session, &druid));
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
-        state.enable_owned_training(&druid, formula).map_err(debug)?;
+        state
+            .enable_owned_training(&druid, formula)
+            .map_err(debug)?;
         if secondary {
             // Seed the already-admitted entitlement before projecting the initial
             // vitals revision. The first cast must observe a stable owner state.
@@ -521,6 +554,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     oteryn_simulation_determinism::SemanticTimeMicros::from_micros(2_000_000),
                 );
             }
+            let premium_spell = index(book, "exana vis")?;
             let cases = [
                 (
                     "malformed",
@@ -556,10 +590,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     Cast::NotAvailable,
                 ),
                 (
-                    "premium",
-                    cast_payload(index(book, "exana vis")?),
-                    CommandStatus::Accepted,
-                    Cast::NotAvailable,
+                    "missing premium projection",
+                    cast_payload(premium_spell),
+                    CommandStatus::Rejected,
+                    Cast::Rejected,
                 ),
                 (
                     "soul before vocation",
@@ -636,6 +670,32 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 assert_eq!(published, low_mana, "refused cast published changed vitals");
             }
             assert!(paid_receipts(h).await?.is_empty());
+            {
+                let runtime = owner.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("caster")?
+                    .restore_saved_vitals(before.health, before.mana);
+            }
+            // The live Premium coordinator supplies positive or missing evidence.
+            // Inject the known-negative projection at the native access-owner
+            // port to exercise the rule with the same fenced actor and spell.
+            let intent = actor_spell::SpellCastIntent {
+                spell: premium_spell,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            };
+            let non_premium = owner
+                .cast_native_combat(actor, session, 10, &intent, &NonPremiumAccess)
+                .await;
+            let NativeCastDispatch::Outcome(non_premium) = non_premium else {
+                return Err(format!("expected a native spell reply, got {non_premium:?}").into());
+            };
+            assert_eq!(non_premium.disposition, Cast::NotAvailable);
+            assert_eq!(non_premium.vitals.map(|(_, vitals)| vitals), Some(before));
+            assert!(paid_receipts(h).await?.is_empty());
+
             client.shutdown().await?;
             return Ok(());
         }
