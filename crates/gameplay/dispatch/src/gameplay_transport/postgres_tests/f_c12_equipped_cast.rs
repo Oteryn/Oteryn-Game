@@ -284,6 +284,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
     if combat {
         let peer = super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut admitted)
             .await?;
+        admitted.continuity.selected_capabilities = select_capabilities()?;
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
             .bind(id(42).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'c12-ally-protection')")
@@ -665,12 +666,11 @@ async fn move_item(
         send_command(&mut client, generation, ordinal, kind, &payload).await?;
         let reply = read_result(&mut client, generation, ordinal, CommandStatus::Accepted).await?;
         assert_eq!(
-            reply,
-            item_view::encode_item_move_result(match operation {
+            item_view::decode_item_move_result_with_equip_drop(&reply, true).map_err(debug)?,
+            match operation {
                 Move::Equip | Move::Unequip => item_view::ItemMoveOutcome::Moved,
                 Move::Refused => item_view::ItemMoveOutcome::RequirementNotMet,
-            })
-            .map_err(debug)?
+            }
         );
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
