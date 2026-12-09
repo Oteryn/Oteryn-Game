@@ -1,6 +1,6 @@
-use super::TestResult;
-use super::fixture::{Harness, debug, fence, id, run};
-use super::guild_bank_fixtures::bank_seed;
+use super::super::TestResult;
+use super::super::fixture::{Harness, debug, fence, id, run};
+use super::super::guild_bank_fixtures::bank_seed;
 
 const HOUSE: &str = "oteryn:content.house.rent_boundary";
 
@@ -36,7 +36,7 @@ fn f_s05_thirty_days_inactive_evicts_before_collecting_due_rent() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| scenario(false))
+    super::super::item_look_fixtures::large_stack(|| scenario(false))
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn f_s05_monthly_rent_warning_grace_expires_in_seven_days() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| scenario(true))
+    super::super::item_look_fixtures::large_stack(|| scenario(true))
 }
 
 fn scenario(grace: bool) -> TestResult {

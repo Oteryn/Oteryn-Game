@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, id, run};
-use super::guild_wire_fixtures::{exchange, lost_ack};
-use super::{Dependencies, TestResult, prepare_current_session, reset};
+use super::super::fixture::{Harness, debug, id, run};
+use super::super::guild_wire_fixtures::{exchange, lost_ack};
+use super::super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::{CharacterId, guild::GuildId};
 use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
 use crate::foundation::CharacterLease;
@@ -45,7 +45,7 @@ fn f_s05_guildhall_leadership_replay_updates_projected_owner_once() -> TestResul
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(scenario)
+    super::super::item_look_fixtures::large_stack(scenario)
 }
 
 fn scenario() -> TestResult {

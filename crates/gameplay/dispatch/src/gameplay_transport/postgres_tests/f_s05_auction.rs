@@ -1,4 +1,9 @@
-//! Player ingress and the durable settlement owner share the PostgreSQL escrow.
+//! S05 house auctions, guildhall leadership and rent.
+#[path = "f_s05_cases/f_s05_guildhall.rs"]
+mod guildhall;
+#[path = "f_s05_cases/f_s05_rent.rs"]
+mod rent;
+
 use super::fixture::{Harness, debug, id, run};
 use super::guild_bank_fixtures::bank_seed;
 use super::guild_wire_fixtures::exchange;
@@ -437,8 +442,8 @@ fn scenario(case: Case) -> TestResult {
             assert_eq!(title(&h).await?, expected);
             assert_eq!(money(&h).await?, (80, 0, 3));
         } else if matches!(case, Case::Tie) {
-            // HOUSE-OWN-0 §4 orders equal maxima by first arrival. The earlier
-            // Account sorts later by UUID. Tibia's winner pays price plus first rent.
+            // Crystal 201189f8 src/game/game.cpp:12489-12502 keeps the earlier
+            // bidder on an equal maximum. The earlier Account sorts later by UUID.
             // https://tibia.fandom.com/wiki/House#Auction
             assert_eq!(
                 h.root
