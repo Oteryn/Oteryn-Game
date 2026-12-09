@@ -131,27 +131,37 @@ fn rendered_stack(view: &PlayView, tile: TileCoord) -> Vec<RenderedCell> {
         .sprites()
         .instances()
         .iter()
-        .map(|quad| RenderedCell {
-            offset: [
-                quad.position[0] - position[0],
-                quad.position[1] - position[1],
-            ],
-            rgba: pixels(scene.atlas(), quad),
+        .filter_map(|quad| {
+            Some(RenderedCell {
+                offset: [
+                    quad.position[0] - position[0],
+                    quad.position[1] - position[1],
+                ],
+                rgba: sprite_pixels(scene.atlas(), quad)?,
+            })
         })
         .collect()
 }
 
-fn pixels(atlas: &AtlasImage, quad: &QuadInstance) -> Vec<u8> {
+fn sprite_pixels(atlas: &AtlasImage, quad: &QuadInstance) -> Option<Vec<u8>> {
     let width = atlas.width() as usize;
-    let x = (quad.uv[0] * atlas.width() as f32).round() as usize;
-    let y = (quad.uv[1] * atlas.height() as f32).round() as usize;
+    let height = atlas.height() as usize;
+    let [u0, v0, u1, v1] = quad.uv;
+    let x0 = (u0 * atlas.width() as f32).round() as usize;
+    let y0 = (v0 * atlas.height() as f32).round() as usize;
+    let x1 = (u1 * atlas.width() as f32).round() as usize;
+    let y1 = (v1 * atlas.height() as f32).round() as usize;
     let size = atlas.cell_px() as usize;
+    // UI primitives and glyph quads do not occupy full sprite cells.
+    if x0 + size != x1 || y0 + size != y1 || x1 > width || y1 > height {
+        return None;
+    }
     let mut result = Vec::with_capacity(size * size * 4);
-    for row in y..y + size {
-        let start = (row * width + x) * 4;
+    for row in y0..y1 {
+        let start = (row * width + x0) * 4;
         result.extend_from_slice(&atlas.rgba()[start..start + size * 4]);
     }
-    result
+    Some(result)
 }
 
 // Domain 17 payloads captured from the real dispatch fire scenario, from
