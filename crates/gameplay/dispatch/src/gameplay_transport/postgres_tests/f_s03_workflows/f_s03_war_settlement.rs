@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, fence, id, run};
-use super::guild_bank_fixtures::{bank_seed, transport::exchange};
-use super::{Dependencies, TestResult, prepare_current_session, reset};
+use super::super::fixture::{Harness, debug, fence, id, run};
+use super::super::guild_bank_fixtures::{bank_seed, transport::exchange};
+use super::super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::{CharacterId, guild::GuildId};
 use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
 use crate::gameplay_transport::{
@@ -298,7 +298,7 @@ fn scenario(timeout_tie: bool) -> TestResult {
         .await?;
         assert_eq!(terminal, (3, 2, 4, 4));
         assert_eq!(balances(&h, declaring, opposing).await?, (19_000, 14_000));
-        super::maintain_ready(&h.root).await?;
+        super::super::maintain_ready(&h.root).await?;
         let first = page(&owner, &mut leader, declaring, None).await?;
         let current = bank::decode_guild_bank_reply(&first).map_err(debug)?;
         assert_eq!(
@@ -336,7 +336,7 @@ fn scenario(timeout_tie: bool) -> TestResult {
             eprintln!("S03_CLIENT_RECORDING {label}={hex}");
         }
         let settled = bank_seed::financial_snapshot(&h).await?;
-        super::maintain_ready(&h.root).await?;
+        super::super::maintain_ready(&h.root).await?;
         let id = rival.continuity.next_command_id;
         assert_eq!(
             exchange(
@@ -421,7 +421,7 @@ async fn handoff(
         .await
         .map_err(debug)?
         .ok_or("source assignment")?;
-    let successor = super::fixture::registered_node(&h.root, 2).await?;
+    let successor = super::super::fixture::registered_node(&h.root, 2).await?;
     let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
         .await
         .map_err(debug)?;
@@ -458,7 +458,7 @@ async fn score_limit_frag(
         .bind(war.as_slice())
         .execute(&h.pool)
         .await?;
-    super::fixture::pvp_source_death_fixture::seed_root(&h.pool, 41, 60, 42).await?;
+    super::super::fixture::pvp_source_death_fixture::seed_root(&h.pool, 41, 60, 42).await?;
     sqlx::query(
         "INSERT INTO game_character_pvp_state(character_id,world_id)
         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT DO NOTHING",
@@ -522,7 +522,7 @@ async fn fill_ledger(
     .map_err(debug)?;
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        super::admitted_wire_fixtures::drive(owner, session, async |peer| {
+        super::super::admitted_wire_fixtures::drive(owner, session, async |peer| {
             for _ in 0..bank::MAX_LEDGER_ENTRIES / 2 {
                 for (intent, expected) in [(&withdraw, 19_999), (&deposit, 20_000)] {
                     let reply = peer

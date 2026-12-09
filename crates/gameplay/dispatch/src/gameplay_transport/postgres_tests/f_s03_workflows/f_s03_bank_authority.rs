@@ -1,6 +1,6 @@
-use super::fixture::{Harness, debug, fence, id, run};
-use super::guild_bank_fixtures::{bank_seed, guild, query, transport::exchange};
-use super::{Dependencies, TestResult, guild_wire_fixtures, prepare_current_session, reset};
+use super::super::fixture::{Harness, debug, fence, id, run};
+use super::super::guild_bank_fixtures::{bank_seed, guild, query, transport::exchange};
+use super::super::{Dependencies, TestResult, guild_wire_fixtures, prepare_current_session, reset};
 use crate::domain::CharacterId;
 use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
 use crate::gameplay_transport::{
@@ -84,7 +84,7 @@ fn scenario(lose_ack: bool) -> TestResult {
         let recovery = if lose_ack {
             None
         } else {
-            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+            Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
         };
         let mut owner = deps.owner(&h, &authority);
         if let Some(recovery) = &recovery {
@@ -309,8 +309,8 @@ fn scenario(lose_ack: bool) -> TestResult {
                     .await,
                 crate::gameplay_transport::connection::ControlLossResult::Recorded,
             );
-            let token = super::house_transfer_fixtures::RecoverySource::token(92)?;
-            let mut resumed = super::house_transfer_fixtures::resume_same_session(
+            let token = super::super::house_transfer_fixtures::RecoverySource::token(92)?;
+            let mut resumed = super::super::house_transfer_fixtures::resume_same_session(
                 &owner,
                 leader.game_session_id,
                 &token,
