@@ -1,9 +1,11 @@
-use super::super::death_ml_loss_composed_fixtures::current_fence;
+use super::super::death_ml_loss_composed_fixtures::{
+    current_fence, production_generation_with_pin,
+};
 use super::super::fixture::{Harness, debug, id};
 use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
-use super::super::qengine_outfit_stories_fixtures::earn_level;
+use super::super::qengine_outfit_stories_fixtures::seed_production_progression_context;
 use super::super::{Dependencies, TestResult, prepare_current_session};
-use crate::content::{NativeEntryStart, native_gameplay::test_support::activated_with_loot_tables};
+use crate::content::NativeEntryStart;
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -46,7 +48,7 @@ fn exercise(cast: bool) -> TestResult {
         let initial = Dependencies::new()?;
         let world = initial.admitted.world_id;
         let channel = initial.admitted.channel_id;
-        let (controller, activation) = activated_with_loot_tables(world, None);
+        let (controller, activation) = production_generation_with_pin(world, "content-1")?;
         let active = controller.active().ok_or("active generation")?;
         let native = active.native_gameplay().ok_or("native gameplay")?;
         let room = activation.qualified_room();
@@ -93,6 +95,7 @@ fn exercise(cast: bool) -> TestResult {
         let mut cast_build = None;
         let mut facts = crate::gameplay_transport::actor_spell::tests::FACTS;
         if cast {
+            seed_production_progression_context(&h, &owner, session).await?;
             let fence = current_fence(&owner, session).await?;
             let mut admitted = deps.admitted;
             admitted.item_fence = Some(fence.item_fence());
@@ -117,7 +120,6 @@ fn exercise(cast: bool) -> TestResult {
                 )
                 .await
                 .map_err(debug)?;
-            earn_level(&owner, &admitted, &authority, 12).await?;
             let CastFactsLoad::Ready {
                 facts: durable_facts,
                 ..
@@ -201,7 +203,9 @@ fn exercise(cast: bool) -> TestResult {
             )
             .map_err(debug)?;
 
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision,combat_mode) VALUES (encode($1,'hex')::uuid,1,1)")
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES (encode($1,'hex')::uuid,1)")
+            .bind(id(41).as_slice()).execute(&h.pool).await?;
+        sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
