@@ -114,7 +114,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
             .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
-            .bind(content_generation.as_slice()).bind([5; 32].as_slice()).bind([6; 32].as_slice())
+            .bind(content_generation.as_slice()).bind([5_u8; 32].as_slice()).bind([6_u8; 32].as_slice())
             .execute(&h.pool).await?;
         seed_main_backpack(&h, &[(TOOL, 1)]).await?;
         seed_progress(&h, KEY, THRESHOLD - 2).await?;
@@ -201,6 +201,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
         if reconnect {
             // Stop the old connection after the durable commit and before its next notice refresh.
             drop(serving);
+            super::super::maintain_ready(&h.root).await?;
             assert_eq!(
                 owner.lose_control(admitted, Duration::ZERO, None).await,
                 ControlLossResult::Recorded

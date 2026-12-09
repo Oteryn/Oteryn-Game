@@ -9,6 +9,7 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::guild_intent::GuildReply;
+use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::cyclopedia::{
     CAPABILITY_CYCLOPEDIA_MAP_V1, COMMAND_TYPE_CYCLOPEDIA_INTENT, decode_result,
 };
@@ -36,7 +37,26 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = super::super::subarea_fixtures::world(&deps, generation)?;
+        let world = super::super::source_world_crop::compiled_region(
+            TilePos {
+                x: 32342,
+                y: 30989,
+                floor: -7,
+            },
+            TilePos {
+                x: 32382,
+                y: 31029,
+                floor: -7,
+            },
+            TilePos {
+                x: 32362,
+                y: 31009,
+                floor: -7,
+            },
+            generation
+                .native_gameplay()
+                .ok_or("native Hrodmir content")?,
+        )?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;

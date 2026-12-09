@@ -1,25 +1,24 @@
 //! Sleeping Dragon refusals and atomic Wayfarer completion through the NPC owner.
 
 use super::super::classic_quests_fixtures::{install, progress, talk};
-use super::super::fixture::{Harness, debug};
+use super::super::fixture::{Harness, debug, id};
 use super::super::item_look_fixtures::read_frame;
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
 use super::super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{CommandId, CommandRef, MessageType, decode_wire_envelope};
+use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand, serve_admitted,
 };
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
-    wrath_sleeping_dragon as quest,
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
 };
+use oteryn_gameplay_quests::quest::{loader, wrath_sleeping_dragon as quest};
 use oteryn_protocol_oteryn::achievement_notices::{
     CAPABILITY_ACHIEVEMENT_NOTICES_V1, STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
     decode_achievement_earned,
@@ -56,7 +55,24 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             .await
             .map_err(debug)?;
         let deps = Dependencies::new()?;
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), deps.admitted.game_session_id);
         deps.initialize(&owner).await;
         owner
             .runtime
@@ -82,7 +98,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         // Crystal 201189f8 data-global/npc/a_sleeping_dragon.lua:67-85
         // requires both Questline 27 and the interdimensional potion.
         for (command, questline, potion) in [(100, 26, 1), (110, 27, 0)] {
-            set_prerequisites(&mut owner, &admitted, command, questline, potion).await?;
+            set_prerequisites(&h, &owner, &admitted, questline, potion).await?;
             assert_eq!(
                 talk(&mut owner, &admitted, dragon, command + 1, "hi")
                     .await?
@@ -114,7 +130,7 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
             );
         }
 
-        set_prerequisites(&mut owner, &admitted, 120, 27, 1).await?;
+        set_prerequisites(&h, &owner, &admitted, 27, 1).await?;
         assert_eq!(
             talk(&mut owner, &admitted, dragon, 121, "hi").await?.len(),
             1
@@ -228,66 +244,33 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
 }
 
 async fn set_prerequisites(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-    command: u64,
     questline: i64,
     potion: i64,
 ) -> TestResult {
-    let key = format!("oteryn:quest-transition/p11-dream-fixture-{command}");
-    let catalogue = Arc::new(
-        owner
-            .quest_catalogue
-            .as_ref()
-            .ok_or("quest catalogue")?
-            .with_fixture_transition(QuestTransition {
-                key: key.clone(),
-                quest: quest::QUEST.into(),
-                effects: [
-                    (quest::QUESTLINE, questline),
-                    (quest::MISSION, 1),
-                    (quest::POTION, potion),
-                ]
-                .into_iter()
-                .map(|(track, value)| QuestEffect {
-                    track: track.into(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(value),
-                })
-                .collect(),
-                completes: false,
-                experience: None,
-                world_change: None,
-            })
-            .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(catalogue.clone());
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "quest fence lookup")?
-        .ok_or("quest fence")?;
-    let result = owner
-        .revision_sequencer
-        .acquire(fence.character_id)
-        .await
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: key,
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(command).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
+    // Seed only predecessor tracks. The actual finale and award must use the live writer.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (track, value) in [
+        (quest::QUESTLINE, questline),
+        (quest::MISSION, 1),
+        (quest::POTION, potion),
+    ] {
+        let changed = sqlx::query(
+            "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
+             SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
+             WHERE character_id=encode($1,'hex')::uuid
+             ON CONFLICT(character_id,track_key) DO UPDATE
+             SET value=EXCLUDED.value, committed_character_revision=EXCLUDED.committed_character_revision",
+        ).bind(id(41).as_slice()).bind(track).bind(quest::QUEST).bind(value)
+            .execute(&mut *tx).await?;
+        assert_eq!(changed.rows_affected(), 1);
+    }
+    tx.commit().await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

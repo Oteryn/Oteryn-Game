@@ -149,21 +149,6 @@ fn f_p11_deepling_defeats_publish_threshold_awards_in_account_notice_order() -> 
             }
         }
         drop(slot);
-        // The server has seeded its empty seen set. Let the real liveness cadence
-        // publish the committed batch and complete a second refresh to catch duplicates.
-        let notices = tokio::select! {
-            end = &mut serving => return Err(format!("live connection ended: {end:?}").into()),
-            notices = tokio::time::timeout(Duration::from_secs(15), read_notice_batch(&mut client)) => notices??,
-        };
-        drop(serving);
-        assert_eq!(
-            notices,
-            [
-                ("Death Song".into(), 10),
-                ("Depth Dwellers".into(), 10),
-                ("Guardian Downfall".into(), 10),
-            ]
-        );
         let page = deps
             .achievements
             .account_achievements_page(
@@ -191,6 +176,21 @@ fn f_p11_deepling_defeats_publish_threshold_awards_in_account_notice_order() -> 
                 .ok_or("earned catalogue row")?;
             assert_eq!((row.grade, row.points), (grade, points), "{name}");
         }
+        // The server has seeded its empty seen set. Let the real liveness cadence
+        // publish the committed batch and complete a second refresh to catch duplicates.
+        let notices = tokio::select! {
+            end = &mut serving => return Err(format!("live connection ended: {end:?}").into()),
+            notices = tokio::time::timeout(Duration::from_secs(15), read_notice_batch(&mut client)) => notices??,
+        };
+        drop(serving);
+        assert_eq!(
+            notices,
+            [
+                ("Death Song".into(), 10),
+                ("Depth Dwellers".into(), 10),
+                ("Guardian Downfall".into(), 10),
+            ]
+        );
         drop(authority);
         drop(seal);
         h.cleanup().await?;
