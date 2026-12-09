@@ -19,11 +19,19 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 // The existing fixture calls its parent module's `run` with the live owner.
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the private mining fixture dispatches to its parent module's scenario"
+)]
 #[path = "mining/fixture.rs"]
 mod fixture;
 #[allow(
     dead_code,
     reason = "only the shared runtime-role setup is needed here"
+)]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the reused mining fixture requires its sibling runtime-role hook"
 )]
 #[path = "mining/restart.rs"]
 mod restart;
