@@ -30,8 +30,8 @@ const MOUNT: &str = "oteryn:content.mount.war_bear";
 const QUEST: &str = "crystal-9f5a72c-quest-rewards-v1";
 
 #[test]
-fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestResult {
-    const NAME: &str = "earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog";
+fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestResult {
+    const NAME: &str = "earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload";
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -279,6 +279,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
             own.selected.ok_or("reloaded selection")?.selection,
             change.selection
         );
+        // https://tibia.fandom.com/wiki/Yalaharian_Outfits lists the two earned addons.
         assert_eq!(
             own.outfits
                 .iter()
@@ -288,16 +289,20 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_relog() -> TestRes
             3
         );
         // https://tibia.fandom.com/wiki/Mounts documents a bonus of 10 speed levels.
-        let command = resumed.continuity.next_command_id;
-        let reply = wire(
-            &owner,
-            &mut resumed,
-            command,
-            actor_motion::COMMAND_TYPE_MOUNT,
-            actor_motion::encode_mount(true),
-        )
-        .await?;
-        assert!(reply.is_empty());
+        assert_eq!(
+            owner
+                .mount(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: resumed.game_session_id,
+                        command_id: resumed.continuity.next_command_id,
+                        item_fence: Some(current.item_fence()),
+                    },
+                    true,
+                )
+                .await,
+            Some(true),
+        );
         let (_, _, mount_look, speed_bonus) = deps
             .runtime
             .lock()
