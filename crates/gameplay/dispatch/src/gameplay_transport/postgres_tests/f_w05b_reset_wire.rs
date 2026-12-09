@@ -1154,15 +1154,28 @@ async fn retire_during_gate_step(
         Some(epoch)
     );
 
-    let replay = wire(
-        owner,
-        &mut admitted,
-        id,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::East),
+    // The old transport is no longer an admitted control path. Its replay
+    // must disconnect at the serving fence without a snapshot or result.
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let replay = encode_client_command(
+        incumbent.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: id,
+            command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload: &encode_step_intent(StepDirection::East),
+        },
     )
-    .await?;
-    assert_eq!(replay, result);
+    .map_err(debug)?;
+    write_frame(&mut client, &replay).await?;
+    let end = boxed_quest_connection(&mut server, admitted, owner).await;
+    let ConnectionEnd::AdmittedThenDisconnected(retired) = end else {
+        return Err(format!("expected retired transport to disconnect, got {end:?}").into());
+    };
+    assert_eq!(retired.continuity.next_command_id, id + 1);
+    drop(server);
+    let mut reply = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut client, &mut reply).await?;
+    assert_eq!(reply, []);
     assert_eq!(
         owner
             .runtime
