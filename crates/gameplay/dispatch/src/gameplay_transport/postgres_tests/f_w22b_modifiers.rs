@@ -771,7 +771,7 @@ async fn attack_from_wire(
         owner,
         admitted,
         COMMAND_TYPE_ATTACK_TARGET_INTENT,
-        encode_attack_target_intent(Some(&entity))?,
+        encode_attack_target_intent(Some(&entity)).map_err(debug)?,
     ))
     .await?;
 
