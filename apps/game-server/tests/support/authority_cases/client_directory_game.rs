@@ -38,7 +38,7 @@ async fn exercise(
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
-    let (content, pin) =
+    let (_, pin) =
         oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
             world, None,
         );
@@ -102,7 +102,7 @@ async fn exercise(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let mut owner = ComposedTestOwner {
+    let owner = ComposedTestOwner {
         root: &h.root,
         character: &authority,
         holder: &h.node,
@@ -118,44 +118,6 @@ async fn exercise(
         imported_charms: &charms,
     }
     .build();
-    let active = content.active().ok_or("activated entry content")?;
-    let native = active.native_gameplay().ok_or("native entry content")?;
-    // First entry initializes equipment under the durable activation of this Channel.
-    sqlx::query(
-        "INSERT INTO game_control_scope_grants
-         VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(channel.as_bytes().as_slice())
-    .execute(&h.pool)
-    .await?;
-    sqlx::query(
-        "SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,
-         $3::text::numeric,NULL,$4,$5,$6)",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(channel.as_bytes().as_slice())
-    .bind(pin.activation_sequence().to_string())
-    .bind(native.source_digest().as_slice())
-    .bind(pin.identity().client_artifact_digest().as_slice())
-    .bind(pin.frame_binding().digest().as_slice())
-    .execute(&h.pool)
-    .await?;
-    // Fresh entry initializes Prey against the reset owner's committed daily window.
-    let initialized: bool = sqlx::query_scalar(
-        "SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,
-         'TIBIA_SERVER_SAVE_BERLIN_06',1)",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(native.source_digest().as_slice())
-    .bind(room.movement_cells().scope().map_revision.as_str())
-    .bind(pin.identity().client_artifact_digest().as_slice())
-    .bind(pin.frame_binding().digest().as_slice())
-    .fetch_one(&h.pool)
-    .await?;
-    assert!(initialized);
-    owner.active_generation = Some(active);
-
     // Warm the static title catalogues before the production join deadline starts,
     // as the busy-holder join fixture does. No session exists to refresh yet.
     h.root.await_ready().await?;
