@@ -499,14 +499,14 @@ fn scenario(case: Case) -> TestResult {
                 kind: "private_house",
                 catalogue_rent: 20,
             };
-            assert!(matches!(
-                h.root
-                    .house_bid(&authority, &h.node, &gate, fence, request)
-                    .await,
-                Err(HouseOwnershipError::Value(
-                    oteryn_gameplay_housing::house_auction::AuctionError::Closed
-                ))
-            ));
+            let result = h
+                .root
+                .house_bid(&authority, &h.node, &gate, fence, request)
+                .await;
+            assert!(
+                matches!(result, Err(HouseOwnershipError::AuctionClosed)),
+                "{result:?}"
+            );
             assert_eq!(money(&h).await?, (100, 0, 0));
             assert_eq!(title(&h).await?, (2, None, None));
         }

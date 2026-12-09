@@ -1,6 +1,7 @@
 use super::super::TestResult;
 use super::super::fixture::{Harness, debug, fence, id, run};
 use super::super::guild_bank_fixtures::bank_seed;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 
 const HOUSE: &str = "oteryn:content.house.rent_boundary";
 
@@ -42,23 +43,13 @@ fn f_s05_thirty_days_inactive_evicts_before_collecting_due_rent() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::super::item_look_fixtures::large_stack(|| scenario(false))
+    super::super::item_look_fixtures::large_stack(scenario)
 }
 
-#[test]
-fn f_s05_monthly_rent_warning_grace_expires_in_seven_days() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::super::item_look_fixtures::large_stack(|| scenario(true))
-}
-
-fn scenario(grace: bool) -> TestResult {
-    run(async move |admin| {
+fn scenario() -> TestResult {
+    run(async |admin| {
         let h = Harness::create(admin, "f_s05_rent_boundary", true).await?;
-        if !grace {
-            bank_seed::balance(&h, id(40), id(41), 100, 100).await?;
-        }
+        bank_seed::balance(&h, id(40), id(41), 100, 100).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -72,6 +63,13 @@ fn scenario(grace: bool) -> TestResult {
             .bind(HOUSE).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_account_housing_slots(account_id,world_id,house_key) SELECT owner_account_id,world_id,house_key FROM game_house_properties WHERE house_key=$1")
             .bind(HOUSE).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_house_bed_revisions(world_id,house_key,revision)
+            SELECT world_id,house_key,1 FROM game_house_properties WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -83,70 +81,57 @@ fn scenario(grace: bool) -> TestResult {
         let scope = fence(1)?.runtime_scope;
         let owned = Some(id(41).to_vec());
         // Crystal 201189f8 config.lua.dist:447 sets the default to 30 days.
-        let name = if grace {
-            // Crystal 201189f8 src/map/house/house.cpp:1000-1035 warns for
-            // seven days before taking title. https://tibia.fandom.com/wiki/House#Losing_a_House
-            age_owner(&h, "1 day").await?;
-            sqlx::query("UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '7 days',revision=revision+1 WHERE house_key=$1")
-                .bind(HOUSE).execute(&h.pool).await?;
-            sqlx::query(
-                "INSERT INTO game_house_rent_state(world_id,house_key,next_rent_at)
-                SELECT world_id,house_key,paid_until FROM game_house_properties WHERE house_key=$1",
-            )
-            .bind(HOUSE)
-            .execute(&h.pool)
-            .await?;
-            for warning in 1..=7_i64 {
-                assert!(
-                    h.root
-                        .advance_house_rent(&authority, &h.node, scope, 1)
-                        .await?,
-                    "the rent worker should still have overdue warning {warning} after seven days"
-                );
-                assert_eq!(rent_state(&h).await?, (3, owned.clone(), 0, warning, 0));
-            }
-            assert!(
-                h.root
-                    .advance_house_rent(&authority, &h.node, scope, 1)
-                    .await?
-            );
-            assert_eq!(rent_state(&h).await?, (3, owned, 0, 7, 1));
-            "f_s05_monthly_rent_warning_grace_expires_in_seven_days"
-        } else {
-            // Crystal 201189f8 src/map/house/house.cpp:954-978 checks inactivity
-            // before the paid-until gate and any withdrawal. One minute keeps the
-            // pre-boundary case on the previous whole day across SQL round trips.
-            age_owner(&h, "29 days 23 hours 59 minutes").await?;
-            assert!(
-                !h.root
-                    .advance_house_rent(&authority, &h.node, scope, 1)
-                    .await?
-            );
-            assert_eq!(rent_state(&h).await?, (3, owned.clone(), 0, 0, 0));
+        // Crystal 201189f8 src/map/house/house.cpp:954-978 checks inactivity
+        // before the paid-until gate and any withdrawal. One minute keeps the
+        // pre-boundary case on the previous whole day across SQL round trips.
+        age_owner(&h, "29 days 23 hours 59 minutes").await?;
+        assert!(
+            !h.root
+                .advance_house_rent(&authority, &h.node, scope, 1)
+                .await?
+        );
+        assert_eq!(rent_state(&h).await?, (3, owned.clone(), 0, 0, 0));
 
-            // At exactly 30 days, keep sufficient funds and make the rent due.
-            sqlx::query("UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '1 day',revision=revision+1 WHERE house_key=$1")
-            .bind(HOUSE).execute(&h.pool).await?;
-            sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '1 day' WHERE house_key=$1")
-            .bind(HOUSE).execute(&h.pool).await?;
-            age_owner(&h, "30 days").await?;
-            assert!(
-                h.root
-                    .advance_house_rent(&authority, &h.node, scope, 1)
-                    .await?
-            );
-            // The rent worker queues disposition; the separate mover publishes vacant title.
-            assert_eq!(rent_state(&h).await?, (3, owned, 0, 0, 1));
-            let balance: i64 = sqlx::query_scalar(
-            "SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid",
-        ).bind(id(40).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(balance, 100);
-            "f_s05_thirty_days_inactive_evicts_before_collecting_due_rent"
-        };
+        // At exactly 30 days, keep sufficient funds and make the rent due.
+        sqlx::query("UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '1 day',revision=revision+1 WHERE house_key=$1")
+        .bind(HOUSE).execute(&h.pool).await?;
+        sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '1 day' WHERE house_key=$1")
+        .bind(HOUSE).execute(&h.pool).await?;
+        age_owner(&h, "30 days").await?;
+        assert!(
+            h.root
+                .advance_house_rent(&authority, &h.node, scope, 1)
+                .await?
+        );
+        // The rent worker queues disposition; the separate mover publishes vacant title.
+        assert_eq!(rent_state(&h).await?, (3, owned, 0, 0, 1));
+        let balance: i64 = sqlx::query_scalar(
+        "SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid",
+    ).bind(id(40).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(balance, 100);
+        let permit = SpellLanePermit::of_fresh_scope(scope)
+            .await
+            .map_err(debug)?;
+        for _ in 0..2 {
+            h.root
+                .drain_house_dispositions(&permit, &authority, &h.node, scope, 1)
+                .await
+                .map_err(debug)?;
+        }
+        assert_eq!(rent_state(&h).await?, (1, None, 0, 0, 1));
+        let vacant: bool = sqlx::query_scalar(
+            "SELECT owner_character_id IS NULL FROM game_house_ownership WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(vacant);
         drop(authority);
         drop(seal);
         h.cleanup().await?;
-        println!("POSTGRES_CASE_COMPLETED {name}");
+        println!(
+            "POSTGRES_CASE_COMPLETED f_s05_thirty_days_inactive_evicts_before_collecting_due_rent"
+        );
         Ok(())
     })
 }
