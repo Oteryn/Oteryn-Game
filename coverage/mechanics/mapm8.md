@@ -5,6 +5,11 @@
 | W11 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W17 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 | W21 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| ADD-0023 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| ADD-0066 | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
+| ADD-0083 | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
+| ADD-0286 | PARTIAL | NONE | NONE | PARTIAL | PARTIAL | M |
+| ADD-0287 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Coverage reflects static inspection at the pinned base. FULL covers the applicable aspect, PARTIAL identifies a verified slice, and NONE means no qualifying assertion was found. Scripted peer replies exercise the client but do not establish recorded production-wire coverage. For projection-only or local features, the happy-path gap is evaluated at the feature’s actual state boundary.
 
@@ -65,5 +70,65 @@ Gap size: L · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:132` asserts duplicate transport reply and one context; :185 checks same ID with different payload at the durable owner. | Lose Start ACK then reconnect -> one instance and stable receipt; old generation cannot start or cancel. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Approved reference difficulty profiles -> combat scaling, caps and reward order match published reference, or pin Oteryn contract if no reference mechanic exists. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0225-boss-difficulty/tests/play.rs:102` submits admitted native commands through the form in `apps/client/src/features/0225-boss-difficulty/view.rs:10`. | Replay production window, preview and start exchange -> correct selected level and pending state after ACK loss. |
+
+Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### ADD-0023 Efekty, liczby obrażeń i dźwięki
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher_tests.rs:320` asserts the live publisher emits an ambient cue on zone change. The session writes through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:256`, called at `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:171`. | Live damaging cast -> stored damage and correlated ordered number/effect/sound frames received by the client. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:520` asserts no presentation snapshots without capability at the snapshot producer :6. | Refused cast, failed commit and out-of-interest victim -> no success cue or private damage number. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher_tests.rs:329` checks wrong observer suppression and :337 checks ambient re-entry after publisher reset. | Drop action ACK and resume, then replay request under stale generation -> one durable damage application, no duplicate transient cue. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Pinned source damage/heal colour, missile/effect/sound IDs and result/cue ordering -> exact frames for physical, elemental and heal events. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0023-presentation/tests/play.rs:83` and :193 exercise `apps/client/src/features/0023-presentation/protocol.rs:10`, asserting source/secondary cues and sprite expiry. | Production frame recording for damage, heal, combat sound and ambient switch -> expected glyphs/audio and no cross-floor cues. |
+
+Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### ADD-0066 Szczegółowe powody odmowy
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/refusal_detail.rs:165` serves a composed PG-backed session and :198 asserts exact refused door USE bytes with no movement through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:231`. | Native STEP, USE and MOVE through live PG -> corresponding precise HUD text, followed by a successful action clearing it. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/refusal_detail.rs:193` checks distant door USE with/without capability. `apps/client/src/play/refusal_details/tests.rs:177` checks detailed text via `apps/client/src/features/0011-world-interaction/protocol.rs:44`. | Table-drive server blocked, paced, locked, capacity, stale object/handle and invalid STEcrates/gameplay/dispatch/src/gameplay_transport/postgres_tests/USE/MOVE branches -> precise selected trailer and legacy payload otherwise. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Lose refused ACK and retry after reconnect -> same detail for that intent, stale-generation reply ignored, no mutation. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Compare mapped reasons and priority for simultaneously blocked/locked/out-of-range actions against pinned Crystal/current Tibia messages. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/play/refusal_details/tests.rs:115` drives native STEcrates/gameplay/dispatch/src/gameplay_transport/postgres_tests/USE and clears feedback on success; `crates/session/src/features/0004-item-view-move/tests.rs:123` asserts MOVE decode with a duplex peer. | Replay real STEcrates/gameplay/dispatch/src/gameplay_transport/postgres_tests/USE/MOVE result frames through the native HUD, including unnegotiated responses. |
+
+Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### ADD-0083 Bieżący świat i kanał gry
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/tests/admission.rs:387` runs real serve with fixture authority and :405 asserts exact identifiers and premium byte from `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:26`; composed identity source at `crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:493`. | Join real composed Channel with distinct IDs and premium configuration -> served identifiers displayed by client. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/tests/admission.rs:407` asserts unselected domain omitted at `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:26`. | Selected capability with no authority snapshot -> serve closes without publishing misleading IDs; malformed replacement -> HUD clears safely. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Reconnect after Channel switch and delay old snapshot -> HUD and party retain only the new Channel and correct World. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Compare pinned World label and premium presentation to reference UI where applicable; explicitly pin Oteryn-only channel semantics. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0083-channel-list/tests/play.rs:17` drives the feature initializer and replacement at :26 via `apps/client/src/features/0083-channel-list/protocol.rs:3`, asserting premium text at :21. | Replay recorded join plus Channel switch frames -> correct current-Channel text and party channel. |
+
+Gap size: M · apps/client/tests/
+
+### ADD-0286 Nazwy widocznych postaci i stworzeń
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/entity_names.rs:50` uses the composed serve caller; :76 and :99 assert names from PG-backed player and spawned monster through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:280` → `crates/gameplay/dispatch/src/gameplay_transport/entity_names.rs:19`. | Join then walk into named player/monster/NPC range -> native client receives and renders matching labels on updates. |
+| refusals (every refusal code/branch of the route) | NONE | — | Without 286, hidden target and missing/stale name authority -> names omitted or observation rejected per branch, with zero leakage. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Despawn or reuse identity at new generation during reconnect -> old label disappears and the new actor never inherits it. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/entity_names.rs:99` asserts native profile name Rat reaches the wire through `crates/gameplay/dispatch/src/gameplay_transport/entity_names.rs:19`. | Pinned Crystal/current Tibia names for creature/NPC variants, truncation and visibility rules -> expected names on live projection. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0006-world-spatial-entities/tests/scene.rs:137` asserts Rat/forge glyphs and :159 clears off-floor names through `apps/client/src/features/0006-world-spatial-entities/scene.rs:294`. | Recorded initial/refresh/despawn entity frames -> native glyphs appear, change and clear at correct times. |
+
+Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
+
+### ADD-0287 Katalog znanych i dostępnych czarów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/spell_catalog.rs:197` and :229 assert snapshot/replacement on the actual producer with fixture authority; `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_catalog.rs:50` asserts granted knowledge reloads through real first-entry reconciliation. | Learn through live route -> PG grant, recomputed eligibility and native catalog replacement. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/spell_catalog.rs:317` asserts unselected domain omitted by the producer at :24. | Selected initial query unavailable -> join fails closed; transient refresh unavailable -> last catalog retained, retry updates once. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_catalog.rs:40` rebuilds runtime and :50 asserts durable grant restored through admission. | Lose grant reply and reconnect, then receive old-generation replacement -> one grant and latest catalog only. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_catalog.rs:129` asserts native rune labels and :139 checks cost/target fields at projection `crates/gameplay/dispatch/src/gameplay_transport/spell_catalog.rs:123` and its catalog helpers. | Use pinned Crystal/current Tibia levels, mana, soul, cooldown groups and vocation eligibility as an independent served-catalog oracle. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0287-actor-spell-catalog/tests/play.rs:35` checks panel replacement and disconnect clear through `apps/client/src/features/0287-actor-spell-catalog/protocol.rs:46`. | Replay recorded grant, cooldown and catalog replacement frames -> stable slot binding and correct availability. |
 
 Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
