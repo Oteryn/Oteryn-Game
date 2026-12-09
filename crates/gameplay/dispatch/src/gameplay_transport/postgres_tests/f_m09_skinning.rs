@@ -252,7 +252,8 @@ fn scenario(case: Case) -> TestResult {
             )
             .await?;
             let (low, high, first) = if matches!(case, Case::ClientReplay) {
-                (0, 70_000_000, 1)
+                // Reserve command one for an explicit wrong-tool refusal.
+                (0, 70_000_000, 2)
             } else {
                 (20_000_000, 21_000_000, 100)
             };
@@ -535,7 +536,8 @@ async fn replay_skinning_frames(
         for command in 1..winning_command {
             let refused = client
                 .world_context_use(&payload(wrong_tool, original_corpse)?)
-                .await?;
+                .await
+                .map_err(|error| format!("wrong stake, command {command}: {error}"))?;
             assert_eq!(refused.command_id, command);
             assert_eq!(
                 decode_use_result(&refused.payload).map_err(debug)?,
@@ -547,7 +549,8 @@ async fn replay_skinning_frames(
         }
         let received = client
             .world_context_use(&payload(tool, original_corpse)?)
-            .await?;
+            .await
+            .map_err(|error| format!("winning knife, command {winning_command}: {error}"))?;
         assert_eq!(received.command_id, winning_command);
         assert_eq!(
             decode_use_result(&received.payload).map_err(debug)?,
@@ -576,7 +579,10 @@ async fn replay_skinning_frames(
             .map(|item| item.count.get())
             .collect();
         assert_eq!(quantities, [1]);
-        let refused = client.world_context_use(&payload(tool, spent)?).await?;
+        let refused = client
+            .world_context_use(&payload(tool, spent)?)
+            .await
+            .map_err(|error| format!("spent corpse: {error}"))?;
         assert_eq!(
             decode_use_result(&refused.payload).map_err(debug)?,
             UseDisposition::NothingToUse
