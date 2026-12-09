@@ -495,6 +495,11 @@ async fn travel(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
     let driving = async move {
+        let capture = if matches!(passage, Passage::Paid) {
+            std::env::var_os("E2E_ALL_CAPTURE_DIR").map(std::path::PathBuf::from)
+        } else {
+            None
+        };
         let mut conversations = Vec::new();
         let mut inventory = None;
         let mut position = None;
@@ -615,6 +620,10 @@ async fn travel(
                         let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                         match delta.domain_id {
                             npc_service::STATE_DOMAIN_NPC_CONVERSATION => {
+                                if let Some(dir) = &capture {
+                                    let file = format!("s10-petros-{offset}-dialogue.bin");
+                                    std::fs::write(dir.join(file), delta.payload)?;
+                                }
                                 conversations.push(
                                     npc_service::decode_npc_conversation(delta.payload)
                                         .map_err(debug)?,
@@ -639,6 +648,12 @@ async fn travel(
                                     spatial.actor_position.floor,
                                 ) == VENORE
                                 {
+                                    if let Some(dir) = &capture {
+                                        std::fs::write(
+                                            dir.join("s10-petros-arrival.bin"),
+                                            delta.payload,
+                                        )?;
+                                    }
                                     position = Some(spatial.actor_position);
                                 }
                             }
