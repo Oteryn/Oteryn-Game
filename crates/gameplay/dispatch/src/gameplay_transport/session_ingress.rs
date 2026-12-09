@@ -670,6 +670,29 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
+    pub(super) fn complete_recovered_parameter_cast(
+        &self,
+        command: crate::foundation::CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) {
+        use oteryn_protocol_oteryn::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2;
+
+        let Ok(commands) = self.0.lock() else {
+            return;
+        };
+        if let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && !state.active
+            && state.pending_delivery.is_some_and(|pending| {
+                pending.binding.command_type == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+                    && pending.command == command.command_id().get()
+            })
+        {
+            let _ = state.complete_reconciled(command.command_id(), rejected, payload);
+        }
+    }
+
     pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,

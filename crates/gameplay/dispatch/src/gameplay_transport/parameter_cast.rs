@@ -1183,6 +1183,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if current.session_state() != GameSessionState::Active {
             return rejected();
         }
+        let reconcile_levitate_reply = matches!(&cast_pass, ParameterCastPass::Retained(_))
+            && key == "vertical_move"
+            && profile.spell()["execution"]["native_behavior"]["parameters"]["mode"].as_str()
+                == Some("levitate");
         let connection = current.current_connection_generation();
         let (lane, fiend_origin) = match cast_pass {
             ParameterCastPass::Foreground {
@@ -1670,6 +1674,22 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             leftover,
             parked,
         );
+        drop(states);
+        if reconcile_levitate_reply
+            && let Ok(dispatch) = &result
+            && let Some(reply) = &dispatch.result
+            && let Ok(payload) = encode_parameter_spell_cast_result(reply)
+        {
+            // The original transport is gone. Keep the proven reply with its command
+            // so resume can advance continuity without executing Levitate again.
+            self.states
+                .command_ingress
+                .complete_recovered_parameter_cast(
+                    command,
+                    reply.disposition == SpellCastDisposition::Rejected,
+                    &payload,
+                );
+        }
         match result {
             Ok(result) => result,
             Err(_) => ParameterCastDispatch::bare(NativeCastDispatch::Pending),
