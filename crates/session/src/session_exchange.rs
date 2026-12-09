@@ -439,6 +439,9 @@ impl<S: SessionStream> Session<S> {
             .await?;
         let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
             SpellCastDisposition::Rejected
+        } else if self.is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+        {
+            actor_spell::decode_spell_cast_result_with_detail(&result.payload)?.0
         } else {
             actor_spell::decode_spell_cast_result(&result.payload)?
         };
