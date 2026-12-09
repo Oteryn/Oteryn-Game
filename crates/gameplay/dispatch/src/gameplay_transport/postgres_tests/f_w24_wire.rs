@@ -413,7 +413,7 @@ impl AmbientFrames {
                 self.reply = Some((
                     reply.command_id,
                     reply.status,
-                    decode_step_result(reply.payload)?,
+                    decode_step_result(reply.payload).map_err(debug)?,
                 ));
                 return Ok(Some(()));
             }
