@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPABILITIES: &[u32] = &[4, 6, 14, 15];
+const CAPABILITIES: &[u32] = &[4, 6, 12, 14, 15];
 // USE, reply and domain-9 payloads captured from the live dispatch PostgreSQL
 // exchange at roll 8000. This peer re-sequences them and sends a delayed duplicate
 // while the client opens the empty quiver.
