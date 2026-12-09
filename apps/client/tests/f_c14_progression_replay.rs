@@ -201,7 +201,7 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                     sequence += 1;
                     tokio::time::timeout(DEADLINE, async {
                         while link.skill_progress_panel().pending
-                            || link.spell_catalog_panel().catalog.revision() != phase
+                            || link.spell_catalog_panel().catalog.revision() != Some(phase)
                         {
                             tokio::task::yield_now().await;
                         }
@@ -240,5 +240,5 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
             })
         })?
         .join()
-        .map_err(|_| "progression replay thread panicked")?
+        .map_err(|_| "progression replay thread panicked")??
 }
