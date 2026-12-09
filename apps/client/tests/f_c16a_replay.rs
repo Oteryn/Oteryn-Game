@@ -193,9 +193,11 @@ async fn replay_variant(
         new_revision: 1,
         value: base.clone(),
     })]);
-    let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
+    let Some(PlayEvent::Pushed(mut pushed)) = link.poll() else {
         return Err("play feature dropped the initial map".into());
     };
+    pushed.own_identity = Some(id(5));
+    pushed.appearances = Some(vec![own_motion(origin, 500)]);
     view.apply_pushed(&pushed)?;
     let base_sprites = view.scene().sprites().len();
     let command = Command {
