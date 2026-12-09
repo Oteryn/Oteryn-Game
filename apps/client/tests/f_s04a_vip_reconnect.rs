@@ -17,6 +17,56 @@ const ID: [u8; 16] = [1, 3, 4, 5, 6, 7, 0x70, 9, 0x80, 11, 12, 13, 14, 15, 16, 1
 const CAPS: &[u32] = &[6, 7, 40, 42, 43, 258, 513];
 const DEADLINE: Duration = Duration::from_secs(3);
 
+// Payloads captured from the dispatch PostgreSQL presence case using OTERYN_TEST_S04A_CAPTURE.
+const GROUP_BEFORE_EDIT: &[u8] = &[
+    8, 1, 16, 0, 24, 0, 32, 0, 42, 192, 1, 123, 34, 99, 111, 110, 115, 101, 110, 116, 95, 114, 101,
+    118, 105, 115, 105, 111, 110, 34, 58, 48, 44, 34, 99, 111, 110, 115, 101, 110, 116, 115, 34,
+    58, 91, 93, 44, 34, 101, 110, 116, 114, 105, 101, 115, 34, 58, 91, 123, 34, 99, 111, 110, 102,
+    105, 114, 109, 101, 100, 34, 58, 116, 114, 117, 101, 44, 34, 100, 101, 115, 99, 114, 105, 112,
+    116, 105, 111, 110, 34, 58, 34, 34, 44, 34, 101, 110, 116, 114, 121, 34, 58, 49, 44, 34, 103,
+    114, 111, 117, 112, 115, 34, 58, 91, 49, 93, 44, 34, 105, 99, 111, 110, 34, 58, 48, 44, 34,
+    110, 97, 109, 101, 34, 58, 34, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 34, 44,
+    34, 110, 111, 116, 105, 102, 121, 34, 58, 116, 114, 117, 101, 125, 93, 44, 34, 103, 114, 111,
+    117, 112, 115, 34, 58, 91, 93, 44, 34, 110, 101, 120, 116, 95, 101, 110, 116, 114, 121, 34, 58,
+    48, 44, 34, 115, 104, 111, 119, 110, 34, 58, 116, 114, 117, 101, 125,
+];
+const GROUP_AFTER_EDIT: &[u8] = &[
+    8, 1, 16, 1, 24, 0, 32, 0, 42, 193, 1, 123, 34, 99, 111, 110, 115, 101, 110, 116, 95, 114, 101,
+    118, 105, 115, 105, 111, 110, 34, 58, 48, 44, 34, 99, 111, 110, 115, 101, 110, 116, 115, 34,
+    58, 91, 93, 44, 34, 101, 110, 116, 114, 105, 101, 115, 34, 58, 91, 123, 34, 99, 111, 110, 102,
+    105, 114, 109, 101, 100, 34, 58, 116, 114, 117, 101, 44, 34, 100, 101, 115, 99, 114, 105, 112,
+    116, 105, 111, 110, 34, 58, 34, 34, 44, 34, 101, 110, 116, 114, 121, 34, 58, 49, 44, 34, 103,
+    114, 111, 117, 112, 115, 34, 58, 91, 51, 93, 44, 34, 105, 99, 111, 110, 34, 58, 48, 44, 34,
+    110, 97, 109, 101, 34, 58, 34, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 34, 44,
+    34, 110, 111, 116, 105, 102, 121, 34, 58, 102, 97, 108, 115, 101, 125, 93, 44, 34, 103, 114,
+    111, 117, 112, 115, 34, 58, 91, 93, 44, 34, 110, 101, 120, 116, 95, 101, 110, 116, 114, 121,
+    34, 58, 48, 44, 34, 115, 104, 111, 119, 110, 34, 58, 116, 114, 117, 101, 125,
+];
+const GROUP_NOTIFY_ENABLED: &[u8] = &[
+    8, 1, 16, 2, 24, 0, 32, 0, 42, 192, 1, 123, 34, 99, 111, 110, 115, 101, 110, 116, 95, 114, 101,
+    118, 105, 115, 105, 111, 110, 34, 58, 48, 44, 34, 99, 111, 110, 115, 101, 110, 116, 115, 34,
+    58, 91, 93, 44, 34, 101, 110, 116, 114, 105, 101, 115, 34, 58, 91, 123, 34, 99, 111, 110, 102,
+    105, 114, 109, 101, 100, 34, 58, 116, 114, 117, 101, 44, 34, 100, 101, 115, 99, 114, 105, 112,
+    116, 105, 111, 110, 34, 58, 34, 34, 44, 34, 101, 110, 116, 114, 121, 34, 58, 49, 44, 34, 103,
+    114, 111, 117, 112, 115, 34, 58, 91, 51, 93, 44, 34, 105, 99, 111, 110, 34, 58, 48, 44, 34,
+    110, 97, 109, 101, 34, 58, 34, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 34, 44,
+    34, 110, 111, 116, 105, 102, 121, 34, 58, 116, 114, 117, 101, 125, 93, 44, 34, 103, 114, 111,
+    117, 112, 115, 34, 58, 91, 93, 44, 34, 110, 101, 120, 116, 95, 101, 110, 116, 114, 121, 34, 58,
+    48, 44, 34, 115, 104, 111, 119, 110, 34, 58, 116, 114, 117, 101, 125,
+];
+const PRESENCE_ONLINE_QUIET: &[u8] = &[
+    10, 23, 8, 1, 18, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 24, 2, 32, 0,
+    40, 144, 78,
+];
+const PRESENCE_HIDDEN: &[u8] = &[
+    10, 22, 8, 1, 18, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 24, 1, 32, 0,
+    40, 0,
+];
+const PRESENCE_LOGIN: &[u8] = &[
+    10, 23, 8, 1, 18, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 24, 2, 32, 1,
+    40, 144, 78,
+];
+
 #[test]
 fn vip_group_and_presence_replay_preserves_privacy_and_expires_after_resume() -> TestResult {
     std::thread::Builder::new()
@@ -73,8 +123,6 @@ async fn exercise() -> TestResult {
         selected: true,
         ..VipPanel::default()
     };
-    let original = r#"{"consents":[],"entries":[{"confirmed":true,"description":"","entry":1,"groups":[4],"icon":0,"name":"Alice","notify":false}],"groups":[{"group":4,"name":"Guild"}],"next_entry":0,"shown":true}"#;
-    let quiet_presence = presence_payload(presence::Status::Online, false)?;
     let initial = query(
         &mut session,
         &mut server,
@@ -82,23 +130,20 @@ async fn exercise() -> TestResult {
         1,
         1,
         1,
-        original,
-        &quiet_presence,
+        GROUP_BEFORE_EDIT,
+        PRESENCE_ONLINE_QUIET,
     )
     .await?;
-    let names = ChannelNames::from([(ID, "Lobby".into())]);
+    let names = ChannelNames::new();
     assert_eq!(
         vip_entry_text(&names, &initial.entries[0]),
-        "Alice — Online — Lobby"
+        "Fixture Hero — Online — —"
     );
     assert!(presence_notices(&names, &presence::PresenceBatch::default(), &initial).is_empty());
     let before: serde_json::Value =
         serde_json::from_str(panel.view.as_deref().ok_or("first VIP view")?)?;
-    assert_eq!(
-        before["groups"],
-        serde_json::json!([{"group": 4, "name": "Guild"}])
-    );
-    assert_eq!(before["entries"][0]["notify"], false);
+    assert_eq!(before["entries"][0]["groups"], serde_json::json!([1]));
+    assert_eq!(before["entries"][0]["notify"], true);
     let continuity = session.disconnect();
 
     let (stream, mut server) = tokio::io::duplex(16 * 1024);
@@ -135,8 +180,6 @@ async fn exercise() -> TestResult {
     joined?;
     let mut session = resumed?;
     assert!(session.vip_presence().is_none());
-    let renamed = r#"{"consents":[],"entries":[{"confirmed":true,"description":"","entry":1,"groups":[4],"icon":0,"name":"Alice","notify":true}],"groups":[{"group":4,"name":"Raids"}],"next_entry":0,"shown":true}"#;
-    let hidden_presence = presence_payload(presence::Status::Offline, false)?;
     let hidden = query(
         &mut session,
         &mut server,
@@ -144,24 +187,19 @@ async fn exercise() -> TestResult {
         2,
         2,
         3,
-        renamed,
-        &hidden_presence,
+        GROUP_AFTER_EDIT,
+        PRESENCE_HIDDEN,
     )
     .await?;
     let projected: serde_json::Value =
         serde_json::from_str(panel.view.as_deref().ok_or("VIP view")?)?;
-    assert_eq!(
-        projected["groups"],
-        serde_json::json!([{"group": 4, "name": "Raids"}])
-    );
-    assert_eq!(projected["entries"][0]["notify"], true);
-    assert_eq!(projected["entries"][0]["groups"], serde_json::json!([4]));
+    assert_eq!(projected["entries"][0]["notify"], false);
+    assert_eq!(projected["entries"][0]["groups"], serde_json::json!([3]));
     assert_eq!(
         vip_entry_text(&names, &hidden.entries[0]),
-        "Alice — Offline"
+        "Fixture Hero — Offline"
     );
     assert!(presence_notices(&names, &initial, &hidden).is_empty());
-    let login_presence = presence_payload(presence::Status::Online, true)?;
     let login = query(
         &mut session,
         &mut server,
@@ -169,19 +207,23 @@ async fn exercise() -> TestResult {
         2,
         3,
         5,
-        renamed,
-        &login_presence,
+        GROUP_NOTIFY_ENABLED,
+        PRESENCE_LOGIN,
     )
     .await?;
+    let projected: serde_json::Value =
+        serde_json::from_str(panel.view.as_deref().ok_or("VIP view")?)?;
+    assert_eq!(projected["entries"][0]["notify"], true);
+    assert_eq!(projected["entries"][0]["groups"], serde_json::json!([3]));
     assert_eq!(
         presence_notices(&names, &hidden, &login),
-        ["Alice has logged in on channel Lobby."]
+        ["Fixture Hero has logged in on channel —."]
     );
     tokio::time::advance(Duration::from_millis(u64::from(presence::CONFIRMED_FOR_MS))).await;
     let expired = session.vip_presence().ok_or("expired VIP observation")?;
     assert_eq!(
         vip_entry_text(&names, &expired.entries[0]),
-        "Alice — Unconfirmed"
+        "Fixture Hero — Unconfirmed"
     );
     assert_eq!(
         (
@@ -192,25 +234,6 @@ async fn exercise() -> TestResult {
     );
     assert!(presence_notices(&names, &login, &expired).is_empty());
     Ok(())
-}
-
-fn presence_payload(status: presence::Status, announce: bool) -> TestResult<Vec<u8>> {
-    let online = status == presence::Status::Online;
-    presence::encode(&presence::PresenceBatch {
-        entries: vec![presence::PresenceEntry {
-            channel: online.then_some(ID),
-            entry: 1,
-            name: "Alice".into(),
-            status,
-            announce,
-            confirmed_for_ms: if online {
-                presence::CONFIRMED_FOR_MS
-            } else {
-                0
-            },
-        }],
-    })
-    .map_err(|error| format!("{error:?}").into())
 }
 
 async fn snapshot(server: &mut DuplexStream, generation: u64, sequence: u64) -> TestResult {
@@ -281,7 +304,7 @@ async fn query(
     generation: u64,
     id: u64,
     sequence: u64,
-    view: &str,
+    view: &[u8],
     presence: &[u8],
 ) -> TestResult<presence::PresenceBatch> {
     let input = request(panel, Intent::Query(0)).ok_or("VIP query intent")?;
@@ -295,8 +318,6 @@ async fn query(
                 (command.command_id, command.command_type),
                 (id, vip::COMMAND_TYPE_VIP_QUERY)
             );
-            let view =
-                vip::encode_result(1, id, 0, 0, view).map_err(|error| format!("{error:?}"))?;
             let delta = wire::encode_state_delta(
                 generation,
                 sequence,
@@ -312,7 +333,7 @@ async fn query(
                 sequence + 1,
                 id,
                 CommandStatus::Accepted,
-                &view,
+                view,
             )?;
             write_frame(server, &reply).await?;
             Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
