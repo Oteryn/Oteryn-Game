@@ -209,6 +209,8 @@ impl FreshAdmissionStore {
         transition
             .validate_locked(&rows, current, decided_at)
             .map_err(|_| StaleTarget)?;
+        // This allowlisted SQL entry point stages the ABSENT locator after
+        // its guarded release, using the same transaction and executor role.
         sqlx::query("SELECT game_admin_offline_terminal($1,$2,$3)")
             .bind(canonical)
             .bind(decided_at)

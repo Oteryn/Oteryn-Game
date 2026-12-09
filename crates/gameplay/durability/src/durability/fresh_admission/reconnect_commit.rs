@@ -374,8 +374,11 @@ impl FreshAdmissionStore {
         }
         sqlx::query("INSERT INTO game_durability_admission_lifecycle_receipts (operation_key, operation_json, decided_at) VALUES ($1,$2,$3)")
             .bind(&key).bind(&encoded).bind(decided_at).execute(&mut *tx).await?;
-        if commit && store.recovery_budget_locked(&mut tx, session_id, epoch).await? != *effect.budget() {
-            return Err(DurabilityError::InvalidStoredState);
+        if commit {
+            if store.recovery_budget_locked(&mut tx, session_id, epoch).await? != *effect.budget() {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            recovery_locator::stage(&mut tx, session_id, true).await?;
         }
         Ok(StagedCompleteReconnect::Write {
             transaction: tx,

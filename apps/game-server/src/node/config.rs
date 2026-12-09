@@ -129,6 +129,7 @@ pub struct PlatformConfig {
     /// `oteryn-game-native-runtime-status-v1` §3. Absent: reporting is off
     /// (§15 rollback).
     pub runtime_status: Option<RuntimeStatusConfig>,
+    pub recovery_locator: Option<RecoveryLocatorConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
     /// Optional dedicated client identity shared by Store purchase and delivery.
@@ -204,6 +205,14 @@ pub struct RuntimeStatusConfig {
     /// GPO-11 event-instance observations are independently opt-in.
     #[serde(default)]
     pub event_instances_enabled: bool,
+}
+
+/// Dedicated credentials for the recovery locator publisher.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryLocatorConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
 }
 
 /// The existing intent issuer channel, using its own deployment credential.
@@ -877,6 +886,9 @@ impl NodeConfig {
                 return reject("platform.runtime_status.assignment_epoch");
             }
         }
+        if let Some(locator) = &platform.recovery_locator {
+            self.check_recovery_locator(locator)?;
+        }
         if let Some(projection) = &platform.account_characters {
             let status = platform.runtime_status.as_ref();
             for (key, path) in [
@@ -1160,6 +1172,74 @@ fn check_world_bundle(bundle: &WorldBundleConfig) -> Result<(), ConfigError> {
         return reject("world_bundle.start_floor");
     }
     Ok(())
+}
+
+impl NodeConfig {
+    fn check_recovery_locator(&self, locator: &RecoveryLocatorConfig) -> Result<(), ConfigError> {
+        let platform = &self.platform;
+        let max_epoch = crate::native_admission_source::recovery_locator::MAX_COUNTER as u64;
+        if !platform
+            .runtime_status
+            .as_ref()
+            .is_some_and(|status| (1..=max_epoch).contains(&status.assignment_epoch))
+        {
+            return reject("platform.runtime_status.assignment_epoch");
+        }
+        let mut taken = vec![
+            &platform.client_certificate_file,
+            &platform.client_key_file,
+            &self.listener.certificate_chain_file,
+            &self.listener.private_key_file,
+        ];
+        if let Some(v) = &platform.bootstrap_intents {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.runtime_status {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.store {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.account_characters {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.character_services {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.character_commands {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.bazaar {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.public_projections {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.world_event_outcomes {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &self.journal {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        for (key, path) in [
+            (
+                "platform.recovery_locator.client_certificate_file",
+                &locator.client_certificate_file,
+            ),
+            (
+                "platform.recovery_locator.client_key_file",
+                &locator.client_key_file,
+            ),
+        ] {
+            if !absolute(path)
+                || taken.contains(&path)
+                || locator.client_certificate_file == locator.client_key_file
+            {
+                return reject(key);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `[platform.public_projections]`: its own key pair, distinct from every
@@ -1685,6 +1765,49 @@ client_key_file = "/etc/oteryn/node/runtime-status.key"
 assignment_epoch = 1
 
 [launch]"#;
+
+    #[test]
+    fn recovery_locator_requires_distinct_absolute_paths_and_a_bounded_epoch()
+    -> Result<(), ConfigError> {
+        let locator = r#"
+[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
+client_key_file = "/etc/oteryn/node/recovery-locator.key"
+
+[launch]"#;
+        assert!(
+            NodeConfig::parse(NODE.as_bytes())?
+                .platform
+                .recovery_locator
+                .is_none()
+        );
+        let configured = NODE
+            .replace("\n[launch]", STATUS)
+            .replace("[launch]", locator);
+        assert!(
+            NodeConfig::parse(configured.as_bytes())?
+                .platform
+                .recovery_locator
+                .is_some()
+        );
+        for invalid in [
+            NODE.replace("[launch]", locator),
+            configured.replace(
+                "assignment_epoch = 1",
+                "assignment_epoch = 9007199254740992",
+            ),
+            configured.replace(
+                "/etc/oteryn/node/recovery-locator.key",
+                "recovery-locator.key",
+            ),
+            configured.replace("recovery-locator.crt", "runtime-status.key"),
+            configured.replace("recovery-locator.key", "platform-client.crt"),
+            configured.replace("recovery-locator.key", "recovery-locator.crt"),
+        ] {
+            assert!(NodeConfig::parse(invalid.as_bytes()).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn gpo11_event_instances_require_explicit_opt_in() -> Result<(), ConfigError> {
