@@ -3,12 +3,14 @@ use super::store_fixtures::{
     FakePlatform, Ledger, purchase_request, uuid, wait_for_advisory_waiter,
 };
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission,
+    AdmissionRetryBudget, ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
     connection::{
         AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
     },
+    fixture_checkout,
     tcp_tls::{read_frame, write_frame},
 };
 use crate::native_admission_source::store::StoreClient;
@@ -236,7 +238,7 @@ async fn observe_claim(
                 page_legacy_inbox(&mut client, admitted, harness, delivery, claim_id).await?;
         }
         if matches!(case, ClaimViewCase::BusyBeforeClaim) {
-            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+            let mut held = checkout_inbox_holder(owner.root).await?;
             send(&mut client, admitted, claim_id, wire::COMMAND_TYPE_STORE_INBOX_CLAIM, wire::STORE_INBOX_QUERY).await?;
             let mut page = std::pin::pin!(inbox_result(&mut client, claim_id));
             assert!(tokio::time::timeout(Duration::from_millis(200), &mut page).await.is_err(), "a busy holder must not terminalize the Inbox query");
@@ -257,7 +259,7 @@ async fn observe_claim(
         })
         .map_err(debug)?;
         let held = if matches!(case, ClaimViewCase::BusyBeforeClaim) {
-            Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?)
+            Some(checkout_inbox_holder(owner.root).await?)
         } else {
             None
         };
@@ -367,6 +369,21 @@ async fn observe_claim(
     })
     .await?;
     result
+}
+
+async fn checkout_inbox_holder(
+    root: &DurabilityRoot,
+) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, DurabilityError> {
+    // The live peer can still be doing durable work after it writes a reply.
+    DurabilityRoot::with_holder_owner(async {
+        let budget = AdmissionRetryBudget::for_foreground_command(root)?;
+        budget
+            .retry_durability("store_inbox_fixture_checkout", async || {
+                fixture_checkout(root.checkout_ready())
+            })
+            .await
+    })
+    .await
 }
 
 async fn send(
