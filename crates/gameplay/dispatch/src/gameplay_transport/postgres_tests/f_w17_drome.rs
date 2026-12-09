@@ -358,8 +358,55 @@ fn scenario(reconnect: bool) -> TestResult {
             );
             return Ok(());
         }
-        for target in targets {
-            arena_fixture::fight(&mut owner, &mut admitted, deps.actor, target).await?;
+        let (first, others) = targets.split_first().ok_or("Drome opponent")?;
+        arena_fixture::fight(&mut owner, &mut admitted, deps.actor, *first).await?;
+        // The shared melee fixture advances three seconds per turn. Use the
+        // canonical combat writer for the remaining lethals so that fixture
+        // time does not place the four victories beyond the wave deadline.
+        {
+            use crate::foundation::runtime_actor_spell_types::{
+                OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
+            };
+            let mut runtime = deps.runtime.lock().await;
+            for &target in others {
+                let now = owner.owner_now();
+                let batch = OwnerCombatBatch {
+                    caster: deps.actor,
+                    attacker: crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    current_lease_generation: fence.character_lease_generation,
+                    command: crate::foundation::CommandRef::new(
+                        session,
+                        crate::foundation::CommandId::new(900 + u64::from(target.actor_local_id()))
+                            .map_err(debug)?,
+                    ),
+                    occurrence: SpellOccurrenceBinding {
+                        id: "f-w17:drome-lethal".into(),
+                        revisions: ["r1"; 5].map(str::to_owned),
+                    },
+                    binding: b"f-w17-drome-lethal".to_vec(),
+                    anchor: None,
+                    now_us: Some(now),
+                    now_ms: now.get() / 1_000,
+                    effects: vec![OwnerCombatEffect {
+                        target,
+                        sub_ordinal: 0,
+                        change: OwnerCombatChange::Damage {
+                            target_atom: runtime
+                                .creature_spell_target_atom(target)
+                                .map_err(debug)?,
+                            magnitude: runtime.companion_snapshot(target).map_err(debug)?.health,
+                        },
+                    }],
+                    deferred: None,
+                };
+                let staged = runtime.stage_spell_batch(&batch).map_err(debug)?;
+                let receipt = runtime.commit_spell_batch(staged).map_err(debug)?;
+                assert!(receipt.applied);
+                let mut death = runtime.borrow_combat_death();
+                let lethal = death.committed_lethal_receipt(target).map_err(debug)?;
+                death.project_committed_lethal(lethal).map_err(debug)?;
+            }
         }
         // The normal owner poll consumes combat receipts before the client refreshes.
         for _ in 0..128 {
