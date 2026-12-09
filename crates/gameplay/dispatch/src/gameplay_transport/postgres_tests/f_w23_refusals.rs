@@ -371,9 +371,23 @@ fn scenario(case: Case) -> TestResult {
                     resumed.continuity.next_command_id,
                     lost.continuity.next_command_id
                 );
+                let mut stale_connection = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("current reconnect fence")?;
+                assert_eq!(stale_connection.item_fence(), resumed_fence);
+                stale_connection.connection_generation = current.connection_generation;
                 assert!(
                     h.root
-                        .character_home_town(&authority, &h.node, current, 8, Some(8), None)
+                        .character_home_town(
+                            &authority,
+                            &h.node,
+                            stale_connection,
+                            8,
+                            Some(8),
+                            None
+                        )
                         .await
                         .is_err(),
                     "the old connection generation cannot change the new controller's town"
