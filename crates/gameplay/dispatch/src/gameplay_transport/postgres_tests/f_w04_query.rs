@@ -1,3 +1,6 @@
+#[path = "f_w04_query/f_w04_parity.rs"]
+mod f_w04_parity;
+
 use super::cyclopedia_fixtures::support;
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread;
