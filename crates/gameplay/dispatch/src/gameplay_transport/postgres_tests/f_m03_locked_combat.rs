@@ -3,6 +3,7 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, native_gameplay::test_support::activated_with_loot_tables};
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::CharacterLease;
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
@@ -133,6 +134,18 @@ fn scenario() -> TestResult {
         let store = FreshAdmissionStore::from_root(h.root.clone());
         let fence = crate::gameplay_transport::item_fence_of(store.current_session(session).await?)
             .ok_or("current item fence")?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                actor,
+                session,
+                CharacterLease::new(fence.character_id, fence.character_lease_generation)
+                    .map_err(debug)?,
+            )
+            .map_err(debug)?;
+
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision,combat_mode) VALUES (encode($1,'hex')::uuid,1,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -198,6 +211,7 @@ fn scenario() -> TestResult {
             .await
             .ok_or("rune disposition")?;
         assert_eq!(result.disposition, UseDisposition::Exhausted);
+        assert_eq!(result.reward_granted, None);
         assert_eq!(owner.observe_vitals(actor, session).await, Some(vitals));
         assert_eq!(
             h.root
