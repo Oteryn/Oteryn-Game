@@ -335,8 +335,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        generation: u64,
     ) -> Option<(u64, ActorVitals)> {
-        self.tick_spell_periodic_with_clock(actor, session, || self.owner_now())
+        self.tick_spell_periodic_with_clock(actor, session, Some(generation), || self.owner_now())
             .await
     }
 
@@ -348,7 +349,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        self.tick_spell_periodic_with_clock(actor, session, || now)
+        self.tick_spell_periodic_with_clock(actor, session, None, || now)
             .await
     }
 
@@ -356,6 +357,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        generation: Option<u64>,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
         let deadline = crate::gameplay_transport::operation_deadline(
@@ -363,7 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         crate::gameplay_transport::within_operation(
             deadline,
-            self.tick_spell_periodic_until(actor, session, clock),
+            self.tick_spell_periodic_until(actor, session, generation, clock),
         )
         .await
         .ok()?
@@ -373,6 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        generation: Option<u64>,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
         match self.drain_step_publication(actor, session).await {
@@ -389,6 +392,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = self.optional_spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            !crate::gameplay_transport::resting_area::current_vitals_owner(
+                &runtime, &states, actor, session, generation,
+            )
+        }) {
+            return None;
+        }
         // The paid lever reserves these actors until the encounter owner publishes.
         if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {
             return None;

@@ -1,3 +1,4 @@
+use super::super::resting_area::{RestingTick, current_vitals_owner};
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -203,6 +204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let generation = continuity.connection_generation;
         let death_occurrence_selected = continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);
@@ -220,6 +222,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The House service projects vitals from its admitted item fence.
             // Here the cadence only needs to advance the condition owners.
             return None;
+        }
+        {
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            if !current_vitals_owner(&runtime, &states, actor, game_session_id, generation) {
+                return None;
+            }
         }
         if !self.ensure_source_map_initialized().await {
             return None;
@@ -306,6 +314,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Global's narrower resting-area subset. This preserves the existing tile gate.
         {
             let (mut runtime, mut states) = self.runtime_with_spell_states().await;
+            if !current_vitals_owner(&runtime, &states, actor, game_session_id, generation) {
+                return None;
+            }
             let inside =
                 actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)
                     == Some(true);
@@ -323,10 +334,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|active| active.native_gameplay())
             .is_some()
         {
-            self.tick_spell_periodic(actor, game_session_id).await
+            self.tick_spell_periodic(actor, game_session_id, generation)
+                .await
         } else {
             let now = self.owner_now();
             let (mut runtime, mut states) = self.runtime_with_spell_states().await;
+            if !current_vitals_owner(&runtime, &states, actor, game_session_id, generation) {
+                return None;
+            }
             states.tick_in_environment(
                 &mut runtime,
                 self.movement_cells(),
@@ -338,13 +353,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fifth_taint = self.tick_soul_war_fifth_taint(actor, game_session_id).await;
         let resting = {
             let (mut runtime, mut states) = self.runtime_with_spell_states().await;
+            if !current_vitals_owner(&runtime, &states, actor, game_session_id, generation) {
+                return None;
+            }
+            let now = self.owner_now();
             let inside =
                 actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)
                     == Some(true);
             let stamina = states.live_stamina(actor, game_session_id).unwrap_or(2520);
             let premium = states
                 .get(&runtime, actor, game_session_id)
-                .is_some_and(|state| state.hunting_premium_current(self.owner_now().get()));
+                .is_some_and(|state| state.hunting_premium_current(now.get()));
             let soul_interval = states
                 .get(&runtime, actor, game_session_id)
                 .map_or(120, |state| {
@@ -353,13 +372,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         premium,
                     )
                 });
-            let (stamina_due, soul_due) = self.states.resting_areas.cadence(
+            let (stamina_due, soul_due) = self.states.resting_areas.cadence_at(
                 game_session_id,
                 actor,
-                inside,
-                premium,
-                stamina,
-                soul_interval,
+                RestingTick {
+                    now: Some(now),
+                    inside,
+                    premium,
+                    stamina,
+                    soul_interval,
+                },
             );
             if stamina_due {
                 states.gain_resting_stamina(actor, game_session_id);

@@ -1,7 +1,9 @@
 //! RESTING-AREA-0: session-local resting projection and owner cadence. Since Winter Update
 //! 2026 the projected daily streak no longer selects the bonus tier.
 
-use crate::foundation::{ExactActorRef, GameSessionId};
+use super::actor_spell::ChannelSpellStates;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::{collections::BTreeMap, sync::Mutex};
 
 pub(super) fn soul_interval(vocation: crate::spell::Vocation, premium: bool) -> u16 {
@@ -36,6 +38,7 @@ struct Projection {
     streak: u32,
     stamina_seconds: u16,
     soul_seconds: u16,
+    last_second: Option<u64>,
 }
 
 #[derive(Default)]
@@ -56,6 +59,7 @@ impl RestingAreaSessions {
                             streak,
                             stamina_seconds: 0,
                             soul_seconds: 0,
+                            last_second: None,
                         },
                     );
                 }
@@ -100,6 +104,7 @@ impl RestingAreaSessions {
                     streak,
                     stamina_seconds: 0,
                     soul_seconds: 0,
+                    last_second: None,
                 },
             );
         }
@@ -121,7 +126,8 @@ impl RestingAreaSessions {
             0
         }
     }
-    pub(super) fn cadence(
+    #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+    fn cadence(
         &self,
         session: GameSessionId,
         actor: ExactActorRef,
@@ -130,6 +136,32 @@ impl RestingAreaSessions {
         stamina: u16,
         soul_interval: u16,
     ) -> (bool, bool) {
+        self.cadence_at(
+            session,
+            actor,
+            RestingTick {
+                now: None,
+                inside,
+                premium,
+                stamina,
+                soul_interval,
+            },
+        )
+    }
+
+    pub(super) fn cadence_at(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        tick: RestingTick,
+    ) -> (bool, bool) {
+        let RestingTick {
+            now,
+            inside,
+            premium,
+            stamina,
+            soul_interval,
+        } = tick;
         let Ok(mut sessions) = self.0.lock() else {
             return (false, false);
         };
@@ -139,6 +171,15 @@ impl RestingAreaSessions {
         if !inside {
             p.stamina_seconds = 0;
             p.soul_seconds = 0;
+        }
+        // The retained actor owns each elapsed second across transport replacement.
+        if let Some(second) = now.map(|now| now.get() / 1_000_000) {
+            if p.last_second.is_some_and(|last| last >= second) {
+                return (false, false);
+            }
+            p.last_second = Some(second);
+        }
+        if !inside {
             return (false, false);
         }
         // Winter Update 2026: stamina and soul regenerate for every Premium character
@@ -170,6 +211,30 @@ impl RestingAreaSessions {
         };
         (stamina_due, soul_due)
     }
+}
+
+pub(super) struct RestingTick {
+    pub(super) now: Option<SemanticTimeMicros>,
+    pub(super) inside: bool,
+    pub(super) premium: bool,
+    pub(super) stamina: u16,
+    pub(super) soul_interval: u16,
+}
+
+pub(super) fn current_vitals_owner(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    generation: u64,
+) -> bool {
+    runtime.owner_fence().is_ok()
+        && runtime.unfenced_player_lease(actor, session).is_ok()
+        && runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        && states.spell_idle(runtime, actor, session)
+        && states.current_cooldown_transport(actor, session, generation)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
