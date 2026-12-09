@@ -4,7 +4,11 @@ use super::{
     fixture, house_transfer_fixtures, item_look_fixtures, prepare_current_session, reset,
 };
 
+#[path = "f_s08_pvp/f_s08_frag_parity.rs"]
 mod f_s08_frag_parity;
+#[path = "f_s08_pvp/f_s08_mode_refusals.rs"]
 mod f_s08_mode_refusals;
+#[path = "f_s08_pvp/f_s08_reconnect.rs"]
 mod f_s08_reconnect;
+#[path = "f_s08_pvp/f_s08_target_matrix.rs"]
 mod f_s08_target_matrix;
