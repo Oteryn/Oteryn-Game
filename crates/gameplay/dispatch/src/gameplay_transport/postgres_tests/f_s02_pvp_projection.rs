@@ -36,7 +36,7 @@ fn s02_expired_aggression_removes_only_the_incoming_yellow_skull() -> TestResult
     run(
         "s02_expired_aggression_removes_only_the_incoming_yellow_skull",
         async |h, owner, admitted, targets| {
-            // Crystal 201189f8 src/creatures/players/player.cpp:7090-7117, 7128-7134.
+            // Crystal 201189f8 src/creatures/players/player.cpp:6322-6333, 7090-7117.
             // Yellow is relative to the victim, and disappears when the attack relation clears.
             // https://tibia.fandom.com/wiki/Skull_System#Yellow_Skull
             seed_aggression(h, targets).await?;
@@ -259,7 +259,7 @@ fn run(
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), String> {
             runtime()
-                .map_err(debug)?
+                .map_err(|error| error.to_string())?
                 .block_on(async {
                     let mut h =
                         Harness::create_with_admission_seed(admin, "s02_projection", false, false)
