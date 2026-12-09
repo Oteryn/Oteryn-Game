@@ -6,7 +6,7 @@ use oteryn_protocol_oteryn::imbuement::{
     AppliedImbuement, ImbuementAction, decode_imbuement_request,
 };
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry, ItemHandle};
-use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget, decode_item_use_intent};
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget, decode_use_intent_target};
 use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -30,7 +30,7 @@ fn f_p21_recorded_scroll_etcher_and_shrine_replies_update_panel_and_pending_stat
 -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(|| -> Result<(), Error> {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
                 let (client, mut peer) = tokio::io::duplex(64 * 1024);
                 let (admission, session) = tokio::join!(
@@ -136,7 +136,7 @@ fn f_p21_recorded_scroll_etcher_and_shrine_replies_update_panel_and_pending_stat
                 drop(link);
                 tokio::time::timeout(DEADLINE, task).await??;
                 Ok::<_, Error>(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "P21 client wire thread panicked")?
@@ -194,7 +194,7 @@ async fn use_reply(
         (command.command_id, command.command_type),
         (id, wire::world_object::COMMAND_TYPE_USE_INTENT)
     );
-    let request = decode_item_use_intent(command.payload).map_err(debug)?;
+    let request = decode_use_intent_target(CAPS, command.payload).map_err(debug)?;
     assert_eq!(request.target, UseTarget::Item(source));
     assert_eq!(request.use_with_map_item, Some(MapUseTarget::Item(target)));
     assert!(!link.use_with_armed());
