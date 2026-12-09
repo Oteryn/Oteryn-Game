@@ -1,6 +1,7 @@
 //! C18a. The held opponent controls native wave aim while ordinary casts use facing.
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
@@ -9,11 +10,13 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{
-    ChannelContentPin, CharacterLease, MessageType, WorldId, decode_wire_envelope,
+    AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, MessageType, WorldId,
+    decode_wire_envelope,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, ResumeAttempt, serve_admitted,
 };
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -25,7 +28,7 @@ use oteryn_protocol_oteryn::{
     encode_client_command, world_spatial_entities::EntityRef,
 };
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const HEALTH: u64 = 10_000;
 
@@ -35,6 +38,7 @@ enum Case {
     Facing,
     Stale,
     OutOfView,
+    Replay,
 }
 
 #[test]
@@ -69,6 +73,14 @@ fn f_c18a_held_target_leaving_view_refuses_without_facing_fallback() -> TestResu
     )
 }
 
+#[test]
+fn f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation() -> TestResult {
+    run_case(
+        "f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation",
+        Case::Replay,
+    )
+}
+
 fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -86,7 +98,14 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 
 async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "c18a_held_wave", false, false).await?;
-    prepare_current_session(&h).await?;
+    let recovery = if case == Case::Replay {
+        let evidence = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        Some(evidence)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -149,6 +168,9 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     );
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
     let actor = deps.actor;
@@ -202,7 +224,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     };
     assert_eq!((facts.level, facts.magic_level), (1, 0));
 
-    let (east, north, held, held_ref);
+    let (east, north, held, held_ref, replacement);
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -252,7 +274,12 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
                 .ok_or("wave probe rat")
         };
         east = rat_at(0)?.actor;
-        north = rat_at(1)?.actor;
+        let north_rat = rat_at(1)?;
+        north = north_rat.actor;
+        replacement = EntityRef {
+            identity: north.placement_identity(),
+            generation: north_rat.generation,
+        };
         let opponent = rat_at(2)?;
         held = opponent.actor;
         held_ref = EntityRef {
@@ -364,19 +391,101 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         } else {
             actor_spell::SpellTarget::None
         },
-        aim_at_target: case == Case::Aim,
+        aim_at_target: matches!(case, Case::Aim | Case::Replay),
     });
-    let [(status, reply)] = exchange(
+    let initial = admitted;
+    let generation = admitted.continuity.connection_generation;
+    let command_id = admitted.continuity.next_command_id;
+    let (end, replies) = exchange(
         &owner,
-        &mut admitted,
-        &[(
-            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-            payload,
-        )],
+        admitted,
+        &[(generation, command_id, &payload)],
+        case != Case::Replay,
     )
-    .await?
-    .try_into()
-    .map_err(|_| "expected one spell reply")?;
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(mut ended) = end else {
+        return Err(format!("unexpected cast connection end: {end:?}").into());
+    };
+    assert_eq!(ended.continuity.next_command_id, command_id + 1);
+    let replies = if case == Case::Replay {
+        assert!(replies.is_empty(), "client did not consume the first reply");
+        let original_health = deps.runtime.lock().await.live_creature_health(east);
+        assert!(original_health.is_some_and(|health| health < HEALTH));
+        assert_eq!(
+            owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("committed vitals")?
+                .1
+                .mana,
+            before - 8
+        );
+        assert_eq!(
+            owner.lose_control(ended, Duration::ZERO, None).await,
+            ControlLossResult::Recorded
+        );
+        let token = RecoverySource::token(71)?;
+        let resumed = owner
+            .resume(ResumeAttempt {
+                game_session_id: ended.game_session_id,
+                recovery_material: token.as_bytes(),
+                transport: AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?,
+                last_applied_server_sequence: initial.continuity.server_sequence,
+                supported_capabilities: ended.continuity.selected_capabilities.as_slice(),
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(resumed.continuity.connection_generation, generation + 1);
+        assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+        assert_eq!(
+            owner
+                .select_attack_target(actor, session, command_id + 1, Some(replacement))
+                .await,
+            attack::AttackIntentDisposition::Ok,
+        );
+        // The replacement points north. Both packets reuse the first command ID, then an
+        // unused ordinal arrives carrying the old transport generation.
+        let (end, replayed) = exchange(
+            &owner,
+            resumed,
+            &[
+                (generation + 1, command_id, &payload),
+                (generation + 1, command_id, &payload),
+                (generation, command_id + 1, &payload),
+            ],
+            true,
+        )
+        .await?;
+        let ConnectionEnd::AdmittedThenClosed(current, error) = end else {
+            return Err(format!("old-generation cast did not close: {end:?}").into());
+        };
+        assert_eq!(
+            error,
+            oteryn_protocol_oteryn::FoundationProtocolError::StaleConnectionGeneration
+        );
+        ended = current;
+        assert_eq!(ended.continuity.next_command_id, command_id + 1);
+        assert_eq!(
+            deps.runtime.lock().await.live_creature_health(east),
+            original_health
+        );
+        let [(first_status, first_reply), (second_status, second_reply)] = replayed.as_slice()
+        else {
+            return Err("expected two replay replies".into());
+        };
+        assert_eq!(
+            (*first_status, *second_status),
+            (
+                CommandStatus::DuplicateReplay,
+                CommandStatus::DuplicateReplay
+            )
+        );
+        assert_eq!(first_reply, second_reply);
+        vec![(*first_status, first_reply.clone())]
+    } else {
+        replies
+    };
+    let [(status, reply)] = replies.try_into().map_err(|_| "expected one spell reply")?;
     let disposition = actor_spell::decode_spell_cast_result(&reply).map_err(debug)?;
     if refused {
         assert_eq!(status, CommandStatus::Accepted);
@@ -393,10 +502,17 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             (case != Case::Stale).then_some(HEALTH)
         );
     } else {
-        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            status,
+            if case == Case::Replay {
+                CommandStatus::DuplicateReplay
+            } else {
+                CommandStatus::Accepted
+            }
+        );
         assert_eq!(disposition, actor_spell::SpellCastDisposition::Cast);
         let runtime = deps.runtime.lock().await;
-        let (hit, untouched) = if case == Case::Aim {
+        let (hit, untouched) = if matches!(case, Case::Aim | Case::Replay) {
             (east, north)
         } else {
             (north, east)
@@ -420,6 +536,29 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         .1
         .mana;
     assert_eq!(before - after, if refused { 0 } else { 8 });
+    let costs: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT command_id::bigint,
+             (convert_from(cost, 'UTF8')::jsonb->>'mana_before')::bigint,
+             (convert_from(cost, 'UTF8')::jsonb->>'mana_after')::bigint
+         FROM game_spell_item_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND spell_production_key='candidate:spell/scorch'
+         ORDER BY command_id LIMIT 2",
+    ).bind(session.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+    if refused {
+        assert!(
+            costs.is_empty(),
+            "refused cast wrote a cost receipt: {costs:?}"
+        );
+    } else {
+        assert_eq!(
+            costs,
+            [(
+                i64::try_from(command_id)?,
+                i64::from(before),
+                i64::from(after)
+            )]
+        );
+    }
     drop(owner);
     drop(authority);
     drop(seal);
@@ -430,55 +569,47 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
 
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    commands: &[(u32, Vec<u8>)],
-) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
-    let session = *admitted;
-    let first_command_id = admitted.continuity.next_command_id;
+    admitted: AdmittedSession,
+    commands: &[(u64, u64, &[u8])],
+    read_replies: bool,
+) -> TestResult<(ConnectionEnd, Vec<(CommandStatus, Vec<u8>)>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
-    let driving = async move {
-        loop {
-            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
-            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
+    for &(generation, command_id, payload) in commands {
+        let frame = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                payload,
+            },
+        )
+        .map_err(debug)?;
+        client.write_u32(u32::try_from(frame.len())?).await?;
+        client.write_all(&frame).await?;
+    }
+    client.shutdown().await?;
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async {
         let mut results = Vec::new();
-        for (offset, (kind, payload)) in commands.iter().enumerate() {
-            let frame = encode_client_command(
-                session.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id: first_command_id + offset as u64,
-                    command_type: *kind,
-                    payload,
-                },
-            )
-            .map_err(debug)?;
-            client.write_u32(u32::try_from(frame.len())?).await?;
-            client.write_all(&frame).await?;
-            loop {
-                let frame = super::item_look_fixtures::read_frame(&mut client).await?;
-                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if read_replies {
+            let mut bytes = Vec::new();
+            client.read_to_end(&mut bytes).await?;
+            let mut cursor = bytes.as_slice();
+            while let Some(header) = cursor.get(..4) {
+                let len = usize::try_from(u32::from_be_bytes(header.try_into()?))?;
+                let frame = cursor.get(4..4 + len).ok_or("incomplete reply frame")?;
+                let envelope = decode_wire_envelope(frame).map_err(debug)?;
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     results.push((result.status, result.payload.to_vec()));
-                    break;
                 }
+                cursor = &cursor[4 + len..];
             }
+            assert!(cursor.is_empty(), "trailing reply data");
         }
-        client.shutdown().await?;
         Ok(results)
     };
     let (end, results): (_, TestResult<_>) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
-    match end {
-        crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) => {
-            *admitted = current
-        }
-        other => return Err(format!("spell aim mode serving ended: {other:?}").into()),
-    }
-    results
+    Ok((end, results?))
 }
