@@ -102,6 +102,14 @@ async fn replay() -> Result<(), Error> {
     assert!(view.scene().sprites().len() < visible_sprites);
     assert!(view.scene().target().is_none());
     assert!(!view.attack_toggle_click(target_tile, &link));
+    assert!(
+        !link
+            .battle_panel()
+            .visible_actors
+            .iter()
+            .any(|actor| actor.entity == other.entity),
+        "battle hover must lose the invisible player's exact entity reference",
+    );
 
     let restored = spatial_frame(4, 2, vec![other], vec![])?;
     write_frame(&mut peer, &restored).await?;
@@ -113,6 +121,12 @@ async fn replay() -> Result<(), Error> {
     assert!(view.scene().target().is_none());
     assert_eq!(view.attack_context(own_tile, &link), None);
 
+    assert!(
+        link.battle_panel()
+            .visible_actors
+            .iter()
+            .any(|actor| actor.entity == other.entity)
+    );
     assert!(view.attack_toggle_click(target_tile, &link));
     let command = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut peer)).await??;
     let command = wire::decode_wire_envelope(&command)?.client_command(1)?;
