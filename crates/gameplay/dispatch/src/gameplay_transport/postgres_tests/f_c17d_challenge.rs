@@ -281,47 +281,6 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         );
         return Ok(());
     }
-    // Crystal 201189f8 src/creatures/monsters/monster.cpp:2601-2609 refuses summons.
-    let summon = {
-        let mut runtime = deps.runtime.lock().await;
-        let binding = runtime.binding();
-        let mut scope = crate::foundation::scoped_fence_fixture(
-            binding.runtime_scope(),
-            binding.scope_generation(),
-        );
-        let ordinal = scope
-            .accept_input(binding.scope_generation())
-            .map_err(debug)?;
-        let rat = "oteryn:creature.rat";
-        let spec = crate::foundation::NativeSummonAdmissionSpec::qualified(
-            rat,
-            rat,
-            runtime.companion_policy(rat).map_err(debug)?.maximum_health,
-            0,
-            1,
-            1,
-            runtime.content_pin().server_artifact_digest(),
-        )
-        .map_err(debug)?;
-        let caster = runtime
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position();
-        runtime
-            .admit_native_summon(
-                &scope,
-                scope.stamp(ordinal),
-                far,
-                &spec,
-                MovementLocalPosition {
-                    x: caster.x - 1,
-                    y: caster.y + 1,
-                    ..caster
-                },
-            )
-            .map_err(debug)?
-    };
-
     let health = {
         let runtime = deps.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -358,6 +317,52 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
             .ok_or("caster")?
             .restore_saved_vitals(health, before);
     }
+
+    // Crystal 201189f8 src/creatures/monsters/monster.cpp:2601-2609 refuses summons.
+    let summon = {
+        let mut runtime = deps.runtime.lock().await;
+        let binding = runtime.binding();
+        let mut scope = crate::foundation::scoped_fence_fixture(
+            binding.runtime_scope(),
+            binding.scope_generation(),
+        );
+        let ordinal = scope
+            .accept_input(binding.scope_generation())
+            .map_err(debug)?;
+        let rat = "oteryn:creature.rat";
+        let spec = crate::foundation::NativeSummonAdmissionSpec::qualified(
+            rat,
+            rat,
+            runtime.companion_policy(rat).map_err(debug)?.maximum_health,
+            0,
+            1,
+            1,
+            runtime.content_pin().server_artifact_digest(),
+        )
+        .map_err(debug)?;
+        let caster = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        let summon = runtime
+            .admit_native_summon(
+                &scope,
+                scope.stamp(ordinal),
+                far,
+                &spec,
+                MovementLocalPosition {
+                    x: caster.x - 1,
+                    y: caster.y + 1,
+                    ..caster
+                },
+            )
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(summon, rat)
+            .map_err(debug)?;
+        assert_eq!(runtime.native_summon_master(summon), Some(far));
+        summon
+    };
 
     let mut admitted = deps.admitted;
     let current =
