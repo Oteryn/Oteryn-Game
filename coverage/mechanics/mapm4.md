@@ -10,6 +10,11 @@
 | W19d | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W19e | FULL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
 | W22a | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| W22b | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | L |
+| E01 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| E02 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| E03 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| E04 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 ### I19 Zaklinanie klejnotów i broni
 
@@ -130,3 +135,63 @@ Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_tr
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0014-container-tree/tests/play.rs:6–57 drives ground-handle Open and pending projection via container feature. | Recorded corpse open with nested charged/fluid loot → matching rows, icons and quantities. |
 
 Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W22b Modyfikatory łupu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:362–395 checks durable Gut and Duplex output via crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4446–4516; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:342–381 checks stamina and corpse rows. | Client kills with combined modifiers then opens corpse → same durable result and wire tree. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:399 and crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hunting_stamina_fixtures.rs:363 check inactive bonus and suppressed loot through crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4492–4519. | Missing extra-mint reservation → retained retry and no partial extra roll; exempt boss loot → event modifier skipped. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Drop settlement ack with extra roll active and retry after reconnect → one durable base and bonus set; obsolete generation → no extra mint. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/w22a_loot_fixtures.rs:362–395 checks Gut widening and Duplex rolls through crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4502–4516. | Source-derived draw matrix with Gut, boss slot, stamina threshold, Double Loot and Duplex → exact order, amounts and eligibility. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0151-daily-boost/tests/play.rs:138–158 verifies boost feature request and native snapshot; apps/client/src/features/0014-container-tree/tests/play.rs:36–52 verifies container open. | Recorded boosted kill and corpse contents → correct displayed state and quantities. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E01 Sklep NPC i bank
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_shop_fixtures.rs:1269–1343 sends real shop wire and checks sale/PG; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/scenarios/s2_economy.rs:365–381 exercises the bank durable owner beneath crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:902. | Client bank deposit, withdrawal and transfer dialogue → matching balances, carried change and reply. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_shop_fixtures.rs:972–1003 and :1489–1518 assert inventory unchanged for capacity, empty or unavailable sale via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:14. | Wrong quote revision, range, funds, closed service and invalid amount → exact refusal; test bank insufficient funds, bad recipient and full withdrawal destination → unchanged balances. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_shop_fixtures.rs:1417–1486 verifies lost sale ack and duplicate wire outcome; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/scenarios/s2_economy.rs:378 verifies deposit replay at owner. | Change generation during bank confirmation and lose withdrawal ack → stale attempt refused, committed withdrawal replayed once. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_shop_fixtures.rs:1048–1063 pins packed fee, stack quantities and receipt via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:14. | Source shop pricing and bank change vectors → exact rounding and transaction order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0081-npc-shop/tests/play.rs:79–151 exercises session commands and encoded replies through shop panel. | Recorded purchase and bank dialogue → inventory, visible statements and refusal text agree. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E02 Wymiana monet u NPC
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:300–337 calls composed NPC talk, hitting crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:1217 and crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs:220, then checks reply and PG coins. | Send framed greeting, denomination, amount and confirmation → wire reply and conserved PG coin value. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:284–339 checks zero amount and atomic owner refusals via crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs:220. | Confirm out of range, after talking to another NPC, and with a superseded generation → refused with no conversion. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:343–353 and :401–427 check replay and recovery without a second exchange through crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs:241. | Lose reply over the socket then resume conversation → historical reply and one exchange. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:294–337 asserts denominations and atomic storage boundaries through crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs:220. | Source exact prompt order, parsing aliases and denomination boundaries → exact dialogue and quantities. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0003-npc-service/tests/play.rs:157–211 drives real dialogue projection and command enqueue. | Recorded exchange conversation and result → correct history, inventory and closed prompt on reconnect. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E03 Monety i konwertery złota
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:681–714 and :1389–1431 send coin and converter USE frames through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:15 and assert PG delta and toggle replies; :997–1049 checks converter owner charges and tick. | Client targeted gold converter and depleted charge → correct inventory delta and feedback. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:705–714 and :1005–1021 checks NotPossible and invalid source via crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:306 and :496. | Full change destination, stale source, wrong target and exhausted charges → precise disposition or unchanged fallback. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:739–785 and :1237–1288 asserts stale fence, recovery and single charge via crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:75 and :306. | Lose ack during automatic converter tick and reconnect → no extra conversion or charge. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_exchange.rs:997–1044 checks 500-charge depletion behavior and 100-to-1 automatic conversion via crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:202 and :306. | Source vectors for 99/100/101 stacks, denomination precedence and tick interval → exact output and remaining charges. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0015-item-use/tests/play.rs:237–267 checks inventory targeting and single enqueue through USE feature. | Recorded conversion success, depletion and refusal → native inventory and notices reflect authoritative result. |
+
+Gap size: M — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### E04 Handel między graczami
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/player_trade_fixtures.rs:1221–1295 and :1626–1647 verify two wire sessions, completion and swapped PG custody through crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_trade.rs:8. | Both native clients exchange nested backpacks → counterpart views and durable custody agree. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/player_trade_fixtures.rs:1393–1492 checks stale and range failures through crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:204 and crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_trade.rs:8. | Drive malformed, unsupported partner, busy, no backpack, untradeable offer, stale revision and final capacity branches → exact response and atomic custody. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/player_trade_fixtures.rs:1280–1295 and :1647 verifies duplicate completion and one audit via crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:664. | Drop both completion replies after swap and reconnect either side → same outcome once; replace one generation during second accept → no stale settlement. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/player_trade_fixtures.rs:967–1009 checks frozen nested views via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_trade.rs:8. | Source accept/counteroffer and proximity/capacity vectors → exact invalidation order, ownership and payload. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0060-player-trade/tests/play.rs:97–154 and :242–278 check session commands, incoming offer and terminal updates. | Recorded two-client completion/cancel/refusal streams → panels close/reset and show correct inventory once. |
+
+Gap size: L — Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
