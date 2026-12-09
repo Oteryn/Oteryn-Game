@@ -202,12 +202,9 @@ async fn exercise(h: &Harness) -> TestResult {
         .with_appearances();
     let (decision, reply) = item_view.open(key, observation).map_err(debug)?;
     assert_eq!(decision, OpenDecision::Open);
-    let corpse_view = decode_open_container_with_appearances(
-        &reply.ok_or("open corpse reply")?.payload,
-        false,
-        true,
-    )
-    .map_err(debug)?;
+    let corpse_view =
+        decode_open_container_with_appearances(&reply.ok_or("open corpse reply")?.payload, true)
+            .map_err(debug)?;
     let [bag] = corpse_view.entries.as_slice() else {
         return Err(format!(
             "expected one bag in the corpse, got {:?}",
@@ -219,7 +216,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut views = ContainerViewState::default();
     let plan = views
         .plan(
-            &item_view,
+            &mut item_view,
             ContainerViewIntent::Open {
                 handle: bag.handle,
                 replace_view: None,
