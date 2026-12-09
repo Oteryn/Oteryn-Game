@@ -589,6 +589,12 @@ fn conjure_generation(
     crate::content::NativeEntryContentPin,
 )> {
     use sha2::{Digest, Sha256};
+    let digest = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
     let mut input = super::death_ml_loss_composed_fixtures::production_input_with_source(
         "content-1",
         Some(include_bytes!(
@@ -614,11 +620,11 @@ fn conjure_generation(
     conjure["result"] = pot.clone();
     arrow_call["catalog"]["definitions"] = serde_json::json!([pot]);
     input.catalog.bytes = serde_json::to_vec(&catalog)?;
-    input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
+    input.catalog.sha256 = digest(&input.catalog.bytes);
     let mut selection: serde_json::Value = serde_json::from_slice(&input.source_selection.bytes)?;
     selection["catalog_sha256"] = serde_json::json!(&input.catalog.sha256);
     input.source_selection.bytes = serde_json::to_vec(&selection)?;
-    input.source_selection.sha256 = format!("{:x}", Sha256::digest(&input.source_selection.bytes));
+    input.source_selection.sha256 = digest(&input.source_selection.bytes);
     crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
 
