@@ -333,9 +333,11 @@ fn scenario(
         let mut placement = map.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         let intent = UseIntent {
-            target: UseTarget::Item(
-                std::num::NonZeroU64::new(u64::from(u32::MAX)).ok_or("source")?,
-            ),
+            target: if matches!(setup, Setup::Reserved) {
+                UseTarget::ItemByDefinition(reference(SCYTHE).ok_or("reserved scythe definition")?)
+            } else {
+                UseTarget::Item(std::num::NonZeroU64::new(u64::from(u32::MAX)).ok_or("source")?)
+            },
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
                 placement,
@@ -407,8 +409,13 @@ fn scenario(
                 }
                 outcome.ok_or("terrain route fell through")?.disposition
             } else {
+                let source_handle = if matches!(setup, Setup::Reserved) {
+                    None
+                } else {
+                    current_source
+                };
                 let (next, disposition, _) =
-                    exchange(&owner, admitted, command_id, &payload, current_source).await?;
+                    exchange(&owner, admitted, command_id, &payload, source_handle).await?;
                 admitted = next;
                 disposition
             };
