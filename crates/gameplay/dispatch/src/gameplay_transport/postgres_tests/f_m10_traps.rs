@@ -6,6 +6,7 @@ use super::e2e_mkt_rows::record_activation;
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{callback, world_with_objects};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::ChannelContentPin;
 use crate::gameplay_transport::connection::regression_routed_step;
 use crate::map::overlay::TilePos;
@@ -197,12 +198,18 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     owner.movement_cells = (&cells).into();
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
+    let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
+        .current_session_at(session)
+        .await?;
     {
         use crate::gameplay_transport::actor_spell::tests::FACTS;
         use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
         let mut runtime = owner.runtime.lock().await;
         runtime
             .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
             .map_err(debug)?;
         active
             .native_gameplay()
@@ -220,7 +227,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                         max_health: 1000,
                         ..FACTS
                     },
-                    (3, 7_000_000),
+                    (0, 0),
                     owner.owner_now(),
                 )
                 .is_some()
