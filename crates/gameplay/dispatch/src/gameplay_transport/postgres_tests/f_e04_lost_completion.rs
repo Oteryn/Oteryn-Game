@@ -227,20 +227,21 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut inventory_before = custody(&h.pool).await?;
     assert_eq!(inventory_before.len(), 2);
     let [mut serve_a, mut serve_b] = serving;
-    let payload = tokio::select! {
+    let (payload, last_seen) = tokio::select! {
         end = &mut serve_a => return Err(format!("first trader ended during offers: {end:?}").into()),
         end = &mut serve_b => return Err(format!("second trader ended during offers: {end:?}").into()),
         payload = async {
+            let mut last_seen = [0; 2];
             for (side, partner) in [target(b)?, target(a)?].into_iter().enumerate() {
                 let offer = wire::encode_intent(wire::Intent::Offer { partner, item: handles[side] }).map_err(debug)?;
                 send(&mut clients[side], 1, 1, &offer).await?;
-                result(&mut clients[side], 1, CommandStatus::Accepted, wire::ResultCode::Offered).await?;
+                last_seen[side] = result(&mut clients[side], 1, CommandStatus::Accepted, wire::ResultCode::Offered).await?;
             }
             let trade_id = trade_ready(&mut clients[first]).await?;
             let payload = wire::encode_intent(wire::Intent::Accept { trade_id }).map_err(debug)?;
             send(&mut clients[first], 1, CONFIRM, &payload).await?;
-            result(&mut clients[first], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Accepted).await?;
-            Ok::<_, Box<dyn std::error::Error>>(payload)
+            last_seen[first] = result(&mut clients[first], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Accepted).await?;
+            Ok::<_, Box<dyn std::error::Error>>((payload, last_seen))
         } => payload?,
     };
     assert_eq!(custody(&h.pool).await?, inventory_before);
@@ -257,7 +258,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             owner.lose_control(lost, Duration::ZERO, None).await,
             ControlLossResult::Recorded,
         );
-        let (resumed, mut server, mut client) = admit_replacement(&owner, lost).await?;
+        let (resumed, mut server, mut client) =
+            admit_replacement(&owner, lost, last_seen[0]).await?;
         let mut replacement = Box::pin(serve_admitted(&mut server, resumed, &owner, IDLE_LIVENESS));
         let (generation, inventory) = tokio::select! {
             end = &mut replacement => return Err(format!("replacement ended during snapshot: {end:?}").into()),
@@ -267,7 +269,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(counts(&inventory, definitions), [GOLD_COUNT, 0]);
         tokio::select! {
             end = &mut serve_b => return Err(format!("queued accept ended with {end:?}").into()),
-            checked = result(&mut clients[1], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Stale) => checked?,
+            checked = result(&mut clients[1], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Stale) => { checked?; },
         }
         assert_eq!(custody(&h.pool).await?, inventory_before);
         assert_eq!(trade_counts(&h.pool).await?, (0, 0, 0));
@@ -319,7 +321,15 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         wire::ResultCode::Accepted
     };
-    resume(&owner, sessions[0], &payload, definitions, outcome).await?;
+    resume(
+        &owner,
+        sessions[0],
+        last_seen[0],
+        &payload,
+        definitions,
+        outcome,
+    )
+    .await?;
     assert_eq!(custody(&h.pool).await?, inventory_before);
     assert_eq!(trade_counts(&h.pool).await?, (1, 2, 1));
     Ok(())
@@ -459,7 +469,7 @@ async fn result(
     ordinal: u64,
     status: CommandStatus,
     code: wire::ResultCode,
-) -> TestResult {
+) -> TestResult<u64> {
     loop {
         let bytes = read_frame(client).await?;
         let frame = decode_wire_envelope(&bytes).map_err(debug)?;
@@ -469,7 +479,7 @@ async fn result(
                 (result.command_id, result.status, result.payload),
                 (ordinal, status, code.payload().as_slice())
             );
-            return Ok(());
+            return Ok(frame.server_sequence());
         }
     }
 }
@@ -493,11 +503,11 @@ async fn trade_ready(client: &mut DuplexStream) -> TestResult<[u8; 16]> {
     }
 }
 
-fn resume_frame(lost: AdmittedSession, token: &str) -> TestResult<Vec<u8>> {
+fn resume_frame(lost: AdmittedSession, token: &str, last_seen: u64) -> TestResult<Vec<u8>> {
     encode_client_resume(&ClientResumeValue {
         game_session_id: lost.game_session_id,
         reconnect_material: token.as_bytes(),
-        last_applied_server_sequence: lost.continuity.server_sequence,
+        last_applied_server_sequence: last_seen,
         schema_revision: 1,
         client_build_id: "trade-fixture",
         supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
@@ -508,10 +518,11 @@ fn resume_frame(lost: AdmittedSession, token: &str) -> TestResult<Vec<u8>> {
 async fn admit_replacement(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
+    last_seen: u64,
 ) -> TestResult<(AdmittedSession, DuplexStream, DuplexStream)> {
     let token = RecoverySource::token(72)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    write_frame(&mut client, &resume_frame(lost, &token)?).await?;
+    write_frame(&mut client, &resume_frame(lost, &token, last_seen)?).await?;
     let frame = read_frame(&mut server).await?;
     let resumed = admit_frame(&mut server, &frame, owner, &SecureIdentifiers)
         .await
@@ -536,11 +547,12 @@ async fn admit_replacement(
 async fn resume(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: AdmittedSession,
+    last_seen: u64,
     payload: &[u8],
     definitions: [u32; 2],
     outcome: wire::ResultCode,
 ) -> TestResult<AdmittedSession> {
-    let (resumed, mut server, mut client) = admit_replacement(owner, lost).await?;
+    let (resumed, mut server, mut client) = admit_replacement(owner, lost, last_seen).await?;
     let driving = async {
         let (generation, inventory) = snapshot(&mut client).await?;
         assert_eq!(generation, resumed.continuity.connection_generation);
