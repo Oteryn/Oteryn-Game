@@ -216,18 +216,39 @@ fn proficiency_catalyst_unknown_commit_does_not_decline_ownership() -> TestResul
     std::thread::Builder::new()
         .name("proficiency_catalyst_unknown".into())
         .stack_size(64 << 20)
-        .spawn(|| unknown_scenario().map_err(|error| error.to_string()))?
+        .spawn(|| unknown_scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "proficiency catalyst unknown scenario panicked")?
         .map_err(Into::into)
 }
 
-fn unknown_scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn catalyst_sequences_rollback_then_recovers_after_commit_and_read_failure_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| unknown_scenario(true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "proficiency catalyst recovery scenario panicked")?
+        .map_err(Into::into)
+}
+
+fn unknown_scenario(combined: bool) -> TestResult {
+    run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "proficiency_catalyst_unknown", false, false)
                 .await?;
-        prepare_current_session(&harness).await?;
+        let recovery = if combined {
+            eprintln!("catalyst recovery fixture database created");
+            let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -261,7 +282,12 @@ fn unknown_scenario() -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
         owner.proficiency_catalogue = Some(Arc::clone(&catalogue));
-        deps.initialize(&owner).await;
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+        } else {
+            deps.initialize(&owner).await;
+        }
         let actor = deps.actor;
         let session = deps.admitted.game_session_id;
         let mut admitted = deps.admitted;
@@ -282,6 +308,16 @@ fn unknown_scenario() -> TestResult {
             item_fence: Some(fence),
         };
 
+        if combined {
+            admitted.item_fence = Some(fence);
+            admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            combined_fault(&harness, &owner, admitted).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
         // Force the production commit to fail; reconciliation finds no receipt.
         sqlx::raw_sql("CREATE FUNCTION reject_catalyst() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected catalyst commit failure'; END $$; CREATE TRIGGER reject_catalyst BEFORE INSERT ON game_character_proficiency_receipts FOR EACH ROW EXECUTE FUNCTION reject_catalyst()")
             .execute(&harness.pool).await?;
@@ -294,4 +330,73 @@ fn unknown_scenario() -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn combined_fault(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_for_receipt};
+    use crate::durability::item_use::proficiency_catalyst::with_stalled_catalyst_commit;
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_protocol_oteryn::item_view::ItemHandle;
+    use oteryn_protocol_oteryn::world_object as wire;
+    use std::time::Duration;
+
+    let native = owner.active_generation.and_then(crate::content::ActiveGeneration::native_gameplay)
+        .ok_or("active catalyst content")?;
+    let index = native.item_index().ok_or("item index")?;
+    let lookup = |key| index.definition_ref("Item", key, index.revision(key)?);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(), &[4, 6, 11, 15, 18],
+    ).ok_or("catalyst capabilities")?;
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(admitted.game_session_id);
+    let operands = || ExchangeOperands {
+        current_source: lookup(CATALYST),
+        selected_target: Some(SelectedTarget::Carried(lookup(SWORD).expect("sword index"))),
+        ..Default::default()
+    };
+    let handle = ItemHandle::new(1).ok_or("placeholder handle")?;
+    let request = wire::encode_item_use_intent(&wire::UseIntent {
+        target: wire::UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: Some(wire::MapUseTarget::Item(handle)),
+        use_with_position: None,
+    }).map_err(debug)?;
+    sqlx::raw_sql("CREATE FUNCTION reject_deferred_catalyst() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'test catalyst rollback' USING ERRCODE='25P04'; END $$;
+        CREATE CONSTRAINT TRIGGER reject_deferred_catalyst AFTER INSERT ON game_character_proficiency_receipts
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_deferred_catalyst()")
+        .execute(&harness.pool).await?;
+    let (next, refused, _) = exchange_for_receipt(owner, admitted, 1, &request, operands()).await?;
+    assert_eq!(refused, Some(UseDisposition::Rejected));
+    assert_eq!(next.continuity.next_command_id, 2);
+    sqlx::query("DROP TRIGGER reject_deferred_catalyst ON game_character_proficiency_receipts")
+        .execute(&harness.pool).await?;
+    let (exchange, reached) = with_stalled_catalyst_commit(
+        exchange_for_receipt(owner, next, 2, &request, operands()),
+    ).await;
+    let (lost, interim, payload) = exchange?;
+    assert!(reached, "actual catalyst COMMIT response held");
+    assert_eq!(interim, None);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
+        crate::gameplay_transport::connection::ControlLossResult::Recorded);
+    let (original, _, _) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten().ok_or("catalyst USE binding")?;
+    sqlx::query("ALTER TABLE game_character_proficiency_receipts RENAME TO unreadable_catalyst_receipts")
+        .execute(&harness.pool).await?;
+    let unreadable = owner.recover_pending_use_receipt(&lost).await;
+    sqlx::query("ALTER TABLE unreadable_catalyst_receipts RENAME TO game_character_proficiency_receipts")
+        .execute(&harness.pool).await?;
+    assert_eq!(unreadable, None);
+    assert!(ingress.pending_reconciliation(original));
+    let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner, lost, original, wire::COMMAND_TYPE_USE_INTENT, &payload, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(wire::decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_proficiency_receipts WHERE cause='catalyst'").fetch_one(&harness.pool).await?, 1);
+    Ok(())
 }

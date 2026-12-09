@@ -53,6 +53,11 @@ pub(super) fn lost_ack_scenario() -> TestResult {
     lost_ack_variant(ImbuementAction::Apply { slot: 1, imbuement: 0 })
 }
 
+pub(super) fn combined_imbuement_fault() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, true)))
+}
+
 pub(super) fn clear_lost_ack_scenario() -> TestResult {
     lost_ack_variant(ImbuementAction::Clear { slot: 0 })
 }
@@ -63,7 +68,7 @@ pub(super) fn inscribe_lost_ack_scenario() -> TestResult {
         None,
         false,
         true,
-        Some(ImbuementAction::Apply { slot: 0, imbuement: 0 }),
+        Some((ImbuementAction::Apply { slot: 0, imbuement: 0 }, false)),
     )
 }
 
@@ -149,7 +154,7 @@ fn scenario_with_targeted_use_lost_ack(source: &'static str) -> TestResult {
 }
 
 fn lost_ack_variant(action: ImbuementAction) -> TestResult {
-    scenario_with_lost_ack_action(true, None, false, false, Some(action))
+    scenario_with_lost_ack_action(true, None, false, false, Some((action, false)))
 }
 
 pub(super) fn scenario(
@@ -159,7 +164,7 @@ pub(super) fn scenario(
     catalogue: bool,
     lost_ack: bool,
 ) -> TestResult {
-    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some(ImbuementAction::Apply { slot: 1, imbuement: 0 }))
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, false)))
 }
 
 fn scenario_with_lost_ack_action(
@@ -167,7 +172,7 @@ fn scenario_with_lost_ack_action(
     elapsed: Option<elapsed::Case>,
     details: bool,
     catalogue: bool,
-    lost_ack: Option<ImbuementAction>,
+    lost_ack: Option<(ImbuementAction, bool)>,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -401,13 +406,13 @@ fn scenario_with_lost_ack_action(
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if let Some(action) = lost_ack {
+        if let Some((action, combined)) = lost_ack {
             let target = if catalogue {
                 reference("oteryn:item.tibia.i51442").ok_or("blank scroll")?
             } else {
                 sword_ref
             };
-            imbuement_lost_ack(&harness, &owner, target, admitted, action, catalogue).await?;
+            imbuement_lost_ack(&harness, &owner, target, admitted, action, catalogue, combined).await?;
         } else if catalogue {
             catalogue::exercise(&harness, &owner, admitted, index).await?;
         } else if details {
@@ -501,14 +506,31 @@ async fn imbuement_lost_ack(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     sword_ref: NonZeroU32,
-    admitted: AdmittedSession,
+    mut admitted: AdmittedSession,
     action: ImbuementAction,
     inscribe: bool,
+    combined: bool,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::session_ingress::UseReceipt;
     use sha2::{Digest, Sha256};
 
+    if combined {
+        sqlx::raw_sql("CREATE FUNCTION reject_imbuement_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'test imbuement rollback' USING ERRCODE='25P04'; END $$;
+            CREATE CONSTRAINT TRIGGER reject_imbuement_commit AFTER INSERT ON game_item_imbuement_records
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_imbuement_commit()")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = exchange(owner, sword_ref, admitted, 1, Some(action), true).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records").fetch_one(&harness.pool).await?, 0);
+        sqlx::query("DROP TRIGGER reject_imbuement_commit ON game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        super::maintain_ready(owner.root).await?;
+        admitted = next;
+    }
+    let ordinal = admitted.continuity.next_command_id;
     let last_sequence = admitted.continuity.server_sequence;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let client_task = async {
@@ -541,14 +563,18 @@ async fn imbuement_lost_ack(
             action,
         })
         .map_err(debug)?;
-        send(&mut client, 1, COMMAND_TYPE_IMBUEMENT, &payload).await?;
+        send(&mut client, ordinal, COMMAND_TYPE_IMBUEMENT, &payload).await?;
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(payload)
     };
-    let serving = crate::gameplay_transport::imbuement::IMBUEMENT_LOST_ACK.scope(
-        (),
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-    );
+    let serving = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        if combined {
+            crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
+        } else {
+            crate::gameplay_transport::imbuement::IMBUEMENT_LOST_ACK.scope((), serve).await
+        }
+    };
     let (end, payload) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         async { tokio::join!(serving, client_task) },
@@ -558,13 +584,14 @@ async fn imbuement_lost_ack(
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("lost imbuement acknowledgement ended with {end:?}").into());
     };
-    let reference = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(ordinal).map_err(debug)?);
     let binding: [u8; 32] = Sha256::digest(&payload).into();
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM game_item_imbuement_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=1"
+            "SELECT count(*) FROM game_item_imbuement_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric"
         )
         .bind(lost.game_session_id.as_bytes().as_slice())
+        .bind(ordinal.to_string())
         .fetch_one(&harness.pool)
         .await?,
         1
@@ -578,6 +605,9 @@ async fn imbuement_lost_ack(
     assert_eq!(pending, reference);
     assert_eq!(original, payload);
     assert!(matches!(receipt, UseReceipt::Imbuement { binding: retained } if retained == binding));
+    if combined {
+        super::maintain_ready(owner.root).await?;
+    }
     owner.root.await_ready().await?;
     assert_eq!(
         owner
@@ -585,6 +615,15 @@ async fn imbuement_lost_ack(
             .await,
         crate::gameplay_transport::connection::ControlLossResult::Recorded
     );
+    if combined {
+        sqlx::query("ALTER TABLE game_item_imbuement_records RENAME TO unreadable_imbuement_records")
+            .execute(&harness.pool).await?;
+        let unavailable = owner.recover_pending_use_receipt(&lost).await;
+        sqlx::query("ALTER TABLE unreadable_imbuement_records RENAME TO game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        assert_eq!(unavailable, None);
+        assert!(ingress.pending_reconciliation(reference));
+    }
     let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
         owner,
         lost,
@@ -594,7 +633,7 @@ async fn imbuement_lost_ack(
         last_sequence,
     )
     .await?;
-    assert_eq!(resumed.continuity.next_command_id, 2);
+    assert_eq!(resumed.continuity.next_command_id, ordinal + 1);
     assert!(!ingress.pending_reconciliation(reference));
     assert_eq!(decode_imbuement_reply(&replay).map_err(debug)?.result, ImbuementResult::Ok);
     match action {

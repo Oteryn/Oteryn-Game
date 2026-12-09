@@ -829,11 +829,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
-        match self
-            .root
-            .commit_imbuement_command(self.character, self.holder, current, command)
-            .await
-        {
+        let write = self.root.commit_imbuement_command(self.character, self.holder, current, command);
+        #[cfg(test)]
+        let write = super::command_write::test_use_writer(write);
+        match write.await {
             Ok(result) => {
                 #[cfg(test)]
                 if IMBUEMENT_LOST_ACK.try_with(|()| ()).is_ok() {
@@ -841,6 +840,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 encode(&reply(result))
             }
+            Err(ImbuementWriteError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => ImbuementReply::Rejected,
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,
             Err(_) => ImbuementReply::Rejected,
         }
