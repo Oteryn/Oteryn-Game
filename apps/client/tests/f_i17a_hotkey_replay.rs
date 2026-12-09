@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPS: &[u32] = &[4, 12, 14, 179, 180, 485];
+const CAPS: &[u32] = &[4, 6, 12, 14, 179, 180, 485];
 const DEFINITION: u32 = 30380;
 const BEFORE: &[u8] = &[
     10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 2, 16, 239, 128, 1, 24, 1, 18, 8, 8, 3, 16, 172,
@@ -160,15 +160,39 @@ async fn serve_snapshot(peer: &mut DuplexStream) -> Result<(), Error> {
         })?,
     )
     .await?;
+    use wire::world_spatial::{ActorPosition, StepDirection};
+    use wire::world_spatial_entities::{
+        EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+        encode_world_spatial_entities_snapshot_with_item_handles,
+    };
+    let position = ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 0,
+    };
+    let own_identity = id(5);
     let spatial =
-        wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
+        encode_world_spatial_entities_snapshot_with_item_handles(&WorldSpatialEntitiesSnapshot {
             content_generation: [1; 32],
-            actor_position: wire::world_spatial::ActorPosition {
-                x: 100,
-                y: 200,
-                floor: 0,
-            },
-        });
+            actor_position: position,
+            own_identity,
+            entities: vec![WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: EntityKind::Player,
+                entity: EntityRef {
+                    identity: own_identity,
+                    generation: 1,
+                },
+                position,
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::North,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
     let containers =
@@ -182,7 +206,8 @@ async fn serve_snapshot(peer: &mut DuplexStream) -> Result<(), Error> {
             wire::DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
-                snapshot_type: 1,
+                snapshot_type:
+                    wire::world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
                 payload: &spatial,
             },
             wire::DomainSnapshot {
