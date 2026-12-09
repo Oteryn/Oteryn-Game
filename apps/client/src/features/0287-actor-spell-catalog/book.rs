@@ -203,16 +203,7 @@ impl PlayLink {
     }
 
     pub fn spellbook_open(&self) -> bool {
-        let filter = {
-            let mut mailbox = lock(&self.mailbox);
-            if !mailbox.spellbook_details.selected {
-                return false;
-            }
-            mailbox.spellbook_details.open = true;
-            mailbox.spellbook_details.filter.clone()
-        };
-        self.spellbook_request(filter, 0);
-        true
+        open(&mut lock(&self.mailbox), &self.commands)
     }
     pub fn sync_spellbook_filter(&self, filter: &mut SpellbookFilter, edit: u64) -> Option<u64> {
         let mut mailbox = lock(&self.mailbox);
@@ -229,6 +220,20 @@ impl PlayLink {
         }
     }
 }
+pub(in crate::play) fn open(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+) -> bool {
+    if !mailbox.spellbook_details.selected {
+        return false;
+    }
+    mailbox.spellbook_details.open = true;
+    mailbox.request_panel_read(PanelRead::Spellbook, commands, |mailbox, commands| {
+        request_locked(commands, mailbox, mailbox.spellbook_details.filter.clone(), 0);
+    });
+    true
+}
+
 pub(super) fn request(
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     mailbox: &crate::play::mailbox::SharedMailbox,
@@ -257,6 +262,7 @@ fn request_locked(
     }).is_some()
 }
 
+use crate::play::activity_scope::PanelRead;
 use crate::play::mailbox::{
     Mailbox,
     logout::{
@@ -333,8 +339,13 @@ impl ExchangeProjection for SpellbookExchange {
 
 impl Outbox {
     pub(in crate::play) fn spellbook_details_initialize(&self, selected: bool) {
-        lock(&self.0).spellbook_details = SpellbookState {
+        let mut mailbox = lock(&self.0);
+        let open = selected
+            && mailbox.panel_read_pending(PanelRead::Spellbook)
+            && mailbox.spellbook_details.open;
+        mailbox.spellbook_details = SpellbookState {
             selected,
+            open,
             ..Default::default()
         };
     }

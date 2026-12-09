@@ -1,8 +1,10 @@
 use crate::play::{
     Outbox,
     mailbox::{lock, logout::ExchangeSlot},
+    activity_scope::PanelRead,
 };
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
+use oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel;
 #[path = "receipt.rs"]
 pub(crate) mod receipt;
 
@@ -13,6 +15,7 @@ impl Outbox {
     pub(in crate::play) fn weapon_proficiency_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         let owned = mailbox.owns_exchange_slot(ExchangeSlot::Proficiency);
+        let keep_open = mailbox.panel_read_pending(PanelRead::Proficiency);
         let panel = &mut mailbox.weapon_proficiency;
         if owned {
             // The projection carried the request identity. Observations belong to the old scope.
@@ -25,7 +28,8 @@ impl Outbox {
             panel.shaping = None;
             panel.state_refresh_needed = false;
         } else {
-            *panel = Default::default();
+            let open = panel.open && keep_open;
+            *panel = WeaponProficiencyPanel { open, ..Default::default() };
         }
         panel.selected = selected;
     }

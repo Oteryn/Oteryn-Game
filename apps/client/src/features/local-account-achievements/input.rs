@@ -1,5 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{
+    activity_scope::PanelRead,
     PlayLink,
     mailbox::{Mailbox, lock},
 };
@@ -34,13 +35,15 @@ impl PlayLink {
             return false;
         }
         let mut mailbox = lock(&self.mailbox);
-        submit_intent(&mut mailbox, &self.commands, Intent::Refresh);
         mailbox.achievements.open = true;
+        mailbox.request_panel_read(PanelRead::Achievements, &self.commands, |mailbox, commands| {
+            submit_intent(mailbox, commands, Intent::Refresh);
+        });
         true
     }
 }
 
-pub(in crate::play) fn submit_intent(
+pub(super) fn submit_intent(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,

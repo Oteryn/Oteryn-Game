@@ -2,6 +2,7 @@ use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
+    activity_scope::PanelRead,
 };
 use oteryn_client_ui::house::{parse_ownership_date, sale::Confirmation};
 use tokio::sync::mpsc::UnboundedSender;
@@ -78,17 +79,27 @@ pub(in crate::play) fn confirm(
         Err(error) => mailbox.properties.house.ownership.model.feedback = error.into(),
     }
 }
+pub(in crate::play) fn open(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
+    if mailbox.properties.house.ownership.model.available() {
+        mailbox.properties.house.ownership.open = true;
+        mailbox.request_panel_read(PanelRead::HouseOwnership, commands, |mailbox, commands| {
+            page(mailbox, commands, 0);
+        });
+    }
+}
+
 impl PlayLink {
     pub fn house_ownership_panel(&self) -> super::super::state::ownership::Ownership {
         lock(&self.mailbox).properties.house.ownership.clone()
     }
     pub fn house_ownership_open(&self) {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.properties.house.ownership.model.available() {
-            mailbox.properties.house.ownership.open = true;
-            page(&mut mailbox, &self.commands, 0);
-        }
+        open(&mut lock(&self.mailbox), &self.commands);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cancel_house_ownership_open_read(&self) {
+        lock(&self.mailbox).cancel_panel_read(PanelRead::HouseOwnership);
+    }
+
     pub fn house_ownership_page(&self, direction: i8) {
         page(&mut lock(&self.mailbox), &self.commands, direction);
     }

@@ -162,15 +162,11 @@ impl ExchangeProjection for HighscoresExchange {
     }
 }
 
-pub(in crate::play) fn request(
+pub(super) fn request(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     action: highscores::Action,
 ) {
-    if mailbox.scope_initialize && matches!(action, highscores::Action::Refresh) {
-        mailbox.highscores_refresh_after_admission = Some(commands.downgrade());
-        return;
-    }
     let mut panel = mailbox.highscores.clone();
     let command = if panel.catalogue_selected {
         oteryn_client_ui::highscores_catalogue::request(&mut panel, action)
@@ -181,5 +177,12 @@ pub(in crate::play) fn request(
         mailbox.register_fifo_exchange(commands, HighscoresExchange::request(command, panel, ExchangeKind::Read));
     } else {
         mailbox.highscores.feedback = panel.feedback;
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn fixture_select_highscores(&self) {
+        self.highscores_initialize(true, false, false);
     }
 }

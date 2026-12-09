@@ -9,6 +9,13 @@ use oteryn_session::activity_scope::{ActivityScope, ActivityScopeSnapshot, decod
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod admission_tests;
+#[path = "panel_reads.rs"]
+mod panel_reads;
+pub(super) use panel_reads::{PanelRead, PendingPanelRead};
+
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
 pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
@@ -29,34 +36,6 @@ pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         discard_source_commands(&mut receiver);
-    }
-}
-
-fn drain_admission_refreshes(mailbox: &mut mailbox::Mailbox) {
-    if mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands {
-        return;
-    }
-    if let Some(commands) = mailbox
-        .achievements_refresh_after_admission
-        .take()
-        .and_then(|sender| sender.upgrade())
-    {
-        super::feature_local_account_achievements::input::submit_intent(
-            mailbox,
-            &commands,
-            oteryn_client_ui::account_achievements::Intent::Refresh,
-        );
-    }
-    if let Some(commands) = mailbox
-        .highscores_refresh_after_admission
-        .take()
-        .and_then(|sender| sender.upgrade())
-    {
-        super::feature_0009_highscores::protocol::request(
-            mailbox,
-            &commands,
-            oteryn_client_ui::highscores::Action::Refresh,
-        );
     }
 }
 
@@ -90,8 +69,8 @@ impl Outbox {
         );
         if retiring {
             drain_cyclopedia_intents(&mut mailbox);
-            drain_admission_refreshes(&mut mailbox);
         }
+        mailbox.drain_panel_reads();
         command
     }
     pub(super) fn scope_needs_initialize(&self) -> bool {
@@ -102,7 +81,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.scope_initialize = false;
         drain_cyclopedia_intents(&mut mailbox);
-        drain_admission_refreshes(&mut mailbox);
+        mailbox.drain_panel_reads();
     }
 
     pub(super) fn scope_waiting(&self) -> bool {
@@ -407,4 +386,15 @@ mod tests {
 std::thread_local! {
     pub(in crate::play) static BEFORE_SCOPE_MARKER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn fixture_begin_admission(&self) {
+        self.begin_exchange_admission();
+    }
+
+    pub(crate) fn fixture_finish_admission(&self) {
+        self.scope_initialized();
+    }
 }
