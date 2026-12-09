@@ -12,7 +12,8 @@ fn f_w05d_hare_advance_banner_is_visible_until_a_new_play_view()
 
     // Raid advance wire payload from the Kazordoon Hare announcement.
     // https://tibia.fandom.com/wiki/Kazordoon_Raids#The_Halloween_Hare
-    let message = decode_server_message(b"\x22\x22Beware, beware the halloween hare.")?;
+    let message = decode_server_message(b"\x22\x22Beware, beware the halloween hare.")
+        .map_err(|error| format!("decode Hare advance: {error:?}"))?;
     outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
         server_sequence: 1,
         base_revision: 0,
