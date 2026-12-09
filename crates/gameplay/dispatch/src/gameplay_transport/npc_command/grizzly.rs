@@ -618,7 +618,7 @@ pub(super) async fn talk(
         });
     }
     let progression = admission.progression_binding(command.game_session_id);
-    for action in reply.actions {
+    for action in &reply.actions {
         let outcome = match admission.premium_coordinator {
             Some(gate) => {
                 slot.commit_grizzly_transition_with_progression(
@@ -627,7 +627,7 @@ pub(super) async fn talk(
                     admission.holder,
                     fence,
                     cause,
-                    action,
+                    action.clone(),
                     std::sync::Arc::clone(catalogue),
                     gate,
                     progression.as_ref().map(|binding| &binding.policy),
@@ -641,7 +641,7 @@ pub(super) async fn talk(
                     admission.holder,
                     fence,
                     cause,
-                    action,
+                    action.clone(),
                     std::sync::Arc::clone(catalogue),
                     &NoGrizzlyPremium,
                     progression.as_ref().map(|binding| &binding.policy),
@@ -656,10 +656,20 @@ pub(super) async fn talk(
             Err(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
             ) => return unknown(),
-            _ => {
+            refused => {
                 drop(slot);
                 drop(_permit);
-                return reject_batch(admission, command.game_session_id).await;
+                let mut outcome = reject_batch(admission, command.game_session_id).await;
+                if matches!(refused, Ok(QuestTransitionOutcome::Refused(_))) {
+                    let actor = GrizzlyActor {
+                        level,
+                        premium,
+                        level_after_reward: None,
+                    };
+                    outcome.conversation =
+                        refusal_conversation(admission, command, &intent, actor, action);
+                }
+                return outcome;
             }
         }
     }
@@ -669,6 +679,25 @@ pub(super) async fn talk(
         .refresh_quest_session(command.game_session_id, false)
         .await;
     committed_reply(admission, actor, command, &intent, cause, reply.line).await
+}
+
+fn refusal_conversation(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+    actor: GrizzlyActor,
+    action: &GrizzlyAction,
+) -> Option<oteryn_protocol_oteryn::npc_service::NpcConversation> {
+    let sessions = admission.states.quest_sessions.lock().ok()?;
+    let copy = sessions.get(&command.game_session_id)?.copy.as_ref()?;
+    let reason = quest::plan_action(copy.tracks(), actor, action).err()?;
+    use quest::GrizzlyRefusal as R;
+    match reason {
+        R::KillsIncomplete | R::BossPoints | R::BossActive => {
+            NpcConversations::bank_reply(intent, refusal(reason).into()).conversation
+        }
+        _ => None,
+    }
 }
 
 async fn committed_reply(
