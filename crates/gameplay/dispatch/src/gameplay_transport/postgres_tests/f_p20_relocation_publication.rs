@@ -316,8 +316,9 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
         }
     };
     assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
-    // Character Login at Crystal 201189f8, data/scripts/creaturescripts/player/login.lua:5-15,
-    // assigns Thais when an expired account's town is outside the free-account set.
+    // Tibia manual §world 5.2.2(c), captured in docs/reference/tibia-manual/world.md:37,
+    // sends an expired Edron citizen to the Thais temple. Crystal 201189f8,
+    // data/scripts/creaturescripts/player/login.lua:44-54, suspends the promotion on expiry.
     let thais = MovementLocalPosition {
         x: 2,
         y: 11,
