@@ -12,6 +12,7 @@ pub(in super::super) async fn exercise(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    lost_ack: crate::durability::character_forge_dust::ForgeCommitPhase,
 ) -> TestResult {
     seed_bank(h).await?;
     seed_items(
@@ -37,12 +38,11 @@ pub(in super::super) async fn exercise(
             ..PairSelection::default()
         },
     );
-    let (result, lost) =
-        crate::durability::DurabilityRoot::with_lost_forge_commit_ack(charge).await;
-    assert!(
-        lost,
-        "the native item and fee transaction committed before the lost ack"
-    );
+    // Lose the acknowledgement of the reservation or of the effects COMMIT.
+    let (result, lost, _) =
+        crate::durability::DurabilityRoot::with_forge_receipt_faults(charge, lost_ack, false)
+            .await;
+    assert!(lost, "the {lost_ack:?} transaction committed before the lost ack");
     let (action, (status, reply)) = result?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(reply["applied"], true, "{reply}");
@@ -81,6 +81,9 @@ async fn evidence(h: &Harness, action: Request, bank_before: i64) -> TestResult 
     // GOLD-FEE-2 burns every eligible stack when bank pays the remainder; it
     // creates no change. Check that rule through the Forge cause and its event.
     assert_eq!(fee, (14, FEE, COINS, 0, BANK_PART, true));
+    let charges: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_forge_operations p WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid),(SELECT count(*) FROM game_item_fee_burns f JOIN game_forge_operations p USING(transaction_id) WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid),(SELECT count(*) FROM game_account_bank_entries e JOIN game_forge_operations p ON p.transaction_id=e.fee_transaction_id WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(charges, (1, 1, 1), "one operation, one fee burn and one bank debit");
     let lines: Vec<(i64, i64, i64)> = sqlx::query_as("SELECT l.coin_worth,l.quantity_before::bigint,l.quantity_after::bigint FROM game_item_fee_burn_lines l JOIN game_forge_operations p USING(transaction_id) WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid ORDER BY l.coin_worth")
         .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_all(&h.pool).await?;
     assert_eq!(lines, [(1, 13, 0), (100, 7, 0), (10_000, 1, 0)]);

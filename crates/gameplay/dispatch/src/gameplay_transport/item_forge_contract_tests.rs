@@ -32,10 +32,15 @@ fn forge_unknown_commit_can_only_exit_through_receipt_or_recovery() -> Result<()
     let owner = include_str!("item_forge.rs");
     assert!(!owner.contains("RefusalReason::Uncertain"));
     let (_, issued_read) = owner
-        .split_once("async fn read_issued_receipt(")
+        .split_once("drop(permit);")
         .ok_or("issued receipt reader")?;
-    assert!(issued_read.contains("ForgeRecovery::Reply(result) => Some(result)"));
-    assert!(issued_read.contains("ForgeRecovery::Prepared => None"));
+    assert!(issued_read.contains(
+        "Ok(Some(ForgeRecovery::Reply(result))) => Ok(Some(result_bytes(admitted, result)))"
+    ));
+    assert!(issued_read.contains("Ok(Some(ForgeRecovery::Prepared)) => Err(ReservationPrepared)"));
+    assert!(issued_read.contains("Ok(None) | Err(_) => Ok(None)"));
+    // A proven reservation reruns once on a fresh lane, then answers as recovery does.
+    assert!(owner.contains("Err(ReservationPrepared) => refused(RefusalReason::Busy)"));
     let resume = include_str!("resume.rs");
     let recover = resume
         .find("item_forge::recover_pending(")

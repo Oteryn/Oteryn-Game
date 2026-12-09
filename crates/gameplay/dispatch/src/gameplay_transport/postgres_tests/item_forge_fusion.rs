@@ -4,6 +4,7 @@ use super::TestResult;
 
 use super::item_forge_fixtures::support::{self, Case};
 
+use crate::durability::character_forge_dust::ForgeCommitPhase;
 use oteryn_protocol_oteryn::item_forge::Operation;
 
 
@@ -48,6 +49,13 @@ fn forge_postgres_insufficient_cores_refusal_survives_refill_and_fresh_occurrenc
 #[test]
 fn forge_postgres_mixed_physical_coins_and_bank_fee_replays_exactly_once() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("forge-mixed-fee", || {
-        support::scenario(Case::MixedFee)
+        support::scenario(Case::MixedFee(ForgeCommitPhase::Effects))
+    })
+}
+
+#[test]
+fn forge_postgres_mixed_fee_completes_after_a_lost_reservation_ack_and_charges_once() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("forge-mixed-fee-reservation", || {
+        support::scenario(Case::MixedFee(ForgeCommitPhase::Reservation))
     })
 }

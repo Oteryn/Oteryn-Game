@@ -479,6 +479,12 @@ impl DurabilityRoot {
             Ok(Ok(Err(reply))) => return Ok(reply),
             Ok(Err(refusal)) => return Err(refusal),
             Err(DurabilityError::CommitOutcomeUnknown) => {
+                // The unknown COMMIT retired its pass, and a spell-lane caller may
+                // not wait for the root to restore the holder. That caller reads the
+                // receipt after it releases the lane.
+                if holder_wait_forbidden() {
+                    return Err(DurabilityError::CommitOutcomeUnknown.into());
+                }
                 let key = ReceiptKey {
                     command,
                     command_type: oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE,
