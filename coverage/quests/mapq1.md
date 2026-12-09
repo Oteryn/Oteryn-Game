@@ -2,7 +2,7 @@
 
 Base SHA `16fe2d513bddc44394352cf46b08283604893f45`.
 
-**Quests 190 in scope · Mapped 189 · FULL 20 · CLAIM-ONLY 115 · NONE 54 · Owner-excluded 1.** Checkpoint through definition ordinal 189.
+**Quests 195 in scope · Mapped 194 · FULL 20 · CLAIM-ONLY 115 · NONE 59 · Owner-excluded 1.** Checkpoint through definition ordinal 194.
 
 Quest IDs are definition identities. Mission/step labels come from `content/quests/definitions/quests-00000-00099.json:1` and `content/quests/definitions/quests-00100-00199.json:1`. Lowered counts come from `content/quests/missions/quest-state.json:1`. A dash means no qualifying evidence was located. NONE describes the two headline test columns and can include verified partial coverage. Owner exclusions are outside the status totals.
 
@@ -199,5 +199,10 @@ Quest IDs are definition identities. Mission/step labels come from `content/ques
 | `oteryn:quest.primal_ordeal_quest` | Primal Ordeal Quest | s1 explore, s2 use, s3 kill, s4 kill, s5 explore, s6 kill, s7 complete; 2 lowered tracks, 2 transitions | — | — | — | — | **NONE** — Journey stages s1–s7 |
 | `oteryn:quest.rapier_quest` | Rapier Quest | s1 explore, s2 explore, s3 complete | — | — | — | — | **NONE** — Journey stages s1–s3 |
 | `oteryn:quest.rascoohan_outfits_quest` | Rascoohan Outfits Quest | s1 use, s2 collect, s3 use, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.revenant_outfits_quest` | Revenant Outfits Quest | s1 use, s2 collect, s3 use, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.rift_warrior_outfits_quest` | Rift Warrior Outfits Quest | s1 use, s2 collect, s3 talk, s4 collect, s5 complete | — | — | — | — | **NONE** — Journey stages s1–s5 |
+| `oteryn:quest.roshamuul_quest` | Roshamuul Quest | s1 collect, s2 collect, s3 use, s4 use, s5 use, s6 complete; 1 lowered tracks, 2 transitions | — | — | — | — | **NONE** — Journey stages s1–s6 |
+| `oteryn:quest.rotten_blood_quest` | Rotten Blood Quest | s1 explore, s2 kill, s3 kill, s4 kill, s5 kill, s6 use, s7 kill, s8 complete; 1 lowered tracks, 1 transitions | — | — | — | — | **NONE** — Journey stages s1–s8 |
+| `oteryn:quest.rottin_wood_and_the_married_men_quest` | Rottin Wood and the Married Men Quest | s1 talk, s2 collect, s3 talk, s4 use, s5 use, s6 explore, s7 complete; 11 lowered tracks, 30 transitions | — | — | — | — | **NONE** — Journey stages s1–s7 |
 
 `oteryn:quest.dawnport_quest` — EXCLUDED (owner)
