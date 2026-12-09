@@ -121,19 +121,43 @@ fn finished_raid_is_not_shown_as_scheduled() -> Result<(), Error> {
                 .enable_all()
                 .build()?
                 .block_on(async {
-                    tokio::time::timeout(Duration::from_secs(5), refresh_finished_raid()).await?
+                    tokio::time::timeout(Duration::from_secs(5), refresh_finished_raid(false))
+                        .await?
                 })
         })?
         .join()
         .map_err(|_| "raid refresh thread failed")?
 }
 
-async fn refresh_finished_raid() -> Result<(), Error> {
+#[test]
+fn raid_schedule_form_applies_negotiated_subscription_replies() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(5), refresh_finished_raid(true))
+                        .await?
+                })
+        })?
+        .join()
+        .map_err(|_| "raid subscription thread failed")?
+}
+
+async fn refresh_finished_raid(notices: bool) -> Result<(), Error> {
     use crate::play::FeatureForm;
     use oteryn_session::test_support::wire as framing;
     use oteryn_session::{Admission, Session, read_frame, write_frame};
 
-    let caps = &[wire::CAPABILITY_RAID_SCHEDULE_V1];
+    use oteryn_session::test_support::wire::zones_nologout as messages;
+
+    let mut caps = vec![wire::CAPABILITY_RAID_SCHEDULE_V1];
+    if notices {
+        caps.insert(0, messages::CAPABILITY_ZONES_NOLOGOUT_V1);
+    }
+    let caps = caps.as_slice();
     let (client, mut peer) = tokio::io::duplex(16 * 1024);
     let id = |marker| {
         let mut id = [marker; 16];
@@ -177,7 +201,7 @@ async fn refresh_finished_raid() -> Result<(), Error> {
             },
         );
         let overlay = framing::world_object::encode_world_object_overlay_snapshot(&[]).checked()?;
-        let domains = [
+        let mut domains = vec![
             framing::DomainSnapshot {
                 domain_id: framing::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
                 revision: 1,
@@ -191,6 +215,15 @@ async fn refresh_finished_raid() -> Result<(), Error> {
                 payload: &overlay,
             },
         ];
+        if notices {
+            domains.push(framing::DomainSnapshot {
+                domain_id: messages::STATE_DOMAIN_SERVER_MESSAGES,
+                revision: 1,
+                snapshot_type: 1,
+                payload: messages::SERVER_MESSAGES_EMPTY_SNAPSHOT,
+            });
+        }
+        domains.sort_by_key(|domain| domain.domain_id);
         for frame in framing::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
             write_frame(&mut peer, &frame).await?;
         }
@@ -207,7 +240,37 @@ async fn refresh_finished_raid() -> Result<(), Error> {
         .find(|form| form.title(&link) == "Raid schedule")
         .ok_or("missing raid schedule form")?;
     link.raid_schedule_open();
-    assert_eq!(link.feature_form_view(form).buttons, ["Refresh"]);
+    assert_eq!(link.feature_form_view(form).localized_captions, notices);
+    if notices {
+        assert_eq!(
+            link.feature_form_view(form).buttons,
+            ["Refresh", "Disable raid announcements"]
+        );
+        for (sequence, enabled, button) in [
+            (1, false, "Enable raid announcements"),
+            (2, true, "Disable raid announcements"),
+        ] {
+            link.feature_form_submit(form, 1, Vec::new());
+            let frame = read_frame(&mut peer).await?;
+            let command = framing::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(command.command_type, wire::COMMAND_TYPE_RAID_SUBSCRIBE);
+            assert_eq!(command.payload, [u8::from(enabled)]);
+            let reply = framing::encode_command_result(
+                1,
+                sequence,
+                command.command_id,
+                CommandStatus::Accepted,
+                &[u8::from(enabled)],
+            )?;
+            write_frame(&mut peer, &reply).await?;
+            ready(&link).await?;
+            assert_eq!(link.feature_form_view(form).buttons, ["Refresh", button]);
+        }
+    } else {
+        assert_eq!(link.feature_form_view(form).buttons, ["Refresh"]);
+        link.feature_form_submit(form, 1, Vec::new());
+        assert!(!link.feature_form_view(form).pending);
+    }
     link.feature_form_submit(form, 0, Vec::new());
     assert!(link.feature_form_view(form).pending);
     let frame = read_frame(&mut peer).await?;
@@ -223,8 +286,13 @@ async fn refresh_finished_raid() -> Result<(), Error> {
         active_creatures: 2,
     })
     .checked()?;
-    let reply =
-        framing::encode_command_result(1, 1, query.command_id, CommandStatus::Accepted, &finished)?;
+    let reply = framing::encode_command_result(
+        1,
+        if notices { 3 } else { 1 },
+        query.command_id,
+        CommandStatus::Accepted,
+        &finished,
+    )?;
     write_frame(&mut peer, &reply).await?;
     ready(&link).await?;
     assert_eq!(
@@ -307,7 +375,10 @@ fn pc03_raid_schedule_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert_eq!(link.raid_schedule_panel().summary, "No recorded raid firing");
+                    assert_eq!(
+                        link.raid_schedule_panel().summary,
+                        "No recorded raid firing"
+                    );
                     send(
                         &link,
                         &exchanges,
