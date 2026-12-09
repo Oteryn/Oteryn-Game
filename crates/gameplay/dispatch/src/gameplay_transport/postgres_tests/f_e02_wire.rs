@@ -139,10 +139,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         pin.qualified_room().map_revision_digest(),
         (2, 0, 7),
     );
-    let deps = Dependencies::with_content(
+    let deps = Dependencies::with_content_and_capacity(
         channel_pin,
         crate::content::qualify_native_entry_room(world).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
+        3,
     )?;
     let (consumer, clock, _, _) = purchase_fixture::current(id(40));
     let coordinator =
@@ -196,14 +197,26 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let fence = super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
     admitted.item_fence = Some(fence.item_fence());
     deps.initialize(&owner).await;
-    super::qd_world_fixtures::select_talk_capabilities(
-        &owner,
-        &mut admitted,
+    use crate::gameplay_transport::capabilities::{
+        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    // The pre-admitted entry-room fixture stands in for a World transport
+    // with the same capabilities as the existing framed NPC-shop cases.
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
         &[
             wire::CAPABILITY_NPC_SERVICE_V1,
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
         ],
-    )?;
+    )
+    .ok_or("World NPC service capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(wire::COMMAND_TYPE_NPC_TALK_INTENT)
+    );
     let seed: &[(&str, i64)] = match case {
         Case::Parity => &[(GOLD, 100), (PLATINUM, 100), (CRYSTAL, 1)],
         Case::Happy => &[(GOLD, 100), (GOLD, 100), (GOLD, 99)],
