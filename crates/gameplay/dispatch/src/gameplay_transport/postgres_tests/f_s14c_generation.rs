@@ -211,35 +211,39 @@ async fn scenario(h: &Harness) -> TestResult {
 async fn exercise(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    old: AdmittedSession,
+    mut old: AdmittedSession,
     applicant: AdmittedSession,
 ) -> TestResult {
     let mut old_view = SessionTeamFinderView::default();
     let mut applicant_view = SessionTeamFinderView::default();
     assert_eq!(
-        owner.team_finder_leader(old, 1, Some(LISTING)).await,
+        owner.team_finder_leader(old, 900, Some(LISTING)).await,
         Some(true)
     );
     request(owner, applicant, &mut applicant_view, 1, 2).await?;
-    let TeamFinderResult::Applicants { members, .. } = query(
-        owner,
-        old,
-        &mut old_view,
-        2,
-        TeamFinderQuery::Applicants { after: None },
-    )
-    .await?
-    else {
+    let applicants = TeamFinderQuery::Applicants { after: None };
+    let projection = query(owner, old, &mut old_view, 901, applicants).await?;
+    let TeamFinderResult::Applicants { members, .. } = &projection else {
         return Err("expected pending applicant".into());
     };
     assert_eq!(members.len(), 2);
     assert_eq!(members[1].status, MemberStatus::Pending);
     let member = members[1].handle;
     let invite = wire::encode_leader_action(LeaderAction::Invite { member }).map_err(debug)?;
-    // The owner committed, but the caller discards the acknowledgement.
-    let _lost_reply = owner
-        .team_finder_members_command(old, 3, ACTION, &invite, &mut old_view)
-        .await;
+    let query_id = old.continuity.next_command_id;
+    let decision_id = query_id.checked_add(1).ok_or("leader command ordinal")?;
+    let payload = wire::encode_query(applicants).map_err(debug)?;
+    // Let the real command stream retain the predecessor's continuity for
+    // reconnect. The peer discards the invitation acknowledgement.
+    super::admitted_wire_fixtures::drive(owner, &mut old, async |peer| {
+        let reply = peer
+            .send(query_id, wire::COMMAND_TYPE_TEAM_FINDER_QUERY, &payload)
+            .await?;
+        assert_eq!(wire::decode_result(&reply).map_err(debug)?, projection);
+        drop(peer.send(decision_id, ACTION, &invite).await?);
+        Ok(())
+    })
+    .await?;
     assert_state(h, Some(2), 2).await?;
 
     assert_eq!(
@@ -268,7 +272,13 @@ async fn exercise(
     let mut successor_view = SessionTeamFinderView::default();
     assert_eq!(
         owner
-            .team_finder_members_command(successor, 3, ACTION, &invite, &mut successor_view)
+            .team_finder_members_command(
+                successor,
+                decision_id,
+                ACTION,
+                &invite,
+                &mut successor_view
+            )
             .await,
         Some((true, Vec::new()))
     );
