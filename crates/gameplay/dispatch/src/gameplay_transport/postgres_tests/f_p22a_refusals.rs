@@ -465,9 +465,6 @@ async fn join_bestiary(client: &mut tokio::io::DuplexStream) -> TestResult<Track
                 {
                     let (tracker, _) =
                         decode_domain_snapshot(domain.payload).ok_or("tracker snapshot")?;
-                    if tracker.entries.iter().any(|entry| entry.completed) {
-                        eprintln!("P22A_CAPTURE {:?}", domain.payload);
-                    }
                     bestiary = Some(tracker);
                 }
             }
