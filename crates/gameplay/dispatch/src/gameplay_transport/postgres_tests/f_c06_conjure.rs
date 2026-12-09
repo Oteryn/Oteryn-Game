@@ -660,7 +660,7 @@ async fn verify_rune_use(
         // Crystal 201189f8 data/scripts/runes/sudden_death.lua:6-11,24-33.
         // Base power 150, level 50 and magic level 18 give 121..=189 death damage.
         assert_eq!(
-            damage,
+            i64::try_from(damage)?,
             reference_draw(owner, actor, session, command.command_id, 121, 189)?
         );
         assert_eq!(
@@ -960,7 +960,7 @@ async fn verify_framed_cast(
                 .ok_or("remaining target health")?;
             // Crystal 201189f8 data/scripts/runes/sudden_death.lua:6-11,24-33.
             assert_eq!(
-                500 - health,
+                500 - i64::try_from(health)?,
                 reference_draw(owner, actor, session, first, 121, 189)?
             );
             assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
@@ -1004,7 +1004,8 @@ async fn verify_replacement(
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType,
         actor_spell::{COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, decode_spell_cast_result},
-        decode_command_result, decode_wire_envelope, encode_client_command,
+        decode_command_result, decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory},
         world_object::{UseDisposition, decode_use_result},
     };
     use std::time::Duration;
@@ -1038,6 +1039,8 @@ async fn verify_replacement(
     assert_eq!(resumed.continuity.next_command_id, id + 1);
     assert!(!owner.reconnect_controller_current(lost).await);
     assert!(owner.reconnect_controller_current(resumed).await);
+    assert!(!owner.command_controller_current(lost).await);
+    assert!(owner.command_controller_current(resumed).await);
 
     let expected_inventory = if kind == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT {
         let index = owner
