@@ -22,6 +22,7 @@ enum Refusal {
     StaleIssuer,
     ControlLost,
     DeadIssuer,
+    TravelLocked,
     LaneUnavailable,
     MapUnavailable,
     InvalidFrame,
@@ -153,6 +154,20 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                         current.current_character_lease(),
                     )
                     .map_err(debug)?;
+                let travel_witness = if matches!(refusal, Refusal::TravelLocked) {
+                    let monster = super::creature_push_fixtures::spawn(
+                        &owner, "oteryn:creature.troll", at(3, 3),
+                    ).await?;
+                    let [anna] = super::classic_quests_fixtures::install(
+                        &owner, &admitted, ["oteryn:npc.anna"],
+                    ).await?;
+                    hold_departure(
+                        &owner, deps.actor, crate::gameplay_transport::item_fence_of(current), anna,
+                    ).await?;
+                    Some(monster)
+                } else {
+                    None
+                };
                 let target_ref = reference(&owner, target).await?;
                 let owner_ref = &owner;
                 let position = |actor| async move {
@@ -241,6 +256,7 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                     Refusal::StaleIssuer
                     | Refusal::ControlLost
                     | Refusal::DeadIssuer
+                    | Refusal::TravelLocked
                     | Refusal::LaneUnavailable
                     | Refusal::MapUnavailable
                     | Refusal::InvalidFrame => {
@@ -268,15 +284,20 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                                 assert!(hit.death.is_some());
                                 assert!(states.is_dead(deps.actor));
                             }
-                            Refusal::LaneUnavailable | Refusal::MapUnavailable => {}
+                            Refusal::LaneUnavailable | Refusal::MapUnavailable | Refusal::TravelLocked => {}
                             _ => unreachable!(),
                         }
+                        let (pushed, y) = if let Some(monster) = travel_witness {
+                            (reference(&owner, monster).await?, 3)
+                        } else {
+                            (target_ref, 2)
+                        };
                         let outcome = owner.push_creature_now(
                             deps.actor,
                             issuer,
                             CreaturePushIntent {
-                                target: target_ref,
-                                destination: ActorPosition { x: 4, y: 2, floor },
+                                target: pushed,
+                                destination: ActorPosition { x: 4, y, floor },
                             },
                         );
                         let actual = if matches!(refusal, Refusal::LaneUnavailable) {
@@ -291,6 +312,9 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                             outcome.await
                         };
                         assert_eq!(actual, Disposition::Rejected);
+                        if let Some(monster) = travel_witness {
+                            assert_eq!(owner.runtime.lock().await.read_movement_actor_position(monster).map_err(debug)?.position(), at(3, 3));
+                        }
                         assert_eq!(position(deps.actor).await?, at(2, 2));
                         assert_eq!(position(target).await?, at(3, 2));
                     }
@@ -307,6 +331,86 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
         .join()
         .map_err(|_| format!("{name} panicked"))?
         .map_err(Into::into)
+}
+
+async fn hold_departure(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::durability::item_transfer::CurrentCharacterItemFence,
+    npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use crate::content::newhaven_travel::NewhavenRoute;
+    use crate::durability::character_last_position::LastPositionCell;
+    use crate::durability::npc_travel::{PendingArrival, TravelOccurrence};
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::newhaven_travel::{Departure, Invocation};
+    use crate::gameplay_transport::npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot};
+
+    let route = NewhavenRoute::Anna;
+    let (x, y, floor) = route.destination();
+    let command = CommandRef::new(session.game_session_id, CommandId::new(1).map_err(debug)?);
+    let frozen = FrozenTravel {
+        command,
+        npc: "oteryn:npc.anna".into(),
+        route: route.key().into(),
+        fare: 0,
+        arrival: PendingArrival {
+            occurrence: TravelOccurrence::from_bytes(
+                crate::gameplay_transport::npc_trade_command::derived(
+                    b"oteryn:newhaven-travel:v1",
+                    session.game_session_id,
+                    1,
+                ),
+            )
+            .map_err(debug)?,
+            world_id: owner.world_id,
+            destination: LastPositionCell { x, y, floor },
+        },
+    };
+    let mut runtime = owner.runtime.lock().await;
+    let position = runtime.read_actor_position(actor).map_err(debug)?;
+    let capture = TravelCapture {
+        session,
+        content: position.context(),
+        position_revision: position.revision(),
+    };
+    let work = runtime.issue_owner_work().map_err(debug)?;
+    let mut slot = TravelHoldSlot::default();
+    slot.start(
+        frozen.clone(),
+        capture.clone(),
+        work,
+        runtime.owner_fence().map_err(debug)?,
+        std::time::Instant::now(),
+    )
+    .map_err(debug)?;
+    owner
+        .states
+        .newhaven_travel
+        .holds
+        .lock()
+        .map_err(debug)?
+        .insert(
+            session.game_session_id,
+            Invocation {
+                actor,
+                npc,
+                capture,
+                frozen,
+                route: Departure::Tutorial(route),
+                refusal: None,
+                slot,
+                committed: false,
+                placed: None,
+            },
+        );
+    assert!(owner.states.newhaven_travel.held(session.game_session_id));
+    Ok(())
+}
+
+#[test]
+fn push_rejects_issuer_with_pending_travel_hold() -> TestResult {
+    check_refusal("m04_travel_locked", Refusal::TravelLocked)
 }
 
 #[test]
