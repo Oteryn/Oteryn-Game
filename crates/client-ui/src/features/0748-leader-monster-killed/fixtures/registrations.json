@@ -13,7 +13,7 @@
       "ServerMessage::LeaderMonsterKilled"
     ],
     "reducer": "bevy_shell/game_ui/feature_dialogs/banner_queue.rs::feed",
-    "test": "bevy_shell/game_ui/feature_dialogs/banner_queue.rs::leader_monster_killed_reaches_banner_fifo_and_capture_once",
+    "test": "bevy_shell/game_ui/feature_dialogs/banner_queue/leader_monster_tests.rs::leader_monster_killed_reaches_banner_fifo_and_capture_once",
     "not_applicable": {
       "state": "Uses the session-local banner queue.",
       "protocol": "Uses the negotiated server-message delta.",
