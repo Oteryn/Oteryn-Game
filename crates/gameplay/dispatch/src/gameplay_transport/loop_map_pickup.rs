@@ -432,9 +432,9 @@ pub(super) async fn move_map_item(
         {
             barrier.0.notify_one();
             barrier.1.notified().await;
-            Err(MapItemMintError::Unavailable(
+            result.and(Err(MapItemMintError::Unavailable(
                 crate::durability::DurabilityError::CommitOutcomeUnknown,
-            ))
+            )))
         } else {
             result
         };
@@ -457,14 +457,22 @@ pub(super) async fn move_map_item(
                 }
                 return LoopMoveResult::Unknown;
             }
-            // An uncertain commit keeps the origin hidden until reconciliation proves its state.
+            Err(MapItemMintError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => super::super::CheckoutOutcome::Acquired(None),
+            // The cause-locked reader can prove that the original did not MINT.
+            // Only an unresolved read or an actual MINT needs receipt recovery.
             Err(MapItemMintError::Unavailable(_)) => {
-                super::super::record_unresolved();
-                admission
+                let receipt = admission
                     .root
                     .checkout_map_item_mint_receipt(admission.character, &mut candidate)
                     .await
-                    .checkout_outcome()
+                    .checkout_outcome();
+                if !matches!(receipt, super::super::CheckoutOutcome::Acquired(None)) {
+                    super::super::record_unresolved();
+                }
+                receipt
             }
             Err(
                 error @ (MapItemMintError::InvalidInput
@@ -507,7 +515,7 @@ pub(super) async fn move_map_item(
                 MintResolution::ProvenNotCommitted,
             );
             pending_origin(ground_cache, placement_key, None);
-            return LoopMoveResult::Unknown;
+            return refused(LoopMoveRefusal::Rejected);
         }
         super::super::CheckoutOutcome::Busy(busy) => {
             #[cfg(test)]

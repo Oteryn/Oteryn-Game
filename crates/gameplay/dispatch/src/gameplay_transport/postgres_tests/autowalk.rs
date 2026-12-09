@@ -98,11 +98,26 @@ fn map_pickup_rolled_back_mint_restores_origin_on_resume_postgres() -> TestResul
         .map_err(Into::into)
 }
 
+#[test]
+fn map_pickup_sequences_an_inline_mint_miss_and_recovers_a_busy_probe_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    super::kill_reward_e2e_fixtures::scenario_thread::run("map-mint-recovery", || {
+        scenario(false, Some(PickupExpiry::InlineMintMiss))?;
+        scenario(false, Some(PickupExpiry::MintRolledBack))
+    })?;
+    eprintln!("CHANNEL_MINT_PG elapsed={:?}", started.elapsed());
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum PickupExpiry {
     AfterMint,
     MintAckLost,
     MintRolledBack,
+    InlineMintMiss,
 }
 
 #[test]
@@ -197,6 +212,9 @@ fn snowbunny_transaction_scenario() -> TestResult {
 fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
+        if matches!(expire_pickup, Some(PickupExpiry::InlineMintMiss | PickupExpiry::MintRolledBack)) {
+            eprintln!("CHANNEL_MINT_PG fixture database created");
+        }
         let recovery = if expire_pickup.is_some() {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::house_transfer_fixtures::prepare_owned_session(&h).await?;
@@ -561,6 +579,12 @@ async fn expire_map_pickup_after_mint(
         ));
         let end = match expiry {
             PickupExpiry::AfterMint => EXPIRE_MAP_PICKUP_AFTER_MINT.scope((), serve).await,
+            PickupExpiry::InlineMintMiss => {
+                MAP_MINT_ROLLBACK.scope(
+                    (),
+                    MAP_MINT_ACK_LOST.scope(RefCell::new(Some(Arc::clone(&barrier))), serve),
+                ).await
+            }
             PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack => {
                 let observe_busy = MAP_MINT_RECEIPT_BUSY
                     .scope(
@@ -626,7 +650,11 @@ async fn expire_map_pickup_after_mint(
             &payload,
         )
         .await?;
-        if matches!(expiry, PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack) {
+        if matches!(expiry, PickupExpiry::InlineMintMiss) {
+            tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
+            super::maintain_ready(owner.root).await?;
+            client_barrier.1.notify_one();
+        } else if matches!(expiry, PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack) {
             tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
             let holder =
                 tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
@@ -658,6 +686,16 @@ async fn expire_map_pickup_after_mint(
             }
         };
         client.shutdown().await?;
+        if matches!(expiry, PickupExpiry::InlineMintMiss) {
+            let (ordinal, _, payload) = command_result.ok_or("confirmed MINT miss stranded the original ordinal")?;
+            assert_eq!(ordinal, 1);
+            assert_eq!(
+                oteryn_protocol_oteryn::item_view::decode_item_move_result_for(&payload, MOVE_SELECTION)
+                    .map_err(debug)?,
+                ItemMoveOutcome::Rejected,
+            );
+            return Ok(definition);
+        }
         if let Some(result) = command_result {
             return Err(format!("an issued pickup got a terminal result: {result:?}").into());
         }
@@ -677,6 +715,15 @@ async fn expire_map_pickup_after_mint(
         admitted.game_session_id,
         crate::foundation::CommandId::new(1).map_err(debug)?,
     );
+    if matches!(expiry, PickupExpiry::InlineMintMiss) {
+        assert!(owner.states.command_ingress.resumable(&lost));
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None));
+        let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_map_item_mint_receipts")
+            .fetch_one(&harness.pool).await?;
+        assert_eq!(minted, 0);
+        return Ok(());
+    }
     assert!(owner.states.command_ingress.pending_reconciliation(command));
     let counts: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_map_item_mint_receipts mint JOIN
