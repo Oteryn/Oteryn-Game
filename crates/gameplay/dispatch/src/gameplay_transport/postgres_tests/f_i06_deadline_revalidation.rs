@@ -1,0 +1,861 @@
+use super::fixture::{Harness, debug, run};
+use super::{AdmittedSession, TestResult, reset};
+use crate::durability::item_decay_retire::{
+    CorpseDecayFence, DecayRetireError, DecayRetireRefusal,
+};
+use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::ComposedFreshAdmission;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use sqlx::types::Uuid;
+
+#[test]
+fn corpse_decay_revalidates_a_postponed_deadline() -> TestResult {
+    scenario(
+        "corpse_decay_revalidates_a_postponed_deadline",
+        async |h, owner, admitted| {
+            kill(owner, &admitted, "moonstone_miner", 60_000).await?;
+            revalidate(h, owner).await
+        },
+    )
+}
+
+#[test]
+fn corpse_expiry_removes_open_container_and_map_item_from_connected_client() -> TestResult {
+    scenario(
+        "corpse_expiry_removes_open_container_and_map_item_from_connected_client",
+        async |h, owner, admitted| connected_client(h, owner, admitted).await,
+    )
+}
+
+#[test]
+fn corpse_decay_defers_when_schedule_reader_is_busy() -> TestResult {
+    scenario(
+        "corpse_decay_defers_when_schedule_reader_is_busy",
+        async |h, owner, admitted| unavailable(h, owner, admitted, false).await,
+    )
+}
+
+#[test]
+fn corpse_decay_defers_when_the_retirement_write_is_unavailable() -> TestResult {
+    scenario(
+        "corpse_decay_defers_when_the_retirement_write_is_unavailable",
+        async |h, owner, admitted| unavailable(h, owner, admitted, true).await,
+    )
+}
+
+fn scenario(
+    name: &'static str,
+    exercise: impl AsyncFnOnce(
+        &Harness,
+        &mut ComposedFreshAdmission<'_, '_, '_>,
+        AdmittedSession,
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, || {
+        run(async |admin| case(admin, name, exercise).await)
+    })
+}
+
+async fn case(
+    admin: String,
+    name: &str,
+    exercise: impl AsyncFnOnce(
+        &Harness,
+        &mut ComposedFreshAdmission<'_, '_, '_>,
+        AdmittedSession,
+    ) -> TestResult,
+) -> TestResult {
+    reset();
+    let scene = super::srx3_soul_war_world_fixture_fixtures::source_world(MovementLocalPosition {
+        x: 33615,
+        y: 31421,
+        floor: 10,
+    })?;
+    let deps = scene.dependencies()?;
+    let h = Harness::create_with_admission_seed(admin, "f_i06_decay", false, false).await?;
+    let result = async {
+        let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &evidence.evidence;
+        super::srx3_activity_source_fixture::install_scene_rooms(&mut owner, &scene);
+        super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
+        let mut admitted = deps.admitted;
+        super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 250).await?;
+        owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native corpse policies")?
+            .install_companion_policies(&mut *owner.runtime.lock().await)
+            .map_err(debug)?;
+        Box::pin(exercise(&h, &mut owner, admitted)).await
+    }
+    .await;
+    h.cleanup().await?;
+    result?;
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
+}
+
+async fn revalidate(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    let (corpse, fence) = {
+        let runtime = owner.runtime.lock().await;
+        let corpse = runtime
+            .visible_corpses()
+            .into_iter()
+            .next()
+            .ok_or("visible corpse")?;
+        let fence = CorpseDecayFence {
+            runtime_scope: runtime.binding().runtime_scope(),
+            scope_ownership_generation: runtime.owner_fence().map_err(debug)?.generation(),
+        };
+        (corpse, fence)
+    };
+    let item = corpse.item.item_instance_id;
+    let children = owner
+        .root
+        .read_corpse_contents(owner.character, item)
+        .await?
+        .ok_or("durable corpse contents")?;
+    assert!(!children.is_empty());
+
+    let aged = make_due(h, owner, item).await?;
+    let due = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, fence.runtime_scope)
+        .await
+        .map_err(debug)?;
+    let [candidate] = due.corpses.as_slice() else {
+        return Err("expected exactly one scheduled corpse".into());
+    };
+    assert_eq!(candidate.corpse_item_instance_id, item);
+    assert!(
+        candidate
+            .decay_at_unix_ms
+            .is_some_and(|deadline| deadline <= due.database_now_unix_ms)
+    );
+    // Postpone the retirement anchor after selection, keeping the terminal-stage proof.
+    set_anchor(h, item, due.database_now_unix_ms + 60_000).await?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("item lane")?;
+    let result = owner
+        .root
+        .retire_decayed_corpse(&permit, owner.character, owner.holder, fence, item)
+        .await;
+    assert!(
+        matches!(
+            result,
+            Err(DecayRetireError::Refused(DecayRetireRefusal::NotYetDue))
+        ),
+        "the selected corpse has a future deadline at commit: {result:?}"
+    );
+    drop(permit);
+    assert_eq!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?
+            .as_ref(),
+        Some(&children),
+    );
+    assert_eq!(retirements(h).await?, 0);
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .bound_corpse(corpse.identity)
+            .is_some()
+    );
+
+    set_anchor(h, item, aged).await?;
+    owner.drain_corpse_deadline_batch(1).await;
+    assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
+    assert!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?
+            .is_none()
+    );
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .bound_corpse(corpse.identity)
+            .is_none()
+    );
+    Ok(())
+}
+
+async fn set_anchor(h: &Harness, item: [u8; 16], anchor: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let updated = sqlx::query(
+        "UPDATE game_item_mint_receipts SET materialized_at=$2 WHERE item_instance_id=$1",
+    )
+    .bind(Uuid::from_bytes(item))
+    .bind(anchor)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn retirements(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_item_decay_retire_receipts")
+            .fetch_one(&h.pool)
+            .await?,
+    )
+}
+
+async fn kill(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    species: &str,
+    command: u64,
+) -> TestResult {
+    super::qengine_kill_stories_fixtures::death(
+        owner,
+        admitted,
+        &format!("oteryn:creature.{species}"),
+        command,
+    )
+    .await
+}
+
+async fn connected_client(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_protocol_oteryn::{
+        browse_field::CAPABILITY_BROWSE_FIELD_V1,
+        container_tree::{ContainerViewIntent, ContainerViewOutcome},
+        item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition},
+        world_map::{MapOrigin, WorldMapViewSnapshot},
+    };
+    use oteryn_session::SessionEvent;
+    use std::time::Duration;
+
+    kill(owner, &admitted, "moonstone_miner", 60_000).await?;
+    let corpse = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("visible corpse")?;
+    let children = owner
+        .root
+        .read_corpse_contents(owner.character, corpse.item.item_instance_id)
+        .await?
+        .ok_or("durable corpse contents")?;
+    assert!(!children.is_empty());
+    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3031", 7)]).await?;
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
+    )
+    .ok_or("corpse observer capabilities")?;
+
+    let dynamic_items = |map: &WorldMapViewSnapshot| {
+        map.tiles
+            .iter()
+            .flat_map(|tile| &tile.items)
+            .filter_map(|item| match item.origin {
+                MapOrigin::Handle(handle) => Some((handle, *item)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, async |mut session| {
+        let map = session.world_map_snapshot().ok_or("initial world map")?;
+        let before = dynamic_items(&map);
+        let body_tile = map
+            .tiles
+            .iter()
+            .find(|tile| {
+                tile.position.x == corpse.position.x
+                    && tile.position.y == corpse.position.y
+                    && tile.position.floor == corpse.position.floor
+            })
+            .ok_or("corpse tile")?;
+        let body_handle = body_tile
+            .items
+            .iter()
+            .find_map(|item| match item.origin {
+                MapOrigin::Handle(handle) => Some(handle),
+                _ => None,
+            })
+            .ok_or("corpse handle")?;
+        let coins = session
+            .inventory()
+            .ok_or("inventory")?
+            .entries
+            .first()
+            .ok_or("coins")?;
+        assert_eq!(coins.count.get(), 7);
+        let at = session.world_spatial().actor_position;
+        let drop = session
+            .move_item(&ItemMoveIntent {
+                source: coins.handle,
+                destination: ItemMoveDestination::Ground(WorldTilePosition {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                }),
+            })
+            .await?;
+        assert_eq!(drop.outcome, ItemMoveOutcome::Moved);
+        let after_drop = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let map = session.world_map_snapshot().ok_or("map after drop")?;
+                let items = dynamic_items(&map);
+                if items.keys().any(|handle| !before.contains_key(handle)) {
+                    return Ok::<_, Box<dyn std::error::Error>>(items);
+                }
+                session.wait_for_events(Duration::from_secs(5)).await?;
+            }
+        })
+        .await??;
+        let added: Vec<_> = after_drop
+            .iter()
+            .filter(|(handle, _)| !before.contains_key(*handle))
+            .collect();
+        let [(coins_handle, coins_on_ground)] = added.as_slice() else {
+            return Err("expected exactly one ordinary ground item from the drop".into());
+        };
+        assert_eq!(coins_on_ground.count, 7);
+
+        let opened = session
+            .container_view(ContainerViewIntent::Open {
+                handle: body_handle,
+                replace_view: None,
+            })
+            .await?;
+        assert_eq!(opened, Some(ContainerViewOutcome::Opened));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while session
+                .container_views()
+                .is_none_or(|views| views.views.is_empty())
+            {
+                session.wait_for_events(Duration::from_secs(5)).await?;
+            }
+            Ok::<_, oteryn_session::SessionError>(())
+        })
+        .await??;
+        let mut panel = oteryn_client_ui::container_tree::ContainerPanel::default();
+        panel.apply(session.container_views().cloned());
+        assert_eq!(
+            panel.current().ok_or("open corpse view")?.container_handle,
+            body_handle
+        );
+        assert_eq!(panel.rows().len(), children.len());
+        session.take_events();
+
+        let item = corpse.item.item_instance_id;
+        make_due(h, owner, item).await?;
+        owner.drain_corpse_deadline_batch(1).await;
+        assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
+        assert!(
+            owner
+                .root
+                .read_corpse_contents(owner.character, item)
+                .await?
+                .is_none()
+        );
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut closed = false;
+            let mut removed = false;
+            while !(closed && removed) {
+                for event in session.wait_for_events(Duration::from_secs(5)).await? {
+                    match event {
+                        SessionEvent::ContainerViews(delta) => {
+                            assert_eq!(delta.value, Default::default());
+                            panel.apply(Some(delta.value));
+                            closed = true;
+                        }
+                        SessionEvent::WorldMap(_) => {
+                            let map = session.world_map_snapshot().ok_or("retirement map")?;
+                            removed = !dynamic_items(&map).contains_key(&body_handle);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let final_map = dynamic_items(&session.world_map_snapshot().ok_or("final map")?);
+            assert_eq!(final_map.get(*coins_handle), Some(*coins_on_ground));
+            assert!(panel.current().is_none());
+            assert!(panel.rows().is_empty());
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await
+        .map_err(|_| "observer did not receive both final corpse deltas")??;
+        Ok(())
+    })
+    .await
+}
+
+async fn make_due(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    item: [u8; 16],
+) -> TestResult<i64> {
+    let mut tx = h.pool.begin().await?;
+    let aged = super::corpse_decay_fixtures::age_past_corpse_retirement(&mut tx, item).await?;
+    tx.commit().await?;
+    for _ in 0..8 {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        let terminal_ready: bool =
+            sqlx::query_scalar("SELECT game_corpse_terminal_stage_ready($1)")
+                .bind(Uuid::from_bytes(item))
+                .fetch_one(&h.pool)
+                .await?;
+        if terminal_ready {
+            return Ok(aged);
+        }
+    }
+    Err("item owner did not finish the terminal corpse transform".into())
+}
+
+async fn unavailable(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    retire_write: bool,
+) -> TestResult {
+    kill(owner, &admitted, "moonstone_miner", 60_000).await?;
+    let corpse = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("visible corpse")?;
+    let item = corpse.item.item_instance_id;
+    make_due(h, owner, item).await?;
+    let children = owner
+        .root
+        .read_corpse_contents(owner.character, item)
+        .await?
+        .ok_or("durable corpse contents")?;
+    assert!(!children.is_empty());
+    if retire_write {
+        // Reject the first retirement receipt inside the real custody transaction.
+        sqlx::raw_sql(
+            "CREATE FUNCTION fixture_i06_unavailable() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'fixture retirement unavailable' USING ERRCODE='23514'; END $$;
+             CREATE TRIGGER fixture_i06_unavailable BEFORE INSERT ON game_item_decay_retire_receipts
+             FOR EACH ROW EXECUTE FUNCTION fixture_i06_unavailable()",
+        )
+        .execute(&h.pool)
+        .await?;
+        owner.drain_corpse_deadline_batch(2).await;
+        sqlx::query("DROP TRIGGER fixture_i06_unavailable ON game_item_decay_retire_receipts")
+            .execute(&h.pool)
+            .await?;
+    } else {
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        owner.drain_corpse_deadline_batch(2).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    }
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(retirements(h).await?, 0);
+    assert_eq!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?
+            .as_ref(),
+        Some(&children),
+    );
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .bound_corpse(corpse.identity)
+            .is_some()
+    );
+    owner.drain_corpse_deadline_batch(2).await;
+    assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
+    assert!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?
+            .is_none()
+    );
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .bound_corpse(corpse.identity)
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn corpse_decay_uses_each_species_stage_keys_and_lifetimes() -> TestResult {
+    scenario(
+        "corpse_decay_uses_each_species_stage_keys_and_lifetimes",
+        async |h, owner, admitted| species_deadlines(h, owner, admitted).await,
+    )
+}
+
+async fn species_deadlines(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    // Crystal 201189f8 data/items/items.xml:15416 and :16863 (Mammoth),
+    // and :90343–90365 (Moonstone Miner). Each pair is (item ID, duration ms).
+    for (command, species, chain) in [
+        (
+            60_000,
+            "mammoth",
+            &[(6074, 10_000), (5666, 300_000), (5667, 60_000)][..],
+        ),
+        (
+            60_001,
+            "moonstone_miner",
+            &[
+                (54674, 10_000),
+                (54675, 300_000),
+                (54676, 300_000),
+                (54677, 60_000),
+            ][..],
+        ),
+    ] {
+        kill(owner, &admitted, species, command).await?;
+        let corpse = owner
+            .runtime
+            .lock()
+            .await
+            .visible_corpses()
+            .into_iter()
+            .next()
+            .ok_or("visible corpse")?;
+        let item = Uuid::from_bytes(corpse.item.item_instance_id);
+        let lifetime: i64 = sqlx::query_scalar(
+            "SELECT game_corpse_retirement_deadline(item_instance_id) - materialized_at
+             FROM game_item_mint_receipts WHERE item_instance_id=$1",
+        )
+        .bind(item)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            lifetime,
+            chain.iter().map(|(_, duration)| duration).sum::<i64>(),
+            "{species}"
+        );
+
+        let schedules: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT p.definition_production_key, p.target_production_key,
+                    p.expires_at_unix_ms - m.materialized_at
+             FROM game_spell_field_temporal_schedules p JOIN game_item_mint_receipts m USING(item_instance_id)
+             WHERE p.item_instance_id=$1 AND p.source_transaction_id=m.transaction_id
+               AND p.source_ordinal=0 ORDER BY p.source_stage",
+        ).bind(item).fetch_all(&h.pool).await?;
+        let mut elapsed = 0;
+        let mut expected = Vec::new();
+        for pair in chain.windows(2) {
+            let [(source, duration), (target, _)] = pair else {
+                return Err("expected one source and one target stage".into());
+            };
+            elapsed += duration;
+            expected.push((
+                format!("oteryn:item.tibia.i{source}"),
+                format!("oteryn:item.tibia.i{target}"),
+                elapsed,
+            ));
+        }
+        assert_eq!(schedules, expected, "{species}: authored stage deadlines");
+
+        for (from, to, boundary) in expected {
+            for (age, expected_stage) in [(boundary - 3_000, &from), (boundary, &to)] {
+                set_age(h, item, age).await?;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .next_item_deadline_pass_us = 0;
+                owner.drain_source_item_deadlines().await;
+                let stage: String = sqlx::query_scalar(
+                    "SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=$1",
+                ).bind(item).fetch_one(&h.pool).await?;
+                assert_eq!(&stage, expected_stage, "{species} at age {age}");
+            }
+        }
+        for (age, live) in [(lifetime - 3_000, true), (lifetime, false)] {
+            set_age(h, item, age).await?;
+            owner.drain_corpse_deadline_batch(1).await;
+            let on_ground: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM game_item_ground_locations WHERE item_instance_id=$1)",
+            )
+            .bind(item)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(on_ground, live, "{species} at age {age}");
+        }
+    }
+    Ok(())
+}
+
+async fn set_age(h: &Harness, item: Uuid, age: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "WITH before AS (
+            SELECT materialized_at FROM game_item_mint_receipts WHERE item_instance_id=$1
+         ), shifted AS (
+            UPDATE game_item_mint_receipts SET materialized_at=
+              floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$2
+            FROM before WHERE item_instance_id=$1
+            RETURNING game_item_mint_receipts.materialized_at-before.materialized_at AS delta
+         )
+         UPDATE game_spell_field_temporal_schedules
+         SET expires_at_unix_ms=expires_at_unix_ms+shifted.delta
+         FROM shifted WHERE item_instance_id=$1",
+    )
+    .bind(item)
+    .bind(age)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[test]
+fn expiry_racing_loot_leaves_one_destination_across_owner_handoff() -> TestResult {
+    scenario(
+        "expiry_racing_loot_leaves_one_destination_across_owner_handoff",
+        loot_race,
+    )
+}
+
+async fn loot_race(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::item_loop_move::QuickLootInput;
+    use crate::gameplay_transport::connection::UseCommand;
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        quick_loot::{QuickLootAction, QuickLootRequest, decode_quick_loot_result},
+    };
+
+    kill(owner, &admitted, "moonstone_miner", 60_000).await?;
+    let item = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .first()
+        .ok_or("visible corpse")?
+        .item
+        .item_instance_id;
+    let children = owner
+        .root
+        .read_corpse_contents(owner.character, item)
+        .await?
+        .ok_or("contents before expiry")?;
+    assert!(!children.is_empty());
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let predecessor = admitted.item_fence.ok_or("predecessor item fence")?;
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: 60_001,
+        item_fence: Some(predecessor),
+    };
+    let request = QuickLootRequest {
+        action: QuickLootAction::Click,
+        corpse: Some(item),
+        category: None,
+        recipient: None,
+        recipient_id: None,
+        fallback_to_main: false,
+        filter_mode: None,
+        filter_definition_ref: None,
+    };
+
+    make_due(h, owner, item).await?;
+    let (reply, ()) = super::fixture::join_two(
+        owner.execute_quick_loot(admitted, command, QuickLootInput::Legacy(request)),
+        owner.drain_corpse_deadline_batch(1),
+    )
+    .await;
+    let picked: std::collections::BTreeSet<_> = match reply.as_ref() {
+        Some((CommandStatus::Accepted, payload)) => {
+            // Lose the first response and repeat the same intent. Its result is immutable.
+            let replay = owner
+                .execute_quick_loot(admitted, command, QuickLootInput::Legacy(request))
+                .await;
+            assert_eq!(replay, reply);
+            decode_quick_loot_result(payload)
+                .map_err(debug)?
+                .items
+                .into_iter()
+                .filter(|entry| entry.accepted)
+                .map(|entry| entry.item)
+                .collect()
+        }
+        Some((CommandStatus::Rejected, payload)) if payload.is_empty() => Default::default(),
+        other => return Err(format!("unexpected Quick Loot response: {other:?}").into()),
+    };
+    assert!(picked.iter().all(|id| {
+        children
+            .iter()
+            .any(|child| child.item.item_instance_id == *id)
+    }));
+
+    kill(owner, &admitted, "moonstone_miner", 60_003).await?;
+    let waiting = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .find(|corpse| corpse.item.item_instance_id != item)
+        .ok_or("second corpse waiting for successor")?
+        .item
+        .item_instance_id;
+    let waiting_children = owner
+        .root
+        .read_corpse_contents(owner.character, waiting)
+        .await?
+        .ok_or("second corpse contents")?;
+    assert!(!waiting_children.is_empty());
+    make_due(h, owner, waiting).await?;
+    let (_, successor) =
+        super::corpse_decay_fixtures::restart_rat_session(owner, h, admitted.game_session_id)
+            .await?;
+    assert_eq!(
+        successor.scope_ownership_generation.get(),
+        predecessor.scope_ownership_generation.get() + 1
+    );
+    super::journal_inventory::runtime_role(owner.root).await?;
+
+    let old_scope = CorpseDecayFence {
+        runtime_scope: predecessor.runtime_scope,
+        scope_ownership_generation: predecessor.scope_ownership_generation,
+    };
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("successor item lane")?;
+    let stale_retirement = owner
+        .root
+        .retire_decayed_corpse(&permit, owner.character, owner.holder, old_scope, waiting)
+        .await;
+    assert!(
+        matches!(stale_retirement, Err(DecayRetireError::AuthorityRejected)),
+        "{stale_retirement:?}"
+    );
+    drop(permit);
+    assert_eq!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, waiting)
+            .await?
+            .as_ref(),
+        Some(&waiting_children),
+    );
+
+    let old = owner
+        .execute_quick_loot(
+            admitted,
+            UseCommand {
+                command_id: 60_002,
+                ..command
+            },
+            QuickLootInput::Legacy(request),
+        )
+        .await;
+    assert_eq!(old, Some((CommandStatus::Rejected, Vec::new())));
+    owner.drain_corpse_deadline_batch(2).await;
+    owner.drain_corpse_deadline_batch(2).await;
+
+    assert!(
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?
+            .is_none()
+    );
+    let expected = children.len() - picked.len() + waiting_children.len() + 2;
+    assert_eq!(retirements(h).await?, i64::try_from(expected)?);
+    let successor_retirements: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_decay_retire_receipts
+         WHERE corpse_item_instance_id=$1 AND fence_scope_ownership_generation=$2::text::numeric",
+    )
+    .bind(Uuid::from_bytes(waiting))
+    .bind(successor.scope_ownership_generation.get().to_string())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        successor_retirements,
+        i64::try_from(waiting_children.len())? + 1
+    );
+    for child in children {
+        let id = child.item.item_instance_id;
+        let custody: (i16, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT i.lifecycle,i.quantity,
+               (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=$1),
+               (SELECT count(*) FROM game_item_corpse_container_entries WHERE item_instance_id=$1),
+               (SELECT count(*) FROM game_item_decay_retire_receipts WHERE item_instance_id=$1)
+             FROM game_item_instances i WHERE i.item_instance_id=$1",
+        )
+        .bind(Uuid::from_bytes(id))
+        .fetch_one(&h.pool)
+        .await?;
+        let expected = if picked.contains(&id) {
+            (1, i64::from(child.item.quantity), 1, 0, 0)
+        } else {
+            (2, 0, 0, 0, 1)
+        };
+        assert_eq!(
+            custody,
+            expected,
+            "terminal custody of {}",
+            Uuid::from_bytes(id)
+        );
+    }
+    Ok(())
+}
