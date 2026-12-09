@@ -27,6 +27,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
     let chest_cases = chests::cases()?;
     let mut plans = Vec::new();
+    let mut adapters = Vec::new();
     let mut found = false;
     let definitions = [
         include_str!(concat!(
@@ -59,6 +60,10 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                 continue;
             }
             found = true;
+            if let Some(adapter) = scenario_adapter(&catalogue, quest) {
+                adapters.push((quest.to_owned(), adapter));
+                continue;
+            }
             match plan(definition, quest, &catalogue, &chest_cases) {
                 Ok(chest) => plans.push((
                     quest.to_owned(),
@@ -74,7 +79,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         "no definition matches OTERYN_QUEST_JOURNEY_FILTER={filter:?}"
     );
     if plans.is_empty() {
-        return Ok(());
+        return run_adapters(adapters);
     }
 
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
@@ -145,7 +150,10 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
                 let channel = world.fresh_channel_for_test()?;
                 let harness =
                     Harness::create_from_template(admin.clone(), "quest_data_journey", &template)
-                        .await?;
+                        .await
+                        .map_err(|error| {
+                            format!("{quest}: create database and register node: {error}")
+                        })?;
                 let result = Box::pin(play(
                     &harness,
                     &activation,
@@ -174,7 +182,53 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         .await;
         let cleanup = template.cleanup().await;
         result.and(cleanup)
-    })
+    })?;
+    run_adapters(adapters)
+}
+
+type ScenarioAdapter = fn() -> TestResult;
+
+fn scenario_adapter(catalogue: &QuestStateCatalogue, quest: &str) -> Option<ScenarioAdapter> {
+    let binding = catalogue
+        .authored_bindings()?
+        .quests
+        .iter()
+        .find(|binding| binding.quest == quest)?;
+    // These scenarios own reversible puzzles and cross-floor return legs. A
+    // changed graph needs a fresh review of the choreography and reward checks.
+    match (quest, binding.recipe_sha256.as_str()) {
+        (
+            "oteryn:quest.alawar_s_vault_quest",
+            "002be36b73457b507959b33614aab35b3095fd72f7a5d21bbdb675f7815817c5",
+        ) => Some(|| {
+            use super::alawars_vault_journey_fixtures::{NAME, START};
+            super::quest_world_callbacks_fixtures::scenario(NAME, START, false)
+        }),
+        (
+            "oteryn:quest.serpentine_tower_quest",
+            "bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
+        ) => Some(super::serpentine_tower_journey_fixtures::journey),
+        (
+            "oteryn:quest.the_new_frontier_quest",
+            "50e738b86fecd4d2d0eac8977239dfefc47f012902021f41091edb9c88b62530",
+        ) => Some(|| {
+            use super::new_frontier_journey_fixtures::{NAME, start};
+            super::quest_world_callbacks_fixtures::scenario(NAME, start(), false)
+        }),
+        _ => None,
+    }
+}
+
+fn run_adapters(adapters: Vec<(String, ScenarioAdapter)>) -> TestResult {
+    for (quest, adapter) in adapters {
+        let started = std::time::Instant::now();
+        adapter().map_err(|error| format!("{quest}: {error}"))?;
+        println!(
+            "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
+            started.elapsed()
+        );
+    }
+    Ok(())
 }
 
 fn skipped(quest: &str, reason: &str) {
@@ -201,6 +255,12 @@ fn plan<'a>(
                     Trigger::NpcDialogue { .. } => "NpcDialogue",
                     Trigger::CarriedUse { .. } => "CarriedUse",
                     Trigger::MapUse { .. } => "MapUse",
+                    Trigger::StepIn { callback }
+                        if callback.trigger
+                            == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepOut =>
+                    {
+                        "StepOut"
+                    }
                     Trigger::StepIn { .. } => "StepIn",
                     Trigger::Kill { .. } => "Kill",
                     Trigger::Hit { .. } => "Hit",
@@ -590,6 +650,8 @@ struct Snapshot {
     tracks: BTreeMap<String, i64>,
     quantities: BTreeMap<String, i64>,
     quest_state: Value,
+    experience: Option<i64>,
+    account_grants: (i64, i64),
 }
 
 async fn snapshot(
@@ -650,6 +712,18 @@ async fn snapshot(
             );
         }
     }
+    let experience = owner
+        .root
+        .read_character_progression(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .map(|progression| progression.total_experience.get());
+    let account_grants = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_achievements),
+                (SELECT count(*) FROM game_account_appearance_unlock_receipts)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
     Ok(Snapshot {
         backpack,
         grants,
@@ -657,6 +731,8 @@ async fn snapshot(
         quest_state,
         tracks,
         quantities,
+        experience,
+        account_grants,
     })
 }
 
@@ -679,6 +755,8 @@ async fn reward(
     );
     let after = snapshot(owner, admitted, harness, chest).await?;
     assert_eq!(after.grants, (1, 1));
+    assert_eq!(after.experience, before.experience);
+    assert_eq!(after.account_grants, before.account_grants);
     let mut quantities = before.quantities.clone();
     *quantities.entry(chest.root.clone()).or_default() += i64::from(chest.quantity);
     for (item, count, _) in &chest.contents {
