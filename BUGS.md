@@ -1,0 +1,3 @@
+# P11 achievement coverage
+
+- **NOT FIXED — Race to the Pole.** The last Nibelor discovery returned success, seven points of interest found, and 100% Hrodmir completion. PostgreSQL held zero `oteryn:achievement/race_to_the_pole` rows. Expected one durable account award and its earned notice. The Cyclopedia writer saves the discovery and commits without an award at `crates/gameplay/durability/src/durability/character_cyclopedia.rs:150`. The fix requires changing the Cyclopedia discovery mechanic, outside this branch's permitted production scope. [TibiaWiki](https://tibia.fandom.com/wiki/Race_to_the_Pole)
