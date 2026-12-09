@@ -52,7 +52,7 @@ fn f_w09_cube_reward_is_consumed_and_appears_in_the_live_duration_query() -> Tes
                         expected
                     );
                 }
-                assert_eq!(h.count("game_item_use_records").await?, 2);
+                assert_eq!(use_count(h).await?, 2);
                 let effect_ms: i64 = sqlx::query_scalar(
                     "SELECT (extract(epoch FROM (expires_at - started_at)) * 1000)::bigint
                      FROM game_character_concoction_effects WHERE concoction='wealth_duplex'",
@@ -114,7 +114,7 @@ fn f_w09_cube_rejection_sampling_uses_the_next_byte_at_the_pool_boundary() -> Te
                     (id(247).to_vec(), 3, "oteryn:item.tibia.i36726".to_owned()),
                 ]
             );
-            assert_eq!(h.count("game_item_use_records").await?, 2);
+            assert_eq!(use_count(h).await?, 2);
             Ok(())
         },
     )
@@ -148,7 +148,7 @@ fn f_w09_stale_handle_and_missing_cube_refuse_without_changing_inventory() -> Te
             )
             .await?;
             assert_eq!(carried(h).await?, before);
-            assert_eq!(h.count("game_item_use_records").await?, 1);
+            assert_eq!(use_count(h).await?, 1);
             Ok(())
         },
     )
@@ -187,7 +187,7 @@ fn f_w09_wealth_cooldown_refuses_before_spending_and_expires_at_the_boundary() -
             )
             .await?;
             assert_eq!(carried(h).await?, before);
-            assert_eq!(h.count("game_character_concoction_effects").await?, 1);
+            assert_eq!(effect_count(h).await?, 1);
             sqlx::query("UPDATE f_w09_clock SET at=at+interval '1 second'")
                 .execute(&h.pool)
                 .await?;
@@ -200,8 +200,8 @@ fn f_w09_wealth_cooldown_refuses_before_spending_and_expires_at_the_boundary() -
             )
             .await?;
             assert!(!carried(h).await?.iter().any(|(key, _)| key == WEALTH));
-            assert_eq!(h.count("game_character_concoction_effects").await?, 2);
-            assert_eq!(h.count("game_item_use_records").await?, 4);
+            assert_eq!(effect_count(h).await?, 2);
+            assert_eq!(use_count(h).await?, 4);
             Ok(())
         },
     )
@@ -254,7 +254,7 @@ fn f_w09_kooldown_aid_committed_before_disconnect_replays_and_resets_once() -> T
             let wire = definition_intent(index, AID)?;
             let lost = disconnect_after_commit(h, owner, admitted, &wire).await?;
             assert_eq!(carried(h).await?, [(AID.to_owned(), 1)]);
-            assert_eq!(h.count("game_character_concoction_effects").await?, 1);
+            assert_eq!(effect_count(h).await?, 1);
             {
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
@@ -358,8 +358,8 @@ fn f_w09_kooldown_aid_committed_before_disconnect_replays_and_resets_once() -> T
                 );
             }
             assert_eq!(carried(h).await?, [(AID.to_owned(), 1)]);
-            assert_eq!(h.count("game_character_concoction_effects").await?, 1);
-            assert_eq!(h.count("game_item_use_records").await?, 3);
+            assert_eq!(effect_count(h).await?, 1);
+            assert_eq!(use_count(h).await?, 3);
             Ok(())
         },
     )
@@ -399,7 +399,7 @@ async fn disconnect_after_commit(
         )
         .map_err(debug)?;
         write_frame(&mut client, &frame).await?;
-        while h.count("game_character_concoction_effects").await? == 0 {
+        while effect_count(h).await? == 0 {
             tokio::task::yield_now().await;
         }
         Ok::<(), Box<dyn std::error::Error>>(())
@@ -414,6 +414,22 @@ async fn disconnect_after_commit(
         | ConnectionEnd::AdmittedThenClosed(retained, _) => Ok(retained),
         ended => Err(format!("post-commit disconnect ended with {ended:?}").into()),
     }
+}
+
+async fn use_count(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_item_use_records")
+            .fetch_one(&h.pool)
+            .await?,
+    )
+}
+
+async fn effect_count(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_character_concoction_effects")
+            .fetch_one(&h.pool)
+            .await?,
+    )
 }
 
 async fn carried(h: &Harness) -> TestResult<Vec<(String, i64)>> {
@@ -471,27 +487,22 @@ fn run(
     + Send
     + 'static,
 ) -> TestResult {
-    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
-        return Ok(());
-    };
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            crate::bestiary_postgres_harness::runtime()
-                .map_err(debug)?
-                .block_on(async {
-                    reset();
-                    let h = Harness::create_with_admission_seed(admin, "f_w09_cube", true, false)
-                        .await?;
-                    prepare_current_session(&h).await?;
-                    let result = with_owner(&h, cubes, scenario).await;
-                    let cleanup = h.cleanup().await;
-                    result?;
-                    cleanup?;
-                    eprintln!("POSTGRES_CASE_COMPLETED {name}");
-                    Ok(())
-                })
-                .map_err(|error: Box<dyn std::error::Error>| error.to_string())
+            super::fixture::run(async move |admin| {
+                reset();
+                let h =
+                    Harness::create_with_admission_seed(admin, "f_w09_cube", true, false).await?;
+                prepare_current_session(&h).await?;
+                let result = with_owner(&h, cubes, scenario).await;
+                let cleanup = h.cleanup().await;
+                result?;
+                cleanup?;
+                eprintln!("POSTGRES_CASE_COMPLETED {name}");
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| format!("{name} panicked"))??;
