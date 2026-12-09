@@ -253,17 +253,27 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             runtime
                 .install_companion_policies(native.policies().clone())
                 .map_err(debug)?;
+            let health = runtime
+                .companion_policy(creature)
+                .map_err(debug)?
+                .maximum_health;
             runtime
                 .realize_activation_spawns(vec![(
                     vec![(origin.x + 1, origin.y, origin.floor)],
                     60_000,
                     5_000,
                     creature.into(),
-                    10_000,
+                    u64::try_from(health)?,
                 )])
                 .map_err(debug)?;
             let visible = runtime.visible_entities();
             let rat = visible.creatures.first().ok_or("strike target")?;
+            runtime.companion_snapshot(rat.actor).map_err(debug)?;
+            // As in the crosshair spell fixture, raise health after policy binding so
+            // neither of the two strikes can kill the same test target.
+            runtime
+                .set_test_creature_health(rat.actor, 10_000)
+                .map_err(debug)?;
             Some((
                 rat.actor,
                 EntityRef {
