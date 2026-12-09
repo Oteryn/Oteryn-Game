@@ -882,7 +882,7 @@ fn refusal_bundle(
     boot(&bytes, &pins, world, channel, |key| {
         let solid = key == WATER;
         Some(ItemDefinition {
-            reference: NonZeroU32::new(if solid { 598 } else { 386 })?,
+            reference: NonZeroU32::new(if solid { 2 } else { 1 })?,
             solid: Some(solid),
             blocks_projectile: false,
             pickupable: false,
