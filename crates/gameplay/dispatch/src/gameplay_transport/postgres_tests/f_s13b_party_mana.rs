@@ -255,10 +255,18 @@ async fn scenario(
         entry["bundle"]["spell"]["execution"]["native_behavior"]["parameters"]["mana"]["base"] =
             serde_json::json!(u32::MAX);
         input.catalog.bytes = serde_json::to_vec(&catalog)?;
-        input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha256 = |bytes: &[u8]| {
+            Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
+        input.catalog.sha256 = sha256(&input.catalog.bytes);
+        let mut selection: serde_json::Value =
+            serde_json::from_slice(&input.source_selection.bytes)?;
+        selection["catalog_sha256"] = serde_json::json!(input.catalog.sha256);
+        input.source_selection.bytes = serde_json::to_vec(&selection)?;
+        input.source_selection.sha256 = sha256(&input.source_selection.bytes);
         crate::content::native_gameplay::test_support::try_activate_input(world, &input)
             .map_err(debug)?
     } else {
