@@ -562,30 +562,20 @@ fn level_up_catalog(lose_reply: bool) -> TestResult {
                 owner.states.level_refresh.mark(
                     crate::gameplay_transport::level_up_live::leveled_character(&outcome),
                 );
-                if lose_reply {
-                    // Observe the commit via a separate database session and drop the transport
-                    // without reading the catalog replacement from the peer.
-                    loop {
-                        let keys: Vec<String> = sqlx::query_scalar("SELECT spell_key FROM game_character_known_spells ORDER BY spell_key LIMIT 10")
-                            .fetch_all(&h.pool).await?;
-                        if keys.iter().any(|learned| learned == &key) {
-                            break;
-                        }
-                        tokio::task::yield_now().await;
-                    }
-                } else {
-                    let updated = read_first_catalog_replacement(
-                        &mut client,
-                        admitted.continuity.connection_generation,
-                    )
-                    .await?;
-                    let spell = updated
-                        .iter()
-                        .find(|entry| entry.cast_index == light.cast_index)
-                        .ok_or("replacement Light Healing")?;
-                    assert!(spell.learned && spell.available);
-                    assert_eq!(spell.words, "exura");
-                }
+                let updated = read_first_catalog_replacement(
+                    &mut client,
+                    admitted.continuity.connection_generation,
+                )
+                .await?;
+                let spell = updated
+                    .iter()
+                    .find(|entry| entry.cast_index == light.cast_index)
+                    .ok_or("replacement Light Healing")?;
+                assert!(spell.learned && spell.available);
+                assert_eq!(spell.words, "exura");
+                // In the loss scenario, the transport fixture observes the emitted frame
+                // but discards it before client application. Resume advertises the previous
+                // applied sequence, so the replacement catalog must come from the owner.
                 drop(client);
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
