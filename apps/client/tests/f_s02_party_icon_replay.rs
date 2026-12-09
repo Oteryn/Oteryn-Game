@@ -11,25 +11,65 @@ use tokio::io::DuplexStream;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const CAPABILITIES: &[u32] = &[6, 42, 134];
-const POSITION: wire::world_spatial::ActorPosition = wire::world_spatial::ActorPosition {
-    x: 100,
-    y: 200,
-    floor: 7,
+// Query and capability-134 visibility payloads recorded on the same admitted
+// PostgreSQL-backed dispatch connection before and after a party leadership
+// transfer and white-skull update. Replay assigns fresh envelope ordinals.
+const OWN: spatial::EntityRef = spatial::EntityRef {
+    identity: [
+        52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214,
+    ],
+    generation: 1,
 };
-const ENTITY: spatial::EntityRef = spatial::EntityRef {
-    identity: id(5),
-    generation: 3,
+const PEER: spatial::EntityRef = spatial::EntityRef {
+    identity: [
+        151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209,
+    ],
+    generation: 1,
 };
-const MEMBER: PartyIcon = PartyIcon {
-    entity: ENTITY,
-    shield: 3,
-    skull: 2,
-};
-const LEADER: PartyIcon = PartyIcon {
-    entity: ENTITY,
-    shield: 4,
-    skull: 3,
-};
+const BEFORE_TRANSFER: [PartyIcon; 2] = [
+    PartyIcon {
+        entity: OWN,
+        shield: 3,
+        skull: 2,
+    },
+    PartyIcon {
+        entity: PEER,
+        shield: 4,
+        skull: 2,
+    },
+];
+const AFTER_TRANSFER: [PartyIcon; 2] = [
+    PartyIcon {
+        entity: OWN,
+        shield: 4,
+        skull: 3,
+    },
+    PartyIcon {
+        entity: PEER,
+        shield: 3,
+        skull: 2,
+    },
+];
+const OLDER_QUERY: &[u8] = &[
+    0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2,
+    0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x03, 0x20, 0x02, 0x0a, 0x18, 0x0a, 0x10, 0x97, 0xad,
+    0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67, 0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01,
+    0x18, 0x04, 0x20, 0x02,
+];
+const NEWEST_QUERY: &[u8] = &[
+    0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2,
+    0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x04, 0x20, 0x03, 0x0a, 0x18, 0x0a, 0x10, 0x97, 0xad,
+    0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67, 0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01,
+    0x18, 0x03, 0x20, 0x02,
+];
+const NEWEST_PUSH: &[u8] = &[
+    0x0a, 0x20, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02,
+    0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02,
+    0x02, 0x02, 0x12, 0x00, 0x32, 0x34, 0x0a, 0x18, 0x0a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b,
+    0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2, 0xf3, 0xe1, 0x25, 0xd6, 0x10, 0x01, 0x18, 0x04, 0x20, 0x03,
+    0x0a, 0x18, 0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+    0xeb, 0x19, 0xa8, 0xd1, 0x10, 0x01, 0x18, 0x03, 0x20, 0x02,
+];
 
 const fn id(marker: u8) -> [u8; 16] {
     let mut identity = [marker; 16];
@@ -55,23 +95,31 @@ async fn admit_peer(peer: &mut DuplexStream) -> TestResult {
         selected_capabilities: CAPABILITIES,
     })?;
     write_frame(peer, &accepted).await?;
+    let (view, _, _) = spatial::decode_world_spatial_entities_delta_with_icons(
+        NEWEST_PUSH,
+        spatial::EntityFields::selected(CAPABILITIES),
+    )
+    .map_err(debug)?;
     let entities =
         spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
-            content_generation: [0x11; 32],
-            actor_position: POSITION,
-            own_identity: ENTITY.identity,
-            entities: vec![spatial::WorldSpatialEntity {
-                motion: None,
-                display_name: None,
-                kind: spatial::EntityKind::Player,
-                entity: ENTITY,
-                position: POSITION,
-                detail: spatial::EntityDetail::Actor {
-                    direction: wire::world_spatial::StepDirection::South,
-                    appearance_ref: 1,
-                    health_percent: 100,
-                },
-            }],
+            content_generation: view.content_generation,
+            actor_position: view.actor_position,
+            own_identity: OWN.identity,
+            entities: [OWN, PEER]
+                .into_iter()
+                .map(|entity| spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Player,
+                    entity,
+                    position: view.actor_position,
+                    detail: spatial::EntityDetail::Actor {
+                        direction: wire::world_spatial::StepDirection::South,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                })
+                .collect(),
         })
         .map_err(debug)?;
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[]).map_err(debug)?;
@@ -96,37 +144,24 @@ async fn admit_peer(peer: &mut DuplexStream) -> TestResult {
 }
 
 async fn push_icons(peer: &mut DuplexStream, sequence: u64) -> TestResult {
-    let mut payload =
-        spatial::encode_world_spatial_entities_delta(&spatial::WorldSpatialEntitiesDelta {
-            content_generation: [0x11; 32],
-            actor_position: POSITION,
-            enter: vec![],
-            update: vec![],
-            leave: vec![],
-        })
-        .map_err(debug)?;
-    let icons = wire::party_skull::encode_party_icons(&[LEADER]).map_err(debug)?;
-    payload.extend([0x32, u8::try_from(icons.len())?]);
-    payload.extend(icons);
-    let frame = wire::encode_state_delta(1, sequence, 1, 1, 2, 2, &payload)?;
+    let frame = wire::encode_state_delta(1, sequence, 1, 1, 2, 2, NEWEST_PUSH)?;
     write_frame(peer, &frame).await?;
     Ok(())
 }
 
-async fn answer_query(peer: &mut DuplexStream, sequence: u64, icon: PartyIcon) -> TestResult {
+async fn answer_query(peer: &mut DuplexStream, sequence: u64, icons: &[u8]) -> TestResult {
     let frame = read_frame(peer).await?;
     let envelope = wire::decode_wire_envelope(&frame)?;
     let query = envelope.client_command(1)?;
     assert_eq!(query.command_id, 1);
     assert_eq!(query.command_type, COMMAND_TYPE_PARTY_SKULL_QUERY);
     assert!(query.payload.is_empty());
-    let icons = wire::party_skull::encode_party_icons(&[icon]).map_err(debug)?;
     let reply = wire::encode_command_result(
         1,
         sequence,
         query.command_id,
         wire::CommandStatus::Accepted,
-        &icons,
+        icons,
     )?;
     write_frame(peer, &reply).await?;
     Ok(())
@@ -172,23 +207,23 @@ fn replay(push_first: bool) -> TestResult {
                     wait_for(&link, |panel| panel.selected).await;
                     if push_first {
                         push_icons(&mut peer, 1).await?;
-                        wait_for(&link, |panel| panel.icons == [LEADER]).await;
+                        wait_for(&link, |panel| panel.icons == AFTER_TRANSFER).await;
                         link.party_skull_request(Intent::Query);
-                        answer_query(&mut peer, 2, LEADER).await?;
+                        answer_query(&mut peer, 2, NEWEST_QUERY).await?;
                         wait_for(&link, |panel| {
-                            assert_eq!(panel.icons, [LEADER]);
+                            assert_eq!(panel.icons, AFTER_TRANSFER);
                             !panel.pending
                         })
                         .await;
                     } else {
                         link.party_skull_request(Intent::Query);
-                        answer_query(&mut peer, 1, MEMBER).await?;
+                        answer_query(&mut peer, 1, OLDER_QUERY).await?;
                         wait_for(&link, |panel| !panel.pending).await;
-                        assert_eq!(link.party_skull_panel().icons, [MEMBER]);
+                        assert_eq!(link.party_skull_panel().icons, BEFORE_TRANSFER);
                         push_icons(&mut peer, 2).await?;
-                        wait_for(&link, |panel| panel.icons == [LEADER]).await;
+                        wait_for(&link, |panel| panel.icons == AFTER_TRANSFER).await;
                     }
-                    assert_eq!(link.party_skull_panel().icons, [LEADER]);
+                    assert_eq!(link.party_skull_panel().icons, AFTER_TRANSFER);
                     drop(peer);
                     session.await?;
                     TestResult::Ok(())
