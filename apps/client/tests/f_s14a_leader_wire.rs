@@ -5,7 +5,13 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const CAPS: &[u32] = &[21, 200, 232];
+const CAPS: &[u32] = &[
+    wire::chat::CAPABILITY_CHAT_V1,
+    logout::CAPABILITY_LOGOUT_V1,
+    wire::party::CAPABILITY_PARTY_V1,
+    team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
+    wire::team_finder_members::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
+];
 const DEADLINE: Duration = Duration::from_secs(10);
 
 fn id(marker: u8) -> [u8; 16] {
