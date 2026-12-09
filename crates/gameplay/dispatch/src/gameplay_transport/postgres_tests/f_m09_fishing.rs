@@ -22,6 +22,8 @@ use std::time::Duration;
 #[derive(Clone, Copy)]
 enum Case {
     MissingWorm,
+    DryRiver,
+    MechanicalSewer,
     StaleWater,
     CatchBoundary,
     SkillCurve { level: u16, cutoff: i64 },
@@ -35,6 +37,25 @@ fn fishing_without_worm_refuses_a_winning_cast_without_spending_nails() -> TestR
     run_cases(
         [Case::MissingWorm],
         "fishing_without_worm_refuses_a_winning_cast_without_spending_nails",
+    )
+}
+
+#[test]
+fn fishing_on_an_inactive_river_cell_keeps_bait_and_mints_nothing() -> TestResult {
+    // River Runs Deep Mini World Change, TibiaWiki revision 887153. The dry map
+    // variant has sand (231) at the same placement as the rainy-season pool.
+    run_cases(
+        [Case::DryRiver],
+        "fishing_on_an_inactive_river_cell_keeps_bait_and_mints_nothing",
+    )
+}
+
+#[test]
+fn mechanical_sewer_fishing_consumes_nail_and_keeps_worm() -> TestResult {
+    // Crystal 201189f8, data-global/scripts/actions/other/mechanical_fishing.lua:212-249.
+    run_cases(
+        [Case::MechanicalSewer],
+        "mechanical_sewer_fishing_consumes_nail_and_keeps_worm",
     )
 }
 
@@ -141,27 +162,59 @@ fn scenario(case: Case) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("index")?;
-        let water = if matches!(case, Case::IceYield { .. } | Case::ClientFrames) {
-            "oteryn:item.tibia.i7236"
-        } else {
-            "oteryn:item.tibia.i4597"
+        let sewer = matches!(case, Case::MechanicalSewer);
+        let water = match case {
+            Case::IceYield { .. } | Case::ClientFrames => "oteryn:item.tibia.i7236",
+            Case::DryRiver => "oteryn:item.tibia.i231",
+            _ => "oteryn:item.tibia.i4597",
         };
         let bag = "oteryn:item.tibia.i2854";
-        let rod = "oteryn:item.tibia.i3483";
+        let rod = if sewer {
+            "oteryn:item.tibia.i9306"
+        } else {
+            "oteryn:item.tibia.i3483"
+        };
+        let start = crate::map::overlay::TilePos {
+            x: if sewer { 32742 } else { 6 },
+            y: if sewer { 31168 } else { 0 },
+            floor: if sewer { -8 } else { -7 },
+        };
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
-        let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+        let (mut bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             (bag, reference(bag).ok_or("bag")?.get() - 1),
             (water, reference(water).ok_or("water")?.get() - 1),
         );
+        if sewer {
+            // Place the fixture inside Crystal's Yalahar sewer rectangle. The original
+            // room at (7, 0, -7) cannot reach the location-qualified mechanical branch.
+            let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
+            data.manifest.world.min_x += 32736;
+            data.manifest.world.max_x += 32736;
+            data.manifest.world.min_y += 31168;
+            data.manifest.world.max_y += 31168;
+            data.manifest.world.floors = vec![-8];
+            for sector in &mut data.sectors {
+                sector.floor = -8;
+                sector.sx += 32736 / 32;
+                sector.sy += 31168 / 32;
+                for tile in &mut sector.tiles {
+                    tile.x += 32736;
+                    tile.y += 31168;
+                }
+            }
+            bytes = oteryn_world_bundle_compiler::bundle::write_with_npcs(
+                &data.manifest,
+                &data.sectors,
+                &data.spawns,
+                &data.npcs,
+            )?;
+            pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+        }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let boot_pins = crate::map::boot::BootPins {
             map_revision: crate::map::overlay::map_revision(&base),
             bundle: pins,
-            start: crate::map::overlay::TilePos {
-                x: 6,
-                y: 0,
-                floor: -7,
-            },
+            start,
         };
         // The production boot policy: an unknown fact blocks and is not pickupable.
         let definitions = |key: &str| {
@@ -192,7 +245,11 @@ fn scenario(case: Case) -> TestResult {
             pin.identity().client_artifact_digest(),
             pin.frame_binding().digest(),
             pin.qualified_room().map_revision_digest(),
-            (6, 0, 7),
+            (
+                i32::from(start.x),
+                i32::from(start.y),
+                -i16::from(start.floor),
+            ),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
@@ -214,9 +271,9 @@ fn scenario(case: Case) -> TestResult {
             .initialize_pinned_test_position(
                 deps.actor,
                 MovementLocalPosition {
-                    x: 6,
-                    y: 0,
-                    floor: 7,
+                    x: i32::from(start.x),
+                    y: i32::from(start.y),
+                    floor: -i16::from(start.floor),
                 },
             )
             .map_err(debug)?;
@@ -269,9 +326,8 @@ fn scenario(case: Case) -> TestResult {
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let mut placement = map.base().digest().to_vec();
         let target_pos = crate::map::overlay::TilePos {
-            x: 7,
-            y: 0,
-            floor: -7,
+            x: start.x + 1,
+            ..start
         };
         placement.extend_from_slice(
             &crate::map::view::placement_key(target_pos, 1)
@@ -293,6 +349,7 @@ fn scenario(case: Case) -> TestResult {
         let nail = "oteryn:item.tibia.i953";
         let yield_item = match case {
             Case::IceYield { item, .. } => item,
+            Case::MechanicalSewer => 9307,
             _ => 3578,
         };
         let fish = format!("oteryn:item.tibia.i{yield_item}");
@@ -369,9 +426,11 @@ fn scenario(case: Case) -> TestResult {
         // Crystal 201189f8, data-global/scripts/actions/other/fishing.lua:276-283.
         // Select commands with precise draws on either side of the skill-10 cutoff.
         let expected = match case {
-            Case::MissingWorm => vec![(10_000, UseDisposition::NothingToUse)],
+            Case::MissingWorm | Case::DryRiver => vec![(10_000, UseDisposition::NothingToUse)],
             Case::StaleWater => vec![(10_000, UseDisposition::StaleState)],
-            Case::LostAck | Case::IceYield { .. } => vec![(10_000, UseDisposition::Committed)],
+            Case::LostAck | Case::IceYield { .. } | Case::MechanicalSewer => {
+                vec![(10_000, UseDisposition::Committed)]
+            }
             Case::ClientFrames => return Err("client fishing was not exercised".into()),
             Case::SkillCurve { cutoff, .. } => vec![
                 (cutoff + 1, UseDisposition::NothingToUse),
@@ -428,8 +487,11 @@ fn scenario(case: Case) -> TestResult {
             let assert_quantities = async || -> TestResult {
                 for (key, expected_quantity) in [
                     (rod, 1),
-                    (nail, 3),
-                    (worm, i64::from(has_worm) * 2 - committed),
+                    (nail, 3 - i64::from(sewer) * committed),
+                    (
+                        worm,
+                        i64::from(has_worm) * 2 - i64::from(!sewer) * committed,
+                    ),
                     (fish.as_str(), committed),
                 ] {
                     let quantity: i64 = sqlx::query_scalar(
@@ -449,17 +511,19 @@ fn scenario(case: Case) -> TestResult {
                 Ok(())
             };
             assert_quantities().await?;
-            let earned = (committed == 1).then_some(if yield_item == 3578 {
+            let earned = (committed == 1 && !sewer).then_some(if yield_item == 3578 {
                 "oteryn:achievement/here_fishy_fishy"
             } else {
                 "oteryn:achievement/exquisite_taste"
             });
-            if matches!(case, Case::IceYield { .. }) {
+            if sewer || matches!(case, Case::IceYield { .. }) {
+                let spent_appearance = if sewer { 4609 } else { 7237 };
+                let full_appearance = if sewer { 4597 } else { 7236 };
                 let spent: i64 =
                     sqlx::query_scalar("SELECT state_item_id FROM game_terrain_tool_transforms")
                         .fetch_one(&harness.pool)
                         .await?;
-                assert_eq!(spent, 7237);
+                assert_eq!(spent, i64::from(spent_appearance));
                 let map = owner.bundle_map().ok_or("fishing map")?;
                 let tile =
                     crate::map::view::compose_tile(&map.overlay, &map.facts.pinned(), target_pos)
@@ -468,14 +532,21 @@ fn scenario(case: Case) -> TestResult {
                 assert!(
                     tile.entries
                         .iter()
-                        .any(|entry| entry.facts.appearance_id == 7237)
+                        .any(|entry| entry.facts.appearance_id == spent_appearance)
                 );
                 assert!(
                     !tile
                         .entries
                         .iter()
-                        .any(|entry| entry.facts.appearance_id == 7236)
+                        .any(|entry| entry.facts.appearance_id == full_appearance)
                 );
+            }
+            if matches!(case, Case::DryRiver) {
+                let transforms: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_terrain_tool_transforms")
+                        .fetch_one(&harness.pool)
+                        .await?;
+                assert_eq!(transforms, 0);
             }
             let progression =
                 super::achievement_granters::assert_gathering(&harness, earned).await?;
