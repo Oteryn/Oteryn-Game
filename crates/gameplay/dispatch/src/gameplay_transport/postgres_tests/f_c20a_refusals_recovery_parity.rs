@@ -496,6 +496,9 @@ async fn seed_reference(
             .bind(id(42).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',4,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'c20a-reference')")
             .bind(id(42).as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id)
+            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT(character_id) DO NOTHING")
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
         seed_ledger(&h.pool, 41, 60, true, Some(1), "0 seconds").await?;
         sqlx::query("INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified)
             VALUES(encode($1,'hex')::uuid,1,0,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,100,false)")
