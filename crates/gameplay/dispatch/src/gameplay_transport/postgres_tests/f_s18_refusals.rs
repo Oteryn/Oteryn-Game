@@ -214,6 +214,7 @@ async fn install_staff_mute(
         },
     );
     let envelope = signing.sign(&canonical(&mute)?, false)?;
+    test_clock::set(Some((now, now)));
     let result = owner
         .root
         .submit_staff(
@@ -222,7 +223,7 @@ async fn install_staff_mute(
             fence,
             envelope,
             false,
-            || Some((now, now)),
+            || test_clock::get().flatten(),
         )
         .await?
         .ok_or("staff mute did not commit")?;
@@ -230,6 +231,5 @@ async fn install_staff_mute(
         oteryn_protocol_oteryn::staff::decode_result(&result)?.disposition,
         1
     );
-    test_clock::set(Some((now, now)));
     Ok(())
 }
