@@ -21,12 +21,12 @@ use crate::gameplay_transport::kill_reward::DrainOutcome;
 use crate::spell::Vocation;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-use oteryn_protocol_oteryn::actor_spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_V1;
+use oteryn_protocol_oteryn::actor_spell_catalog::{self, CAPABILITY_ACTOR_SPELL_CATALOG_V1};
 use oteryn_protocol_oteryn::recovery::{ClientResumeValue, encode_client_resume};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityRef,
 };
-use oteryn_protocol_oteryn::{CommandStatus, attack, skill_progress};
+use oteryn_protocol_oteryn::{CommandStatus, attack, skill_display};
 use oteryn_simulation_determinism::ExactI64;
 use std::time::Duration;
 
@@ -214,8 +214,8 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
         let caps = [
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
             attack::CAPABILITY_ATTACK_V1,
-            skill_progress::CAPABILITY_SKILL_PROGRESS_V1,
             CAPABILITY_ACTOR_SPELL_CATALOG_V1,
+            skill_display::CAPABILITY_SKILL_DISPLAY_V1,
         ];
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &caps)
@@ -231,12 +231,31 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
             .ok_or("Light Healing")?;
         assert!(!light.learned && !light.available);
 
+        let (status, before_skills) = exchange(
+            &owner,
+            &mut admitted,
+            1,
+            skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
+            &[],
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let before = skill_display::SkillDisplay::decode(&before_skills).ok_or("initial skills")?;
+        assert_eq!((before.level, before.experience), (7, 4199));
+        assert_eq!(
+            (
+                before.trained.skills[1].level,
+                before.trained.skills[1].progress
+            ),
+            (10, 49)
+        );
+
         let attack = attack::encode_attack_target_intent(Some(&target)).map_err(debug)?;
         let before_attack_sequence = admitted.continuity.server_sequence;
         let reply = exchange(
             &owner,
             &mut admitted,
-            1,
+            2,
             attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
             &attack,
         )
@@ -357,7 +376,7 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
                 exchange(
                     &owner,
                     &mut admitted,
-                    1,
+                    2,
                     attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     &attack
                 )
@@ -377,10 +396,8 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
         let payload = crate::gameplay_transport::spell_catalog::observe(&owner, actor, &admitted)
             .await
             .ok_or("refreshed catalogue payload")?;
-        let catalog = oteryn_protocol_oteryn::actor_spell_catalog::decode_catalog_for_session(
-            &payload, false, false,
-        )
-        .map_err(debug)?;
+        let catalog = actor_spell_catalog::decode_catalog_for_session(&payload, false, false)
+            .map_err(debug)?;
         let mut matching = catalog
             .iter()
             .filter(|entry| entry.cast_index == light.cast_index);
@@ -390,16 +407,36 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
         let (status, skills) = exchange(
             &owner,
             &mut admitted,
-            2,
-            skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
+            3,
+            skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
             &[],
         )
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
-        let fist = skill_progress::SkillProgressSnapshot::decode(&skills)
-            .ok_or("skill reply")?
-            .skills[1];
+        let after = skill_display::SkillDisplay::decode(&skills).ok_or("refreshed skills")?;
+        let fist = after.trained.skills[1];
+        assert_eq!((after.level, after.experience), (8, 4208));
         assert_eq!((fist.level, fist.progress), (11, 0));
+        if !reconnect {
+            let before_spell =
+                actor_spell_catalog::encode_catalog(std::slice::from_ref(light)).map_err(debug)?;
+            let after_spell = actor_spell_catalog::encode_catalog(std::slice::from_ref(learned))
+                .map_err(debug)?;
+            // Emit the exact skills replies and scoped Light Healing catalog payloads
+            // so the client replay's byte fixtures can be recaptured from this case.
+            for (part, bytes) in [
+                ("skills_before", before_skills),
+                ("skills_after", skills),
+                ("catalog_before", before_spell),
+                ("catalog_after", after_spell),
+            ] {
+                eprint!("C14_WIRE_CAPTURE {part} ");
+                for byte in bytes {
+                    eprint!("{byte:02x}");
+                }
+                eprintln!();
+            }
+        }
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_xp_receipts")
             .fetch_one(&h.pool)
             .await?;
