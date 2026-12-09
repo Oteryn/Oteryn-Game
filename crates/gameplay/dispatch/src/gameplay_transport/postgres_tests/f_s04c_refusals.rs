@@ -1024,24 +1024,31 @@ async fn delivery(
     name: &str,
 ) -> TestResult {
     let (mut send_server, mut send_client) = tokio::io::duplex(64 * 1024);
-    let (mut member_server, mut member_client) = tokio::io::duplex(64 * 1024);
-    let (mut former_server, mut former_client) = tokio::io::duplex(64 * 1024);
+    let (member_server, mut member_client) = tokio::io::duplex(64 * 1024);
+    let (former_server, mut former_client) = tokio::io::duplex(64 * 1024);
+    let (start_member, member_gate) = tokio::sync::oneshot::channel();
+    let (start_former, former_gate) = tokio::sync::oneshot::channel();
     let serving = async {
         super::fixture::join_two(
             serve_admitted(&mut send_server, sender, source, IDLE_LIVENESS),
             super::fixture::join_two(
-                serve_admitted(&mut member_server, member, receiver, IDLE_LIVENESS),
-                serve_admitted(&mut former_server, former_member, receiver, IDLE_LIVENESS),
+                serve_recipient(member_gate, member_server, member, receiver),
+                serve_recipient(former_gate, former_server, former_member, receiver),
             ),
         )
         .await;
     };
     let driving = async {
-        for (client, session) in [
-            (&mut send_client, sender),
-            (&mut member_client, member),
-            (&mut former_client, former_member),
+        // Each join reconciles its Character through the shared fixture holder. Start the next
+        // connection after the previous snapshot and room replies have reached its peer.
+        for (start, client, session) in [
+            (None, &mut send_client, sender),
+            (Some(start_member), &mut member_client, member),
+            (Some(start_former), &mut former_client, former_member),
         ] {
+            if let Some(start) = start {
+                start.send(()).map_err(|()| "recipient join gate closed")?;
+            }
             await_snapshot(client).await?;
             let mut next = session.continuity.next_command_id;
             for room in [ChatRoom::Help, ChatRoom::World] {
@@ -1113,5 +1120,16 @@ async fn delivery(
     tokio::select! {
         result = driving => result,
         () = &mut serving => Err("public chat transport ended before delivery".into()),
+    }
+}
+
+async fn serve_recipient(
+    start: tokio::sync::oneshot::Receiver<()>,
+    mut server: tokio::io::DuplexStream,
+    session: AdmittedSession,
+    receiver: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) {
+    if start.await.is_ok() {
+        serve_admitted(&mut server, session, receiver, IDLE_LIVENESS).await;
     }
 }
