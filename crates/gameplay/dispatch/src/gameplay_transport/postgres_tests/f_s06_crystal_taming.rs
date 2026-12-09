@@ -200,8 +200,13 @@ fn crystal_taming_boundaries_charge_and_grant_the_donor_rewards() -> TestResult 
                 .bind(transaction_id.as_slice())
                 .fetch_all(&h.pool)
                 .await?;
+                let earned: Vec<String> = sqlx::query_scalar(
+                    "SELECT achievement_key FROM game_account_achievement_grant_requests
+                     WHERE source_kind='mount_taming' AND source_event_id=$1 ORDER BY achievement_key",
+                ).bind(transaction_id.as_slice()).fetch_all(&h.pool).await?;
                 if outcome == 0 {
                     assert_eq!(grants, [row.mount_grant]);
+                    assert_eq!(earned, achievement_keys);
                     for key in achievement_keys {
                         let count: i64 = sqlx::query_scalar(
                             "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
@@ -210,6 +215,7 @@ fn crystal_taming_boundaries_charge_and_grant_the_donor_rewards() -> TestResult 
                     }
                 } else {
                     assert!(grants.is_empty());
+                    assert!(earned.is_empty());
                 }
             }
         }
