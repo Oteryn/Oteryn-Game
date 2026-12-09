@@ -56,7 +56,7 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
         run(async |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "f_uiworldview", true, false).await?;
-            prepare_current_session(&h).await?;
+            let admission = prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
@@ -159,6 +159,16 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                 ));
             }
             admitted.item_fence = Some(fence.item_fence());
+            h.root
+                .initialize_admission_equipment(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    pin.server_artifact_digest(),
+                    admission.operation(),
+                )
+                .await
+                .map_err(debug)?;
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 18, 21])
                     .ok_or("bundle map and logout selection")?;
