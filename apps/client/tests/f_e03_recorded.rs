@@ -11,15 +11,15 @@ const CAPS: &[u32] = &[4, 6, 11, 15, 18, 171];
 const DEADLINE: Duration = Duration::from_secs(5);
 
 // Domain 9 inventory payloads: backpack 2854, temporary converter 25719,
-// 100 gold 3031, and an incompatible target 3030. The final payload replaces
-// the gold and converter with one platinum 3035 and retains the wrong target.
+// and gold stacks of 100 and 99. The final payload replaces
+// the 100-stack and converter with one platinum 3035 and retains the 99-stack.
 const BEFORE: &[u8] = &[
     10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 8, 8, 2, 16, 247, 200, 1, 24, 1, 18, 7, 8, 3, 16, 215, 23,
-    24, 100, 18, 7, 8, 4, 16, 214, 23, 24, 1,
+    24, 100, 18, 7, 8, 4, 16, 215, 23, 24, 99,
 ];
 const AFTER: &[u8] = &[
-    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 4, 16, 214, 23, 24, 1, 18, 7, 8, 5, 16, 219, 23, 24,
-    1,
+    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 4, 16, 215, 23, 24, 99, 18, 7, 8, 5, 16, 219, 23,
+    24, 1,
 ];
 const REFUSED: &[u8] = &[8, 17];
 const COMMITTED: &[u8] = &[8, 1];
@@ -229,7 +229,7 @@ fn scenario() -> Result<(), Error> {
             .iter()
             .map(|row| (row.item_definition_ref.get(), row.count.get()))
             .collect();
-        assert_eq!(definitions, [(2854, 1), (3030, 1), (3035, 1)]);
+        assert_eq!(definitions, [(2854, 1), (3031, 99), (3035, 1)]);
         assert!(!link.inventory_select(2.try_into()?));
         drop(link);
         tokio::time::timeout(DEADLINE, task).await??;
