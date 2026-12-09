@@ -157,6 +157,7 @@ pub(super) async fn exercise(
     .bind(refusal_operation.as_slice())
     .fetch_one(&h.pool)
     .await?;
+    assert_eq!(refusal_count, 1, "the paid refusal records one receipt");
     advance_ex_action(owner)?;
     let replayed = owner
         .execute_gem_atelier(session, GemBuildCommand::Atelier(stale))

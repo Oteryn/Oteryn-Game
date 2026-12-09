@@ -174,11 +174,11 @@ pub(super) async fn exchange(
             .root
             .destroy_house_furniture(owner.holder, fence, second)
             .await?;
-        assert!(matches!(
+        // The owner keeps access; the destroyed target is no longer a live House item.
+        assert_eq!(
             refused,
-            crate::durability::house_furniture_destroy::HouseDestroyOutcome::NoAccess
-                | crate::durability::house_furniture_destroy::HouseDestroyOutcome::Stale
-        ));
+            crate::durability::house_furniture_destroy::HouseDestroyOutcome::Stale
+        );
     }
     let durable = durable_state(h, target_instance).await?;
     if expected == UseDisposition::Committed {
