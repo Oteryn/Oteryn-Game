@@ -16,7 +16,7 @@ use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use crate::spell::Vocation;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
-use oteryn_simulation_determinism::{ExactI64, SemanticTimeMicros};
+use oteryn_simulation_determinism::ExactI64;
 use oteryn_world_bundle::writer::*;
 use std::time::Duration;
 
@@ -613,7 +613,9 @@ async fn assert_refusal(
                     actor,
                     session,
                     100_000,
-                    SemanticTimeMicros::from_micros(owner.owner_now().get()),
+                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                        owner.owner_now().get(),
+                    ),
                 )
                 .ok_or("lethal damage")?;
             assert_eq!(hit.damage.health_after, 0);
