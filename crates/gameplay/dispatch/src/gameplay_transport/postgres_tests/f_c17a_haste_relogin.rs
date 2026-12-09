@@ -484,14 +484,14 @@ async fn cast_and_relogin(
     );
     let fresh_fence = fresh.item_fence.ok_or("fresh lease fence")?;
     assert!(fresh_fence.character_lease_generation > saved.lease_generation);
-    // A retired durable session has no live command to complete. The wire
-    // generation fence is exercised when replaying the lost result below.
-    assert!(
-        owner
-            .cast_core_spell_completion(actor, &admitted, logout_command_id + 1, intent)
-            .await
-            .is_none(),
-        "a retired session must not publish a cast result"
+    // The durable owner can now distinguish the retired session from an
+    // unavailable holder. The separate wire case drives the generation fence.
+    let stale = owner
+        .cast_core_spell_completion(actor, &admitted, logout_command_id + 1, intent)
+        .await;
+    assert_eq!(
+        stale.map(|outcome| outcome.disposition),
+        Some(SpellCastDisposition::Rejected)
     );
     let after_stale = h
         .root
