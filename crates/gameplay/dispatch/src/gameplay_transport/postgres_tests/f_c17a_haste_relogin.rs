@@ -89,9 +89,13 @@ fn run_cases(test: &'static str, cases: &'static [(&str, u32, f32, u64, Access)]
     scenario_thread::run("c17a-haste", move || {
         run(async |admin| {
             for &(name, mana, factor, duration, access) in cases {
-                let h =
-                    Harness::create_with_admission_seed(admin.clone(), "f_c17a_haste", true, false)
-                        .await?;
+                let h = Harness::create_with_admission_seed(
+                    admin.clone(),
+                    "f_c17a_haste",
+                    false,
+                    false,
+                )
+                .await?;
                 let result = cast_and_relogin(&h, name, mana, factor, duration, access).await;
                 let cleanup = h.cleanup().await;
                 result?;
@@ -124,6 +128,7 @@ async fn cast_and_relogin(
         "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
     );
     let (controller, pin) = production_generation_with_source(world, "content-1", Some(source))?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
     let room = pin.qualified_room();
@@ -178,6 +183,9 @@ async fn cast_and_relogin(
     owner.test_step_wait_receipts = Some(true);
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), session);
+    let mut admitted = deps.admitted;
+    owner.admit_progression_session(&mut admitted).await;
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 50).await?;
     let clock = NativeOwnerClock::new(&owner);
     clock.set(START);
     let formula = native.training_formula().ok_or("training")?;
@@ -228,11 +236,9 @@ async fn cast_and_relogin(
             .map_err(debug)?;
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
         .current_session_at(session)
         .await?;
-    let mut admitted = deps.admitted;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
         &[4, 6, 7, CAPABILITY_PACED_MOVEMENT_V1, CAPABILITY_LOGOUT_V1],
@@ -413,9 +419,16 @@ async fn cast_and_relogin(
     // Start a separate runtime with the activation still recorded in PostgreSQL.
     let mut fresh_deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
     fresh_deps.combat_room = Some(room.clone());
+    fresh_deps
+        .runtime
+        .lock()
+        .await
+        .install_companion_policies(native.policies().clone())
+        .map_err(debug)?;
     let mut fresh_owner = fresh_deps.owner(h, &authority);
     fresh_owner.evidence = &recovery.evidence;
     fresh_owner.active_generation = Some(active);
+    fresh_owner.premium_coordinator = Some(&premium);
     let fresh_clock = NativeOwnerClock::new(&fresh_owner);
     fresh_clock.set(NEW_START);
     let token = RecoverySource::fresh_token(91)?;
