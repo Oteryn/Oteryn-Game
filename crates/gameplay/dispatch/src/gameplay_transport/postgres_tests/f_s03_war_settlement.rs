@@ -165,6 +165,10 @@ fn scenario(timeout_tie: bool) -> TestResult {
             assert_eq!((reply.code, reply.guild_balance), (1, amount));
         }
 
+        if timeout_tie {
+            fill_ledger(&owner, &mut leader, declaring).await?;
+        }
+
         // Tibia manual 5.8.4 sets the 1,000 gp fee and returns each stake on an exact tie.
         // https://www.tibia.com/gameguides/?section=guilds&subtopic=manual
         let stakes = war::GuildWarStakes {
@@ -208,14 +212,24 @@ fn scenario(timeout_tie: bool) -> TestResult {
         assert_eq!(balances(&h, declaring, opposing).await?, (16_000, 9_000));
 
         let world = leader.world_id;
+        let accepted_epoch: String = sqlx::query_scalar(
+            "SELECT accepted_reset_epoch::text FROM game_guild_wars WHERE war_id=encode($1,'hex')::uuid",
+        ).bind(result.war.as_slice()).fetch_one(&h.pool).await?;
+        let epoch = accepted_epoch.parse::<i32>()? + 1;
+        let mut reset = h.pool.begin().await?;
         sqlx::query("INSERT INTO game_world_reset_epochs
             (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-            VALUES(encode($1,'hex')::uuid,1,$2,'guild-war-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),to_char((clock_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
-            .bind(world.as_bytes().as_slice()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-            .bind(world.as_bytes().as_slice())
-            .execute(&h.pool)
-            .await?;
+            VALUES(encode($1,'hex')::uuid,$2,$3,'guild-war-fixture',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),to_char((clock_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+            .bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8;32].as_slice()).execute(&mut *reset).await?;
+        sqlx::query(
+            "INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2)
+            ON CONFLICT(world_id) DO UPDATE SET reset_epoch=excluded.reset_epoch",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch)
+        .execute(&mut *reset)
+        .await?;
+        reset.commit().await?;
         assert_eq!(
             h.root
                 .finish_due_guild_wars(&authority, &h.node, world)
@@ -284,6 +298,43 @@ fn scenario(timeout_tie: bool) -> TestResult {
         .await?;
         assert_eq!(terminal, (3, 2, 4, 4));
         assert_eq!(balances(&h, declaring, opposing).await?, (19_000, 14_000));
+        super::maintain_ready(&h.root).await?;
+        let first = page(&owner, &mut leader, declaring, None).await?;
+        let current = bank::decode_guild_bank_reply(&first).map_err(debug)?;
+        assert_eq!(
+            (current.code, current.bank_balance, current.guild_balance),
+            (1, 20_000, 19_000)
+        );
+        let cursor = current.next.ok_or("first history cursor")?;
+        let older = page(&owner, &mut leader, declaring, Some(cursor)).await?;
+        let previous = bank::decode_guild_bank_reply(&older).map_err(debug)?;
+        assert_eq!(
+            (
+                previous.code,
+                previous.bank_balance,
+                previous.guild_balance,
+                previous.next
+            ),
+            (1, 20_000, 19_000, None)
+        );
+        assert_eq!(current.entries.len(), bank::MAX_LEDGER_ENTRIES);
+        assert_eq!(
+            current.entries.last().ok_or("recent entry")?.ordinal,
+            cursor
+        );
+        assert_eq!(previous.entries.len(), 3);
+        assert!(previous.entries.iter().all(|entry| entry.ordinal < cursor));
+        for (label, bytes) in [
+            ("DECLARATION", &declared),
+            ("FIRST_PAGE", &first),
+            ("OLDER_PAGE", &older),
+        ] {
+            let hex = bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            eprintln!("S03_CLIENT_RECORDING {label}={hex}");
+        }
         let settled = bank_seed::financial_snapshot(&h).await?;
         super::maintain_ready(&h.root).await?;
         let id = rival.continuity.next_command_id;
@@ -452,4 +503,62 @@ async fn score_limit_frag(
     ).bind(war.as_slice()).fetch_all(&h.pool).await?;
     assert_eq!(killers, [opponent.to_vec()]);
     Ok(())
+}
+
+async fn fill_ledger(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    guild: [u8; 16],
+) -> TestResult {
+    let withdraw = bank::encode_guild_bank_intent(&bank::GuildBankIntent {
+        guild,
+        action: bank::GuildBankAction::Withdraw(1),
+    })
+    .map_err(debug)?;
+    let deposit = bank::encode_guild_bank_intent(&bank::GuildBankIntent {
+        guild,
+        action: bank::GuildBankAction::Deposit(1),
+    })
+    .map_err(debug)?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::admitted_wire_fixtures::drive(owner, session, async |peer| {
+            for _ in 0..bank::MAX_LEDGER_ENTRIES / 2 {
+                for (intent, expected) in [(&withdraw, 19_999), (&deposit, 20_000)] {
+                    let reply = peer
+                        .send(peer.next, bank::COMMAND_TYPE_GUILD_BANK_INTENT, intent)
+                        .await?;
+                    let result = bank::decode_guild_bank_reply(&reply).map_err(debug)?;
+                    assert_eq!((result.code, result.guild_balance), (1, expected));
+                }
+            }
+            Ok(())
+        }),
+    )
+    .await?
+}
+
+async fn page(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    guild: [u8; 16],
+    before: Option<u64>,
+) -> TestResult<Vec<u8>> {
+    let payload = bank::encode_guild_bank_query(&bank::GuildBankQuery {
+        guild: Some(guild),
+        before,
+        after_claim: None,
+    })
+    .map_err(debug)?;
+    let id = session.continuity.next_command_id;
+    let (status, reply) = exchange(
+        owner,
+        session,
+        id,
+        bank::COMMAND_TYPE_GUILD_BANK_QUERY,
+        &payload,
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    Ok(reply)
 }
