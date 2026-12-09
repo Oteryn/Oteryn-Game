@@ -152,7 +152,8 @@ fn scenario() -> TestResult {
             BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest,
         };
         use oteryn_gameplay_progression::charm_effects::{
-            CharmCategory, CharmEffectOutcome, CharmHook, CharmHookEvent, CharmResult,
+            CharmCategory, CharmEffectOutcome, CharmHook, CharmHookEvent, CharmMissingSystem,
+            CharmResult,
         };
         use oteryn_simulation_determinism::{
             DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -363,7 +364,10 @@ fn scenario() -> TestResult {
             (
                 dodge_key,
                 1,
-                CharmResult::Applied(CharmEffectOutcome::DodgeAttack)
+                CharmResult::FailedClosed {
+                    reason: CharmMissingSystem::IncomingCreatureDamage,
+                    evaluated: CharmEffectOutcome::DodgeAttack,
+                }
             )
         );
 

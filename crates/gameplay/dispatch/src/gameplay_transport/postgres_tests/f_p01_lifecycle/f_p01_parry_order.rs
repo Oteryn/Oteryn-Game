@@ -133,23 +133,29 @@ fn scenario() -> TestResult {
         .get(&runtime, target, session)
         .ok_or("player vitals")?
         .vitals();
-    let blocked = vitals
-        .apply_source_incoming_hit(
-            &mut runtime,
-            source,
-            target,
-            session,
-            0,
-            100,
-            Some(occurrence),
-            PlayerHitKind::Physical,
-            "p01:blocked",
-            now,
-            None,
-            None,
-        )
-        .ok_or("blocked source hit")?;
-    assert_eq!((blocked.applied, blocked.health_after), (0, before.health));
+    let blocked = vitals.apply_source_incoming_hit(
+        &mut runtime,
+        source,
+        target,
+        session,
+        0,
+        100,
+        Some(occurrence),
+        PlayerHitKind::Physical,
+        "p01:blocked",
+        now,
+        None,
+        None,
+    );
+    assert_eq!(blocked, None);
+    assert_eq!(
+        vitals
+            .states
+            .get(&runtime, target, session)
+            .ok_or("player vitals after blocked hit")?
+            .vitals(),
+        before
+    );
     assert_eq!(
         runtime.companion_snapshot(source).map_err(debug)?.health,
         200_000
