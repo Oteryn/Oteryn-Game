@@ -125,6 +125,11 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                                 runtime.binding().scope_generation().get(), "policy-1", offers,
                             ).map_err(debug)?;
                     }
+                    if matches!(case, Case::SoloBelowLevel) {
+                        let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                            .map_err(debug)?;
+                        owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
+                    }
                     let supported = [4,6,7,10,11,12,15,17,18,23,30,72,92,117,370,371,385];
                     let mut admitted = deps.admitted;
                     admitted.controller.as_mut().ok_or("source controller")?.transport =
@@ -140,9 +145,6 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                         20
                     };
                     prepare_player(&h, &owner, &mut admitted, level).await?;
-                    if matches!(case, Case::SoloBelowLevel) {
-                        return assert_solo_gate(&h, &owner, admitted).await;
-                    }
                     if matches!(case, Case::WrongTile) {
                         use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
                         let (step, _) = owner.paced_step(deps.actor, admitted.game_session_id, StepDirection::South).await;
@@ -176,6 +178,13 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     let account: String = sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
                         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
                     evidence.evidence.refresh_account(&h.root, &h.node, &account).await.map_err(debug)?;
+                    if matches!(case, Case::SoloBelowLevel) {
+                        assert!(admitted.continuity.selected_capabilities.contains(
+                            oteryn_protocol_oteryn::task_board::CAPABILITY_TASK_BOARD_V1,
+                        ));
+                        h.root.await_ready().await?;
+                        return assert_solo_gate(&h, &owner, admitted).await;
+                    }
                     let source = admitted;
                     let equip_drop = admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_EQUIP_DROP_V1);
                     let mut frames = Vec::new();
