@@ -18,8 +18,8 @@ use oteryn_client_ui::boss_encounter::panel_text;
 use oteryn_gameplay_encounters::bosses::goshnars_greed as greed;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
-    appearance, decode_snapshot_body, decode_snapshot_chunk_framing, item_view, npc_service,
-    world_object,
+    cyclopedia_character as cyclopedia_wire, decode_snapshot_body, decode_snapshot_chunk_framing,
+    item_view, npc_service, world_object,
 };
 use std::time::Duration;
 
@@ -167,8 +167,7 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             .map_err(|_| format!("pinned destination {:?}", fight.room))?;
             rooms.push((fight.room, room));
         }
-        let h = Harness::create_with_admission_seed(admin, "f_w11_client_campaign", false, false)
-            .await?;
+        let h = Harness::create_quest_reward(admin, "f_w11_client_campaign", false).await?;
         let evidence = RecoverySource::start(&h).await?;
         house_transfer_fixtures::prepare_owned_session(&h).await?;
         let funds = [("oteryn:item.tibia.i3043", 100); 5];
@@ -205,7 +204,8 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
         .await?;
         let mut supported = CAPABILITIES.to_vec();
         supported.extend([
-            appearance::CAPABILITY_APPEARANCE_V1,
+            cyclopedia_wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            cyclopedia_wire::gallery::owned::CAPABILITY,
             npc_service::CAPABILITY_NPC_SERVICE_V1,
         ]);
         admitted.continuity.selected_capabilities =
@@ -268,7 +268,11 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             resumed.continuity.connection_generation,
             admitted.continuity.connection_generation + 1
         );
-        check_reward_snapshot(&owner, &mut resumed, item).await?;
+        if let Some(item) = item {
+            check_chest_snapshot(&owner, &mut resumed, item).await?;
+        } else {
+            check_owned_outfit(&owner, &mut resumed).await?;
+        }
         let mut reopened = BossEncounterPanel {
             selected: true,
             ..Default::default()
@@ -612,10 +616,10 @@ async fn claim_chest(
     Ok(reference)
 }
 
-async fn check_reward_snapshot(
+async fn check_chest_snapshot(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     resumed: &mut AdmittedSession,
-    item: Option<std::num::NonZeroU32>,
+    reference: std::num::NonZeroU32,
 ) -> TestResult {
     let mut frames = Vec::new();
     boss_activity_fixtures::capture_current_snapshot(owner, resumed, &mut frames).await?;
@@ -635,52 +639,67 @@ async fn check_reward_snapshot(
             body.extend_from_slice(bytes);
         }
     }
-    let mut quantity = None;
-    for domain in decode_snapshot_body(&body).map_err(debug)? {
-        let observed = match item {
-            Some(reference) if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY => {
-                let inventory =
-                    item_view::decode_character_inventory_with_equip_drop(domain.payload, true)
-                        .map_err(debug)?;
-                let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
-                panel.apply(Some(inventory));
-                let rewards: Vec<_> = panel
-                    .rows()
-                    .into_iter()
-                    .filter(|entry| entry.item_definition_ref == reference)
-                    .collect();
-                assert_eq!(rewards.len(), 1, "one visible Soul War item");
-                assert!(panel.select(rewards[0].handle));
-                assert!(panel.text().contains(&format!("{reference} ×1")));
-                Some(rewards[0].count.get())
-            }
-            None if domain.domain_id == appearance::STATE_DOMAIN_APPEARANCE => {
-                let catalogue = appearance::Snapshot::decode(domain.payload)
-                    .map_err(debug)?
-                    .catalogue;
-                let panel = oteryn_client_ui::appearance::Panel {
-                    selected: true,
-                    catalogue: Some(catalogue),
-                    ..Default::default()
-                };
-                let wardrobe = oteryn_client_ui::appearance::panel_text(&panel);
-                Some(u32::try_from(
-                    wardrobe.matches(&format!("{OUTFIT}: look ")).count(),
-                )?)
-            }
-            _ => None,
-        };
-        if let Some(observed) = observed {
-            assert!(
-                quantity.replace(observed).is_none(),
-                "one reward-bearing snapshot domain"
-            );
-        }
-    }
+    let domains = decode_snapshot_body(&body).map_err(debug)?;
+    let inventories: Vec<_> = domains
+        .iter()
+        .filter(|domain| domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+        .collect();
+    assert_eq!(inventories.len(), 1, "one inventory snapshot domain");
+    let inventory =
+        item_view::decode_character_inventory_with_equip_drop(inventories[0].payload, true)
+            .map_err(debug)?;
+    let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
+    panel.apply(Some(inventory));
+    let rewards: Vec<_> = panel
+        .rows()
+        .into_iter()
+        .filter(|entry| entry.item_definition_ref == reference)
+        .collect();
+    assert_eq!(rewards.len(), 1, "one visible Soul War item");
+    assert_eq!(rewards[0].count.get(), 1);
+    assert!(panel.select(rewards[0].handle));
+    assert!(panel.text().contains(&format!("{reference} ×1")));
+    Ok(())
+}
+
+async fn check_owned_outfit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    resumed: &mut AdmittedSession,
+) -> TestResult {
+    use cyclopedia_wire::gallery::{Kind, owned::Source};
+    use oteryn_client_ui::cyclopedia_character::{
+        CyclopediaCharacterPanel, Gallery, Intent, apply_result, request,
+    };
+    let mut panel = CyclopediaCharacterPanel {
+        selected: true,
+        ..Default::default()
+    };
+    panel.gallery.owned_selected = true;
+    let query = request(&mut panel, Intent::GallerySource(Some(Source::Quest)))
+        .ok_or("client quest outfit query")?;
+    let id = resumed.continuity.next_command_id;
+    let (status, payload) =
+        boss_encounter_fixtures::exchange_kind(owner, resumed, id, query.kind, &query.payload)
+            .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert!(apply_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: id,
+            server_sequence: resumed.continuity.server_sequence,
+            status,
+            payload,
+        },
+    ));
+    let page = panel.gallery.page.as_ref().ok_or("live gallery page")?;
+    assert_eq!(page.total, 1, "one earned quest outfit");
+    let rows = panel.gallery.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].kind, rows[0].key.as_str()), (Kind::Outfit, OUTFIT));
+    assert_eq!(Gallery::display_name(rows[0]), "Decaying Defender");
     assert_eq!(
-        quantity,
-        Some(1),
-        "one final reward decoded on the new connection"
+        panel.gallery.ownership_label(rows[0]).as_deref(),
+        Some("Owned · Quest")
     );
     Ok(())
 }
