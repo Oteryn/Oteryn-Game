@@ -154,7 +154,6 @@ mod cases {
     ) -> TestResult {
         leader.snapshot().await?;
         applicant.snapshot().await?;
-        other.snapshot().await?;
         leader
             .action(
                 team_finder::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
@@ -202,7 +201,8 @@ mod cases {
         }
         let accept =
             wire::encode_leader_action(LeaderAction::Accept { member: handle }).map_err(debug)?;
-        let malformed = [8, 1, 16, 1];
+        let mut malformed = accept.clone();
+        malformed[1] = MemberStatus::Pending as u8;
         assert_state(h, Some(1), 1).await?;
         leader
             .action(
@@ -323,17 +323,29 @@ mod cases {
         mut applicant: Peer,
         mut other: Peer,
     ) -> TestResult {
-        let second_listing = browse_row(&mut other).await?.leader_handle;
-        other
-            .action(
-                COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
-                &wire::encode_member_action(MemberAction::Request {
-                    leader: second_listing,
-                })
-                .map_err(debug)?,
-                CommandStatus::Accepted,
-            )
-            .await?;
+        // The contender uses the same durable caller without another cold join
+        // competing for the fixture's shared admission holder.
+        let mut contender_view = SessionTeamFinderView::default();
+        let browse = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
+        let second_listing = contender_browse(owner, &other, &mut contender_view, &browse, 1)
+            .await?
+            .leader_handle;
+        let request = wire::encode_member_action(MemberAction::Request {
+            leader: second_listing,
+        })
+        .map_err(debug)?;
+        assert_eq!(
+            owner
+                .team_finder_members_command(
+                    other.admitted,
+                    2,
+                    COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
+                    &request,
+                    &mut contender_view,
+                )
+                .await,
+            Some((true, Vec::new())),
+        );
         let query = TeamFinderQuery::Applicants { after: None };
         let TeamFinderResult::Applicants {
             members,
@@ -429,7 +441,7 @@ mod cases {
         assert_eq!(h.count("game_party_members").await?, 1);
         assert_eq!(h.count("game_team_finder_member_receipts").await?, 4);
         let first_view = browse_row(&mut applicant).await?;
-        let second_view = browse_row(&mut other).await?;
+        let second_view = contender_browse(owner, &other, &mut contender_view, &browse, 3).await?;
         assert_eq!(
             (first_view.status, first_view.occupied_slots),
             (MemberStatus::Accepted, 1)
@@ -461,6 +473,34 @@ mod cases {
         applicant.shutdown().await?;
         other.shutdown().await?;
         Ok(())
+    }
+
+    async fn contender_browse(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        contender: &Peer,
+        view: &mut SessionTeamFinderView,
+        browse: &[u8],
+        id: u64,
+    ) -> TestResult<BrowseListing> {
+        let (accepted, reply) = owner
+            .team_finder_members_command(
+                contender.admitted,
+                id,
+                COMMAND_TYPE_TEAM_FINDER_QUERY,
+                browse,
+                view,
+            )
+            .await
+            .ok_or("contender Browse unsettled")?;
+        assert!(accepted);
+        let TeamFinderResult::Browse { mut listings, next } =
+            wire::decode_result(&reply).map_err(debug)?
+        else {
+            return Err("expected contender Browse".into());
+        };
+        assert_eq!(next, None);
+        assert_eq!(listings.len(), 1);
+        Ok(listings.remove(0))
     }
 
     async fn matrix(
