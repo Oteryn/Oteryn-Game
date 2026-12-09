@@ -148,6 +148,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(HouseOwnershipError::AuthorityRejected) => refuse(Reason::AuthorityChanged),
                 Err(HouseOwnershipError::InvalidInput) => refuse(Reason::InvalidRequest),
+                Err(HouseOwnershipError::Value(
+                    oteryn_gameplay_housing::house_auction::AuctionError::Unfunded,
+                )) => Some(wire::encode_house_result(D::InsufficientFunds, 0)),
                 Err(_) => Some(wire::encode_house_result(D::Rejected, 0)),
             };
         }

@@ -18,3 +18,10 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - Reverted the Help-target lookup change in the same file. The test resumes the moderator and uses the original mute target throughout. It does not exercise a resumed target.
 - Open in `BUGS.md` is Help target eligibility after reconnect.
 - Validation passed with all touched crates checked for all targets and 7 tests passed (5 new, 2 existing).
+
+## S05 Housing auctions and rent
+
+- `crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs` reports an unfunded personal house bid using the existing `InsufficientFunds` disposition. `f_s05_refused_house_intents_leave_title_and_escrow_unchanged` received generic rejection with the old mapping and checked that title and escrow did not change.
+- All production changes from this member are retained.
+- Open in `BUGS.md` are a distinct expired-auction reply (a wire contract change) and the seven-day rent warning schedule (a migration).
+- Validation passed with all touched crates checked for all targets and 17 tests passed (7 new, 10 existing).
