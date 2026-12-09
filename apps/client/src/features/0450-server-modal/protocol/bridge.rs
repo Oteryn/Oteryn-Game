@@ -320,3 +320,113 @@ impl BevyServerModalFixture {
         ))
     }
 }
+
+use crate::play::{
+    Stepper,
+    mailbox::{
+        logout::{ExchangeCommand, ExchangeReply, WireExchange},
+        outcome_notices::{Attempt, Receipt},
+    },
+};
+use oteryn_client_runtime::server_modal as wire;
+use oteryn_session::CommandStatus;
+
+pub(in crate::play) struct BedAnswerReceipt {
+    attempt: Attempt,
+    answer: Answer,
+    input: bool,
+}
+
+impl BedAnswerReceipt {
+    pub(in crate::play) fn begin(
+        session: &impl Stepper,
+        outbox: &Outbox,
+        exchange: &WireExchange<ExchangeCommand>,
+    ) -> Option<Self> {
+        if !session.feature_selected(wire::CAPABILITY_BED_RECEIPT_V1) {
+            return None;
+        }
+        let ExchangeCommand::Feature(command) = &exchange.command else {
+            return None;
+        };
+        if command.kind != wire::COMMAND_TYPE_SERVER_MODAL_ANSWER {
+            return None;
+        }
+        let mailbox = lock(&outbox.0);
+        let panel = &mailbox.server_modal.panel;
+        let dialog = panel.active.as_ref()?;
+        let Some(oteryn_client_ui::server_modal::Pending::Answer(answer)) = panel.pending else {
+            return None;
+        };
+        // The wire descriptor has no modal kind. The bed owner emits this fixed descriptor.
+        if dialog.title != "Choose a Skill"
+            || dialog.message != "Please choose a skill for offline training:"
+            || answer.button_id != 1
+            || answer.choice_id.is_none()
+        {
+            return None;
+        }
+        let attempt = Attempt::new(
+            &outbox.0,
+            Receipt::Sleep,
+            session.next_receipt_key()?,
+            exchange.progress.clone(),
+        );
+        Some(Self {
+            attempt,
+            answer,
+            input: panel.input,
+        })
+    }
+
+    pub(in crate::play) fn observe(&mut self, reply: &ExchangeReply) {
+        let ExchangeReply::Feature(reply) = reply else {
+            return;
+        };
+        if reply.status == CommandStatus::Rejected
+            || matches!(
+                oteryn_client_ui::server_modal_input::decode_reply(self.input, &reply.payload),
+                Ok((wire::Reply::AnsweredAndLoggedOut(answer) | wire::Reply::Answered(answer), _))
+                    if answer == self.answer
+            )
+        {
+            self.attempt.settle();
+        }
+    }
+}
+
+impl Outbox {
+    pub(in crate::play) async fn recover_bed_sleep(
+        &self,
+        session: &mut impl Stepper,
+    ) -> Result<(), oteryn_session::SessionError> {
+        if !session.feature_selected(wire::CAPABILITY_BED_RECEIPT_V1) {
+            return Ok(());
+        }
+        let keys = Receipt::Sleep.pending(&mut lock(&self.0));
+        for key in keys {
+            let reply = session
+                .feature(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                    capability: wire::CAPABILITY_SERVER_MODAL_V1,
+                    kind: wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
+                    payload: wire::encode_bed_receipt_query(key).to_vec(),
+                })
+                .await?;
+            let Some(receipt) = (reply.status == CommandStatus::Accepted)
+                .then(|| wire::BedReceiptReply::decode(&reply.payload))
+                .flatten()
+            else {
+                continue;
+            };
+            let mut mailbox = lock(&self.0);
+            if Receipt::Sleep.resolve(&mut mailbox, key) {
+                let message = match receipt {
+                    wire::BedReceiptReply::Committed { .. } => tr!("Offline training started."),
+                    wire::BedReceiptReply::NotFound => tr!("The sleep action did not complete."),
+                };
+                Receipt::Sleep.report(&mut mailbox, message);
+            }
+        }
+        Ok(())
+    }
+}

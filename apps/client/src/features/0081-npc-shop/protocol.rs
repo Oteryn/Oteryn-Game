@@ -1,12 +1,16 @@
 use crate::combat_input::PendingNpcCommand;
 use crate::play::{
     Outbox, Stepper,
-    mailbox::{Mailbox, lock},
+    mailbox::{
+        Mailbox, lock,
+        outcome_notices::{Attempt, Receipt},
+    },
 };
 use oteryn_client_runtime::npc_shop::{shop_command, shop_reply, trade_command, trade_reply};
 use oteryn_client_ui::npc_shop::{LiveShop, NpcShopPanel, NpcShopResponse};
 use oteryn_session::{
-    NpcIntentDisposition, SessionEvent, npc_service, npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+    CommandStatus, NpcIntentDisposition, SessionEvent, npc_service,
+    npc_shop::{self as wire, CAPABILITY_NPC_SHOP_OPTIONS_V1},
 };
 use std::time::Duration;
 #[path = "weights.rs"]
@@ -247,6 +251,25 @@ impl Outbox {
         let reply = async {
             if include_equipped {
                 require_shop_options(session)?;
+            }
+            if let Some(key) = (sell_all
+                && session.feature_selected(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1))
+            .then(|| session.next_receipt_key())
+            .flatten()
+            {
+                let command = shop_command(command, include_equipped)?;
+                let progress = lock(&self.0).receipt_progress();
+                let mut attempt = Attempt::new(&self.0, Receipt::Sale, key, progress.clone());
+                let response =
+                    shop_reply(session.feature_exchange(&command, None, &progress).await?)?;
+                if matches!(
+                    response.status,
+                    CommandStatus::Accepted | CommandStatus::Rejected
+                ) {
+                    attempt.settle();
+                }
+                Ok(response)
+            } else if include_equipped {
                 shop_reply(session.feature(&shop_command(command, true)?).await?)
             } else {
                 session.npc_shop(command).await
@@ -275,6 +298,52 @@ impl Outbox {
             },
         )
         .await
+    }
+
+    pub(in crate::play) async fn recover_npc_sale(
+        &self,
+        session: &mut impl Stepper,
+    ) -> Result<(), oteryn_session::SessionError> {
+        if !session.feature_selected(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1) {
+            return Ok(());
+        }
+        let keys = Receipt::Sale.pending(&mut lock(&self.0));
+        for key in keys {
+            let reply = session
+                .feature(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                    capability: wire::CAPABILITY_NPC_SHOP_V1,
+                    kind: wire::COMMAND_TYPE_NPC_SHOP,
+                    payload: wire::encode_receipt_query(key).to_vec(),
+                })
+                .await?;
+            let Some(receipt) = (reply.status == CommandStatus::Accepted)
+                .then(|| wire::ReceiptReply::decode(&reply.payload))
+                .flatten()
+            else {
+                continue;
+            };
+            let mut mailbox = lock(&self.0);
+            if Receipt::Sale.resolve(&mut mailbox, key) {
+                let message = match receipt {
+                    wire::ReceiptReply::Sold { units, gold } => {
+                        mailbox.npc_shop.result = Some(wire::NpcShopResult {
+                            disposition: NpcIntentDisposition::Ok,
+                            look_text: String::new(),
+                            sold_units: units,
+                            total_gold_units: gold,
+                        });
+                        lfmt!("Sold {} units for {} gold", units, gold)
+                    }
+                    wire::ReceiptReply::NotFound => {
+                        let message = tr!("The sale did not complete.");
+                        mailbox.npc_shop.feedback = Some(message);
+                        message.to_owned()
+                    }
+                };
+                Receipt::Sale.report(&mut mailbox, message);
+            }
+        }
+        Ok(())
     }
 
     fn npc_shop_abort(&self, request_id: u64) {
@@ -397,7 +466,7 @@ impl Mailbox {
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
     pub(crate) fn bevy_npc_sale_accepted(&self) {
-        use oteryn_client_runtime::npc_shop::{CommandStatus, npc_shop::NpcShopResult};
+        use oteryn_client_runtime::npc_shop::npc_shop::NpcShopResult;
         npc_shop_result(
             &mut lock(&self.0).npc_shop,
             &NpcShopResponse {
@@ -413,7 +482,7 @@ impl Outbox {
         );
     }
     pub(crate) fn bevy_npc_sale_rejected(&self) {
-        use oteryn_client_runtime::npc_shop::{CommandStatus, npc_shop::NpcShopResult};
+        use oteryn_client_runtime::npc_shop::npc_shop::NpcShopResult;
         npc_shop_result(
             &mut lock(&self.0).npc_shop,
             &NpcShopResponse {

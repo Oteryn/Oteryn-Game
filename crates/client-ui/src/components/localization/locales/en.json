@@ -980,5 +980,14 @@
  "Check both locations before moving the item again. It may already have moved.": "Check both locations before moving the item again. It may already have moved.",
  "Server error {code}.": "Server error {code}.",
  "Server error {code}. Connection trace {trace}.": "Server error {code}. Connection trace {trace}.",
- "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed."
+ "The connection closed before logout was confirmed.": "The connection closed before logout was confirmed.",
+ "Check your items and gold before selling again. The sale may have completed.": "Check your items and gold before selling again. The sale may have completed.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Check your offline training before trying to sleep again. Sleep may have started.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Check your Market offers and history before trying again. The change may have completed.",
+ "The sale did not complete.": "The sale did not complete.",
+ "Offline training started.": "Offline training started.",
+ "The sleep action did not complete.": "The sleep action did not complete.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Refresh Party Hunt before resetting again. The reset may have completed.",
+ "The party hunt reset did not complete.": "The party hunt reset did not complete.",
+ "Party hunt reset confirmed.": "Party hunt reset confirmed."
 }

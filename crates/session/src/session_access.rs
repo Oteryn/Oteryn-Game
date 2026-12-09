@@ -163,6 +163,10 @@ impl<S: SessionStream> Session<S> {
                 .ok()
                 .flatten()
                 .map(str::to_owned);
+        let reconnect_material = accepted_envelope
+            .reconnect_material()
+            .map_err(|error| AdmissionError::after_acceptance(accepted_session, error.into()))?
+            .map(recovery::ReconnectMaterial::new);
         let mut session = Self::read_join(
             stream,
             admission.deadline,
@@ -180,6 +184,7 @@ impl<S: SessionStream> Session<S> {
         .await
         .map_err(|error| AdmissionError::after_acceptance(accepted_session, error))?;
         session.bulletin = bulletin;
+        session.reconnect_material = reconnect_material;
         session.admission_connection_trace = accepted_fields.connection_trace;
         session.admission_channel_id = Some(*accepted_fields.channel_id.as_bytes());
         Ok(session)

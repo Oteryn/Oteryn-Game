@@ -232,3 +232,196 @@ fn market_side_filter_preserves_server_offer_identity() -> Result<(), Error> {
 
 #[path = "../native.rs"]
 mod native_form;
+
+#[test]
+fn market_mutations_read_retired_command_after_signed_resume() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            for (intent, action) in [
+                (Intent::CreateOffer, 5),
+                (Intent::CancelOffer, 7),
+                (Intent::AcceptOffer, 8),
+            ] {
+                market_lost_ack(intent, action, None)?;
+                market_lost_ack(intent, action, Some(CommandStatus::DuplicateReplay))?;
+            }
+            market_lost_ack(
+                Intent::CreateOffer,
+                5,
+                Some(CommandStatus::DuplicateOutcomeExpired),
+            )
+        })?
+        .join()
+        .map_err(|_| "Market receipt scenario panicked")?
+}
+
+fn market_lost_ack(
+    intent: Intent,
+    action: u8,
+    receipt: Option<CommandStatus>,
+) -> Result<(), Error> {
+    use crate::native_entry::test_support::Stack;
+    use std::sync::atomic::Ordering;
+    let (sent, received) = std::sync::mpsc::channel();
+    let stack = Stack::start_with_game_script(Box::new(move |stream, index, first| {
+        let sent = sent.clone();
+        Box::pin(async move {
+            let outcome = market_receipt_peer(stream, index, first, action, receipt)
+                .await
+                .map_err(|error| error.to_string());
+            let _ = sent.send(outcome);
+        })
+    }))
+    .map_err(|error| error.to_string())?;
+    let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
+    let admitted = client.request_gameplay_entry()?;
+    let (_, link) = client.start_play(admitted)?;
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !link.market_panel().selected {
+                tokio::task::yield_now().await;
+            }
+            assert!(link.market_details("42", "1", "100", false, false));
+            if action != 5 {
+                link.market_request(if action == 7 {
+                    Intent::OwnOffers
+                } else {
+                    Intent::Browse
+                });
+                ready(&link).await?;
+                link.market_select_offer(0);
+            }
+            link.market_request(intent);
+            loop {
+                if matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_))) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            Ok::<_, Error>(())
+        })
+        .await?
+    })??;
+    received.recv_timeout(Duration::from_secs(1))??;
+    assert_eq!(
+        stack.admissions.load(Ordering::SeqCst),
+        if receipt.is_some() { 2 } else { 1 },
+        "signed Market recovery should open exactly one replacement connection"
+    );
+    if let Some(status) = receipt {
+        received.recv_timeout(Duration::from_secs(1))??;
+        let expected = if status == CommandStatus::DuplicateReplay {
+            "The server confirmed the market request"
+        } else {
+            "Check your Market offers and history before trying again. The change may have completed."
+        };
+        assert_eq!(link.chat_panel().feedback.as_deref(), Some(expected));
+        #[cfg(bevy_shell)]
+        assert!(link.terminal_outcomes().contains(expected));
+    } else {
+        assert!(link.chat_panel().feedback.is_none());
+    }
+    client.shutdown();
+    stack.finish();
+    Ok(())
+}
+
+async fn market_receipt_peer(
+    mut stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    index: usize,
+    first: Vec<u8>,
+    action: u8,
+    receipt: Option<CommandStatus>,
+) -> Result<(), Error> {
+    use oteryn_protocol_oteryn as wire;
+    use oteryn_session::{read_frame, write_frame};
+    use tokio::io::AsyncWriteExt;
+
+    let ordinal = if action == 5 { 1 } else { 2 };
+    let generation = crate::native_entry::test_support::receipt_join(
+        &mut stream,
+        index,
+        &first,
+        &[63],
+        receipt.is_some(),
+        ordinal,
+    )
+    .await?;
+    if index == 0 && action != 5 {
+        let frame = read_frame(&mut stream).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(generation)?;
+        let query_action = if action == 7 { 3 } else { 2 };
+        assert_eq!(
+            market::decode_request(query.payload)
+                .map_err(|error| format!("{error:?}"))?
+                .action,
+            query_action
+        );
+        let reply = market::encode_reply(&market::MarketReply {
+            action: query_action,
+            code: 1,
+            offer: [0; 16],
+            rows: vec![market::MarketRow {
+                offer: offer_id(),
+                definition: 42,
+                side: 2,
+                amount: 3,
+                price: 100,
+                state: 1,
+                anonymous: false,
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut stream,
+            &wire::encode_command_result(
+                generation,
+                1,
+                query.command_id,
+                CommandStatus::Accepted,
+                &reply,
+            )?,
+        )
+        .await?;
+    }
+    let frame = read_frame(&mut stream).await?;
+    let command = wire::decode_wire_envelope(&frame)?.client_command(generation)?;
+    assert_eq!(
+        (command.command_type, command.command_id),
+        (market::COMMAND_TYPE_MARKET, ordinal)
+    );
+    if index == 0 {
+        assert_eq!(
+            market::decode_request(command.payload)
+                .map_err(|error| format!("{error:?}"))?
+                .action,
+            action
+        );
+    } else {
+        assert!(
+            command.payload.is_empty(),
+            "receipt lookup must carry no mutation"
+        );
+        let status = receipt.ok_or("missing receipt fixture result")?;
+        let reply = if status == CommandStatus::DuplicateReplay {
+            market::encode_reply(&market::MarketReply {
+                action,
+                code: 1,
+                offer: offer_id(),
+                rows: Vec::new(),
+            })
+            .map_err(|error| format!("{error:?}"))?
+        } else {
+            Vec::new()
+        };
+        write_frame(
+            &mut stream,
+            &wire::encode_command_result(generation, ordinal + 1, ordinal, status, &reply)?,
+        )
+        .await?;
+    }
+    stream.shutdown().await?;
+    Ok(())
+}

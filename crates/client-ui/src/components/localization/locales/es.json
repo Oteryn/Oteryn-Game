@@ -980,5 +980,14 @@
  "Check both locations before moving the item again. It may already have moved.": "Revisa ambos lugares antes de volver a mover el objeto. Es posible que ya se haya movido.",
  "Server error {code}.": "Error del servidor {code}.",
  "Server error {code}. Connection trace {trace}.": "Error del servidor {code}. Identificador de conexión {trace}.",
- "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión."
+ "The connection closed before logout was confirmed.": "La conexión se cerró antes de que se confirmara el cierre de sesión.",
+ "Check your items and gold before selling again. The sale may have completed.": "Revisa tus objetos y tu oro antes de volver a vender. Es posible que la venta se haya completado.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Revisa tu entrenamiento sin conexión antes de volver a dormir. Es posible que ya haya empezado.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Revisa tus ofertas y tu historial del mercado antes de volver a intentarlo. Es posible que el cambio se haya completado.",
+ "The sale did not complete.": "La venta no se completó.",
+ "Offline training started.": "El entrenamiento sin conexión ha comenzado.",
+ "The sleep action did not complete.": "No se completó la acción de dormir.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Actualiza la cacería de grupo antes de volver a restablecerla. Es posible que ya se haya restablecido.",
+ "The party hunt reset did not complete.": "No se completó el restablecimiento de la cacería de grupo.",
+ "Party hunt reset confirmed.": "Se confirmó el restablecimiento de la cacería de grupo."
 }

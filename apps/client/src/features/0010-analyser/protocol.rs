@@ -43,6 +43,58 @@ impl Outbox {
         }
     }
 
+    pub(in crate::play) async fn exchange_party_hunt_reset(
+        &self,
+        session: &mut impl crate::play::Stepper,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        use crate::play::mailbox::outcome_notices::{Attempt, Receipt};
+        use oteryn_session::{
+            CommandStatus, ResumeReceipt, SessionError, analyser_party::HuntInterval,
+        };
+
+        let kind = ResumeReceipt::PartyHuntReset;
+        let Some(key) = session
+            .receipt_resume_available(kind)
+            .then(|| session.next_receipt_key())
+            .flatten()
+        else {
+            return session.feature(command).await;
+        };
+        let progress = lock(&self.0).receipt_progress();
+        let mut attempt = Attempt::new(&self.0, Receipt::PartyHuntReset, key, progress.clone());
+        let error = match session.feature_exchange(command, None, &progress).await {
+            Ok(reply)
+                if reply.status == CommandStatus::Rejected
+                    || reply.status == CommandStatus::Accepted
+                        && HuntInterval::decode(&reply.payload).is_ok() =>
+            {
+                attempt.settle();
+                return Ok(reply);
+            }
+            Ok(_) => SessionError::SessionUnusable,
+            Err(error) => error,
+        };
+        if progress.command_id() == Some(key.original_command_id.get())
+            && !self.logout_pending()
+            && let Ok(Some(reply)) = session.recover_receipt(kind, key).await
+        {
+            let message = if reply.payload.is_empty() {
+                Some(tr!("The party hunt reset did not complete."))
+            } else if HuntInterval::decode(&reply.payload).is_ok() {
+                self.analyser_result(command, &reply);
+                Some(tr!("Party hunt reset confirmed."))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                Receipt::PartyHuntReset.report(&mut lock(&self.0), message);
+                attempt.settle();
+            }
+        }
+        Err(error)
+    }
+
     pub(crate) fn analyser_catalogue_result(
         &self,
         result: &oteryn_session::GatedCommandResult,

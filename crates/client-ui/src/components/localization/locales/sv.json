@@ -980,5 +980,14 @@
  "Check both locations before moving the item again. It may already have moved.": "Kontrollera båda platserna innan du flyttar föremålet igen. Det kan redan ha flyttats.",
  "Server error {code}.": "Serverfel {code}.",
  "Server error {code}. Connection trace {trace}.": "Serverfel {code}. Anslutnings-ID {trace}.",
- "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades."
+ "The connection closed before logout was confirmed.": "Anslutningen stängdes innan utloggningen bekräftades.",
+ "Check your items and gold before selling again. The sale may have completed.": "Kontrollera dina föremål och ditt guld innan du säljer igen. Försäljningen kan ha slutförts.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Kontrollera din offlineträning innan du försöker sova igen. Träningen kan ha börjat.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Kontrollera dina marknadserbjudanden och din historik innan du försöker igen. Ändringen kan ha genomförts.",
+ "The sale did not complete.": "Försäljningen slutfördes inte.",
+ "Offline training started.": "Offlineträningen har börjat.",
+ "The sleep action did not complete.": "Sovåtgärden slutfördes inte.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Uppdatera gruppjakten innan du återställer igen. Återställningen kan redan ha genomförts.",
+ "The party hunt reset did not complete.": "Gruppjakten återställdes inte.",
+ "Party hunt reset confirmed.": "Återställningen av gruppjakten har bekräftats."
 }
