@@ -205,15 +205,63 @@ async fn replay() -> Result<(), Error> {
         page.summary
             .starts_with("Personal bank: 20000\r\nGuild bank: 19000\r\nClaim: 0")
     );
-    assert!(page.summary.contains("War settlement 3000 (16000 → 19000)"));
-    assert!(page.summary.contains("War reserve 4000 (20000 → 16000)"));
+    let displayed_war = format!(
+        "{}-{}-{}-{}-{}",
+        &war_id[..8],
+        &war_id[8..12],
+        &war_id[12..16],
+        &war_id[16..20],
+        &war_id[20..],
+    );
+    assert!(page.summary.contains(&format!(
+        "War settlement 3000 (16000 → 19000) — War: {displayed_war}"
+    )));
+    assert!(page.summary.contains(&format!(
+        "War reserve 4000 (20000 → 16000) — War: {displayed_war}"
+    )));
     let next = page.next.ok_or("server-issued older cursor")?;
+
+    link.guild_war_edit(0, war_id);
+    link.guild_war_request(WarIntent::Cancel);
+    reply(
+        &mut peer,
+        3,
+        war::COMMAND_TYPE_GUILD_WAR_INTENT,
+        wire::CommandStatus::Rejected,
+        &[],
+    )
+    .await?;
+    while link.guild_war_panel().pending {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(link.guild_war_panel().summary, war_view);
+    assert_eq!(
+        link.guild_war_panel().feedback,
+        "The server refused the guild war request"
+    );
+
+    link.guild_bank_request(BankIntent::Refresh);
+    reply(
+        &mut peer,
+        4,
+        bank::COMMAND_TYPE_GUILD_BANK_QUERY,
+        wire::CommandStatus::Rejected,
+        &[],
+    )
+    .await?;
+    let refused = bank_panel(&link).await;
+    assert_eq!(
+        refused.feedback,
+        "The server refused the guild bank request"
+    );
+    assert_eq!(refused.summary, page.summary);
+    assert_eq!(refused.next, Some(next));
 
     link.guild_bank_request(BankIntent::Older);
     let older = recorded(OLDER_PAGE)?;
     let payload = reply(
         &mut peer,
-        3,
+        5,
         bank::COMMAND_TYPE_GUILD_BANK_QUERY,
         wire::CommandStatus::Accepted,
         &older,
@@ -236,41 +284,6 @@ async fn replay() -> Result<(), Error> {
     );
     assert!(older.summary.contains("Deposit"));
 
-    link.guild_war_edit(0, war_id);
-    link.guild_war_request(WarIntent::Cancel);
-    reply(
-        &mut peer,
-        4,
-        war::COMMAND_TYPE_GUILD_WAR_INTENT,
-        wire::CommandStatus::Rejected,
-        &[],
-    )
-    .await?;
-    while link.guild_war_panel().pending {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(link.guild_war_panel().summary, war_view);
-    assert_eq!(
-        link.guild_war_panel().feedback,
-        "The server refused the guild war request"
-    );
-
-    link.guild_bank_request(BankIntent::Refresh);
-    reply(
-        &mut peer,
-        5,
-        bank::COMMAND_TYPE_GUILD_BANK_QUERY,
-        wire::CommandStatus::Rejected,
-        &[],
-    )
-    .await?;
-    let refused = bank_panel(&link).await;
-    assert_eq!(
-        refused.feedback,
-        "The server refused the guild bank request"
-    );
-    assert_eq!(refused.summary, older.summary);
-    assert_eq!(refused.next, older.next);
     worker.abort();
     Ok(())
 }
