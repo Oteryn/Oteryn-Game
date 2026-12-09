@@ -919,6 +919,19 @@ fn lower(
             let expected = runtime
                 .companion_snapshot(target.actor)
                 .map_err(|_| SpellCastDisposition::Rejected)?;
+            // Paralyze has only one effect. An immune creature must refuse the
+            // cast before the rune payment is committed.
+            if matches!(
+                spell.carrier,
+                crate::spell::Carrier::Rune { item: 3165, .. }
+            ) && expected
+                .state
+                .policy
+                .condition_immunities
+                .contains(&oteryn_gameplay_domain::domain::condition::ConditionType::Paralysis)
+            {
+                return Err(SpellCastDisposition::TargetIllegal);
+            }
             let mut next = expected.state.clone();
             let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
                 now: now.get(),
