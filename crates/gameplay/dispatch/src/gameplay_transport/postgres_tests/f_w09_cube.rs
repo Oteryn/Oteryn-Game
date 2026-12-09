@@ -1,5 +1,5 @@
 //! Framed Cube and concoction commands against the production item owners.
-use super::cyclopedia_fixtures::support::{exchange, exchange_inventory};
+use super::cyclopedia_fixtures::support::exchange;
 use super::fixture::{Harness, debug, id};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -452,11 +452,8 @@ async fn use_definition(
 ) -> TestResult {
     let payload = definition_intent(index, key)?;
     let next = admitted.continuity.next_command_id;
-    let (status, result) = if expected == UseDisposition::Committed {
-        exchange_inventory(owner, admitted, next, COMMAND_TYPE_USE_INTENT, &payload).await?
-    } else {
-        exchange(owner, admitted, next, COMMAND_TYPE_USE_INTENT, &payload).await?
-    };
+    let (status, result) =
+        exchange(owner, admitted, next, COMMAND_TYPE_USE_INTENT, &payload).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(decode_use_result(&result).map_err(debug)?, expected);
     Ok(())
@@ -561,6 +558,9 @@ async fn with_owner(
     owner.evidence = &recovery.evidence;
     owner.active_generation = Some(active);
     let mut admitted = deps.admitted;
+    // Routine fixture exchanges close their socket after one result. Only the
+    // loss/recovery case binds a controller and exercises durable control loss.
+    admitted.controller = None;
     let (current, _) =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
