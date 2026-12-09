@@ -74,7 +74,10 @@ fn replay(
                     )
                     .await?;
                     let mut view = PlayView::from_join(session.join_snapshot())?;
-                    let own_identity = *session.world_entities().ok_or("entity snapshot")?.own_identity();
+                    let own_identity = *session
+                        .world_entities()
+                        .ok_or("entity snapshot")?
+                        .own_identity();
                     view.set_own_identity(own_identity);
                     // The capture uses capability 6. Seed a prewalk forecast in the view to
                     // exercise reconciliation of an in-flight prediction against the recorded reply.
@@ -92,7 +95,11 @@ fn replay(
                     let (link, commands, outbox) = play_channel();
                     view.arrow(direction);
                     view.tick(&link).map_err(|end| format!("{end:?}"))?;
-                    assert_eq!(view.map_center(), predicted, "adjacent tile predicted before reply");
+                    assert_eq!(
+                        view.map_center(),
+                        predicted,
+                        "adjacent tile predicted before reply"
+                    );
                     assert!(view.camera_offset(Instant::now()).is_some());
 
                     let task = tokio::spawn(run_session(session, commands, outbox));
@@ -104,9 +111,16 @@ fn replay(
                         Ok::<(), Error>(())
                     })
                     .await;
-                    assert_eq!(view.map_center(), landing, "recorded displacement owns the camera");
+                    assert_eq!(
+                        view.map_center(),
+                        landing,
+                        "recorded displacement owns the camera"
+                    );
                     projected??;
-                    assert!(view.camera_offset(Instant::now()).is_none(), "landing cleared the prewalk glide");
+                    assert!(
+                        view.camera_offset(Instant::now()).is_none(),
+                        "landing cleared the prewalk glide"
+                    );
 
                     link.request_combat(CombatCommand::Cast(NonZeroU32::MIN));
                     tokio::time::timeout(DEADLINE, async {
@@ -140,9 +154,7 @@ fn teleport_wire_landing_resets_native_prediction_and_shows_cooldown() -> Result
 }
 const STAIR: Tape = Tape {
     cast: "08071001220a08021003220408011001",
-    cast_frames: &[
-        "0808100118032208080210012a020802",
-    ],
+    cast_frames: &["0808100118032208080210012a020802"],
     character: "2902030405067008800a0b0c0d0e0f29",
     move_frames: &[
         "0808100118012208080110012a020801",
@@ -159,9 +171,7 @@ const STAIR: Tape = Tape {
 
 const TELEPORT: Tape = Tape {
     cast: "08071001220a08021003220408011001",
-    cast_frames: &[
-        "0808100118032208080210012a020802",
-    ],
+    cast_frames: &["0808100118032208080210012a020802"],
     character: "2902030405067008800a0b0c0d0e0f29",
     move_frames: &[
         "0808100118012208080110012a020801",
