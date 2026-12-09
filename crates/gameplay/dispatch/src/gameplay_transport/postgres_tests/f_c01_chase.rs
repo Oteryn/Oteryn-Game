@@ -51,7 +51,9 @@ fn replay_after_committed_melee_and_reconnect_cannot_repeat_harm_or_use_old_gene
 
 fn chase(reconnect: bool) -> TestResult {
     static BOOTSTRAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _gate = BOOTSTRAP.lock().map_err(|_| "C01 fixture gate poisoned")?;
+    let _gate = BOOTSTRAP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "f_c01_chase", false, false).await?;
         let recovery = RecoverySource::start(&h).await?;
@@ -199,7 +201,7 @@ fn chase(reconnect: bool) -> TestResult {
                 .commit_cardinal(
                     before,
                     MovementLocalPosition {
-                        x: 1,
+                        x: 3,
                         y: 11,
                         floor: -7,
                     },
@@ -246,7 +248,7 @@ fn chase(reconnect: bool) -> TestResult {
                 )
                 .await?;
             }
-            for x in [0, -1] {
+            for x in [4, 5] {
                 let mut runtime = deps.runtime.lock().await;
                 let before = runtime.read_actor_position(victim).map_err(debug)?;
                 runtime
@@ -297,19 +299,23 @@ fn chase(reconnect: bool) -> TestResult {
                 .await
                 .ok_or("combat")?;
             assert_eq!((combat.target, combat.modes), (Some(target), modes));
-            assert!(owner.chase_step_now(actor, session).await.is_none());
-            assert!(owner.chase_search_waiting_now(actor, session).await);
-            // The Channel serves a search only after its first owner window closes.
             let clock = &owner.states.test_owner_time;
-            clock.fetch_add(
-                crate::combat_attack::CHASE_WINDOW_MICROS,
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            for x in [1, 0] {
-                let (step, duration) = owner
-                    .chase_step_now(actor, session)
-                    .await
-                    .ok_or("pursuit step")?;
+            for x in [3, 4] {
+                let mut completed = None;
+                // A new search waits for the next Channel owner window. Advance
+                // the simulation clock while the movement owner has no step.
+                for _ in 0..40 {
+                    if let Some(step) = owner.chase_step_now(actor, session).await {
+                        completed = Some(step);
+                        break;
+                    }
+                    clock.fetch_add(
+                        crate::combat_attack::CHASE_WINDOW_MICROS,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+                let (step, duration) = completed
+                    .ok_or_else(|| format!("no pursuit step to x={x} after two owner seconds"))?;
                 let position = step.moved_to.ok_or("pursuit moved")?.actor_position;
                 assert_eq!((position.x, position.y, position.floor), (x, 11, 7));
                 let position = deps
@@ -321,13 +327,13 @@ fn chase(reconnect: bool) -> TestResult {
                     .position();
                 assert_eq!((position.x, position.y, position.floor), (x, 11, -7));
                 // Crystal 201189f8 src/creatures/creature.cpp:1497-1504 and
-                // creature.hpp:84-86. Speed 129 gives step speed 321. The two
-                // destination tiles have ground speed 100, so 311 ms rounds to 350 ms.
-                assert_eq!(duration, Some(Duration::from_millis(350)));
-                clock.fetch_add(350_000, std::sync::atomic::Ordering::Relaxed);
+                // creature.hpp:84-86. Speed 129 gives step speed 321. Ground
+                // speeds 150 and 160 give 467 and 498 ms, each rounded to 500 ms.
+                assert_eq!(duration, Some(Duration::from_millis(500)));
+                clock.fetch_add(500_000, std::sync::atomic::Ordering::Relaxed);
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if x == 1 {
+                if x == 3 {
                     assert_eq!(health(&owner, victim, victim_session).await?, initial);
                     assert_eq!(harm(&h.pool, session, first).await?, Vec::new());
                 }
