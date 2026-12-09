@@ -2,7 +2,9 @@ use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
@@ -228,14 +230,28 @@ async fn scenario(admin: String, case: Case) -> TestResult {
 
     let mut admitted = dependencies.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    // The fixture starts after admission. Mission tracking is offered by the
+    // bundle capability set, even though this fixture uses a tiny native room.
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
         &[
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
         ],
     )
     .ok_or("journal and mission tracking capability selection")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_QUEST_MISSION_TRACKING_V1)
+    );
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
 
     if let Some(premium) = &premium {
         owner.premium_coordinator = Some(premium);
