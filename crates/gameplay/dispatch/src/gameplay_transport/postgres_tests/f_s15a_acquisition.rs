@@ -188,6 +188,11 @@ async fn wire_login(harness: &Harness) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
     owner.evidence = &evidence.evidence;
+    // This monster fixture hosts no offline training progression policy.
+    std::sync::Arc::get_mut(&mut owner.states)
+        .ok_or("unique channel states before serving")?
+        .training
+        .config = None;
 
     let grant = RecoverySource::fresh_token(91)?;
     let (server, client) = tokio::io::duplex(1 << 20);
