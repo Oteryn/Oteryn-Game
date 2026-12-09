@@ -2,7 +2,7 @@ use super::prey_fixtures::exchange;
 use super::*;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-use crate::gameplay_transport::kill_reward::{DrainOutcome, TakeOutcome};
+use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, TakeOutcome};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
     CommandStatus, attack::AttackIntentDisposition, prey as wire, world_spatial_entities::EntityRef,
@@ -373,7 +373,7 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                         .checked_sub(Duration::from_secs(3))
                         .ok_or("advance attack clock")?;
                 }
-                let occurrence = {
+                let (facts, killed_actor, observed_at) = {
                     let attack = owner.states.attack.lock().await;
                     let TakeOutcome::Taken(taken) = attack.kills().take(session, 2) else {
                         return Err(format!("{race} must die to the live attack owner").into());
@@ -406,32 +406,18 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                         };
                         assert_eq!(row.loot_table.entries, expected, "{race} grade {grade}");
                     }
-                    let occurrence = entry.facts.occurrence;
+                    let death = (entry.facts, entry.target, entry.activity_observed_at);
                     taken.requeue();
-                    occurrence
+                    death
                 };
-                for _ in 0..8 {
-                    if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
-                        break;
-                    }
-                    owner.root.maintain_ready_once().await.map_err(debug)?;
-                }
-                assert!(
-                    !owner
-                        .states
-                        .attack
-                        .lock()
-                        .await
-                        .kills()
-                        .has_session(session)
-                );
+                drain(&owner, session).await?;
                 if bonus == Bonus::Experience {
                     // Crystal 201189f8 data/events/scripts/player.lua:519-523,627 applies
                     // Prey before stamina. Global uses one final truncation (owner C15).
                     let (raw, stored_bonus, stored_grade, stamina, awarded): (i64, i16, Option<i16>, i32, i64) =
                         sqlx::query_as("SELECT raw_share,prey_percent,prey_grade,stamina_minutes,xp_awarded
                             FROM game_party_kill_xp_members WHERE reward_occurrence_id=encode($1,'hex')::uuid")
-                        .bind(occurrence.as_slice()).fetch_one(&h.pool).await?;
+                        .bind(facts.occurrence.as_slice()).fetch_one(&h.pool).await?;
                     assert_eq!(
                         raw,
                         native
@@ -448,6 +434,32 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                         (expected_bonus, (race == RAT).then_some(i16::from(grade)))
                     );
                     assert_eq!(awarded, raw * (100 + i64::from(expected_bonus)) * 3 / 200);
+                    let before = reward_counts(&h.pool).await?;
+                    {
+                        let mut runtime = owner.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        let attack = owner.states.attack.lock().await;
+                        crate::gameplay_transport::kill_reward::record_creature_kill(
+                            &mut runtime,
+                            KillSink {
+                                prey: Some(&states),
+                                activity: &[],
+                                queue: attack.kills(),
+                                rewards: native.reward_table(),
+                                charms: None,
+                            },
+                            killed_actor,
+                            facts.principal,
+                            facts.death_at_ms,
+                            observed_at,
+                        );
+                        assert!(
+                            attack.kills().has_session(session),
+                            "replayed death reached settlement"
+                        );
+                    }
+                    drain(&owner, session).await?;
+                    assert_eq!(reward_counts(&h.pool).await?, before);
                 }
                 if bonus != Bonus::Loot || (qualifying && nonqualifying) {
                     break;
@@ -587,4 +599,33 @@ async fn check_hit(
         Some(before - expected)
     );
     Ok(())
+}
+
+async fn drain(owner: &ComposedFreshAdmission<'_, '_, '_>, session: GameSessionId) -> TestResult {
+    for _ in 0..8 {
+        if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
+            assert!(
+                !owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+            );
+            return Ok(());
+        }
+        owner.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    Err("the Prey kill did not settle".into())
+}
+
+async fn reward_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_xp_receipts),
+                (SELECT count(*) FROM game_item_mint_receipts),
+                (SELECT chosen_kills FROM game_character_prey_slots WHERE slot=1)",
+    )
+    .fetch_one(pool)
+    .await?)
 }
