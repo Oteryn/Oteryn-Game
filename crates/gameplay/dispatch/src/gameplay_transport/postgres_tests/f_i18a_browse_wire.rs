@@ -1,7 +1,9 @@
 //! I18a regressions through the admitted connection and composed PostgreSQL owner.
 
-#[path = "browse_field/fixture.rs"]
-mod fixture;
+mod fixture {
+    // Plug this scenario driver into the existing browse setup.
+    include!("browse_field/fixture.rs");
+}
 
 use super::TestResult;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
