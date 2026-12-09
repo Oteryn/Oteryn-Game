@@ -152,6 +152,8 @@ fn composed_channel_join_displays_durable_scope_and_premium_policy() -> TestResu
             current.current_character_lease().character_id().as_bytes(),
             &id(41)
         );
+        drop(authority);
+        drop(seal);
         h.cleanup().await?;
         println!(
             "POSTGRES_CASE_COMPLETED composed_channel_join_displays_durable_scope_and_premium_policy"
@@ -223,6 +225,8 @@ fn selected_channel_snapshot_without_authority_refuses_join_before_publishing() 
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
             "{end:?}"
         );
+        drop(authority);
+        drop(seal);
         h.cleanup().await?;
         println!(
             "POSTGRES_CASE_COMPLETED selected_channel_snapshot_without_authority_refuses_join_before_publishing"
