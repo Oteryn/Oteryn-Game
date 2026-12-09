@@ -918,7 +918,7 @@ async fn superseded_use(
         drop(server);
         end
     };
-    let drive = async {
+    let drive = async move {
         while decode_wire_envelope(&read(&mut client).await?)?.message_type()
             != MessageType::SnapshotCommit
         {}
