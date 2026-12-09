@@ -399,21 +399,6 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                     capture("snapshot", &snapshot)?;
                     field_from_wire(&mut client, &mut map, wire_start, Some(element.stages[0].0))
                         .await?;
-                } else {
-                    owner_ref
-                        .states
-                        .spell_states
-                        .lock()
-                        .await
-                        .next_item_deadline_pass_us = 0;
-                    owner_ref.drain_source_item_deadlines().await;
-                    assert_eq!(live_field(pool).await?, Some(item_key(element.stages[0].0)));
-                    let early: i64 = sqlx::query_scalar(
-                        "SELECT count(*) FROM game_spell_field_temporal_receipts",
-                    )
-                    .fetch_one(pool)
-                    .await?;
-                    assert_eq!(early, 0, "an original deadline is still in the future");
                 }
                 step_onto_field(
                     &mut client,
@@ -436,7 +421,7 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                         field_from_wire(&mut client, &mut map, wire_start, replacement).await?;
                     }
                     assert_retired(pool).await?;
-                } else if let Some((interval, damage)) = element.first_tick {
+                } else if element.first_tick.is_some() {
                     while owner_ref.actor_step_deadline_now(actor).await.is_some() {
                         tokio::task::yield_now().await;
                     }
@@ -450,8 +435,6 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
                         false,
                     )
                     .await?;
-                    check_first_tick(owner_ref, actor, session, after_entry, interval, damage)
-                        .await?;
                 }
             }
             Scenario::LostAck => {
@@ -474,6 +457,27 @@ async fn field_placement(admin: String, scenario: Scenario) -> TestResult {
         recover_field_placement(&owner, &harness, resumed?, intent).await?;
     } else {
         resumed?;
+    }
+    if let Scenario::Element(element, false) = scenario {
+        // The idle connection also reads the map and ticks vitals. Settle
+        // the owner's deadline checks after it returns the shared PG holder.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        assert_eq!(live_field(pool).await?, Some(item_key(element.stages[0].0)));
+        let early: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_spell_field_temporal_receipts")
+                .fetch_one(pool)
+                .await?;
+        assert_eq!(early, 0, "an original deadline is still in the future");
+        if let Some((interval, damage)) = element.first_tick {
+            let health = caster_health(&owner, actor, session).await?;
+            check_first_tick(&owner, actor, session, health, interval, damage).await?;
+        }
     }
     drop(owner);
     drop(authority);
@@ -591,14 +595,14 @@ async fn recover_field_placement(
             false,
         )
         .await?;
-        let (interval, damage) = FIRE.first_tick.ok_or("fire tick recipe")?;
-        check_first_tick(owner, actor, session, after_entry, interval, damage).await?;
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>(())
+        TestResult::Ok(after_entry)
     };
     let (disconnected, result) = join_two(serving, driving).await;
-    result?;
+    let after_entry = result?;
     disconnected?;
+    let (interval, damage) = FIRE.first_tick.ok_or("fire tick recipe")?;
+    check_first_tick(owner, actor, session, after_entry, interval, damage).await?;
     drive_decay(owner, &harness.pool, &FIRE).await?;
     owner
         .states
