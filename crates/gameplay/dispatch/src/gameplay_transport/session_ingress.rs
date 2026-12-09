@@ -5,6 +5,7 @@
 use super::capabilities::SelectedCapabilities;
 use super::connection::AdmittedSession;
 use super::item_look::LookWindow;
+use crate::durability::command_replay::{CommittedCommandKey, CommittedCommandProof};
 use crate::foundation::{
     CommandId, CommandIngress, CommandSemanticIdentity, DuplicateDisposition, ExactActorRef,
     FoundationProtocolError, GameSessionId, IngressDecision, NormalizedSemanticIntentIdentity,
@@ -54,6 +55,7 @@ struct SessionIngress {
     recovered_terrain_quests: BTreeSet<CommandId>,
     terrain_quest_controller: Option<pending_use::TerrainQuestController>,
     reconciled_sequence: Option<u64>,
+    reconciled_receipt: Option<Arc<CommittedCommandProof>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -81,6 +83,7 @@ struct PendingDelivery {
     command: u64,
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
+    committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
     buffered_guard: Option<BufferedGuard>,
     entered_dispatch: bool,
@@ -663,6 +666,80 @@ impl SessionCommands {
         state.complete_reconciled(pending.command, rejected, payload)
     }
 
+    pub(super) fn retain_committed_receipt(
+        &self,
+        admitted: &AdmittedSession,
+        key: CommittedCommandKey,
+    ) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&admitted.game_session_id)
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == key.command.command_id().get()
+            && pending.generation == key.fence.connection_generation.get()
+            && pending.selected == admitted.continuity.selected_capabilities
+            && pending
+                .committed_receipt
+                .is_none_or(|previous| previous == key)
+            && pending.binding.matches(admitted)
+            && admitted.item_fence == Some(key.fence)
+        {
+            pending.committed_receipt = Some(key);
+        }
+    }
+
+    pub(super) fn committed_receipt_for_resume(
+        &self,
+        lost: &AdmittedSession,
+    ) -> Option<Option<CommittedCommandKey>> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        if let Some(proof) = &state.reconciled_receipt {
+            return state
+                .retained_command?
+                .matches(lost)
+                .then_some(Some(proof.key));
+        }
+        let Some(pending) = state.pending_delivery else {
+            return Some(None);
+        };
+        let Some(key) = pending.committed_receipt else {
+            return Some(None);
+        };
+        (pending.selected == lost.continuity.selected_capabilities
+            && pending.binding.matches(lost)
+            && lost.item_fence == Some(key.fence))
+        .then_some(Some(key))
+    }
+
+    pub(super) fn complete_committed_receipt(
+        &self,
+        lost: &AdmittedSession,
+        proof: Arc<CommittedCommandProof>,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        if state.active || lost.item_fence != Some(proof.key.fence) {
+            return None;
+        }
+        if let Some(previous) = &state.reconciled_receipt {
+            return (previous == &proof).then_some(());
+        }
+        let pending = state.pending_delivery?;
+        if pending.committed_receipt != Some(proof.key) || !pending.binding.matches(lost) {
+            return None;
+        }
+        state.complete_reconciled(proof.key.command.command_id(), rejected, payload)?;
+        state.reconciled_receipt = Some(proof);
+        Some(())
+    }
+
     /// Carry the one now-known terminal result into the resumed snapshot barrier.
     pub(super) fn recover_trade_continuity(&self, admitted: &mut AdmittedSession) -> Option<()> {
         let commands = self.0.lock().ok()?;
@@ -691,6 +768,7 @@ impl SessionCommands {
             && let Some(binding) = state.retained_command.as_mut()
         {
             binding.rebind_after_resume(predecessor, successor);
+            state.reconciled_receipt = None;
         }
     }
 
@@ -933,6 +1011,7 @@ impl SessionCommandStream {
                     command,
                     selected: self.selected,
                     proven_native: None,
+                    committed_receipt: None,
                     buffered_step: false,
                     buffered_guard: None,
                     entered_dispatch: false,
@@ -941,6 +1020,7 @@ impl SessionCommandStream {
                     write: WriteState::NotIssued,
                 });
                 state.reconciled_sequence = None;
+                state.reconciled_receipt = None;
                 Ok(CommandAction::Execute)
             }
             IngressDecision::SequenceGap { expected } => Err((CommandSequenceGap, expected.get())),

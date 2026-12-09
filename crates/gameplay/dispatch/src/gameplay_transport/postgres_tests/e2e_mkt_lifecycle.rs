@@ -56,6 +56,8 @@ const EMPTY: MarketRequest = MarketRequest {
 enum Case {
     Restart,
     Expiry,
+    CancelLostAck,
+    CancelRefusalLostAck,
 }
 
 #[test]
@@ -66,6 +68,32 @@ fn e2e_mkt_sell_accept_restart_fails_closed() -> TestResult {
 #[test]
 fn e2e_mkt_expiry_returns_escrow_once() -> TestResult {
     timed("e2e_mkt_expiry_returns_escrow_once", Case::Expiry)
+}
+
+#[test]
+fn e2e_mkt_cancel_and_expiry_return_escrow_once() -> TestResult {
+    timed(
+        "e2e_mkt_cancel_and_expiry_return_escrow_once",
+        Case::CancelLostAck,
+    )
+}
+
+#[test]
+fn e2e_mkt_cancel_lost_ack_signed_replay() -> TestResult {
+    timed(
+        "e2e_mkt_cancel_lost_ack_signed_replay",
+        Case::CancelLostAck,
+    )
+}
+
+/// A cancel of an already-closed offer commits refusal code 6. After a lost
+/// commit acknowledgement, signed resume preserves the refusal and the original loss.
+#[test]
+fn e2e_mkt_cancel_refusal_lost_ack_refuses_resume() -> TestResult {
+    timed(
+        "e2e_mkt_cancel_refusal_lost_ack_refuses_resume",
+        Case::CancelRefusalLostAck,
+    )
 }
 
 fn timed(name: &'static str, case: Case) -> TestResult {
@@ -287,7 +315,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         let audit = item_audit(&h.pool).await?;
         let created = LostMarket::execute(&owner, &h.pool, seller, sell, 72).await?;
         let offer = offer_for_item(h, 200).await?;
-        created.assert_receipt(&h.pool, offer).await?;
+        created.assert_receipt_code(&h.pool, 1, offer).await?;
         assert_eq!(market_events(h).await?, [1]);
         assert_eq!(item_audit(&h.pool).await?, audit);
         assert_eq!(custody(h, 200).await?, (0, 1, 0, 0));
@@ -310,7 +338,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             ..EMPTY
         };
         let accepted = LostMarket::execute(&owner, &h.pool, buyer, accept, 73).await?;
-        accepted.assert_receipt(&h.pool, offer).await?;
+        accepted.assert_receipt_code(&h.pool, 1, offer).await?;
         assert_eq!(market_events(h).await?, [1, 2]);
         assert_eq!(item_audit(&h.pool).await?, audit);
         assert_sale(h, offer, placed_gold).await?;
@@ -598,15 +626,72 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 first_expiry = Some(effects);
             }
         }
-        assert_buy_cancel(h, &owner, &mut seller, sell).await?;
-        assert_eq!(market_reserved(h, id(41)).await?, baseline + 1);
         let cancel = MarketRequest {
             action: 7,
             offer: cancelled,
             ..EMPTY
         };
+        if case != Case::Expiry {
+            // Refusal case: close the offer first, so the lost cancel commits code 6.
+            let code = if case == Case::CancelRefusalLostAck {
+                assert_eq!(
+                    exchange(&owner, &mut seller, cancel).await?.offer,
+                    cancelled
+                );
+                6
+            } else {
+                1
+            };
+            let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
+            lost.assert_receipt_code(&h.pool, code, cancelled).await?;
+            assert_return(h, cancelled, 200, 3).await?;
+            let before = super::market_fixtures::snapshot(h).await?;
+            let operations = || {
+                sqlx::query_as::<_, (i64, i64)>(
+                    "SELECT (SELECT count(*) FROM game_market_operations),
+                    (SELECT count(*) FROM game_market_settlements)",
+                )
+                .fetch_one(&h.pool)
+            };
+            let committed = operations().await?;
+            // Recreate the node-local owners using the same durable store and content.
+            // The committed receipt alone cannot recover a FND-02 boundary after restart.
+            {
+                let mut restarted =
+                    Dependencies::with_content(pin.clone(), room, native.spell_book().clone())?;
+                restarted.runtime = tokio::sync::Mutex::new(make_runtime()?);
+                let mut restarted_owner = restarted.owner(h, &authority);
+                restarted_owner.active_generation = Some(generation);
+                restarted_owner.movement_cells = (&cells).into();
+                restarted_owner.evidence = &evidence.evidence;
+                lost.assert_node_local_restart_refused(&restarted_owner, 81)
+                    .await?;
+            }
+            lost.assert_foreign_generation_rejected(&owner, &h.pool, 82)
+                .await?;
+            lost.assert_unsent_sequence_rejected(&owner, 83).await?;
+            let result = if case == Case::CancelRefusalLostAck {
+                let effects = durable_effects(h).await?;
+                let refusal = lost.assert_refusal_does_not_resume(&owner, &h.pool, 84).await;
+                assert_eq!(durable_effects(h).await?, effects);
+                refusal
+            } else {
+                let replay = lost.replay_code(&owner, code, cancelled, 84).await;
+                eprintln!("Market cancel successor replay={replay:?}");
+                replay
+            };
+            assert_eq!(super::market_fixtures::snapshot(h).await?, before);
+            assert_eq!(operations().await?, committed);
+            lost.assert_receipt_code(&h.pool, code, cancelled).await?;
+            assert_return(h, cancelled, 200, 3).await?;
+            assert_return(h, expired, 201, 4).await?;
+            assert_eq!(live_stock(h).await?, (2, 2));
+            return result;
+        }
+        assert_buy_cancel(h, &owner, &mut seller, sell).await?;
+        assert_eq!(market_reserved(h, id(41)).await?, baseline + 1);
         let lost = LostMarket::execute(&owner, &h.pool, seller, cancel, 74).await?;
-        lost.assert_receipt(&h.pool, cancelled).await?;
+        lost.assert_receipt_code(&h.pool, 1, cancelled).await?;
         assert_eq!(market_events(h).await?, [1, 1, 1, 3, 3, 4]);
         assert_eq!(
             market_reserved(h, id(41)).await?,
