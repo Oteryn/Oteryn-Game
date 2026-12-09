@@ -701,15 +701,30 @@ async fn check_owned_outfit(
         },
     ));
     let page = panel.gallery.page.as_ref().ok_or("live gallery page")?;
-    assert_eq!(page.total, 1, "one earned quest outfit");
+    // content/cosmetics/outfits/authoring.json:15112-15122 maps the one grant
+    // to the canonical outfit and its historical alias, with the same look.
+    assert_eq!(page.total, 2);
     let rows = panel.gallery.rows();
-    assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].kind, rows[0].key.as_str()), (Kind::Outfit, OUTFIT));
-    assert_eq!(Gallery::display_name(rows[0]), "Decaying Defender");
     assert_eq!(
-        panel.gallery.ownership_label(rows[0]).as_deref(),
-        Some("Owned · Quest")
+        rows.iter()
+            .map(|row| (row.kind, row.key.as_str(), row.look_type))
+            .collect::<Vec<_>>(),
+        [
+            (
+                Kind::Outfit,
+                "oteryn:content.outfit.decaying_defender_outfits",
+                1662
+            ),
+            (Kind::Outfit, OUTFIT, 1662),
+        ],
     );
+    assert_eq!(Gallery::display_name(rows[1]), "Decaying Defender");
+    for row in rows {
+        assert_eq!(
+            panel.gallery.ownership_label(row).as_deref(),
+            Some("Owned · Quest")
+        );
+    }
     Ok(())
 }
 
