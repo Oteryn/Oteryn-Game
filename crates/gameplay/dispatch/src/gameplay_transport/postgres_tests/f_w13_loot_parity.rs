@@ -69,7 +69,7 @@ fn f_w13_creature_rolls_repeat_unique_drops_in_order_and_boss_rolls_only_repeat_
     apply_configured_loot_rate(&mut table, 110);
     let reference = LootDefinitionRef::new("Loot", "oteryn:loot.rat", "definition-r1");
     let death = LootPlanDeathKey::new([1; 16], [2; 16], 1, 1, 1);
-    let ordered = |table| -> TestResult<Vec<(String, u32, u32, u32)>> {
+    let ordered = |table: &LootTableDefinition| -> TestResult<Vec<(String, u32, u32, u32)>> {
         Ok(plan_creature_loot(death, &reference, table)
             .map_err(debug)?
             .entries
