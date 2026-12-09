@@ -288,6 +288,25 @@ fn scenario(
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        if matches!(setup, Setup::Donor(_) | Setup::Jammed { .. }) {
+            use crate::foundation::{CharacterId, CharacterLease};
+            // Multi-tools try rope first. Its PvP refresh requires the committed actor lease
+            // that normal admission binds, and this fixture installs the actor directly.
+            owner
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    CharacterLease::new(
+                        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                        fence.character_lease_generation,
+                    )
+                    .map_err(debug)?,
+                )
+                .map_err(debug)?;
+        }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
@@ -509,7 +528,7 @@ struct DonorCase {
 
 #[test]
 fn m08_crystal_tool_modes_preserve_transforms_yields_and_regrowth_order() -> TestResult {
-    // Crystal 201189f8 register_actions.lua:6,413-415,633-636,864-868,946-955,1035-1049,
+    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:6,413-415,633-636,864-868,946-955,1035-1049,
     // data/scripts/actions/tools/sickle.lua:3-13, and data/items/items.xml:
     // 999-1006,3010-3013,11551-11560,11670-11673,14996-15028,35283-35291.
     // https://tibia.fandom.com/wiki/Sugar_Cane describes the fire -> burnt -> harvested order.
