@@ -457,6 +457,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
 
     equipment_mods_fixtures::framed_target(&owner, actor, session, rat).await?;
     owner.refresh_attack_weapon(actor, session).await;
+    let recording = if let Some(directory) = std::env::var_os("OTERYN_C03_CAPTURE_DIR") {
+        // The ordinary attack refresh writes the same encoded CombatStats read by the tab route.
+        let offence = sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT offence FROM game_character_cyclopedia_combat WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+        Some((std::path::PathBuf::from(directory), offence))
+    } else {
+        None
+    };
+
     owner.drain_auto_attacks().await;
     let health_after = owner
         .runtime
@@ -492,35 +502,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         )),
         "throwing hit emits its own combat sound"
     );
-    if let Some(directory) = std::env::var_os("OTERYN_C03_CAPTURE_DIR") {
-        use crate::gameplay_transport::capabilities::SelectedCapabilities;
-        use crate::gameplay_transport::connection::{ControllerBinding, FreshAdmissionAuthority};
-        let mut continuity = SessionContinuity::FRESH;
-        continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[199])
-                .ok_or("Cyclopedia capability")?;
-        let admitted = AdmittedSession {
-            game_session_id: session,
-            world_id: world,
-            channel_id: channel,
-            runtime_actor: Some(actor),
-            first_entry: FirstEntryOutcome::Positioned,
-            controller: Some(ControllerBinding {
-                transport: first.current_transport().ok_or("controller transport")?,
-                account_id: id(62),
-            }),
-            item_fence: crate::gameplay_transport::item_fence_of(first),
-            continuity,
-        };
-        record_client_swing(
-            &owner,
-            admitted,
-            &starting_vitals,
-            &vitals,
-            &feedback,
-            std::path::Path::new(&directory),
-        )
-        .await?;
+    if let Some((directory, offence)) = recording {
+        record_client_swing(&offence, &starting_vitals, &vitals, &feedback, &directory)?;
     }
     let recovery = damage.div_ceil(2);
     let expected = (
@@ -1146,27 +1129,16 @@ async fn reflected_kill_with_unread_reply(
     Ok(())
 }
 
-async fn record_client_swing(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+fn record_client_swing(
+    offence: &[u8],
     before: &oteryn_protocol_oteryn::actor_spell::ActorVitals,
     after: &oteryn_protocol_oteryn::actor_spell::ActorVitals,
     feedback: &[oteryn_protocol_oteryn::presentation::PresentationEvent],
     directory: &std::path::Path,
 ) -> TestResult {
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn as wire;
-    use wire::{actor_spell, cyclopedia_character as cyclopedia, presentation};
+    use wire::{actor_spell, presentation};
 
-    let offence = owner
-        .cyclopedia_character_command(
-            admitted,
-            1,
-            cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[cyclopedia::CharacterTab::Offence as u8, 0, 0, 20],
-        )
-        .await
-        .map_err(|_| "Cyclopedia offence reply")?;
     let [swing] = feedback
         .iter()
         .filter(|event| {
@@ -1188,7 +1160,7 @@ async fn record_client_swing(
     let start = actor_spell::encode_actor_vitals(before).map_err(debug)?;
     let recovered = actor_spell::encode_actor_vitals(after).map_err(debug)?;
     let presentation = presentation::encode_presentation_batch(&[swing]).map_err(debug)?;
-    let result = wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, &offence)?;
+    let result = wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, offence)?;
     let vitals = wire::encode_state_delta(
         1,
         2,
