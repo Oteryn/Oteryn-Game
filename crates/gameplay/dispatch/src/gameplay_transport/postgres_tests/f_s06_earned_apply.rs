@@ -81,7 +81,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
                 )
                 .map_err(debug)?;
         }
-        deps.initialize(&owner).await;
+        initialize_saved_cast_state(&deps, &owner).await?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let fence = character_gameplay_fence::current(&owner, admitted.game_session_id, false)
@@ -250,7 +250,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         owner.evidence = &evidence.evidence;
         // Rebuild the live projection inputs from the already admitted successor.
         // The PostgreSQL reload below still has to supply the saved selection.
-        deps.initialize(&owner).await;
+        initialize_saved_cast_state(&deps, &owner).await?;
         let observer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         deps.initialize_player(&owner, observer, observer_session)
             .await;
@@ -419,6 +419,43 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
         Ok(())
     })
+}
+
+async fn initialize_saved_cast_state(
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult {
+    use crate::gameplay_transport::spell_character_facts::{
+        CastFactsLoad, load_character_cast_facts,
+    };
+
+    let character = crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
+    let facts = match load_character_cast_facts(owner.root, owner.character, character).await {
+        CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
+        CastFactsLoad::Unavailable => return Err("fixture character's saved cast facts".into()),
+    };
+    let monk = owner
+        .load_monk_state(character)
+        .await
+        .ok_or("fixture character's saved monk state")?;
+    let runtime = owner.runtime.lock().await;
+    assert!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .initialize(
+                &runtime,
+                deps.actor,
+                deps.admitted.game_session_id,
+                facts,
+                monk,
+                owner.owner_now(),
+            )
+            .is_some()
+    );
+    Ok(())
 }
 
 async fn assert_joined_look(
