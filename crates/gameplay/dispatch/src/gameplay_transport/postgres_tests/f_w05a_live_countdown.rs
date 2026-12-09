@@ -1,12 +1,13 @@
 use super::e2e_mkt_rows;
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::planned_world_reset_fixtures::reset_fixture;
 use super::*;
 use crate::durability::DurabilityRoot;
-use crate::foundation::{MessageType, decode_wire_envelope};
+use crate::foundation::{MessageType, RuntimeScopeRefV1, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, ConnectionEnd, FreshAdmissionAuthority, LivenessPolicy, ResumeAttempt,
-    serve_admitted,
+    admit_frame, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::read_frame;
 use oteryn_foundation::CancellationToken;
@@ -18,6 +19,7 @@ use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_state_delta};
 
 const DEADLINE: Duration = Duration::from_secs(15);
 const SAVE: u32 = CAPABILITY_SERVER_SAVE_COUNTDOWN_V1;
+const FIRST_RESET_AT: i64 = 1_774_756_800_000; // 2026-03-29 04:00:00 UTC.
 
 #[test]
 fn berlin_dst_save_publishes_five_ordered_notices_once() -> TestResult {
@@ -57,7 +59,14 @@ fn run_countdown_case(name: &'static str, busy: bool) -> TestResult {
 }
 
 async fn scenario(harness: &Harness, busy: bool) -> TestResult {
-    prepare_current_session(harness).await?;
+    let recovery = if busy {
+        prepare_current_session(harness).await?;
+        None
+    } else {
+        let source = RecoverySource::start(harness).await?;
+        prepare_owned_session(harness).await?;
+        Some(source)
+    };
     let deps = Dependencies::new()?;
     let world = deps.admitted.world_id;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -127,7 +136,7 @@ async fn scenario(harness: &Harness, busy: bool) -> TestResult {
         .planned_world_reset(world)
         .await?
         .ok_or("planned reset across DST")?;
-    let at = 1_774_756_800_000; // 2026-03-29 04:00:00 UTC.
+    let at = FIRST_RESET_AT;
     assert_eq!(plan.reset_at_unix_ms, at);
     assert_eq!(
         plan.reset_at_unix_ms - plan.database_now_unix_ms,
@@ -189,7 +198,7 @@ async fn scenario(harness: &Harness, busy: bool) -> TestResult {
                 );
                 assert_eq!(probe(&owner, &mut admitted).await?, (vec![1], vec![]));
                 assert_eq!(harness.root.active_world_reset_epoch(world).await?, Some(0));
-                return Ok::<(), Box<dyn std::error::Error>>(());
+                return Ok::<_, Box<dyn std::error::Error>>(None);
             }
         }
         set_clock(harness, "2026-03-29 04:00:00+00").await?;
@@ -233,7 +242,7 @@ async fn scenario(harness: &Harness, busy: bool) -> TestResult {
         // The peer lost the final notice. Trying to resume from its last applied
         // sequence cannot regain the terminal epoch-zero session.
         assert!(last_applied < admitted.continuity.server_sequence);
-        let token = super::house_transfer_fixtures::RecoverySource::token(92)?;
+        let token = RecoverySource::token(92)?;
         let result = owner
             .resume(ResumeAttempt {
                 game_session_id: admitted.game_session_id,
@@ -249,6 +258,128 @@ async fn scenario(harness: &Harness, busy: bool) -> TestResult {
             "{result:?}"
         );
 
+        Ok(Some(successor))
+    };
+    let successor = tokio::select! {
+        result = check => result?,
+        () = &mut polling => return Err("countdown stopped before the assertions".into()),
+    };
+    stop.cancel();
+    polling.await;
+    if let (Some(successor), Some(recovery)) = (successor, recovery.as_ref()) {
+        admit_next_epoch(harness, &authority, &successor, room, recovery, &clock).await?;
+    }
+    Ok(())
+}
+
+async fn admit_next_epoch(
+    harness: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    recovery: &RecoverySource,
+    clock: &DurabilityRoot,
+) -> TestResult {
+    use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
+    use oteryn_protocol_oteryn as wire;
+
+    let deps = Dependencies::new()?;
+    let mut owner = deps.owner_from(&harness.root, node, authority);
+    let scope = RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id);
+    let current = harness
+        .root
+        .read_runtime_scope_assignment(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("replacement assignment")?;
+    assert_eq!(current.holder, Some(node.fact()));
+    assert_eq!(current.ownership_generation, 2);
+    let issuance = harness
+        .root
+        .read_current_content_activation(owner.world_id, owner.channel_id)
+        .await?
+        .ok_or("reset content issuance")?;
+    let start = room.entry_start();
+    let pin = ChannelContentPin::from_activation(
+        owner.world_id,
+        issuance.activation_sequence,
+        issuance.server_artifact_digest,
+        issuance.client_artifact_digest,
+        issuance.frame_binding_digest,
+        room.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    let runtime = Mutex::new(
+        ChannelRuntimeV1::from_committed_assignment(
+            owner.world_id,
+            owner.channel_id,
+            node.fact().node_id(),
+            node.fact().registration_revision(),
+            current.ownership_generation,
+            current.source_revision,
+            &current.decision_identity,
+            2,
+            pin,
+        )
+        .map_err(debug)?,
+    );
+    owner.runtime = (&runtime).into();
+    owner.movement_cells = room.movement_cells().into();
+    owner.evidence = &recovery.evidence;
+    owner.reset_epoch = harness
+        .root
+        .active_world_event_epoch(owner.world_id)
+        .await?
+        .ok_or("active reset epoch")?;
+    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &[],
+        scope,
+        current.ownership_generation,
+        "policy-1",
+        owner.offered_capabilities(),
+    )
+    .map_err(debug)?;
+    harness
+        .root
+        .claim_native_admission_source_custody(node)
+        .await?;
+    e2e_mkt_rows::publish_scope_ready(harness, node, scope, current.ownership_generation).await?;
+
+    // A restarted countdown observes the plan before its first warning opens.
+    set_clock(harness, "2026-03-30 03:54:59+00").await?;
+    let mut countdown = owner.clone();
+    countdown.root = clock;
+    let stop = CancellationToken::new();
+    let mut polling = std::pin::pin!(countdown.run_server_save_countdown(&stop));
+    let check = async {
+        wait_initial_read(harness).await?;
+        let token = RecoverySource::fresh_token_for_generation(93, id(40), id(41), 2)?;
+        let bootstrap = wire::encode_client_bootstrap(&wire::ClientBootstrapValue {
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&id(41)).map_err(debug)?,
+            admission_material: token.as_bytes(),
+            client_build_id: "w05a-reset-fresh",
+            supported_capabilities: &[SAVE],
+        })?;
+        let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+        let mut admitted = admit_frame(
+            &mut server,
+            &bootstrap,
+            &owner,
+            &crate::gameplay_transport::SecureIdentifiers,
+        )
+        .await
+        .map_err(debug)?;
+        let reply = read_frame(&mut peer).await?;
+        let envelope = decode_wire_envelope(&reply).map_err(debug)?;
+        assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+        let accepted = wire::decode_server_accepted(envelope.payload()).map_err(debug)?;
+        assert_eq!(accepted.game_session_id, admitted.game_session_id);
+        assert_eq!(accepted.selected_capabilities, [SAVE]);
+        assert_ne!(admitted.game_session_id, deps.admitted.game_session_id);
+        assert_eq!(admitted.continuity.server_save_sent, None);
+        assert_eq!(owner.server_save_countdown(), None);
+
         set_clock(harness, "2026-03-30 03:55:00+00").await?;
         let next = ServerSaveCountdown {
             ending_epoch: 1,
@@ -260,13 +391,17 @@ async fn scenario(harness: &Harness, busy: bool) -> TestResult {
                 .server_save_countdown()
                 .ok_or("next countdown")?
                 .reset_at_unix_ms,
-            at + 86_400_000
+            FIRST_RESET_AT + 86_400_000,
         );
-        Ok(())
+        assert_eq!(
+            probe_stream(&owner, &mut admitted, server, peer).await?,
+            (vec![0], vec![(0, 1, next)]),
+        );
+        Ok::<(), Box<dyn std::error::Error>>(())
     };
     tokio::select! {
         result = check => result?,
-        () = &mut polling => return Err("countdown stopped before the assertions".into()),
+        () = &mut polling => return Err("replacement countdown stopped before admission".into()),
     }
     stop.cancel();
     polling.await;
@@ -352,7 +487,16 @@ async fn probe(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<WireCountdown> {
-    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let (server, peer) = tokio::io::duplex(1 << 20);
+    probe_stream(owner, admitted, server, peer).await
+}
+
+async fn probe_stream(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    mut server: tokio::io::DuplexStream,
+    mut peer: tokio::io::DuplexStream,
+) -> TestResult<WireCountdown> {
     let end = tokio::time::timeout(
         DEADLINE,
         serve_admitted(
