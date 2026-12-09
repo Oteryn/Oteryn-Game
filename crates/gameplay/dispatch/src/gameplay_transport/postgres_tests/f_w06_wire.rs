@@ -220,6 +220,18 @@ async fn lifecycle(h: &Harness) -> TestResult {
             &[4, 6, 11, 15, 17, 31],
         )
         .ok_or("Echo wire capabilities")?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
+    Box::pin(owner.admit_progression_session(&mut admitted)).await;
+    assert!(
+        owner
+            .progression_binding(admitted.game_session_id)
+            .is_some()
+    );
     deps.initialize(&owner).await;
     owner
         .states
@@ -231,22 +243,36 @@ async fn lifecycle(h: &Harness) -> TestResult {
     owner.states.test_owner_time.store(400_000_000, Relaxed);
     attack_until_dead(&owner, &mut admitted, target).await?;
 
-    let visible_at = {
-        let mut runtime = owner.runtime.lock().await;
-        let due = runtime
-            .next_echo_due_ms()
-            .ok_or("portal scheduled by client kill")?;
-        assert!(
-            runtime
-                .drive_echo_wardens(due, |position| position == PORTAL)
-                .map_err(debug)?
-        );
-        due
-    };
+    let visible_at = owner
+        .runtime
+        .lock()
+        .await
+        .next_echo_due_ms()
+        .ok_or("portal scheduled by client kill")?;
     owner
         .states
         .test_owner_time
         .store(visible_at * 1_000, Relaxed);
+    let stop = oteryn_foundation::CancellationToken::new();
+    let observe_appearance = async {
+        let appeared = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if owner.runtime.lock().await.echo_portals(visible_at).count() == 1 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        stop.cancel();
+        appeared
+    };
+    let (exit, appeared) = tokio::join!(owner.run_echo_wardens(&stop), observe_appearance);
+    appeared?;
+    assert_eq!(
+        exit,
+        crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown
+    );
     assert_eq!(
         portals_on_wire(&owner, deps.actor, "portal-spawn.bin").await?,
         1
