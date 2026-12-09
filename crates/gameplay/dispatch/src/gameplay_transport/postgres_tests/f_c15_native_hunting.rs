@@ -1,5 +1,6 @@
 use super::cyclopedia_fixtures::support::exchange;
 use super::full_world_support::*;
+use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_progression::{
@@ -8,7 +9,7 @@ use crate::durability::character_progression::{
 use crate::gameplay_transport::{
     AdmissionRetryBudget,
     actor_spell::TrainingSave,
-    connection::{AdmittedSession, ControllerBinding, SessionContinuity},
+    connection::{AdmittedSession, ControlLossResult, ControllerBinding, SessionContinuity},
     hunting_stamina::STAMINA_READBACK_PAUSE,
     kill_reward::{PendingKillSettlement, TakeOutcome},
 };
@@ -117,6 +118,14 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
          owner,
          fence,
          admitted| {
+            let recovery = if case == Case::LostCheckpointAck {
+                Some(RecoverySource::start(&h).await?)
+            } else {
+                None
+            };
+            if let Some(source) = &recovery {
+                owner.evidence = &source.evidence;
+            }
             // Seed the legacy minute column before the character's first hunting receipt.
             sqlx::query("UPDATE game_character_build_state SET stamina_minutes=$2 WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice())
@@ -340,6 +349,38 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     .await?,
                 after
             );
+            if case == Case::LostCheckpointAck {
+                let previous = admitted;
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(previous, Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded,
+                );
+                let token = RecoverySource::token(96)?;
+                admitted = resume_same_session(
+                    &owner,
+                    session,
+                    &token,
+                    96,
+                    previous.continuity.selected_capabilities.as_slice(),
+                )
+                .await?;
+                assert_eq!(admitted.runtime_actor, Some(actor));
+                assert_eq!(
+                    admitted.continuity.connection_generation,
+                    previous.continuity.connection_generation + 1
+                );
+                assert_eq!(
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .live_stamina(actor, session),
+                    Some(after)
+                );
+            }
             if case != Case::Parity {
                 let checkpoint = stats_payload(&owner, admitted).await?;
                 assert_eq!(decoded_stats(&checkpoint)?, (xp, after));
