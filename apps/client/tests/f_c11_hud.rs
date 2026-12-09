@@ -86,7 +86,7 @@ async fn admit(
                 schema_revision: 1,
                 character_id: wire::CharacterId::decode(&id(4))?,
                 admission_material: b"publication",
-                client_build_id: "native-session-publication",
+                client_build_id: "c11-hud-replay",
                 supported_capabilities: caps,
                 deadline: Duration::from_secs(5),
             }
@@ -114,8 +114,14 @@ fn framed_harmony_fill_spend_serene_break_and_battle_instinct_expiry_update_hud(
 async fn tokio_case() -> Result<(), Error> {
     use wire::actor_spell as vitals;
     use wire::battle_instinct_status::{
-        BattleInstinctStatus, CAPABILITY_BATTLE_INSTINCT_STATUS_V1, COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
+        BattleInstinctStatus, CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+        COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
     };
+    use wire::skill_display::{
+        CAPABILITY_SKILL_DISPLAY_V1, COMMAND_TYPE_SKILL_DISPLAY_QUERY, SkillDisplay,
+    };
+    use wire::skill_progress::{SkillProgress, SkillProgressSnapshot};
+
     // ActorVitalsV1: empty, full/Serene, then one refunded charge after spending
     // with Serene broken. Status replies: active flag, little-endian melee/shielding.
     const EMPTY: &[u8] = &[8, 100, 16, 100, 24, 100, 32, 100];
@@ -128,14 +134,18 @@ async fn tokio_case() -> Result<(), Error> {
     let session = admit(
         client,
         &mut peer,
-        &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1],
+        &[
+            CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+            CAPABILITY_SKILL_DISPLAY_V1,
+        ],
         wire::DomainSnapshot {
             domain_id: vitals::STATE_DOMAIN_ACTOR_VITALS,
             revision: 1,
             snapshot_type: vitals::SNAPSHOT_TYPE_ACTOR_VITALS_V1,
             payload: EMPTY,
         },
-    ).await?;
+    )
+    .await?;
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let mut prefs = view.preferences().clone();
     prefs.show_harmony = true;
@@ -145,31 +155,120 @@ async fn tokio_case() -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !link.battle_instinct_status_panel().selected {
+        while !link.battle_instinct_status_panel().selected
+            || !link.skill_progress_panel().complete_selected
+        {
             tokio::task::yield_now().await;
         }
-        for (revision, actor_vitals, reply, harmony, serene, bonus) in [
-            (2, FILLED, ACTIVE, "Harmony: 5/5", "Serene: active", "Battle Instinct: active (+1 melee, +6 shielding)"),
-            (3, SPENT, EXPIRED, "Harmony: 1/5", "Serene: inactive", "Battle Instinct: inactive (+0 melee, +0 shielding)"),
+        for (revision, actor_vitals, reply, harmony, serene, bonus, melee, shielding) in [
+            (
+                2,
+                FILLED,
+                ACTIVE,
+                "Harmony: 5/5",
+                "Serene: active",
+                "Battle Instinct: active (+1 melee, +6 shielding)",
+                31,
+                36,
+            ),
+            (
+                3,
+                SPENT,
+                EXPIRED,
+                "Harmony: 1/5",
+                "Serene: inactive",
+                "Battle Instinct: inactive (+0 melee, +0 shielding)",
+                30,
+                30,
+            ),
         ] {
+            let sequence = (revision - 2) * 3 + 2;
             link.battle_instinct_status_request();
             let frame = read_frame(&mut peer).await?;
             let envelope = wire::decode_wire_envelope(&frame)?;
             let request = envelope.client_command(1)?;
-            assert_eq!(request.command_type, COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY);
-            assert_eq!(request.command_id, revision - 1);
+            assert_eq!(
+                request.command_type,
+                COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY
+            );
+            assert_eq!(request.command_id, (revision - 2) * 2 + 1);
             assert!(request.payload.is_empty());
-            write_frame(&mut peer, &wire::encode_state_delta(
-                1, revision * 2 - 2, vitals::STATE_DOMAIN_ACTOR_VITALS,
-                revision - 1, revision, vitals::DELTA_TYPE_ACTOR_VITALS_V1, actor_vitals,
-            )?).await?;
-            write_frame(&mut peer, &wire::encode_command_result(
-                1, revision * 2 - 1, request.command_id, wire::CommandStatus::Accepted, reply,
-            )?).await?;
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(
+                    1,
+                    sequence,
+                    vitals::STATE_DOMAIN_ACTOR_VITALS,
+                    revision - 1,
+                    revision,
+                    vitals::DELTA_TYPE_ACTOR_VITALS_V1,
+                    actor_vitals,
+                )?,
+            )
+            .await?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence + 1,
+                    request.command_id,
+                    wire::CommandStatus::Accepted,
+                    reply,
+                )?,
+            )
+            .await?;
             let expected = BattleInstinctStatus::decode(reply).ok_or("recorded status")?;
             while link.battle_instinct_status_panel().snapshot != Some(expected) {
                 tokio::task::yield_now().await;
             }
+            link.skill_progress_request();
+            let frame = read_frame(&mut peer).await?;
+            let envelope = wire::decode_wire_envelope(&frame)?;
+            let request = envelope.client_command(1)?;
+            assert_eq!(request.command_type, COMMAND_TYPE_SKILL_DISPLAY_QUERY);
+            assert_eq!(request.command_id, (revision - 2) * 2 + 2);
+            assert!(request.payload.is_empty());
+            let skills = SkillDisplay {
+                trained: SkillProgressSnapshot {
+                    skills: [SkillProgress {
+                        level: 30,
+                        progress: 0,
+                        required: 100,
+                        percent: 0,
+                    }; 8],
+                },
+                level: 500,
+                loyalty_levels: [30; 8],
+                current_levels: Some([30, 30, melee, melee, melee, 30, shielding, 30]),
+                ..Default::default()
+            };
+            let skill_reply = skills.encode().ok_or("skill display payload")?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence + 2,
+                    request.command_id,
+                    wire::CommandStatus::Accepted,
+                    &skill_reply,
+                )?,
+            )
+            .await?;
+            while link.skill_progress_panel().pending {
+                tokio::task::yield_now().await;
+            }
+            let panel = link.skill_progress_panel();
+            assert_eq!(panel.complete, Some(skills));
+            let text = oteryn_client_ui::skill_progress::panel_text(&panel);
+            assert!(
+                text.contains(&format!("Sword: 30 / 30 / {melee}")),
+                "{text}"
+            );
+            assert!(
+                text.contains(&format!("Shielding: 30 / 30 / {shielding}")),
+                "{text}"
+            );
+
             view.tick(&link).map_err(|error| format!("{error:?}"))?;
             let rendered = view.hud_status();
             for label in [harmony, serene, bonus] {
@@ -177,7 +276,8 @@ async fn tokio_case() -> Result<(), Error> {
             }
         }
         Ok::<(), Error>(())
-    }).await??;
+    })
+    .await??;
     drop(link);
     tokio::time::timeout(Duration::from_secs(5), task).await??;
     Ok(())
