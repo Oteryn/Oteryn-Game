@@ -142,7 +142,25 @@ async fn target_matrix(h: &Harness, world_type: i16) -> TestResult {
         (ExpertMode::RedFist, false, false, true),
         (ExpertMode::Dove, true, false, true),
     ];
-    super::pvp_live_fixtures::wait_for_login_protection_to_expire(&h.pool, session).await?;
+    let mut observation = tokio::time::interval(std::time::Duration::from_millis(100));
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            observation.tick().await;
+            let elapsed: bool = sqlx::query_scalar(
+                "SELECT r.authorization_decided_at <= floor(extract(epoch FROM clock_timestamp()))::bigint - 10
+                   FROM game_durability_fresh_admission_receipts r
+                   JOIN game_durability_reconnect_sessions s
+                     ON r.replay_key = COALESCE(s.fresh_replay_key, s.initial_fresh_replay_key)
+                  WHERE s.game_session_id = encode($1,'hex')::uuid",
+            )
+            .bind(session.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            if elapsed {
+                return Ok::<(), sqlx::Error>(());
+            }
+        }
+    }).await??;
     for (index, (mode, secure, marked, allowed_open)) in cases.into_iter().enumerate() {
         let retaliating = index == cases.len() - 1;
         let mut fixture = h.pool.begin().await?;

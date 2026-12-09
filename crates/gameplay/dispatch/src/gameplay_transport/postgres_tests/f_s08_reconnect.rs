@@ -100,7 +100,6 @@ async fn reconnect(h: &Harness) -> TestResult {
         expert: ExpertMode::YellowHand,
         ..ExpertFightModes::default()
     };
-    let old = admitted;
     let (mut server, mut peer) = tokio::io::duplex(1 << 20);
     let (ended, joined) = tokio::time::timeout(
         DEADLINE,
@@ -123,7 +122,31 @@ async fn reconnect(h: &Harness) -> TestResult {
     };
     let resumed = resume(&owner, lost, last_applied, 2).await?;
     assert_eq!(resumed.runtime_actor, Some(actor));
-    assert!(!owner.command_controller_current(old).await);
+    assert!(!owner.command_controller_current(lost).await);
+    let (mut stale_server, mut stale_peer) = tokio::io::duplex(1 << 20);
+    send_mode(
+        &mut stale_peer,
+        lost,
+        lost.continuity.next_command_id,
+        ExpertFightModes {
+            expert: ExpertMode::RedFist,
+            ..requested
+        },
+    )
+    .await?;
+    stale_peer.shutdown().await?;
+    let end = tokio::time::timeout(
+        DEADLINE,
+        serve_admitted(&mut stale_server, lost, &owner, IDLE_LIVENESS),
+    )
+    .await?;
+    assert!(
+        matches!(
+            end,
+            ConnectionEnd::AdmittedThenControlLost(_) | ConnectionEnd::AdmittedThenDisconnected(_)
+        ),
+        "{end:?}"
+    );
     assert!(owner.command_controller_current(resumed).await);
     let (mut server, mut peer) = tokio::io::duplex(1 << 20);
     let (ended, replayed) = tokio::time::timeout(
