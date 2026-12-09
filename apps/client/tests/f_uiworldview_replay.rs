@@ -7,11 +7,12 @@ use oteryn_protocol_oteryn::world_spatial::{
     ActorPosition, WorldSpatialObservation, encode_world_spatial,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, encode_server_accepted,
+    ChannelId, DomainSnapshot, FoundationProtocolError, GameSessionId, ServerAcceptedValue,
+    WorldId, encode_server_accepted,
     encode_snapshot, encode_state_delta,
 };
 use oteryn_renderer::{QuadInstance, TileCoord};
-use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
+use oteryn_session::{Admission, CharacterId, Session, SessionError, read_frame, write_frame};
 use std::{num::NonZeroU32, time::Duration};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -291,7 +292,10 @@ fn malformed_replacement_preserves_the_published_scene() -> Result<(), Error> {
         for frame in transfer(1, 2, 1, LANDING, &malformed)? {
             write_frame(&mut peer, &frame).await?;
         }
-        assert!(session.wait_for_events(DEADLINE).await.is_err());
+        assert!(matches!(
+            session.wait_for_events(DEADLINE).await,
+            Err(SessionError::Protocol(FoundationProtocolError::MalformedEnvelope))
+        ));
         assert_eq!(session.world_map_snapshot(), Some(map));
         outbox.push(session.take_events());
         assert!(link.poll().is_none());
@@ -304,7 +308,7 @@ fn malformed_replacement_preserves_the_published_scene() -> Result<(), Error> {
 #[test]
 fn reconnect_after_lost_floor_commit_installs_only_the_new_generation_map() -> Result<(), Error> {
     use oteryn_protocol_oteryn::{ServerResumeAcceptedValue, encode_server_resume_accepted};
-    use oteryn_session::{Recovery, SessionError};
+    use oteryn_session::Recovery;
 
     run(async {
         let old = ActorPosition {
@@ -329,7 +333,10 @@ fn reconnect_after_lost_floor_commit_installs_only_the_new_generation_map() -> R
             write_frame(&mut peer, &frame).await?;
         }
         drop(peer);
-        assert!(session.wait_for_events(DEADLINE).await.is_err());
+        assert!(matches!(
+            session.wait_for_events(DEADLINE).await,
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
         assert_eq!(session.world_map_snapshot(), Some(prior));
         assert!(session.take_events().is_empty());
         assert_eq!(view.map_center(), (100, 200, 7));
@@ -426,7 +433,10 @@ fn invalid_item_handle_delta_cannot_replace_the_published_tile() -> Result<(), E
             .ok_or("handle field")?;
         invalid[field + 1] = 0;
         write_frame(&mut peer, &encode_state_delta(1, 1, 17, 1, 2, 1, &invalid)?).await?;
-        assert!(session.wait_for_events(DEADLINE).await.is_err());
+        assert!(matches!(
+            session.wait_for_events(DEADLINE).await,
+            Err(SessionError::Protocol(FoundationProtocolError::StateRevisionMismatch))
+        ));
         assert_eq!(session.world_map_snapshot(), Some(map));
         outbox.push(session.take_events());
         assert!(link.poll().is_none());
