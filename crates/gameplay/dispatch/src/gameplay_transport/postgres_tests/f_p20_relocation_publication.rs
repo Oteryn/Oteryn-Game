@@ -1,6 +1,8 @@
 //! First-entry relocation and the snapshot served after the placement commits.
 use super::character_home_town_fixtures::towns;
-use super::f_p20_promotion_wire::{assert_promotion_dialogue, purse};
+use super::f_p20_promotion_wire::{
+    assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+};
 use super::fixture::{Harness, debug, fence, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
@@ -21,19 +23,24 @@ use tokio::io::AsyncWriteExt;
 
 #[test]
 fn renewal_after_edron_relocation_publishes_thais_once() -> TestResult {
-    run("p20_renewal_after_relocation", false)
+    run("p20_renewal_after_relocation", false, true)
 }
 
 #[test]
 fn wire_promotion_survives_expired_premium_relogin_in_the_thais_temple() -> TestResult {
-    run("p20_wire_promotion_then_expired_relogin", true)
+    run("p20_wire_promotion_then_expired_relogin", true, false)
 }
 
-fn run(name: &'static str, buy_promotion: bool) -> TestResult {
+#[test]
+fn renewal_before_relocation_publication_and_stale_purchase_replay_settle_once() -> TestResult {
+    run("p20_renewal_and_stale_purchase", true, true)
+}
+
+fn run(name: &'static str, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
-        let result = relocate(&h, buy_promotion).await;
+        let result = relocate(&h, buy_promotion, renew_after_placement).await;
         let cleanup = h.cleanup().await;
         result.and(cleanup)?;
         println!("POSTGRES_CASE_COMPLETED {name}");
@@ -41,7 +48,7 @@ fn run(name: &'static str, buy_promotion: bool) -> TestResult {
     })
 }
 
-async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
+async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool) -> TestResult {
     let source = RecoverySource::start(h).await?;
     let request = if buy_promotion {
         prepare_owned_session_request(h).await?
@@ -179,7 +186,7 @@ async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
     );
     assert!(owner.premium_gate(id(40)).await.premium_current());
 
-    if buy_promotion {
+    let purchased_from = if buy_promotion {
         // The seeded predecessor logs out normally. Both tested entries use ClientBootstrap
         // and fresh transport/session identities accepted by the real admission route.
         assert!(owner.track_restored(
@@ -235,7 +242,10 @@ async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
             owner.logout_session(purchased).await,
             LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
         );
-    }
+        Some(npc)
+    } else {
+        None
+    };
     consumer.prove_for_test(crate::durability::premium_fence::PremiumEvidence {
         state: EntitlementState::Expired,
         ..proof.clone()
@@ -307,7 +317,8 @@ async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
     if buy_promotion {
         assert!(!login.premium_gate(id(40)).await.premium_current());
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
-    } else {
+    }
+    if renew_after_placement {
         proof.lifecycle_revision += 1;
         proof.authority_revision += 1;
         consumer.prove_for_test(proof);
@@ -317,10 +328,10 @@ async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &login, IDLE_LIVENESS).await;
-        assert!(
-            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-            "{end:?}"
-        );
+        match end {
+            ConnectionEnd::AdmittedThenDisconnected(session) => Ok(session),
+            otherwise => Err(format!("relocated connection ended as {otherwise:?}")),
+        }
     };
     let reading = async {
         let mut position = None;
@@ -354,12 +365,17 @@ async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (_, wire) = tokio::time::timeout(
+    let (disconnected, wire) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         super::fixture::join_two(serving, reading),
     )
     .await?;
     wire?;
+    let disconnected = disconnected?;
+    if renew_after_placement && let Some(npc) = purchased_from {
+        assert_old_generation_is_refused(&login, disconnected, npc).await?;
+        assert_eq!(purse(h).await?, (1, 1, 1, 3));
+    }
     let relocations: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_home_town_receipts WHERE town_before=11 AND town_after=8",
     ).fetch_one(&h.pool).await?;

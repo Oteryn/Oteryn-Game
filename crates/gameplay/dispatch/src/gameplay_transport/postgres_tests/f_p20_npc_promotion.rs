@@ -13,8 +13,7 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
-    serve_admitted,
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
@@ -24,7 +23,9 @@ use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
 
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 
-use super::f_p20_promotion_wire::{assert_promotion_dialogue, purse};
+use super::f_p20_promotion_wire::{
+    assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+};
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -307,86 +308,4 @@ async fn death_forecast(
         forecast.promotion_benefit,
         forecast.pve.experience_lost,
     ))
-}
-
-async fn assert_old_generation_is_refused(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    old: AdmittedSession,
-    npc: EntityRef,
-) -> TestResult {
-    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
-    use crate::gameplay_transport::connection::ControlLossResult;
-    use oteryn_protocol_oteryn::npc_service::{
-        COMMAND_TYPE_NPC_TALK_INTENT, encode_npc_talk_intent,
-    };
-    use oteryn_protocol_oteryn::{
-        ClientCommandValue, FoundationProtocolError, MessageType, decode_protocol_error,
-        decode_wire_envelope, encode_client_command,
-    };
-    use oteryn_session::{read_frame, write_frame};
-    use std::time::Duration;
-
-    super::maintain_ready(owner.root).await?;
-    assert_eq!(
-        owner
-            .lose_control_for_cause(old, Duration::ZERO, None)
-            .await,
-        ControlLossResult::Recorded
-    );
-    super::maintain_ready(owner.root).await?;
-    let resumed = resume_same_session(
-        owner,
-        old.game_session_id,
-        &RecoverySource::token(96)?,
-        96,
-        old.continuity.selected_capabilities.as_slice(),
-    )
-    .await?;
-    assert_eq!(resumed.game_session_id, old.game_session_id);
-    assert_eq!(
-        resumed.continuity.connection_generation,
-        old.continuity.connection_generation + 1
-    );
-    let intent = encode_npc_talk_intent(&NpcTalkIntent {
-        npc_actor: npc,
-        text: "yes".into(),
-    })
-    .map_err(debug)?;
-    let stale = encode_client_command(
-        old.continuity.connection_generation,
-        &ClientCommandValue {
-            command_id: resumed.continuity.next_command_id,
-            command_type: COMMAND_TYPE_NPC_TALK_INTENT,
-            payload: &intent,
-        },
-    )?;
-    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
-    let serving = async {
-        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
-        drop(server);
-        end
-    };
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut peer).await?;
-            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
-                break;
-            }
-        }
-        write_frame(&mut peer, &stale).await?;
-        let frame = read_frame(&mut peer).await?;
-        let reply = decode_wire_envelope(&frame)?;
-        assert_eq!(reply.message_type(), MessageType::ProtocolError);
-        assert_eq!(
-            decode_protocol_error(reply.payload())?.error_code,
-            FoundationProtocolError::StaleConnectionGeneration.code()
-        );
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let (_, result) = tokio::time::timeout(
-        Duration::from_secs(15),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
-    result
 }
