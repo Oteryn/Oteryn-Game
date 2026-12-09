@@ -8,7 +8,9 @@ use crate::gameplay_transport::{
 };
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
+#[path = "f_w01a_target_lifecycle/f_w01a_queued_cast.rs"]
 mod f_w01a_queued_cast;
+#[path = "f_w01a_target_lifecycle/f_w01a_stale_room.rs"]
 mod f_w01a_stale_room;
 
 #[derive(Clone, Copy)]
