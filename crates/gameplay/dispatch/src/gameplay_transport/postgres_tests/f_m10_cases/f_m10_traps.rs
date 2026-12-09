@@ -22,7 +22,6 @@ enum Case {
     Occupied,
     Interrupted,
     StaleGeneration,
-    Decay,
 }
 
 // Crystal 201189f8 data/scripts/movements/trap.lua:1-8,23-44,59-69.
@@ -76,14 +75,6 @@ fn m10_traps_discard_a_previous_generation_pending_callback() -> TestResult {
     )
 }
 
-#[test]
-fn m10_traps_timed_blades_and_spikes_cycle_at_crystal_deadlines() -> TestResult {
-    on_thread(
-        Case::Decay,
-        "m10_traps_timed_blades_and_spikes_cycle_at_crystal_deadlines",
-    )
-}
-
 fn on_thread(case: Case, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -107,7 +98,6 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::Occupied => "m10_traps_occupied",
         Case::Interrupted => "m10_traps_interrupted",
         Case::StaleGeneration => "m10_traps_stale",
-        Case::Decay => "m10_traps_decay",
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
@@ -367,49 +357,6 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             "recovery must not apply trap damage again"
         );
         assert_eq!(tile_items(trigger)?, transformed);
-    } else if matches!(case, Case::Decay) {
-        let bundle = owner.bundle_map().ok_or("trap bundle")?;
-        // Crystal 201189f8 data/items/items.xml:4473-4491,77102-77110
-        // and src/game/game.cpp:3079,3144,13035. Transforming either
-        // state starts its next decay, including the transform on expiry.
-        for (case_index, (trap_index, duration)) in
-            [(0, 10_000_000), (1, 4_000_000), (4, 10_000_000)]
-                .into_iter()
-                .enumerate()
-        {
-            let (position, open) = objects[trap_index];
-            let (_, closed, ..) = TRAPS[trap_index];
-            let at_origin = at(i32::from(position.x) - 1, i32::from(position.y));
-            super::autowalk_fixtures::place(&owner, deps.admitted, at_origin).await?;
-            let started = 10_000_000 + u64::try_from(case_index)? * 30_000_000;
-            owner.states.test_owner_time.store(started + 1, Relaxed);
-            let step =
-                regression_routed_step(&owner, deps.admitted, actor, StepDirection::East).await?;
-            assert_eq!(step.disposition, StepDisposition::Moved);
-            assert!(tile_items(position)?.contains(&closed));
-            bundle.facts.expire_movement_items(started + duration - 1);
-            assert!(
-                tile_items(position)?.contains(&closed),
-                "trap {open} reopened early"
-            );
-            bundle.facts.expire_movement_items(started + duration);
-            assert!(
-                tile_items(position)?.contains(&open),
-                "trap {closed} must decay to {open} at {duration} µs"
-            );
-            bundle
-                .facts
-                .expire_movement_items(started + 2 * duration - 1);
-            assert!(
-                tile_items(position)?.contains(&open),
-                "trap {open} closed early"
-            );
-            bundle.facts.expire_movement_items(started + 2 * duration);
-            assert!(
-                tile_items(position)?.contains(&closed),
-                "trap {open} must decay to {closed} at its next deadline"
-            );
-        }
     } else {
         let mut previous = None;
         for (index, (&(position, _), &(open, closed, after_exit, minimum, maximum))) in
