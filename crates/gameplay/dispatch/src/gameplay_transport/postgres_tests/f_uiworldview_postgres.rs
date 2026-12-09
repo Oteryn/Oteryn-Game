@@ -15,7 +15,7 @@ use tokio::io::AsyncReadExt;
 #[test]
 fn f_uiworldview_bundle_walk_reports_map_origin_and_saves_last_position() -> TestResult {
     exercise(
-        true,
+        Case::Walk,
         "f_uiworldview_bundle_walk_reports_map_origin_and_saves_last_position",
     )
 }
@@ -23,12 +23,27 @@ fn f_uiworldview_bundle_walk_reports_map_origin_and_saves_last_position() -> Tes
 #[test]
 fn f_uiworldview_selected_map_without_snapshot_owner_disconnects_before_snapshot() -> TestResult {
     exercise(
-        false,
+        Case::MissingOwner,
         "f_uiworldview_selected_map_without_snapshot_owner_disconnects_before_snapshot",
     )
 }
 
-fn exercise(map_available: bool, name: &'static str) -> TestResult {
+#[test]
+fn f_uiworldview_duplicate_walk_moves_the_actor_only_once() -> TestResult {
+    exercise(
+        Case::DuplicateWalk,
+        "f_uiworldview_duplicate_walk_moves_the_actor_only_once",
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Walk,
+    MissingOwner,
+    DuplicateWalk,
+}
+
+fn exercise(case: Case, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -114,7 +129,7 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 .await
                 .initialize_first_entry_position(deps.actor)?;
             deps.initialize(&owner).await;
-            if map_available {
+            if !matches!(case, Case::MissingOwner) {
                 super::track(&owner, &deps)?;
             }
             let mut admitted = deps.admitted;
@@ -131,7 +146,7 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             assert!(h.root.maintain_ready_once().await?);
 
-            if map_available {
+            if matches!(case, Case::Walk) {
                 let start = ActorPosition {
                     x: start.x,
                     y: start.y,
@@ -203,6 +218,29 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                     "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions WHERE character_id = encode($1, 'hex')::uuid",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(saved, (destination.x, destination.y, destination.floor));
+            } else if matches!(case, Case::DuplicateWalk) {
+                use oteryn_protocol_oteryn::world_spatial::{
+                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, decode_step_result, encode_step_intent,
+                };
+                let command_id = admitted.continuity.next_command_id;
+                let revision = admitted.continuity.world_map_revision;
+                tokio::time::timeout(
+                    Duration::from_secs(10),
+                    super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
+                        let kind = u32::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
+                        let payload = encode_step_intent(StepDirection::East);
+                        let original = peer.send(command_id, kind, &payload).await?;
+                        assert_eq!(decode_step_result(&original).map_err(debug)?, StepDisposition::Moved);
+                        let replay = peer.send(command_id, kind, &payload).await?;
+                        assert_eq!(replay, original);
+                        Ok(())
+                    }),
+                )
+                .await??;
+                assert_eq!(admitted.continuity.next_command_id, command_id + 1);
+                assert!(admitted.continuity.world_map_revision > revision);
+                let position = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?;
+                assert_eq!((position.position.x, position.position.y, position.position.floor), (start.x + 1, start.y, start.floor));
             } else {
                 // Simulate a failed read of the selected bundle map's placement owner
                 // in this case's isolated database. The other snapshot owners stay live.
