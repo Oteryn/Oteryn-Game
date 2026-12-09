@@ -437,7 +437,7 @@ async fn use_lever(
         encode_use_intent(target).map_err(debug)?,
     )
     .await?;
-    decode_use_result(&reply).map_err(|error| debug(error).into())
+    decode_use_result(&reply).map_err(debug)
 }
 
 async fn exercise_hoard(
