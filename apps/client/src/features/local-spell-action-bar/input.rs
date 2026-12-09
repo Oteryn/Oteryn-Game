@@ -915,7 +915,11 @@ mod gift_of_life_tests {
         let spell = lock(&link.mailbox).spell_catalog.catalog.entries()[0].clone();
         outbox.spellbook_details_initialize(true);
         assert!(link.spellbook_open());
-        assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+        assert!(
+            outbox
+                .fixture_feature_command(commands.try_recv()?)
+                .is_some_and(|command| command.capability == 449)
+        );
         let page = Page {
             page: 0,
             total: 1,

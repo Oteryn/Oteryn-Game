@@ -48,6 +48,8 @@ impl PlayView {
                         .or_else(|| pushed.activity_scope.as_ref().map(|scope| scope.session))
                     {
                         link.scope_presented(session);
+                    } else if pushed.scope_changed {
+                        link.unbound_scope_presented();
                     }
                     self.enqueue(pushed.sounds);
                 }
@@ -176,7 +178,11 @@ impl PlayView {
                 Input::Arrow(_) => match self.send_step().map_err(|_error| UNAVAILABLE)? {
                     Some(direction) => {
                         self.cancel_chase_for_walk(link);
-                        link.request(direction);
+                        if !link.try_ordered_step(direction) {
+                            self.cancel_logout_step();
+                            self.inputs.push_front(Input::Arrow(direction));
+                            break;
+                        }
                     }
                     None => break,
                 },
@@ -189,7 +195,9 @@ impl PlayView {
             && let Some(direction) = self.send_step().map_err(|_error| UNAVAILABLE)?
         {
             self.cancel_chase_for_walk(link);
-            link.request(direction);
+            if !link.try_ordered_step(direction) {
+                self.cancel_logout_step();
+            }
         }
         Ok(())
     }

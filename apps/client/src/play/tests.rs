@@ -351,7 +351,7 @@ mod marker_scope;
 #[path = "audit_c02.rs"]
 mod audit_c02;
 #[path = "tests_audit.rs"]
-mod tests_audit;
+pub(in crate::play) mod tests_audit;
 #[path = "tests_audit_resources.rs"]
 mod tests_audit_resources;
 
@@ -399,8 +399,23 @@ struct HandoffPeer {
     queries: Arc<std::sync::Mutex<Vec<tokio::time::Instant>>>,
 }
 impl Stepper for HandoffPeer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == if self.modal { 450 } else { 463 }
+        capability
+            == if self.modal {
+                450
+            } else {
+                oteryn_client_runtime::support_intake::CAPABILITY_SUPPORT_INTAKE_V1
+            }
     }
     async fn feature(
         &mut self,
@@ -432,6 +447,13 @@ impl Stepper for HandoffPeer {
             .push(tokio::time::Instant::now());
         if self.feature_calls.fetch_add(1, Ordering::SeqCst) == 0 {
             Err(SessionError::ActivityScopeChanged)
+        } else if !self.modal {
+            Ok(oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: vec![1],
+            })
         } else {
             Err(SessionError::SessionUnusable)
         }
@@ -482,18 +504,12 @@ fn modal_and_support_handoffs_recover_before_servicing_destination() -> Result<(
                 };
                 let fixture = tempfile::tempdir().map_err(|e| e.to_string())?;
                 if !modal {
-                    assert!(
-                        link.commands
-                            .send(PlayCommand::SupportDelivery(
-                                oteryn_client_runtime::raw_feature::FeatureCommand {
-                                    capability: 463,
-                                    kind: 1,
-                                    payload: Vec::new(),
-                                },
-                                fixture.path().join("handoff-delivery"),
-                            ))
-                            .is_ok()
-                    );
+                    std::fs::write(
+                        fixture.path().join("approved-crash.txt"),
+                        "Reference: handoff-delivery",
+                    )
+                    .map_err(|error| error.to_string())?;
+                    link.queue_support_at(fixture.path());
                 }
                 outbox.push(vec![SessionEvent::ServerMessage(
                     oteryn_session::AppliedDelta {

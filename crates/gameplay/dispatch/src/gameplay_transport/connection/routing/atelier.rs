@@ -10,6 +10,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 ) -> Option<Dispatch> {
     Some(match authority.atelier_command(*admitted, command.command_type, command.payload).await {
         AtelierWireReply::Payload(bytes) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes),
+        AtelierWireReply::RecordedRefusal(reply) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply.legacy),
         AtelierWireReply::Rejected => Dispatch::Unregistered,
         AtelierWireReply::Unavailable => return None,
     })

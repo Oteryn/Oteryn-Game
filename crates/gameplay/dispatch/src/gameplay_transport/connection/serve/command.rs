@@ -124,6 +124,13 @@ pub(super) fn park_retry(
         let holder_deadline = admission.parked_receipt_deadline().unwrap_or(deadline);
         holder_waiter = root.and_then(|root| root.holder_waiter_by(holder_deadline));
     }
+    #[cfg(test)]
+    {
+        use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+            let _ = registrations.send(RopeHolderRegistration::Command);
+        });
+    }
     let eof_recovery = buffered_step
         || (write.is_not_issued()
             && commands.has_buffered_guard(command.command_id, command.command_type));

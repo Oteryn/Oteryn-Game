@@ -140,6 +140,12 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
                         outbox,
                     ));
                     let mut view = crate::play::tests::view()?;
+                    while {
+                        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+                        mailbox.scope_initialize || mailbox.command_receiver.upgrade().is_none()
+                    } {
+                        tokio::task::yield_now().await;
+                    }
                     for detail in RefusalDetail::ALL {
                         link.request(StepDir::North);
                         rendered(&mut view, &link, |view| {
@@ -201,7 +207,14 @@ fn native_arrow_displays_step_refusals_without_server_detail() -> Result<(), Err
                     Peer {
                         steps: cases
                             .into_iter()
-                            .map(|(disposition, _)| (disposition, None))
+                            .flat_map(|(disposition, _)| {
+                                let count = if disposition == StepDisposition::TooEarly {
+                                    oteryn_session::STEP_RETRY_ATTEMPTS
+                                } else {
+                                    1
+                                };
+                                std::iter::repeat_n((disposition, None), count as usize)
+                            })
                             .collect(),
                         uses: VecDeque::new(),
                         detail: None,

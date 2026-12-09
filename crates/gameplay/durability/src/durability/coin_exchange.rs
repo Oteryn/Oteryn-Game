@@ -241,6 +241,13 @@ impl DurabilityRoot {
                 _ => return Err(DurabilityError::InvalidStoredState),
             }.to_owned();
             commit_exchange!(tx, "finalization")?;
+            #[cfg(any(test, feature = "test-support"))]
+            if result == 1
+                && matches!(converter, Some((CoinConverter::Gold(_), _)))
+                && gold_conversion_fault::armed()
+            {
+                return Err(DurabilityError::CommitOutcomeUnknown);
+            }
             Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line, changed: result == 1 }))
         })).await
     }
@@ -525,6 +532,22 @@ pub mod magic_toggle_fault {
 
     /// Loses a successful toggle acknowledgement only after its PostgreSQL COMMIT.
     pub async fn post_commit_unknown<F: Future>(operation: F) -> F::Output {
+        POST_COMMIT_UNKNOWN.scope((), operation).await
+    }
+
+    pub(super) fn armed() -> bool {
+        POST_COMMIT_UNKNOWN.try_with(|()| ()).is_ok()
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod gold_conversion_fault {
+    tokio::task_local! {
+        static POST_COMMIT_UNKNOWN: ();
+    }
+
+    /// Lose the acknowledgement after the successful gold converter finalization commits.
+    pub async fn post_commit_unknown<F: std::future::Future>(operation: F) -> F::Output {
         POST_COMMIT_UNKNOWN.scope((), operation).await
     }
 

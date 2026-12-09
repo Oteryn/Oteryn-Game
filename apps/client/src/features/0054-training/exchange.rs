@@ -1,0 +1,77 @@
+use crate::{combat_input::PlayCommand, play::mailbox::{
+    Mailbox, logout::{ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
+        ExchangeReduction, ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+        TerminalDisposition,
+    },
+}};
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::training::Intent;
+use tokio::sync::mpsc::UnboundedSender;
+
+#[derive(Debug)]
+struct TrainingExchange {
+    command: FeatureCommand,
+}
+
+pub(super) fn submit(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: FeatureCommand,
+    intent: Intent,
+) {
+    let kind = match intent {
+        Intent::Offline | Intent::ChooseSkill(_) => ExchangeKind::Terminal,
+        Intent::CompareSkills | Intent::Status => ExchangeKind::Read,
+        Intent::Start | Intent::Stop => ExchangeKind::Mutation,
+    };
+    mailbox.register_fifo_exchange(commands, ExchangeRequest {
+        kind,
+        command: command.clone(),
+        stamp: None,
+        recovery: None,
+        projection: Box::new(TrainingExchange { command }),
+    });
+}
+
+impl ExchangeProjection for TrainingExchange {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::Training)
+    }
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        oteryn_client_ui::training::request(&mut mailbox.properties.training, self.command.kind)
+    }
+
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        let panel = &mailbox.properties.training;
+        panel.pending && panel.pending_kind == self.command.kind
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
+        let ExchangeReply::Feature(reply) = reply else {
+            return ExchangeReduction::Applied;
+        };
+        if super::super::protocol::apply_to_mailbox(mailbox, &self.command, &reply) {
+            return ExchangeReduction::Terminal(TerminalDisposition::Ended);
+        }
+        ExchangeReduction::Applied
+    }
+
+    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, sent: bool) {
+        if matches!(outcome, ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)) {
+            return;
+        }
+        let panel = &mut mailbox.properties.training;
+        panel.pending = false;
+        if let ExchangeOutcome::Released(reason) = outcome {
+            match reason {
+                Release::QueueClosed => panel.failed(tr!("The session has ended")),
+                Release::Unavailable => panel.failed(tr!("Unavailable in this session")),
+                Release::Uncertain if sent => panel.failed("The outcome is unknown. Refresh before retrying."),
+                _ => {}
+            }
+        }
+    }
+}

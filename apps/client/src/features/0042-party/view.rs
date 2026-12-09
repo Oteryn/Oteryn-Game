@@ -78,21 +78,13 @@ impl PlayLink {
                 {
                     return false;
                 }
-                let Some(command) = oteryn_client_ui::party::request(panel, intent) else {
-                    return false;
-                };
-                if self
-                    .commands
-                    .send(crate::combat_input::PlayCommand::Party(command))
-                    .is_err()
-                {
-                    panel.pending = None;
-                    panel.feedback = Some(tr!("The session has ended"));
+                if !super::protocol::submit(&mut mailbox, &self.commands, intent) {
                     return false;
                 }
-                if matches!(intent, Intent::Invite(_)) {
+                if matches!(intent, Intent::Invite(_)) && !mailbox.party.open {
+                    mailbox.party.open = true;
                     drop(mailbox);
-                    self.open_shared_party();
+                    self.start_party_refresh();
                 }
             }
         }

@@ -55,6 +55,9 @@ pub use wire_versions::*;
 pub use world_lifecycle::*;
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
+
+/// Maximum time a signed request can be issued ahead of the verifier clock.
+pub const MAX_FUTURE_ISSUE_SECONDS: i32 = 30;
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;
 
 /// JCS uses ECMAScript number formatting and UTF-16 property ordering.

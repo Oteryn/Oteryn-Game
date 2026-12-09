@@ -470,6 +470,12 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
 
             if rename {
                 assert_eq!(
+                    purchase(&owner, &mut admitted, request(67, Some("ALDRICVALE"))?)
+                        .await?
+                        .code,
+                    wire::StorePurchaseCode::OfferUnavailable
+                );
+                assert_eq!(
                     serve(&owner, &mut admitted, request(62, Some("Aldric Moor"))?)
                         .await?
                         .0,

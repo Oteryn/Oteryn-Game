@@ -21,6 +21,24 @@ use std::{
 type Result<T = ()> = std::result::Result<T, String>;
 struct Peer(Arc<Mutex<Vec<wire::HighscoresQuery>>>);
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self
+            .server_mechanic(
+                &oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+                    capability: command.capability,
+                    command_type: command.kind,
+                    payload: command.payload.clone(),
+                },
+            )
+            .await?;
+        crate::play::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn drain(&mut self) -> Vec<SessionEvent> {
         Vec::new()
     }

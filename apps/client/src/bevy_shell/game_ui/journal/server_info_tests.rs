@@ -1,5 +1,4 @@
 use super::*;
-use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::raw_feature::{self, FeatureCommand};
 use oteryn_client_ui::quest_log::QuestLogView;
 use oteryn_client_ui::server_info::{Query, Reply, SpellInfo};
@@ -25,7 +24,7 @@ fn server_info_quest_reply_reaches_bevy_rows_and_search() -> Result {
     outbox.bevy_server_info_initialize();
     let link = &host.play.as_ref().ok_or("play")?.link;
     link.server_info_request(Query::Quests);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("title request".into());
     };
     let query = Query::decode(&command.payload).ok_or("query")?;
@@ -68,7 +67,7 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
     outbox.bevy_server_info_initialize();
     let query = Query::Spells(vec![7]);
     link.server_info_request(query.clone());
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spell info request".into());
     };
     assert_eq!(Query::decode(&command.payload), Some(query.clone()));

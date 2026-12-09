@@ -52,6 +52,7 @@ pub(super) async fn execute(
     scope: &Scope<'_>,
     request: &Request,
     request_json: &Value,
+    agent: &str,
     params: PlacementParams,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
     root.lock_admin_placement(tx, &params)
@@ -83,6 +84,14 @@ pub(super) async fn execute(
             AuthorityError::Expired => refused(E::AdmExpired),
             AuthorityError::Database(error) => read_error(error),
         })?;
+    // Keep any pending Store hold locked from eligibility through receipt commit.
+    if params.placement.destination().1.is_none() {
+        sqlx::query("SELECT game_admin_lock_world_placement_store_hold($1::uuid)")
+            .bind(params.character_id.as_str())
+            .execute(&mut **tx)
+            .await
+            .map_err(read_error)?;
+    }
     let prepared = root
         .prepare_admin_placement(tx, request, &params)
         .await
@@ -114,7 +123,7 @@ pub(super) async fn execute(
     // No mutation has escaped this transaction. A failed write can be
     // conclusively rolled back here, whereas a lost commit reply is unknown.
     let result = root
-        .commit_admin_placement(tx, &params, prepared)
+        .commit_admin_placement(tx, request, agent, prepared)
         .await
         .map_err(|error| {
             if placement_lock_busy(&error) {

@@ -549,7 +549,9 @@ fn guild_chat_button_opens_the_guild_room() -> TestResult {
 /// Load all, Previous and Next ask for the server pages the native window asked for.
 #[test]
 fn account_achievements_buttons_page_through_the_server_list() -> TestResult {
-    use oteryn_client_runtime::account_achievements::{AccountAchievementsResult, Response};
+    use oteryn_client_runtime::account_achievements::{
+        AccountAchievementRow, AccountAchievementsResult, Response,
+    };
     let (mut app, mut commands, outbox) = capable()?;
     open_key(
         &mut app,
@@ -558,32 +560,51 @@ fn account_achievements_buttons_page_through_the_server_list() -> TestResult {
         ctrl_shift(),
     )?;
     assert!(form_open(&app, "Account achievements — Ctrl+Shift+A")?);
-    assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(0));
     let page = |page: u32, has_more: bool| {
         Response::Page(AccountAchievementsResult {
             total_points: 0,
             fact_count: 0,
             page,
             has_more,
-            rows: Vec::new(),
+            rows: if has_more {
+                (0..64)
+                    .map(|i| AccountAchievementRow {
+                        key: format!("oteryn:achievement/a{i}"),
+                        name: format!("Award {i}"),
+                        description: "Earned in play".into(),
+                        grade: 1,
+                        points: 1,
+                        earned_at: 1,
+                        secret: false,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         })
     };
-    outbox.bevy_achievements_result(&page(0, true));
+    outbox.bevy_achievements_result(&mut commands, &page(0, true));
     app.update();
     click(&mut app, Some(1))?;
-    assert!(commands.try_recv().is_err(), "no page before the first");
+    assert!(
+        commands.try_recv().is_err() && !outbox.test_account_read_pending(),
+        "no page before the first"
+    );
     click(&mut app, Some(2))?;
-    assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(1));
-    outbox.bevy_achievements_result(&page(1, false));
+    outbox.bevy_achievements_result(&mut commands, &page(1, false));
     app.update();
     click(&mut app, Some(2))?;
-    assert!(commands.try_recv().is_err(), "no page after the last");
+    assert!(
+        commands.try_recv().is_err() && !outbox.test_account_read_pending(),
+        "no page after the last"
+    );
     click(&mut app, Some(1))?;
-    assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(0));
-    outbox.bevy_achievements_result(&page(0, true));
+    outbox.bevy_achievements_result(&mut commands, &page(0, true));
     app.update();
     click(&mut app, Some(0))?;
-    assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(0));
+    outbox
+        .take_test_account_read(&mut commands, 0)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
