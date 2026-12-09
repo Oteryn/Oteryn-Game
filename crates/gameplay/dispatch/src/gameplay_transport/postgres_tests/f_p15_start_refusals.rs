@@ -569,6 +569,8 @@ async fn race_starts(
         (1, 500)
     );
 
+    // Exercise the active reservation after both concurrent admission reads finish.
+    assert_eq!(send(loser, 2, false).await?, TrainingResult::REFUSED);
     let leases: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(game_session_id) FROM game_exercise_dummy_reservations",
     )
@@ -587,7 +589,7 @@ async fn race_starts(
     assert_eq!(writes, (0, 0, 3));
     let stopped = send(winner, 2, true).await?;
     assert_eq!((stopped.disposition, stopped.charges), (2, 500));
-    let started = send(loser, 2, false).await?;
+    let started = send(loser, 3, false).await?;
     assert_eq!((started.disposition, started.charges), (1, 500));
     Ok(())
 }
