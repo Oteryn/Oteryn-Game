@@ -271,7 +271,7 @@ async fn buy_and_equip(
     let item = purchase_proof(h).await?;
     let actor = admitted.runtime_actor.ok_or("attacker")?;
     // The combat fixture stays in Thalom's open hunting cells. Prepare the
-    // carried item through the same fenced withdrawal writer the locker uses.
+    // carried item through the fenced depot-search withdrawal writer.
     {
         use crate::durability::item_loop_move::DepotSearchRetrieval;
         use crate::foundation::{CommandId, CommandRef};
@@ -287,14 +287,15 @@ async fn buy_and_equip(
             .ok_or("native gameplay")?;
         let withdrawal = owner
             .root
-            .withdraw_mail_root(
+            .commit_depot_search_retrieval(
                 &permit,
                 owner.character,
                 owner.holder,
                 admitted.item_fence.ok_or("withdrawal fence")?,
                 CommandRef::new(admitted.game_session_id, CommandId::new(900_001)?),
                 &NativeItemWeights(native).for_admission(owner),
-                item,
+                51_978,
+                false,
             )
             .await?;
         assert_eq!(withdrawal, Ok(DepotSearchRetrieval::Retrieved(1)));
