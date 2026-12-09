@@ -99,6 +99,7 @@ pub(super) async fn record_and_replay(
             deadline: Duration::from_secs(10),
         })
     };
+    super::maintain_ready(owner.root).await?;
     let captured = Rc::new(RefCell::new(Transcript::default()));
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -121,7 +122,11 @@ pub(super) async fn record_and_replay(
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await?;
-        let _ = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        tokio::select! {
+            _ = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS) => {}
+            result = super::item_craft_fixtures::maintain_ready(owner) => result?,
+        }
+        drop(server);
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let live = async {
@@ -132,8 +137,11 @@ pub(super) async fn record_and_replay(
             },
             client_admission()?,
         )
-        .await?;
-        drive(client).await
+        .await
+        .map_err(|error| format!("live M09 admission: {error}"))?;
+        drive(client)
+            .await
+            .map_err(|error| format!("live M09 frames: {error}").into())
     };
     tokio::time::timeout(Duration::from_secs(30), async {
         tokio::try_join!(serving, live)
@@ -179,8 +187,11 @@ pub(super) async fn record_and_replay(
             },
             client_admission()?,
         )
-        .await?;
-        drive(replay).await
+        .await
+        .map_err(|error| format!("recorded M09 admission: {error}"))?;
+        drive(replay)
+            .await
+            .map_err(|error| format!("recorded M09 frames: {error}").into())
     };
     tokio::time::timeout(Duration::from_secs(30), async {
         tokio::try_join!(frames, decoding)
