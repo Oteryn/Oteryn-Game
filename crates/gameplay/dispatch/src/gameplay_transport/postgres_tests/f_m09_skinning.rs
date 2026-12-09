@@ -251,14 +251,12 @@ fn scenario(case: Case) -> TestResult {
                 900 + u32::try_from(offset)?,
             )
             .await?;
-            let command_id = draw_command(
-                native,
-                fence.game_session_id,
-                corpse,
-                20_000_000,
-                21_000_000,
-                100,
-            )?;
+            let (low, high, first) = if matches!(case, Case::ClientReplay) {
+                (0, 70_000_000, 1)
+            } else {
+                (20_000_000, 21_000_000, 100)
+            };
+            let command_id = draw_command(native, fence.game_session_id, corpse, low, high, first)?;
             let command = UseCommand {
                 game_session_id: fence.game_session_id,
                 command_id,
@@ -424,7 +422,6 @@ fn scenario(case: Case) -> TestResult {
                 admitted.first_entry =
                     crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
                 admitted.item_fence = Some(fence);
-                admitted.continuity.next_command_id = command_id;
                 admitted.continuity.selected_capabilities =
                     crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                         owner.offered_capabilities(),
@@ -435,7 +432,9 @@ fn scenario(case: Case) -> TestResult {
                     &owner,
                     admitted,
                     reference(knife).ok_or("knife reference")?,
+                    reference(stake).ok_or("stake reference")?,
                     reference(yield_key).ok_or("leather reference")?,
+                    command_id,
                 )
                 .await?;
             } else {
@@ -480,7 +479,9 @@ async fn replay_skinning_frames(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     knife: std::num::NonZeroU32,
+    stake: std::num::NonZeroU32,
     leather: std::num::NonZeroU32,
+    winning_command: u64,
 ) -> TestResult {
     use oteryn_client_ui::inventory::InventoryPanel;
     use oteryn_protocol_oteryn::{world_map::MapOrigin, world_object::decode_use_result};
@@ -493,6 +494,11 @@ async fn replay_skinning_frames(
             .iter()
             .find(|item| item.item_definition_ref == knife)
             .ok_or("knife in inventory")?
+            .handle;
+        let wrong_tool = original
+            .iter()
+            .find(|item| item.item_definition_ref == stake)
+            .ok_or("stake in inventory")?
             .handle;
         assert!(
             !original
@@ -515,7 +521,7 @@ async fn replay_skinning_frames(
                     _ => None,
                 })
         };
-        let payload = |corpse| {
+        let payload = |tool, corpse| {
             encode_item_use_intent(&UseIntent {
                 target: UseTarget::Item(tool),
                 use_with: None,
@@ -525,7 +531,24 @@ async fn replay_skinning_frames(
             .map_err(debug)
         };
         let original_corpse = corpse_on_map(&client, 5969).ok_or("corpse in original map")?;
-        let received = client.world_context_use(&payload(original_corpse)?).await?;
+        assert_eq!(client.next_command_id(), 1);
+        for command in 1..winning_command {
+            let refused = client
+                .world_context_use(&payload(wrong_tool, original_corpse)?)
+                .await?;
+            assert_eq!(refused.command_id, command);
+            assert_eq!(
+                decode_use_result(&refused.payload).map_err(debug)?,
+                UseDisposition::NothingToUse
+            );
+            panel.apply(client.inventory().cloned());
+            assert_eq!(panel.rows(), original);
+            assert_eq!(corpse_on_map(&client, 5969), Some(original_corpse));
+        }
+        let received = client
+            .world_context_use(&payload(tool, original_corpse)?)
+            .await?;
+        assert_eq!(received.command_id, winning_command);
         assert_eq!(
             decode_use_result(&received.payload).map_err(debug)?,
             UseDisposition::Committed
@@ -553,7 +576,7 @@ async fn replay_skinning_frames(
             .map(|item| item.count.get())
             .collect();
         assert_eq!(quantities, [1]);
-        let refused = client.world_context_use(&payload(spent)?).await?;
+        let refused = client.world_context_use(&payload(tool, spent)?).await?;
         assert_eq!(
             decode_use_result(&refused.payload).map_err(debug)?,
             UseDisposition::NothingToUse
