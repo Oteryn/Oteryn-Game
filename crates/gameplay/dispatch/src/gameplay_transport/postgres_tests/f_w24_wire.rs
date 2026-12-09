@@ -358,7 +358,11 @@ fn current_city_cue(day: u32, night: u32) -> TestResult<u32> {
         .tibian_minute(now_utc_ms().ok_or("missing wall clock")?)
         .ok_or("missing Tibian time")?;
     // Crystal 201189f8 ambient_sounds.lua:8-12,43-50 and creatures_definitions.hpp:862-901.
-    Ok(if (360..1050).contains(&minute) { day } else { night })
+    Ok(if (360..1050).contains(&minute) {
+        day
+    } else {
+        night
+    })
 }
 
 async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
@@ -651,7 +655,10 @@ async fn reconnect_after_lost_clear(
             received.wait_for_cues(&mut client, 1).await?;
             let edron = received.cues[0];
             assert!([before, current_city_cue(3, 36)?].contains(&edron));
-            assert_ne!(edron, original.cues[1], "resume must replace the Thais loop");
+            assert_ne!(
+                edron, original.cues[1],
+                "resume must replace the Thais loop"
+            );
             step(&mut client, &mut received, 4, CommandStatus::Accepted).await?;
             received
                 .step(
