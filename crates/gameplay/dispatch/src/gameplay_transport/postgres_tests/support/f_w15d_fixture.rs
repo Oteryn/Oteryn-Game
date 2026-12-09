@@ -7,9 +7,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::channel_content_pin::ChannelContentPin;
-use crate::foundation::{
-    ChannelRuntimeV1, CharacterId, CharacterLease, CommandId, CommandRef, NodeId,
-};
+use crate::foundation::{ChannelRuntimeV1, CharacterId, CharacterLease, NodeId};
 use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
@@ -271,7 +269,6 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
         };
         if case == Case::LostAck {
             let command_id = admitted.continuity.next_command_id;
-            let last_sequence = admitted.continuity.server_sequence;
             let payload = encode_use_intent(&target).map_err(debug)?;
             owner
                 .states
@@ -295,25 +292,37 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
                 counts().await?,
                 (before_counts.0 + 1, before_counts.1 + 1, before_counts.2)
             );
-            let reference = CommandRef::new(
-                admitted.game_session_id,
-                CommandId::new(command_id).map_err(debug)?,
-            );
+            owner.root.await_ready().await?;
             assert_eq!(
                 owner
                     .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
                     .await,
                 ControlLossResult::Recorded
             );
-            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+            let token = super::house_transfer_fixtures::RecoverySource::token(81)?;
+            let mut resumed = super::house_transfer_fixtures::resume_same_session(
                 &owner,
-                admitted,
-                reference,
-                COMMAND_TYPE_USE_INTENT,
-                &payload,
-                last_sequence,
+                admitted.game_session_id,
+                &token,
+                81,
+                admitted.continuity.selected_capabilities.as_slice(),
             )
             .await?;
+            assert_eq!(resumed.runtime_actor, admitted.runtime_actor);
+            assert_eq!(
+                resumed.continuity.connection_generation,
+                admitted.continuity.connection_generation + 1,
+            );
+            assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+            let replay = wire(
+                &owner,
+                &mut resumed,
+                command_id,
+                COMMAND_TYPE_USE_INTENT,
+                payload,
+            )
+            .await?;
+            assert_eq!(resumed.continuity.next_command_id, command_id + 1);
             assert_eq!(
                 decode_use_result(&replay).map_err(debug)?,
                 UseDisposition::Committed
