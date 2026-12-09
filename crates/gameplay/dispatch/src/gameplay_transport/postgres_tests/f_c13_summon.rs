@@ -793,6 +793,33 @@ async fn exercise_familiar(
             cast.state().familiar_definition
         );
         assert_familiar_speed(owner, fresh, returned, true).await?;
+        let before_stale_cast = owner
+            .observe_vitals(fresh_actor, fresh.game_session_id)
+            .await
+            .ok_or("successor vitals")?;
+        let stale = owner
+            .complete_actor_spell(
+                actor,
+                fresh.game_session_id,
+                fresh.continuity.next_command_id,
+                SpellCastIntent {
+                    spell: owner
+                        .active_familiar_index("druid")
+                        .ok_or("active Druid familiar")?,
+                    target: SpellTarget::None,
+                    aim_at_target: false,
+                },
+            )
+            .await
+            .ok_or("terminal stale actor refusal")?;
+        assert_eq!(stale.disposition, SpellCastDisposition::Rejected);
+        assert_eq!(
+            owner
+                .observe_vitals(fresh_actor, fresh.game_session_id)
+                .await
+                .ok_or("successor vitals after refusal")?,
+            before_stale_cast,
+        );
         assert_eq!(
             owner.logout_session(admitted).await,
             LogoutReply::Result(LogoutResult::Busy)
