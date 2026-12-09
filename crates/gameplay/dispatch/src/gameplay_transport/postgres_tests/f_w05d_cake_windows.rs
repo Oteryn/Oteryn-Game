@@ -183,7 +183,9 @@ async fn exercise(h: &Harness) -> TestResult {
     let crossing = wire
         .tiles
         .iter()
-        .find(|tile| tile.position.x == bridge.x && tile.position.y == bridge.y)
+        .find(|tile| {
+            tile.position.x == i32::from(bridge.x) && tile.position.y == i32::from(bridge.y)
+        })
         .ok_or("visible bridge crossing")?;
     // tools/content-schema/native-gameplay/cake-bridge-identity.json:3 records the pinned Item.
     let [deck] = crossing.items.as_slice() else {
