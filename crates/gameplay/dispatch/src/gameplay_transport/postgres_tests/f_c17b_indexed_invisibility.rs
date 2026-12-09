@@ -63,8 +63,17 @@ fn indexed_invisibility_refuses_ineligible_vocation_without_spending_mana() -> T
     )
 }
 
+#[test]
+fn attack_and_targeted_spell_refuse_a_previously_visible_player() -> TestResult {
+    run_case(
+        Case::HiddenTarget,
+        "attack_and_targeted_spell_refuse_a_previously_visible_player",
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Case {
+    HiddenTarget,
     Indexed,
     LostReply,
     Vocation,
@@ -94,6 +103,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     let tag = match case {
+        Case::HiddenTarget => "f_c17b_hidden_target",
         Case::Indexed => "f_c17b_indexed",
         Case::LostReply => "f_c17b_resume",
         Case::Vocation => "f_c17b_vocation",
@@ -239,17 +249,40 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         fence
     ));
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
+        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
             .ok_or("spell capabilities")?;
 
     let clock = NativeOwnerClock::new(&owner);
     clock.set(START);
+    let (spell, target) = if matches!(case, Case::HiddenTarget) {
+        let key = &native
+            .spell_book()
+            .spoken("exori vis")
+            .ok_or("Energy Strike")?
+            .spell
+            .key;
+        let strike = (1..=u32::try_from(native.spell_book().source_len())?)
+            .filter_map(std::num::NonZeroU32::new)
+            .find(|index| {
+                native
+                    .spell_book()
+                    .indexed(*index)
+                    .is_some_and(|spell| &spell.key == key)
+            })
+            .ok_or("indexed Energy Strike")?;
+        (strike, SpellTarget::AttackTarget)
+    } else {
+        (spell, SpellTarget::None)
+    };
     let payload = encode_spell_cast_intent(&SpellCastIntent {
         spell,
-        target: SpellTarget::None,
+        target,
         aim_at_target: false,
     });
     match case {
+        Case::HiddenTarget => {
+            refuse_hidden_target(&h, &owner, admitted, observer, &payload).await?
+        }
         Case::Indexed => {
             exercise_indexed_cast(&h, &owner, admitted, observer, &payload, &clock).await?
         }
@@ -603,6 +636,154 @@ async fn resume_after_reply_loss(
     assert_visibility(false).await?;
     clock.set(START + 200_000_000);
     assert_visibility(true).await
+}
+
+async fn refuse_hidden_target(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    target_actor: crate::foundation::ExactActorRef,
+    spell_payload: &[u8],
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition,
+    };
+    use oteryn_protocol_oteryn::attack::{
+        AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT, FightModes,
+        decode_attack_intent_result, encode_attack_target_intent,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let actor = admitted.runtime_actor.ok_or("caster")?;
+    let session = admitted.game_session_id;
+    let peer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let target = EntityRef {
+        identity: target_actor.placement_identity(),
+        generation: target_actor.actor_local_generation(),
+    };
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+        .bind(id(42).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pvp-live-fixture')")
+        .bind(id(42).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(101).as_slice()).execute(&h.pool).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut attack = owner.states.attack.lock().await;
+        assert!(attack.set_modes(
+            &runtime,
+            actor,
+            session,
+            FightModes {
+                secure: false,
+                ..FightModes::DEFAULT
+            }
+        ));
+        assert_eq!(
+            attack.set_target(
+                &runtime,
+                owner.rooms().gate_attack_target(),
+                actor,
+                session,
+                owner.owner_now(),
+                Some(target),
+                1,
+            ),
+            AttackIntentDisposition::Ok
+        );
+    }
+
+    let before = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("attacker vitals")?;
+    let peer_before = owner
+        .observe_vitals(target_actor, peer_session)
+        .await
+        .ok_or("peer vitals")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let stamp = runtime.issue_owner_work().map_err(debug)?;
+        let base_speed = states
+            .get(&runtime, target_actor, peer_session)
+            .ok_or("peer")?
+            .owned_base_speed();
+        // Crystal 201189f8, data/scripts/spells/support/invisible.lua:5-7.
+        let definition = ConditionDefinition::new(
+            "fixture:source.invisibility",
+            1,
+            ConditionValues::Invisible {
+                duration_ms: 200_000,
+            },
+        )
+        .ok_or("invisibility definition")?;
+        assert!(states.install_owned_player_self_use_test_condition(
+            &runtime,
+            &runtime.owner_fence().map_err(debug)?,
+            stamp,
+            target_actor,
+            peer_session,
+            &definition,
+            &ApplicationFacts {
+                now: owner.owner_now().get(),
+                base_speed: u16::try_from(base_speed)?,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &GameplayDecisionRoot::from_bytes(
+                    runtime.content_pin().server_artifact_digest()
+                ),
+                occurrence: DecisionOccurrenceId::from_bytes(target.identity),
+            },
+        ));
+    }
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async {
+        wait_for_snapshot(&mut client).await?;
+        let command = admitted.continuity.next_command_id;
+        let attack = encode_attack_target_intent(Some(&target)).map_err(debug)?;
+        send(
+            &mut client,
+            command,
+            COMMAND_TYPE_ATTACK_TARGET_INTENT,
+            &attack,
+        )
+        .await?;
+        let (_, reply) = cast_reply(&mut client, command).await?;
+        assert_eq!(
+            decode_attack_intent_result(&reply).map_err(debug)?,
+            AttackIntentDisposition::TargetNotVisible
+        );
+
+        send(
+            &mut client,
+            command + 1,
+            COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            spell_payload,
+        )
+        .await?;
+        let (status, reply) = cast_reply(&mut client, command + 1).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_spell_cast_result(&reply).map_err(debug)?,
+            SpellCastDisposition::TargetRequired
+        );
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+        assert_eq!(
+            owner.observe_vitals(target_actor, peer_session).await,
+            Some(peer_before)
+        );
+        client.shutdown().await?;
+        Ok(())
+    };
+    let (_, result): (_, TestResult) =
+        tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+    result
 }
 
 async fn refuse_ineligible_vocation(
