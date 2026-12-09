@@ -47,7 +47,13 @@ fn postgres_owner(
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         runtime()?.block_on(async move {
             let h = Harness::create(admin, name, false).await?;
-            let result = with_party_owner(&h, combat, body).await;
+            let result = with_party_owner(
+                &h,
+                combat,
+                matches!(name, "f_s01_kill_handoff" | "f_s01_lost_party_replies"),
+                body,
+            )
+            .await;
             h.cleanup().await?;
             result?;
             println!("POSTGRES_CASE_COMPLETED {name}");
@@ -59,6 +65,7 @@ fn postgres_owner(
 async fn with_party_owner(
     h: &Harness,
     combat: bool,
+    recovering: bool,
     body: impl AsyncFnOnce(
         &Harness,
         &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -70,16 +77,31 @@ async fn with_party_owner(
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
+    let recovery_source = if recovering {
+        Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
+    } else {
+        None
+    };
+    let owners = crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
+        root: h.root.clone(),
+        node: h.node.clone(),
+        recovery: &h.recovery,
+    };
     let mut currents = Vec::new();
     let players = [(60, 63, 70), (61, 64, 71), (62, 65, 72), (66, 67, 73)];
     let player_count = if combat { players.len() } else { 3 };
     for &(character, account, session) in &players[..player_count] {
-        currents.push(
-            crate::world_party_runtime_postgres_cases::committed_fresh_player(
-                h, character, account, session, now,
+        let (current, _) =
+            crate::world_party_runtime_postgres_cases::committed_fresh_player_from_source_owned(
+                &owners,
+                character,
+                account,
+                session,
+                now,
+                recovery_source.as_ref().map(|_| "platform-test"),
             )
-            .await?,
-        );
+            .await?;
+        currents.push(current);
     }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
@@ -145,7 +167,7 @@ async fn with_party_owner(
         1,
         1,
         "runtime-scope-assignment:1",
-        5,
+        if combat { 8 } else { 5 },
         channel_pin,
     )
     .map_err(debug)?;
@@ -220,7 +242,11 @@ async fn with_party_owner(
         vec![rustls::pki_types::CertificateDer::from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/ca.der").to_vec())],
         vec![rustls::pki_types::CertificateDer::from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client.der").to_vec())],
         rustls::pki_types::PrivateKeyDer::try_from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client-key.der").to_vec())?).map_err(debug)?;
-    let evidence = crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
+    let default_evidence =
+        crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
+    let evidence = recovery_source
+        .as_ref()
+        .map_or(&default_evidence, |source| &source.evidence);
     let default_spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
     let spells = native.map_or(&default_spells, |native| native.spell_book());
     let achievements =
@@ -237,7 +263,7 @@ async fn with_party_owner(
         root: &h.root,
         character: &recovery,
         holder: &h.node,
-        evidence: &evidence,
+        evidence,
         world_id: world,
         channel_id: channel,
         required_capabilities,
@@ -532,35 +558,80 @@ async fn replace_transport_generation(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
-    let previous = *admitted;
-    let updated = sqlx::query(
-        "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
-                 WHERE game_session_id=encode($1,'hex')::uuid",
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::gameplay_transport::connection::{ControlLossResult, ControllerBinding};
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let mut previous = *admitted;
+    let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
+    let current = store.current_session(previous.game_session_id).await?;
+    let character = previous
+        .item_fence
+        .ok_or("reconnect character")?
+        .character_id;
+    let account: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(account_id) FROM game_character_roots WHERE uuid_send(character_id)=$1",
     )
-    .bind(previous.game_session_id.as_bytes().as_slice())
-    .execute(&h.pool)
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&h.pool)
     .await?;
-    assert_eq!(updated.rows_affected(), 1);
-    let current =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-            .current_session_at(previous.game_session_id)
+    let account_id: [u8; 16] = account.try_into().map_err(|_| "reconnect account UUID")?;
+    previous.controller = Some(ControllerBinding {
+        transport: current.current_transport().ok_or("predecessor transport")?,
+        account_id,
+    });
+    assert_eq!(
+        owner
+            .lose_control_for_cause(previous, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded,
+    );
+
+    // Retarget the existing recovery-source fixture credential to this admitted
+    // party member. Sign with the fixture producer's test key and use its real
+    // recovery authority and the production ClientResume route.
+    let nonce = previous.game_session_id.as_bytes()[0];
+    let fixture_token = RecoverySource::token(nonce)?;
+    let mut parts = fixture_token.split('.');
+    let header = parts.next().ok_or("recovery header")?;
+    let payload = parts.next().ok_or("recovery payload")?;
+    let mut claims: serde_json::Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload)?)?;
+    claims["account_id"] = crate::gameplay_transport::canonical_uuid(&account_id).into();
+    claims["character_id"] = crate::gameplay_transport::canonical_uuid(character.as_bytes()).into();
+    claims["attempt_ref"] = crate::gameplay_transport::canonical_uuid(&id(nonce)).into();
+    let signed = format!(
+        "{header}.{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?)
+    );
+    let signature = SigningKey::from_bytes(&[23; 32]).sign(signed.as_bytes());
+    let token = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()));
+    let resumed = resume_same_session(
+        owner,
+        previous.game_session_id,
+        &token,
+        nonce,
+        previous.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(resumed.game_session_id, previous.game_session_id);
+    assert_eq!(resumed.runtime_actor, previous.runtime_actor);
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        previous.continuity.connection_generation + 1
+    );
+    assert_eq!(
+        resumed.continuity.next_command_id,
+        previous.continuity.next_command_id
+    );
+    assert!(
+        store
+            .resumed_history(resumed.game_session_id)
             .await?
-            .0;
-    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("resumed item fence")?;
-    let generation = fence.connection_generation.get();
-    assert_eq!(generation, previous.continuity.connection_generation + 1);
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .replace_cooldown_transport(
-            previous.runtime_actor.ok_or("party actor")?,
-            previous.game_session_id,
-            generation,
-        );
-    admitted.continuity.connection_generation = generation;
-    admitted.item_fence = Some(fence);
+            .is_some()
+    );
+    *admitted = resumed;
     Ok(())
 }
 
