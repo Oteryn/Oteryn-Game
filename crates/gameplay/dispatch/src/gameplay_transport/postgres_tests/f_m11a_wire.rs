@@ -168,6 +168,32 @@ fn f_m11a_wire_levitate_can_land_on_an_occupied_tile() -> TestResult {
 }
 
 #[test]
+fn f_m11a_wire_solid_down_probe_refuses_even_with_ground_below() -> TestResult {
+    // Crystal 201189f8 data/scripts/spells/support/levitate.lua:8-12 checks the
+    // front cell's solid flag before considering the otherwise legal landing.
+    check(
+        "f_m11a_wire_solid_down_probe_refuses_even_with_ground_below",
+        "down",
+        at(-14, 8, -6),
+        MovementFacing::East,
+        Expected::GeometryRefusal,
+    )
+}
+
+#[test]
+fn f_m11a_wire_projectile_only_barrier_does_not_block_landing() -> TestResult {
+    // Crystal 201189f8 data/scripts/spells/support/levitate.lua:12-13 checks
+    // immovable solid and floor-change flags. Projectile collision is independent.
+    check(
+        "f_m11a_wire_projectile_only_barrier_does_not_block_landing",
+        "up",
+        at(1, 5, -6),
+        MovementFacing::North,
+        Expected::ProjectileOnlyLanding(at(1, 4, -5)),
+    )
+}
+
+#[test]
 fn f_m11a_lost_commit_ack_resumes_and_installs_the_relocation_once() -> TestResult {
     check(
         "f_m11a_lost_commit_ack_resumes_and_installs_the_relocation_once",
@@ -182,6 +208,7 @@ fn f_m11a_lost_commit_ack_resumes_and_installs_the_relocation_once() -> TestResu
 enum Expected {
     Cast(MovementLocalPosition),
     OccupiedLanding(MovementLocalPosition),
+    ProjectileOnlyLanding(MovementLocalPosition),
     Resume(MovementLocalPosition),
     GeometryRefusal,
     SurfaceBoundary,
@@ -193,9 +220,10 @@ enum Expected {
 impl Expected {
     fn disposition(self) -> SpellCastDisposition {
         match self {
-            Self::Cast(_) | Self::OccupiedLanding(_) | Self::Resume(_) => {
-                SpellCastDisposition::Cast
-            }
+            Self::Cast(_)
+            | Self::OccupiedLanding(_)
+            | Self::ProjectileOnlyLanding(_)
+            | Self::Resume(_) => SpellCastDisposition::Cast,
             Self::GeometryRefusal | Self::SurfaceBoundary | Self::MissingAuthority => {
                 SpellCastDisposition::Rejected
             }
@@ -462,6 +490,19 @@ async fn scenario(
         .bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice())
         .bind(room.frame_binding().digest().as_slice()).execute(&h.pool).await?;
 
+    if let Expected::ProjectileOnlyLanding(destination) = expected {
+        let target = {
+            let runtime = deps.runtime.lock().await;
+            crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
+                room,
+                &runtime,
+                destination,
+            )
+            .map_err(debug)?
+        };
+        seed_projectile_barrier(&h, native, &target).await?;
+    }
+
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -554,6 +595,7 @@ async fn scenario(
         expected,
         Expected::Cast(_)
             | Expected::OccupiedLanding(_)
+            | Expected::ProjectileOnlyLanding(_)
             | Expected::GeometryRefusal
             | Expected::SurfaceBoundary
     ) {
@@ -566,7 +608,9 @@ async fn scenario(
         assert!(rows.is_empty());
     }
     match expected {
-        Expected::Cast(destination) | Expected::OccupiedLanding(destination) => {
+        Expected::Cast(destination)
+        | Expected::OccupiedLanding(destination)
+        | Expected::ProjectileOnlyLanding(destination) => {
             let feedback = result.feedback.ok_or("success feedback")?;
             // Crystal 201189f8 data/scripts/spells/support/levitate.lua:30,43.
             // Current Tibia Levitate cost and directions: https://tibia.fandom.com/wiki/Levitate
@@ -628,6 +672,103 @@ async fn scenario(
     drop(seal);
     h.cleanup().await?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
+}
+
+async fn seed_projectile_barrier(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    target: &crate::durability::native_world_items::SpellGroundTarget,
+) -> TestResult {
+    let policy = native
+        .item_policy_for_source_id(10181)
+        .ok_or("projectile barrier")?;
+    assert_eq!(
+        oteryn_gameplay_items::native_world_items::source_barrier_collision(policy),
+        Some((false, true)),
+    );
+    let definition = &policy.record().production_definition;
+    let cost = serde_json::to_vec(&serde_json::json!({
+        "version": 1, "before_revision": 0, "after_revision": 1,
+        "caster_before": vec![1; 32], "caster_after": vec![2; 32],
+        "mana_before": 100, "mana_after": 50, "soul_before": 0, "soul_after": 0,
+        "cooldowns_before": [], "cooldowns_after": [["spell:fixture", 1000000]],
+    }))?;
+    let mut tx = h.pool.begin().await?;
+    // Seed the same durable source barrier representation as vertical_move_fixtures.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_spell_item_receipts(
+            transaction_id,event_id,game_session_id,command_id,character_id,world_id,channel_id,
+            ownership_generation,spell_family,spell_production_key,spell_revision,catalog_digest,
+            binding,intent,cost,cost_binding,operation_count,occurred_at_unix_ms
+         ) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
+            999,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
+            1,'Spell','fixture:levitate_barrier','r1',$7,sha256($8),$8,$9,sha256($9),1,1)",
+    )
+    .bind(id(120).as_slice())
+    .bind(id(121).as_slice())
+    .bind(id(50).as_slice())
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(native.source_digest().as_slice())
+    .bind(b"levitate-barrier".as_slice())
+    .bind(&cost)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+            definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)",
+    )
+    .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key)
+    .bind(&definition.revision_ref).bind(id(120).as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_spell_item_lines(transaction_id,ordinal,operation_kind,item_instance_id,
+            definition_family,definition_production_key,definition_revision,quantity_before,
+            quantity_after,state_revision_before,world_id,channel_id,spatial_position,map_revision,
+            content_revision,placement_context,content_generation_digest,blocks_movement,
+            blocks_projectile,immovable_block_solid)
+         VALUES(encode($1,'hex')::uuid,1,1,encode($2,'hex')::uuid,'Item',$3,$4,0,1,0,
+            encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7,$8,$9,$10,$11,false,true,false)",
+    )
+    .bind(id(120).as_slice())
+    .bind(id(130).as_slice())
+    .bind(&definition.production_key)
+    .bind(&definition.revision_ref)
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(&target.spatial_position)
+    .bind(&target.map_revision)
+    .bind(&target.content_revision)
+    .bind(&target.placement_context)
+    .bind(native.source_digest().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,
+            runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,
+            content_revision,native_room_placement_context,stack_ordinal)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,$4,$5,$6,$7,$8,1)",
+    )
+    .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice())
+    .bind(&target.spatial_position).bind(b"levitate-barrier".as_slice())
+    .bind(&target.map_revision).bind(&target.content_revision).bind(&target.placement_context)
+    .execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_spell_item_audit_outbox(event_id,transaction_id,occurred_at_unix_ms,
+            expires_at_unix_ms,envelope,envelope_sha256)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,7776000001,$3,sha256($3))",
+    )
+    .bind(id(121).as_slice())
+    .bind(id(120).as_slice())
+    .bind(b"levitate-barrier".as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
