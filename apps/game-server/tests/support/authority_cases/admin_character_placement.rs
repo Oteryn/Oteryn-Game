@@ -476,8 +476,8 @@ async fn clear_paid_service(h: &Harness) -> TestResult {
 }
 
 #[test]
-fn admin_placement_channel_seals_full_destination_refusal_cleared_before_seal() -> TestResult {
-    run_case("placement_full_channel_gap", async |h| {
+fn admin_placement_channel_lock_timeout_is_retryable_and_executes_nothing() -> TestResult {
+    run_case("placement_full_channel_lock_timeout", async |h| {
         let (draft, _) = setup(h, true).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -487,8 +487,8 @@ fn admin_placement_channel_seals_full_destination_refusal_cleared_before_seal() 
             register(h, &command).await?,
             Ok(Attempt::Registered)
         ));
-        // The seal locks this command row after the blocker was observed. Holding it
-        // lets the clear run between the observation and the seal.
+        // A concurrent re-registration holds the command row past the lock timeout,
+        // and the destination empties before it lets go.
         let mut gate = h.pool.begin().await?;
         let gate_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *gate)
@@ -500,54 +500,62 @@ fn admin_placement_channel_seals_full_destination_refusal_cleared_before_seal() 
         .bind(&command.request_id)
         .execute(&mut *gate)
         .await?;
-        let mut clearer = h.pool.acquire().await?;
-        let clearer_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&mut *clearer)
-            .await?;
         let seam = async {
-            wait_blocked_by(h, None, gate_pid).await?;
-            let clear = empty_destination(&mut *clearer);
-            tokio::pin!(clear);
-            let cleared = tokio::select! {
-                cleared = &mut clear => Some(cleared),
-                blocked = wait_blocked_by(h, Some(clearer_pid), 0) => { blocked?; None }
-            };
-            gate.rollback().await?;
-            match cleared {
-                Some(cleared) => cleared,
-                None => clear.await,
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut first_wait = None;
+            loop {
+                let waiter = gate_waiter(h, gate_pid).await?;
+                match (&first_wait, waiter) {
+                    (None, Some(waiter)) => first_wait = Some(waiter),
+                    (Some(first), waiter) if waiter.as_ref() != Some(first) => break,
+                    _ => {}
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("the executor's lock wait did not end".into());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
             }
+            empty_destination(&h.pool).await?;
+            gate.rollback().await?;
+            TestResult::Ok(())
         };
-        let (first, cleared) = tokio::join!(offline_reply(h, command.clone()), seam);
-        cleared?;
-        let replay = offline_reply(h, command).await;
-        assert_precondition_replay(first, replay)?;
+        let (first, seam) = tokio::join!(offline_reply(h, command.clone()), seam);
+        seam?;
+        assert!(
+            matches!(
+                first,
+                OfflineCharacterAdminReply::Node(NodeAdminReply::NotIssued { code: E::AdmBusy })
+            ),
+            "expected a retryable refusal, got {first:?}"
+        );
+        let state: String =
+            sqlx::query_scalar("SELECT state FROM admin_effect_attempts WHERE request_id=$1::uuid")
+                .bind(&command.request_id)
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(state, "pending");
         assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        let replay = offline_reply(h, command).await;
+        assert!(
+            matches!(
+                replay,
+                OfflineCharacterAdminReply::Node(NodeAdminReply::Completed { .. })
+            ),
+            "expected the retry to execute, got {replay:?}"
+        );
         Ok(())
     })
 }
 
-/// Wait until `waiter` (any backend when `None`) is blocked by `holder` (anyone when 0).
-async fn wait_blocked_by(h: &Harness, waiter: Option<i32>, holder: i32) -> TestResult {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let blocked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM pg_stat_activity a
-                           CROSS JOIN LATERAL unnest(pg_blocking_pids(a.pid)) b(pid)
-                           WHERE ($1::int IS NULL OR a.pid=$1) AND ($2=0 OR b.pid=$2))",
-        )
-        .bind(waiter)
-        .bind(holder)
-        .fetch_one(&h.pool)
-        .await?;
-        if blocked {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("lock wait was not reached".into());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-    }
+/// The backend `holder` blocks, with the start of the statement that waits.
+async fn gate_waiter(h: &Harness, holder: i32) -> TestResult<Option<(i32, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT pid, query_start::text FROM pg_stat_activity
+         WHERE $1 = ANY(pg_blocking_pids(pid)) ORDER BY pid LIMIT 1",
+    )
+    .bind(holder)
+    .fetch_optional(&h.pool)
+    .await?)
 }
 
 #[test]

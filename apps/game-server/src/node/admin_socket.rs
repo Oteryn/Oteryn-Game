@@ -220,7 +220,7 @@ pub async fn execute_offline_character_admin(
 ) -> OfflineCharacterAdminReply {
     use crate::durability::runtime_scope_assignment::AssignmentState;
     use crate::foundation::RuntimeScopeRefV1;
-    use OfflineCharacterAdminReply::{NoEffect, Node};
+    use OfflineCharacterAdminReply::Node;
 
     let Some(op) = Operation::parse(&envelope.request.operation) else {
         return Node(refused(E::AdmUnknownOperation));
@@ -299,37 +299,8 @@ pub async fn execute_offline_character_admin(
     timeout(
         COMMAND_TIMEOUT,
         DurabilityRoot::with_holder_owner(async {
-            let reply = match execute_with_receipt(root, &scope, envelope.clone(), Some(seal), true)
-                .await
-            {
-                Node(reply) => reply,
-                receipt @ NoEffect(_) => return receipt,
-            };
-            if let Reply::NotIssued { code } = reply
-                && !code.retryable()
-                && root.await_ready().await.is_ok()
-                && let CheckoutOutcome::Acquired(mut holder) =
-                    root.checkout_ready().checkout_outcome()
-                && let (Ok(request), Ok(reason)) = (
-                    serde_json::to_value(&envelope.request),
-                    serde_json::to_value(code),
-                )
-            {
-                // The ledger matches the exact delivery and current owner epoch.
-                // A sealed delivery returns its original receipt on replay.
-                let receipt = sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
-                    "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
-                )
-                .bind(&request)
-                .bind(&envelope.agent_id)
-                .bind(reason.as_str())
-                .fetch_one(&mut *holder)
-                .await;
-                if let Ok(Some(sqlx::types::Json(receipt))) = receipt {
-                    return NoEffect(receipt);
-                }
-            }
-            Node(reply)
+            // A final refusal is sealed only by the transaction that observed it.
+            execute_with_receipt(root, &scope, envelope, Some(seal), true).await
         }),
     )
     .await
@@ -585,7 +556,7 @@ async fn prepare<'a>(
 ) -> Result<Prepared<'a>, Reply> {
     let mut tx = holder.begin().await.map_err(read_error)?;
     let sealing = seal_refusal.then(|| input.envelope.clone());
-    let reply = match prepare_in(root, &mut tx, scope, input, recovery).await {
+    let reply = match prepare_in(root, &mut tx, scope, input, recovery, seal_refusal).await {
         Ok(Step::Replied(reply)) => return Ok(Prepared::Replied(reply)),
         Ok(Step::CommitThenReply(reply)) => {
             tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
@@ -596,24 +567,30 @@ async fn prepare<'a>(
         Err(reply) => reply,
     };
     // The blocker this transaction observed is still locked by it, so the
-    // independent recheck and the sealed receipt agree with the reply.
+    // independent recheck and the sealed receipt agree with the reply. A seal
+    // that cannot take its locks is retryable: nothing was executed or sealed.
     if let (Some(envelope), Reply::NotIssued { code }) = (sealing, &reply)
         && !code.retryable()
         && let (Ok(request), Ok(reason)) = (
             serde_json::to_value(&envelope.request),
             serde_json::to_value(code),
         )
-        && let Ok(Some(sqlx::types::Json(receipt))) =
-            sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
-                "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
-            )
-            .bind(&request)
-            .bind(&envelope.agent_id)
-            .bind(reason.as_str())
-            .fetch_one(&mut *tx)
-            .await
     {
-        return Ok(Prepared::CommitRefusal(tx, receipt));
+        match sqlx::query_scalar::<_, Option<sqlx::types::Json<NoEffectReceipt>>>(
+            "SELECT game_admin_reconcile_offline_refusal($1,$2,$3)",
+        )
+        .bind(&request)
+        .bind(&envelope.agent_id)
+        .bind(reason.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        {
+            Ok(Some(sqlx::types::Json(receipt))) => {
+                return Ok(Prepared::CommitRefusal(tx, receipt));
+            }
+            Err(error) if busy(&error) => return Err(refused(E::AdmBusy)),
+            Ok(None) | Err(_) => {}
+        }
     }
     Err(reply)
 }
@@ -624,6 +601,7 @@ async fn prepare_in(
     scope: &Scope<'_>,
     input: Validated,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+    seal_refusal: bool,
 ) -> Result<Step, Reply> {
     let request = &input.envelope.request;
     sqlx::query("SET LOCAL lock_timeout = '100ms';")
@@ -631,6 +609,14 @@ async fn prepare_in(
         .await
         .map_err(read_error)?;
     let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
+    if seal_refusal {
+        // Registration order: the command before its attempt.
+        sqlx::query("SELECT game_admin_lock_offline_effect_command($1)")
+            .bind(&request_json)
+            .execute(&mut **tx)
+            .await
+            .map_err(read_error)?;
+    }
     let attempt = lock_effect_attempt(tx, &request_json, &input.envelope.agent_id)
         .await
         .map_err(attempt_error)?;

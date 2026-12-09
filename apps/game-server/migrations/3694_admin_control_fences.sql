@@ -47,6 +47,20 @@ REVOKE ALL ON FUNCTION game_admin_lock_pending_character_service(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION game_admin_lock_pending_character_service(uuid)
     TO oteryn_game_runtime, oteryn_game_control;
 
+-- An offline delivery locks its command in the registration order (authority,
+-- owner, command) before its attempt, so a later seal needs no further wait.
+CREATE OR REPLACE FUNCTION game_admin_lock_offline_effect_command(p_request jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    PERFORM FROM public.admin_effect_authority WHERE singleton FOR SHARE;
+    PERFORM FROM public.admin_effect_owners
+     WHERE route=COALESCE('world/' || (p_request #>> '{target,world_id}'), 'global') FOR SHARE;
+    PERFORM FROM public.admin_effect_commands
+     WHERE operation_id=(p_request->>'admin_operation_id')::uuid FOR UPDATE;
+END $$;
+REVOKE ALL ON FUNCTION game_admin_lock_offline_effect_command(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_lock_offline_effect_command(jsonb) TO oteryn_game_control;
+
 -- Independently prove capacity and paid-service refusals before sealing the attempt.
 CREATE OR REPLACE FUNCTION game_admin_reconcile_offline_refusal(p_request jsonb,p_agent text,p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
