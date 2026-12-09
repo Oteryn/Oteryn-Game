@@ -76,8 +76,13 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                         floor: 8,
                     },
                 )?;
-                let h = Harness::create_with_admission_seed(admin, "f_w07_refusals", false, false)
-                    .await?;
+                let h = Harness::create_with_admission_seed(
+                    admin.clone(),
+                    "f_w07_refusals",
+                    false,
+                    false,
+                )
+                .await?;
                 let result: TestResult = async {
                     super::reset();
                     let evidence = prepare_source(&h).await?;
