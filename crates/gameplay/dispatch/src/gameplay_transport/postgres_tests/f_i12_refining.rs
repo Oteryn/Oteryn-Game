@@ -282,8 +282,11 @@ async fn run(
         Case::DeadActor => {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
+            let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                owner.owner_now().get(),
+            );
             states
-                .apply_creature_damage_native(&runtime, actor, session, u32::MAX, owner.owner_now())
+                .apply_creature_damage_native(&runtime, actor, session, u32::MAX, now)
                 .ok_or("lethal damage")?;
             assert!(states.is_dead(actor));
             (Some(id(110)), UseDisposition::Rejected)
