@@ -871,33 +871,34 @@ async fn retire_during_gate_step(
     let retire = async {
         tokio::time::timeout(Duration::from_secs(3), barrier.0.notified()).await?;
         let world = incumbent.world_id;
-        let publish = || {
-            sqlx::query_scalar::<_, bool>(
-                "SELECT game_world_reset_publish(encode($1,'hex')::uuid,$2::text::numeric,
+        let published = sqlx::query_scalar::<_, bool>(
+            "SELECT game_world_reset_publish(encode($1,'hex')::uuid,$2::text::numeric,
                     $3,$4,$3,$5,$6,'[]'::jsonb,1)",
-            )
-            .bind(world.as_bytes().as_slice())
-            .bind(epoch.to_string())
-            .bind(room.compiled().server_digest().as_slice())
-            .bind(room.movement_cells().scope().map_revision.as_str())
-            .bind(room.compiled().client_digest().as_slice())
-            .bind(room.frame_binding().digest().as_slice())
-            .fetch_one(&h.pool)
-        };
-        assert!(publish().await?);
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch.to_string())
+        .bind(room.compiled().server_digest().as_slice())
+        .bind(room.movement_cells().scope().map_revision.as_str())
+        .bind(room.compiled().client_digest().as_slice())
+        .bind(room.frame_binding().digest().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(published);
         let reset = h
             .root
             .retiring_world_reset(world)
             .await?
             .ok_or("retiring gate epoch")?;
         assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
-        assert_eq!(
-            h.root
-                .finish_world_reset(authority, &h.node, &reset, room, room)
-                .await
-                .map_err(debug)?,
-            None,
-        );
+        for _ in 0..2 {
+            assert_eq!(
+                h.root
+                    .finish_world_reset(authority, &h.node, &reset, room, room)
+                    .await
+                    .map_err(debug)?,
+                None,
+            );
+        }
         assert_eq!(
             owner
                 .lose_control(incumbent, Duration::ZERO, Some(&reset))
