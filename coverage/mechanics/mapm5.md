@@ -20,6 +20,11 @@
 | P22b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | P22c | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 | P22d | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| S16a | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | L |
+| S16b | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| S16c | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| W08 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| ADD-0031 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | L |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Assessments are from source inspection. Client fixtures that encode or inject replies cover the feature slice. Parity is partial when production assertions pin only selected reference values or ordering. Gap sizes estimate individual scenarios, including cases grouped into a single table-driven test.
 
@@ -51,9 +56,9 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 
 | aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
 |---|---|---|---|
-| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:712` sends Save via `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/wheel_allocation.rs:13`, asserts reply and applied vitals at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:801`, then reloads and resets at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:943`. | — |
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:712` sends Save via `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/wheel_allocation.rs:13`, asserts reply and applied vitals at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:801`, then reloads and resets at `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:970` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:987`. | — |
 | refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:719`, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:830` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:864` assert stale fence, stale revision and free-account rejection through `crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:238`. | Malformed operation and total over earned budget -> rejection without a change to points, vitals or receipts. |
-| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:810` repeats Save without stacking effects, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:724` fences stale lease and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:943` checks reload through `crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:238`. | Drop the commit reply and reconnect across owner restart -> replay the same occurrence without issuing a second revision. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:810` repeats Save without stacking effects, `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:724` fences stale lease and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wheel_allocation.rs:970` checks reload through `crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:238`. | Drop the commit reply and reconnect across owner restart -> replay the same occurrence without issuing a second revision. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference level/vocation/point matrix and exact dedication totals -> persisted points and HP/MP match reference thresholds. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0148-wheel-allocation/tests/play.rs:170` drives the feature queue and checks the allocated and reset panel at :251 and :298. | Apply a recorded refusal and allocation reply -> retained preset and authoritative revision visible. |
 
@@ -262,3 +267,135 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:42` fences stale detail over a newer update and :325 reconciles lost boss update. | Use paired captured join and live delta frames for both kinds -> preserve newer count across stale detail and reconnect. |
 
 Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S16a Potwierdzony wybór profesji
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tutorial_vocation.rs:743` sends Newhaven submit through `crates/gameplay/dispatch/src/gameplay_transport/tutorial_vocation.rs:86` and asserts reply, PG starter kit and Paladin build. `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:651` exercises the durable core behind `crates/gameplay/dispatch/src/gameplay_transport/first_vocation_vitals.rs:21`. | Send Dawnport NPC offer and confirm over the wire -> one vocation receipt, correct NPC confirmation and live vocation after reload. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tutorial_vocation.rs:238` and :768 reject outside Newhaven, invalid prereqs or repeat selection. `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:820` checks current NPC validation helper only. | Dawnport confirmation from wrong NPC/generation, missing training formula and concurrent build revision change -> distinct refusal and no grant. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:678` recovers the exact receipt after reopening the PG root. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tutorial_vocation.rs:775` checks stale wire closure and one occurrence via `crates/gameplay/dispatch/src/gameplay_transport/tutorial_vocation.rs:103`. | Lost NPC reply after durable confirmation plus reconnect and re-confirm -> a single conversion, one grant and intact current build. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference Dawnport NPC eligibility, supported choice IDs, confirmation order and initial kit/vitals by vocation -> exact reply and state. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0504-tutorial-vocation/tests/native_poll.rs:101` drives Newhaven offer polling on a duplex session and checks refusal/retry. `apps/client/src/features/0003-npc-service/tests/play.rs:195` checks generic NPC late-result handling. | Replay captured Dawnport confirmation and Newhaven accepted selection -> selected vocation rendered once and prompt dismissed. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S16b Profesja: umiejętności i statystyki
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:651` calls the retained build owner and :661–666 asserts durable conversion preserves training. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:300` drives real PG-backed skill display after a seeded build change through `crates/gameplay/dispatch/src/gameplay_transport/skill_progress.rs:33`. | Choose or change vocation on wire, then query stats/skills -> exact converted progress, HP/MP/capacity and authoritative reply from the same committed build. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:625` asserts mismatched build stops before any revision/receipt and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:309`–320 checks stale generation/lease and inactive generation via `crates/gameplay/dispatch/src/gameplay_transport/skill_progress.rs:33`. | Unknown or unavailable vocation formula and live/PG build mismatch during choice -> reject conversion with unchanged stats and no publish. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:670`–697 verifies restart and same occurrence replay. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tutorial_vocation.rs:555`–587 confirms stale position capture cannot overwrite refill under resumed fence via `crates/gameplay/dispatch/src/gameplay_transport/first_vocation_vitals.rs:25`. | Crash after build commit but before stat projection -> reconnect reinstalls exact converted stats once and old tick cannot replace them. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/vocation_choice.rs:666` checks cumulative progress preservation against a fixture formula and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skill_progress.rs:303`–308 checks 50% magic and 25% sword projection via `crates/gameplay/dispatch/src/gameplay_transport/skill_progress.rs:33`. | Independent donor matrices for every native vocation and promoted variants -> exact tries, growth, refill and stat rounding from the real caller. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:35` rejects delayed vocation projection, `apps/client/src/features/0274-loyalty-skills/tests/play.rs:18` applies trained/current/loyalty rows. | Apply recorded before/after conversion and reconnect frames -> stats and vocation shift together without stale rows. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S16c Próby profesji przed poziomem 20
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dawnport_trial.rs:148` calls production paced movement and reads live and PG vocation. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dawnport_trial.rs:334` asserts all five tile conversions via `crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:1548` and `crates/gameplay/dispatch/src/gameplay_transport/dawnport_trial.rs:242`. | Send framed STEP onto the trial tile and reconnect -> step reply, durable vocation and subsequent stat snapshot agree. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dawnport_trial.rs:352` verifies same-vocation no-op and :386 verifies level 20 still moves but adds no build receipt through `crates/gameplay/dispatch/src/gameplay_transport/dawnport_trial.rs:119`. | Ambiguous/hidden trial marker, dead actor or fenced training flush, and stale position while flushing -> no vocation write; movement publication follows the corresponding branch. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dawnport_trial.rs:300`–316 retains unresolved training on a moved STEP, then drains callback once through `crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:1548`. | Drop STEP reply after conversion commit and reconnect, then replay stale generation -> one build receipt and one refill. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dawnport_trial.rs:334`–390 checks donor first-step/unassigned behavior, mapping and level-20 cutoff via `crates/gameplay/dispatch/src/gameplay_transport/dawnport_trial.rs:66`. | Check level 8/9 refill edge and level 19/20 neighboring tile crossing against reference -> exact vitals and vocational state. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Use recorded trial-step and vocation/vitals updates -> movement and changed vocation display together, level-20 no-op preserves existing vocation. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W08 Animus Mastery
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_lifecycle/completion_atomicity.rs:145` commits completion and mastery in the same PG owner transaction. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/animus_mastery.rs:179` reads durable keys through `crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:53` after direct mastery seeding. | Complete four waves through the real instance owner R@soulpit/owner_runtime:378 then issue the client query -> only surviving eligible characters see the new mastery and XP bonus. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/animus_mastery.rs:227` rejects malformed requests in dispatch and :244–276 checks limit and missing fence via `crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:59`. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_lifecycle/completion_atomicity.rs:104` checks failure leaves no award. | Change survivor lease during owner progress commit, request unavailable XP capability, and fail PG page read -> reject without exposing or adding mastery. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_lifecycle/completion_atomicity.rs:166` replays completion with unchanged event/mastery snapshot. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/animus_mastery.rs:162` verifies original page replay after new grants. `crates/gameplay/dispatch/src/gameplay_transport/soulpit/owner_runtime.rs:388` compares survivor fences before write. | Drop last-wave ack then restart the instance owner and reconnect with a superseded survivor -> one completion/reward and stale participant earns nothing. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/animus_mastery.rs:173`–204 verifies key order and :427–433 pins the five-mastery 200 basis-point suffix through `crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:78`. | Reference first and maximum XP tiers, duplicate species and modifier order in a real kill -> exact XP once and correct list. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0168-animus-mastery/tests/play.rs:121` sends page/previous commands and :193 checks refused/malformed/retry results. | Recorded XP-extended response after a real completion -> display updated mastery and its exact XP bonus. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### ADD-0031 Samouczek i wskazówki
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/tutorial_session_tests.rs:16` drives actual wire transport and checks notice order through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/effects.rs:47` using StepAuthority. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/newhaven_corruptor.rs:328` drives production tutorial progress owner used by `crates/gameplay/dispatch/src/gameplay_transport/tutorial_movement.rs:93`. | Step into hole and across forcefield/hunting tiles on a real composed PG session -> blocked/moved replies with correct notices and durable progress, one starter grant. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/tutorial_session_tests.rs:44` verifies capability-gated effects through `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/effects.rs:47`, with StepAuthority supplying the events. | Pending vocation or travel, missing current fence, and reconciliation failure through R@tutorial_movement:25–63 -> movement rejected with no hint/progress. Hole block -> status hint with no movement. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `apps/client/src/features/0031-tutorial-notices/tests/play.rs:49` checks client de-duplication and reconnect semantics. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/newhaven_corruptor.rs:673` checks durable tutorial progress and one claim after lifecycle recovery. | Drop STEP ack during forcefield transition then resume under a new generation -> one durable progress/kit change and no stale notice publish. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Replay reference tutorial event order and coordinates across hole, forcefield, hunting and starter kit -> matching text/hint IDs, milestones and grant ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0031-tutorial-notices/tests/play.rs:6` drives PlayLink and verifies live refresh, `apps/client/src/features/0031-tutorial-notices/tests/play.rs:132` exercises session-to-panel event handling. | Feed captured STEP result plus tutorial delta from a real composed session -> hint appears after its step and is cleared when the session ends. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P23a Prey Hunting Tasks: wybór potwora
+
+EXCLUDED (owner)
+
+### P23b Prey Hunting Tasks: zabicia
+
+EXCLUDED (owner)
+
+### P23c Prey Hunting Tasks: nagrody
+
+EXCLUDED (owner)
+
+### S17a Transmisja: ustawienia nadawcy
+
+EXCLUDED (owner)
+
+### S17b Transmisja: widzowie i obraz
+
+EXCLUDED (owner)
+
+### S17c Transmisja: czat i moderacja
+
+EXCLUDED (owner)
+
+### S16d Dawnport: pokoje, drzwi i ekwipunek
+
+EXCLUDED (owner)
+
+### W14a Konfigurowalne mnożniki i etapy XP
+
+EXCLUDED (owner)
+
+### W14b Przełączniki autoloot i autobank
+
+EXCLUDED (owner)
+
+### W14c Płatny system VIP OT
+
+EXCLUDED (owner)
+
+### W14d Komendy wygody OT
+
+EXCLUDED (owner)
+
+### W14e Aury, shadery i skrzydła OTC
+
+EXCLUDED (owner)
+
+### X01 Utrata skilli i ML po śmierci
+
+EXCLUDED (owner)
+
+### X02 Dokładny wzór melee dawcy
+
+EXCLUDED (owner)
+
+### X03 Dokładny wzór czarów dawcy
+
+EXCLUDED (owner)
+
+### X04 Obrażenia własnych summonów przez AoE
+
+EXCLUDED (owner)
+
+### X05 Uniwersalny decay przedmiotów na ziemi
+
+EXCLUDED (owner)
+
+### X06 Lua i administracyjne API dawcy
+
+EXCLUDED (owner)
