@@ -788,7 +788,7 @@ async fn attack_from_wire(
     use protocol::attack::{COMMAND_TYPE_ATTACK_TARGET_INTENT, encode_attack_target_intent};
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[4, 6, 10, 12, 14, 17, 18],
+        &[4, 6, 10, 12, 14, 15, 17, 18],
     )
     .ok_or("attack, map and containers")?;
     let entity = owner
@@ -847,16 +847,19 @@ async fn assert_corpse_wire(
         connection::{IDLE_LIVENESS, serve_admitted},
         tcp_tls::write_frame,
     };
-    use protocol::container_tree::{
-        COMMAND_TYPE_CONTAINER_VIEW_INTENT, ContainerViewIntent, ContainerViewOutcome,
-        STATE_DOMAIN_CONTAINER_VIEWS, decode_container_view_result, decode_container_views,
-        encode_container_view_intent,
+    use protocol::item_view::{STATE_DOMAIN_OPEN_CONTAINER, decode_open_container};
+    use protocol::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
+        encode_item_use_intent,
     };
-    use protocol::world_map::{MapDefinition, MapOrigin, decode_world_map_snapshot};
+    use protocol::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+    use protocol::world_spatial_entities::{
+        EntityDetail, decode_world_spatial_entities_snapshot_with_item_handles,
+    };
 
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[4, 6, 10, 12, 14, 17, 18],
+        &[4, 6, 10, 12, 14, 15, 17, 18],
     )
     .ok_or("map and containers")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -882,19 +885,21 @@ async fn assert_corpse_wire(
             match envelope.message_type() {
                 protocol::MessageType::SnapshotChunk => {
                     for domain in protocol::decode_snapshot_chunk(envelope.payload())?.1 {
-                        if domain.domain_id == 17 {
-                            let map = decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                        if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            let spatial = decode_world_spatial_entities_snapshot_with_item_handles(
+                                domain.payload,
+                            )
+                            .map_err(debug)?;
                             handle =
-                                map.tiles
+                                spatial
+                                    .entities
                                     .iter()
-                                    .flat_map(|tile| &tile.items)
-                                    .find_map(|item| match item.origin {
-                                        MapOrigin::Handle(handle)
-                                            if item.definition
-                                                == MapDefinition::Item(definition) =>
-                                        {
-                                            Some(handle)
-                                        }
+                                    .find_map(|entity| match entity.detail {
+                                        EntityDetail::Object {
+                                            item_definition_ref,
+                                            item_handle,
+                                            ..
+                                        } if item_definition_ref == definition.get() => item_handle,
                                         _ => None,
                                     });
                         }
@@ -905,9 +910,11 @@ async fn assert_corpse_wire(
             }
         }
         let handle = handle.ok_or("corpse advertised as a live handle")?;
-        let payload = encode_container_view_intent(&ContainerViewIntent::Open {
-            handle,
-            replace_view: None,
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(handle),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
         })
         .map_err(debug)?;
         let command = admitted.continuity.next_command_id;
@@ -915,14 +922,14 @@ async fn assert_corpse_wire(
             admitted.continuity.connection_generation,
             &protocol::ClientCommandValue {
                 command_id: command,
-                command_type: COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+                command_type: COMMAND_TYPE_USE_INTENT,
                 payload: &payload,
             },
         )?;
         write_frame(&mut client, &frame).await?;
-        let mut opened = false;
+        let mut disposition = None;
         let mut checked_view = false;
-        while !opened || !checked_view {
+        while disposition.is_none() || !checked_view {
             let frame = read_frame(&mut client).await?;
             let envelope = protocol::decode_wire_envelope(&frame)?;
             match envelope.message_type() {
@@ -930,22 +937,14 @@ async fn assert_corpse_wire(
                     let result = protocol::decode_command_result(envelope.payload())?;
                     assert_eq!(result.command_id, command);
                     assert_eq!(result.status, protocol::CommandStatus::Accepted);
-                    assert_eq!(
-                        decode_container_view_result(result.payload).map_err(debug)?,
-                        ContainerViewOutcome::Opened
-                    );
-                    opened = true;
+                    disposition = Some(decode_use_result(result.payload).map_err(debug)?);
                 }
                 protocol::MessageType::StateDelta => {
                     let delta = protocol::decode_state_delta(envelope.payload())?;
-                    if delta.domain_id == STATE_DOMAIN_CONTAINER_VIEWS {
+                    if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
                         eprintln!("W22B_CAPTURE_CONTAINER {:?}", delta.payload);
-                        let views = decode_container_views(delta.payload).map_err(debug)?;
-                        let [corpse] = views.views.as_slice() else {
-                            return Err("expected one open corpse".into());
-                        };
-                        assert_eq!(corpse.container_handle, handle);
-                        assert_eq!(corpse.parent_handle, None);
+                        let corpse = decode_open_container(delta.payload).map_err(debug)?;
+                        assert_eq!(corpse.container_handle, Some(handle));
                         let projected: Vec<_> = corpse
                             .entries
                             .iter()
@@ -963,6 +962,7 @@ async fn assert_corpse_wire(
                 _ => {}
             }
         }
+        assert_eq!(disposition, Some(UseDisposition::Committed));
         Ok(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(15), async {
