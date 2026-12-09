@@ -129,6 +129,23 @@ async fn exercise(h: &native::Harness, case: Case) -> TestResult {
         return Err("expected two parcels".into());
     };
     let fence = native::fence()?;
+    // Open the independent holder before installing the synthetic recipient.
+    // Authority opening audits Character creation receipts across the database.
+    let recipient_root = if matches!(case, Case::RetrieveWhileReplaying) {
+        let root = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+        assert!(root.maintain_ready_once().await?);
+        Some(root)
+    } else {
+        None
+    };
+    let recipient_authority = match recipient_root.as_ref() {
+        Some(root) => Some(
+            root.open_character_authority(&seal)
+                .await
+                .map_err(native::debug)?,
+        ),
+        None => None,
+    };
     let recipient = seed_recipient(h).await?;
     let post = |command, parcel| {
         h.root
@@ -206,12 +223,10 @@ async fn exercise(h: &native::Harness, case: Case) -> TestResult {
                 refused(MailPostRefusal::NotMailable)
             );
 
-            let other = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
-            assert!(other.maintain_ready_once().await?);
-            let recipient_authority = other
-                .open_character_authority(&seal)
-                .await
-                .map_err(native::debug)?;
+            let (Some(other), Some(recipient_authority)) = (&recipient_root, &recipient_authority)
+            else {
+                return Err("recipient withdrawal requires an independent holder".into());
+            };
             let withdrawal = CommandRef::new(
                 recipient.game_session_id,
                 CommandId::new(32).map_err(native::debug)?,
@@ -220,7 +235,7 @@ async fn exercise(h: &native::Harness, case: Case) -> TestResult {
             let take = || {
                 other.withdraw_mail_root(
                     &permit,
-                    &recipient_authority,
+                    recipient_authority,
                     &h.node,
                     recipient,
                     withdrawal,
