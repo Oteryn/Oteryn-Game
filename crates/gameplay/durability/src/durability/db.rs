@@ -170,6 +170,11 @@ pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
     HOLDER_DEADLINE.scope(None, future).await
 }
 
+/// A fresh command window replaces an expired outer pass-issuance cutoff.
+pub async fn fresh_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
+    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+}
+
 /// Bound new holder checkouts without cancelling a pass after issuance.
 pub async fn with_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
     let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
