@@ -27,7 +27,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
     CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityRef,
 };
 use oteryn_protocol_oteryn::{CommandStatus, attack, skill_progress};
-use oteryn_simulation_determinism::{ExactI64, SemanticTimeMicros};
+use oteryn_simulation_determinism::ExactI64;
+use std::time::Duration;
 
 #[test]
 fn native_lethal_hit_trains_fist_crosses_an_xp_threshold_and_refreshes_spell_knowledge()
@@ -245,10 +246,14 @@ fn exercise(name: &'static str, reconnect: bool) -> TestResult {
             attack::decode_attack_intent_result(&reply.1).map_err(debug)?,
             attack::AttackIntentDisposition::Ok
         );
-        for turn in 1..=64 {
-            let now = SemanticTimeMicros::from_micros(owner.owner_now().get() + turn * 3_000_000);
-            owner.refresh_attack_weapon_at(actor, session, now).await;
-            owner.drain_auto_attacks_at(now).await;
+        for _ in 0..64 {
+            // The swing and its training checkpoint must read the same owner clock.
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(Duration::from_secs(3))
+                .ok_or("attack owner clock")?;
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
             if owner
                 .states
                 .attack
