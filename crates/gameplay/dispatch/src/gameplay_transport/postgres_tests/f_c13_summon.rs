@@ -70,6 +70,13 @@ fn native_familiar_refuses_expired_premium_without_debit() -> TestResult {
 }
 
 #[test]
+fn native_familiar_refuses_a_caster_with_an_ordinary_summon_without_debit() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, Case::ExistingSummon).await
+    })
+}
+
+#[test]
 fn familiar_reconnect_replays_lost_cast_reply_and_fences_retired_logout() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         scenario(admin, Case::Reconnect).await
@@ -97,6 +104,7 @@ enum Case {
     Familiar(Finish),
     LowLevel,
     ExpiredPremium,
+    ExistingSummon,
     Reconnect,
 }
 
@@ -141,6 +149,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ExpiredPremium => (
             "f_c13_premium",
             "native_familiar_refuses_expired_premium_without_debit",
+            200,
+            4_000,
+        ),
+        Case::ExistingSummon => (
+            "f_c13_existing_summon",
+            "native_familiar_refuses_a_caster_with_an_ordinary_summon_without_debit",
             200,
             4_000,
         ),
@@ -352,6 +366,29 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::Ordinary => exercise_summon(&h, &owner, admitted, origin).await?,
         Case::Familiar(finish) => exercise_familiar(&h, &owner, admitted, finish).await?,
         Case::Reconnect => exercise_reconnect(&h, &owner, admitted).await?,
+        Case::ExistingSummon => {
+            // Crystal 201189f8 data/libs/functions/player.lua:327-330 refuses a
+            // familiar when a normal caster already controls even one summon.
+            let position = MovementLocalPosition {
+                x: origin.x + 2,
+                ..origin
+            };
+            owner
+                .runtime
+                .lock()
+                .await
+                .create_companion(
+                    actor,
+                    session,
+                    "oteryn:creature.rat",
+                    position,
+                    None,
+                    None,
+                    0,
+                )
+                .map_err(debug)?;
+            exercise_familiar_refusal(&h, &owner, admitted, 1).await?;
+        }
         Case::LowLevel | Case::ExpiredPremium => {
             if let Some(expire) = expire_premium {
                 let coordinator = premium.as_ref().ok_or("premium coordinator")?;
@@ -359,7 +396,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 expire();
                 assert!(!coordinator.premium_gate(id(40)).await.premium_current());
             }
-            exercise_familiar_refusal(&h, &owner, admitted).await?;
+            exercise_familiar_refusal(&h, &owner, admitted, 0).await?;
         }
     }
     drop(clock);
@@ -929,6 +966,7 @@ async fn exercise_familiar_refusal(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
+    expected_companions: usize,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("refused familiar owner")?;
     let session = admitted.game_session_id;
@@ -948,6 +986,14 @@ async fn exercise_familiar_refusal(
         .read_character_build_state(owner.character, character)
         .await?;
 
+    let owned = owner
+        .runtime
+        .lock()
+        .await
+        .owned_companions(actor, session)
+        .map_err(debug)?;
+    assert_eq!(owned.len(), expected_companions);
+
     assert_eq!(
         cast_familiar(owner, &mut admitted).await?,
         (CommandStatus::Rejected, SpellCastDisposition::Rejected)
@@ -959,14 +1005,14 @@ async fn exercise_familiar_refusal(
             .ok_or("refused cast vitals")?,
         before
     );
-    assert!(
+    assert_eq!(
         owner
             .runtime
             .lock()
             .await
             .owned_companions(actor, session)
-            .map_err(debug)?
-            .is_empty()
+            .map_err(debug)?,
+        owned,
     );
     assert_eq!(
         h.root
