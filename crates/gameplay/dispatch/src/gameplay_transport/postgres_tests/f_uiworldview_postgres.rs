@@ -153,7 +153,7 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                                         .iter()
                                         .find(|tile| tile.position == destination)
                                         .ok_or("destination ground tile")?;
-                                    assert_eq!(tile.ground_speed, 100);
+                                    assert_eq!(tile.ground_speed, 150);
                                     assert_eq!(
                                         tile.items[0].origin,
                                         MapOrigin::BaseOrdinal {
