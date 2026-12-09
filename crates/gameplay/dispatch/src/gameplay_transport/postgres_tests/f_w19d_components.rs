@@ -131,8 +131,61 @@ fn scenario(case: Case) -> TestResult {
             _ => HORSESHOE,
         };
         super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
-        let room = pin.qualified_room().clone();
-        let (channel_pin, _, _, _) = pin.into_channel_parts();
+        let active = generation.active().ok_or("active generation")?;
+        let native = active.native_gameplay().ok_or("active native content")?;
+        let index = native.item_index().ok_or("item definition index")?;
+        let reference = |key| index.definition_ref("Item", key, "definition-r1");
+        let bag = "oteryn:item.tibia.i2854";
+        let oven = "oteryn:item.tibia.i2535";
+        let (bytes, bundle) = crate::map::boot::tests::bundle_with_item_ids(
+            (bag, reference(bag).ok_or("backpack reference")?.get() - 1),
+            (oven, reference(oven).ok_or("oven reference")?.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &bundle).map_err(debug)?;
+        let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+        let map = crate::map::boot::boot(
+            &bytes,
+            &crate::map::boot::BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle,
+                start: crate::map::overlay::TilePos {
+                    x: 6,
+                    y: 0,
+                    floor: -7,
+                },
+            },
+            world,
+            channel,
+            |key| {
+                let policy = native.item_policy(key, "definition-r1")?.record();
+                Some(crate::map::facts::ItemDefinition {
+                    reference: reference(key)?,
+                    solid: policy.attributes.blocks_movement,
+                    blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                    pickupable: key == bag,
+                    door: false,
+                })
+            },
+        )
+        .map_err(debug)?;
+        let cells = map
+            .movement_cells(pin.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let room = super::rust_lottery_fixtures::bundle_action_room(
+            pin.qualified_room(),
+            &map,
+            world,
+            &cells,
+        )?;
+        let channel_pin = crate::foundation::ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (6, 0, 7),
+        );
         let deps = Dependencies::with_content(
             channel_pin,
             room,
@@ -148,15 +201,9 @@ fn scenario(case: Case) -> TestResult {
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
-        owner.active_generation = generation.active();
-        let native = generation
-            .active()
-            .and_then(crate::content::ActiveGeneration::native_gameplay)
-            .ok_or("active native content")?;
-        let definition = native
-            .item_index()
-            .and_then(|index| index.definition_ref("Item", source, "definition-r1"))
-            .ok_or("source item definition")?;
+        owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
+        let definition = reference(source).ok_or("source item definition")?;
         if unsupported {
             use oteryn_gameplay_items::item_cosmetics as rules;
             let content = native.cosmetics().ok_or("populated appearance catalogue")?;
@@ -197,8 +244,20 @@ fn scenario(case: Case) -> TestResult {
             owner.appearance_available(),
         );
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &[3, 4, 6, 11, 15, 18, 25])
+            SelectedCapabilities::select(&offered, &[4, 6, 15, 25])
                 .ok_or("USE and appearance capabilities")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(world_object::CAPABILITY_ITEM_USE_V1)
+        );
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(appearance::CAPABILITY_APPEARANCE_V1)
+        );
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
 
