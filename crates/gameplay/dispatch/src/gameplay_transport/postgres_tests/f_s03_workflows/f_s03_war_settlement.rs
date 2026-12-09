@@ -478,7 +478,7 @@ async fn score_limit_frag(
             .bind(victim.game_session_id.as_bytes().as_slice()).bind(ordinal).bind(id(41).as_slice()).bind(attacker.as_slice()).bind([211_u8;32].as_slice()).execute(&h.pool).await?;
     }
     let mut request = crate::gameplay_transport::death_ml_loss_postgres::death(211)?;
-    request.pvp_contributors = [opponent, outsider]
+    request.pvp_contributors = [outsider, opponent]
         .into_iter()
         .map(|character| {
             Ok(PvpDeathContributor {

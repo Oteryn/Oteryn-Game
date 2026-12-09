@@ -191,7 +191,7 @@ fn scenario(lose_ack: bool) -> TestResult {
                 (1, 600, 400)
             );
             let debits: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_guild_bank_entries WHERE kind='WITHDRAW'",
+                "SELECT count(*) FROM game_guild_bank_entries WHERE kind='GUILD_WITHDRAW'",
             )
             .fetch_one(&h.pool)
             .await?;
