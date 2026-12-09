@@ -1,4 +1,4 @@
-use oteryn_client::play::{play_channel, run_session};
+use oteryn_client::play::{PlayView, play_channel, run_session};
 use oteryn_client_runtime::party::{PartyCommand, send};
 use oteryn_client_ui::party::Intent;
 use oteryn_protocol_oteryn::{
@@ -140,15 +140,18 @@ async fn party_reply(
     Ok(())
 }
 
-async fn wait_for(stage: &'static str, mut observed: impl FnMut() -> bool) -> TestResult {
+async fn wait_for(
+    stage: &'static str,
+    mut observed: impl FnMut() -> TestResult<bool>,
+) -> TestResult {
     tokio::time::timeout(DEADLINE, async {
-        while !observed() {
+        while !observed()? {
             tokio::task::yield_now().await;
         }
+        Ok(())
     })
     .await
-    .map_err(|_| format!("timed out waiting for {stage}"))?;
-    Ok(())
+    .map_err(|_| format!("timed out waiting for {stage}"))?
 }
 
 async fn play_recovered_party(
@@ -163,14 +166,28 @@ async fn play_recovered_party(
         .iter()
         .position(|entry| !entry.leader)
         .ok_or("member")?;
+    let mut view = PlayView::from_join(session.join_snapshot())?;
+    let mut preferences = view.preferences().clone();
+    preferences.creature_bars = false;
+    preferences.hud_marks_own = false;
+    preferences.hud_marks_other = false;
+    preferences.visible_panels.retain(|panel| panel != "battle");
+    view.set_preferences(preferences)?;
     let (link, commands, outbox) = play_channel();
     link.party_own_character(own_name);
     let task = tokio::spawn(run_session(session, commands, outbox));
-    wait_for("party capability", || link.party_panel().selected).await?;
-    link.party_request(Intent::Refresh);
+    wait_for("recovered scope to accept a party query", || {
+        view.tick(&link).map_err(debug)?;
+        if link.party_panel().selected && link.party_panel().pending.is_none() {
+            link.party_request(Intent::Refresh);
+        }
+        Ok(link.party_panel().pending.is_some())
+    })
+    .await?;
     party_reply(peer, 2, 4, PartyCommand::query(), PASSED).await?;
     wait_for("recovered roster", || {
-        link.party_panel().state.as_ref() == Some(&roster)
+        view.tick(&link).map_err(debug)?;
+        Ok(link.party_panel().state.as_ref() == Some(&roster))
     })
     .await?;
     let panel = link.party_panel();
@@ -193,7 +210,8 @@ async fn play_recovered_party(
     .map_err(debug)?;
     write_frame(peer, &wire::encode_state_delta(2, 5, 1, 1, 2, 2, &delta)?).await?;
     wait_for("recovered shields", || {
-        !link.party_skull_panel().icons.is_empty()
+        view.tick(&link).map_err(debug)?;
+        Ok(!link.party_skull_panel().icons.is_empty())
     })
     .await?;
     assert_eq!(link.party_skull_panel().icons, expected);
