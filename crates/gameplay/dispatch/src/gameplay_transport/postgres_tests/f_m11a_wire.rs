@@ -280,7 +280,7 @@ async fn scenario(
                         floor: start.floor,
                     },
                 )
-                .map_err(debug)
+                .ok_or_else(|| "bundle room".to_owned())
         })
         .transpose()?;
     let room = bundle_room.as_ref().unwrap_or(pin.qualified_room());
