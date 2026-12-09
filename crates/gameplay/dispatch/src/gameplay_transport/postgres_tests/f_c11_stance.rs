@@ -3,14 +3,16 @@ use super::death_ml_loss_composed_fixtures::{
     current_fence, production_generation_with_pin, production_generation_with_source,
 };
 use super::fixture::{Harness, debug, id, join_two, run};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::parameter_spell_fixtures::{exchange, exchange_from};
 use super::party_buffs_fixtures::initialize_build;
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, reset, tutorial_vitals_fixture};
-use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
+use crate::foundation::{AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::AdmittedSession;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ControlLossResult, FreshAdmissionAuthority, ResumeAttempt,
+};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
@@ -86,9 +88,9 @@ fn tiger_clash_refreshes_serene_when_eighth_adjacent_foe_arrives() -> TestResult
 }
 
 #[test]
-fn tiger_clash_lost_reply_replays_without_a_second_spend_or_refund() -> TestResult {
+fn tiger_clash_reconnect_after_lost_reply_spends_and_refunds_once() -> TestResult {
     scenario(
-        "tiger_clash_lost_reply_replays_without_a_second_spend_or_refund",
+        "tiger_clash_reconnect_after_lost_reply_spends_and_refunds_once",
         "monk",
         SpellTarget::None,
         (CommandStatus::Accepted, SpellCastDisposition::Cast),
@@ -174,7 +176,16 @@ async fn exercise(
 ) -> TestResult {
     reset();
     let h = Harness::create_with_admission_seed(admin, "f_c11_stance", false, false).await?;
-    let admission = prepare_current_session(&h).await?;
+    let recovery = if follow_up == FollowUp::LostSpenderReply {
+        Some(RecoverySource::start(&h).await?)
+    } else {
+        None
+    };
+    let admission = if recovery.is_some() {
+        prepare_owned_session_request(&h).await?
+    } else {
+        prepare_current_session(&h).await?
+    };
     if follow_up == FollowUp::Serene {
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
@@ -245,6 +256,9 @@ async fn exercise(
     }
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
         .latch_premium_activation(
@@ -447,6 +461,7 @@ async fn exercise(
     drop(owner);
     drop(authority);
     drop(seal);
+    drop(recovery);
     h.cleanup().await?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
@@ -584,6 +599,26 @@ async fn spend_harmony(
     }
     if follow_up == FollowUp::LostSpenderReply {
         drop_spender_reply(owner, admitted, &spender[0], before.harmony).await?;
+        let predecessor = *admitted;
+        assert_eq!(
+            owner.lose_control(predecessor, Duration::ZERO, None).await,
+            ControlLossResult::Recorded
+        );
+        let token = RecoverySource::token(2)?;
+        *admitted = owner
+            .resume(ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
+                last_applied_server_sequence: predecessor.continuity.server_sequence,
+                supported_capabilities: &[],
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(admitted.runtime_actor, Some(actor));
+        assert_eq!(admitted.continuity.connection_generation, 2);
+        let (stale_vitals, _) = owner.observe_join_vitals(actor, predecessor, false).await;
+        assert_eq!(stale_vitals, None);
     } else {
         let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
         let [(status, payload)] = replies.as_slice() else {
