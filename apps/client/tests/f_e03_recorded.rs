@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPS: &[u32] = &[4, 6, 11, 15, 171];
+const CAPS: &[u32] = &[4, 6, 11, 15, 18, 171];
 const DEADLINE: Duration = Duration::from_secs(5);
 
 // Domain 9 inventory payloads: backpack 2854, temporary converter 25719,
@@ -79,8 +79,18 @@ async fn peer(mut stream: DuplexStream) -> Result<(), Error> {
         },
     )
     .map_err(|error| format!("{error:?}"))?;
-    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
-        .map_err(|error| format!("{error:?}"))?;
+    use wire::world_map::{MapViewHeader, WorldMapViewSnapshot, first_visible_floor_start};
+    let map = wire::world_map::encode_world_map_snapshot(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [1; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin: position,
+            first_visible_floor: first_visible_floor_start(position.floor),
+        },
+        tiles: Vec::new(),
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let domains = [
         wire::DomainSnapshot {
             domain_id: 1,
@@ -89,16 +99,16 @@ async fn peer(mut stream: DuplexStream) -> Result<(), Error> {
             payload: &spatial,
         },
         wire::DomainSnapshot {
-            domain_id: 2,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &overlay,
-        },
-        wire::DomainSnapshot {
             domain_id: 9,
             revision: 1,
             snapshot_type: 1,
             payload: BEFORE,
+        },
+        wire::DomainSnapshot {
+            domain_id: 17,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &map,
         },
     ];
     for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
