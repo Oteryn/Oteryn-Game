@@ -193,7 +193,7 @@ async fn replay(
                     |id| row.item_definition_ref == id,
                 )
             }) {
-                assert_eq!(core.count, initial_count);
+                assert_eq!(core.count.get(), initial_count);
                 break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(core.item_definition_ref);
             }
             tokio::task::yield_now().await;
@@ -219,7 +219,7 @@ async fn replay(
                     .into_iter()
                     .find(|row| row.item_definition_ref == resolved_core)
                     .ok_or("Core stack hidden after replay")?;
-                assert_eq!(core.count, final_count);
+                assert_eq!(core.count.get(), final_count);
                 assert!(view.scene().sprites().len() > 1);
                 break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(());
             }
