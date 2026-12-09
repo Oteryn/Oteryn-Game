@@ -15,6 +15,7 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
 use oteryn_client_ui::boss_difficulty::{BossDifficultyPanel, Intent, apply_result, request};
+use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_protocol_oteryn::boss_difficulty::{self as wire, Reply, Request};
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter};
 use oteryn_session::GatedCommandResult;
@@ -63,6 +64,9 @@ fn scenario(lose_ack: bool) -> TestResult {
         let world = fixture::fence(1)?.runtime_scope.world_id();
         let (controller, source) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let (_, instance_pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let instance_room = instance_pin.qualified_room().clone();
         let room = source.qualified_room().clone();
         let pin = source.into_channel_pin();
         let deps = Dependencies::with_content(
@@ -128,7 +132,14 @@ fn scenario(lose_ack: bool) -> TestResult {
             .remember(admitted)
             .map_err(|_| "remember origin")?;
         issue_content_and_reset(&h, &pin).await?;
-        let instance = register_room(&h, &owner, source_cell).await?;
+        let instance = register_room(
+            &h,
+            &owner,
+            source_cell,
+            &instance_room,
+            instance_pin.into_channel_pin(),
+        )
+        .await?;
 
         let mut panel = BossDifficultyPanel {
             selected: true,
@@ -434,15 +445,15 @@ async fn defeat_and_replay_reward(
     Ok(())
 }
 
-async fn register_room(
+async fn register_room<'room>(
     h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ComposedFreshAdmission<'room, '_, '_>,
     source_cell: MovementLocalPosition,
+    instance_room: &'room crate::content::QualifiedNativeEntryRoom,
+    pin: ChannelContentPin,
 ) -> TestResult<RuntimeScopeRefV1> {
     let instance = allocate_ready_instance(h, 88).await?;
     let world = instance.world_id();
-    let (_, instance_pin) =
-        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let policy = owner
         .active_generation
         .and_then(|generation| generation.native_gameplay())
@@ -458,8 +469,6 @@ async fn register_room(
         .await
         .map_err(debug)?
         .ok_or("allocated Instance")?;
-    let instance_room = instance_pin.qualified_room().clone();
-    let pin = instance_pin.into_channel_pin();
     let mut runtime = ChannelRuntimeV1::from_committed_scope_assignment(
         instance,
         h.node.fact().node_id(),
@@ -542,7 +551,7 @@ async fn register_room(
             door,
             ActivityRuntimeAssets {
                 movement_cells: cells.into(),
-                rooms: SeamRooms::new(Some(&instance_room), Some(&instance_room)),
+                rooms: SeamRooms::new(Some(instance_room), Some(instance_room)),
             },
         )
         .await
