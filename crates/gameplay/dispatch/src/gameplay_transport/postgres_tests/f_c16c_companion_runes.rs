@@ -485,11 +485,20 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    admitted.continuity.selected_capabilities = owner
-        .required_capabilities
-        .authenticate_support(CAPS)
-        .map_err(debug)?
-        .selected();
+    admitted.continuity.selected_capabilities = if replay {
+        owner
+            .required_capabilities
+            .authenticate_support(CAPS)
+            .map_err(debug)?
+            .selected()
+    } else {
+        let selected =
+            crate::gameplay_transport::connection::fresh_capability_selection(&owner, CAPS)
+                .await
+                .ok_or("native rune capability selection")?;
+        assert!(selected.contains(cues::CAPABILITY_PRESENTATION_V1));
+        selected
+    };
     // Fixture data only. Admission, source policy, caster facts and payment below
     // are read by the real current owners, with all normal runtime fences.
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
