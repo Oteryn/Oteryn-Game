@@ -20,6 +20,7 @@ enum Case {
     CompetingCommands,
     FullBackpack,
     ForeignGround,
+    LostSettlement,
 }
 
 #[test]
@@ -51,6 +52,14 @@ fn skinning_refuses_a_corpse_outside_the_current_ground_owner() -> TestResult {
     run_case(
         Case::ForeignGround,
         "skinning_refuses_a_corpse_outside_the_current_ground_owner",
+    )
+}
+
+#[test]
+fn skinning_replays_after_disconnect_between_commit_and_projection() -> TestResult {
+    run_case(
+        Case::LostSettlement,
+        "skinning_replays_after_disconnect_between_commit_and_projection",
     )
 }
 
@@ -349,6 +358,56 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(
                     dispositions,
                     [UseDisposition::Committed, UseDisposition::NothingToUse]
+                );
+            } else if matches!(case, Case::LostSettlement) {
+                use crate::gameplay_transport::item_craft::FAIL_SKINNING_PROJECTION;
+                use std::sync::{
+                    Arc,
+                    atomic::{AtomicUsize, Ordering},
+                };
+
+                let projection_attempts = Arc::new(AtomicUsize::new(0));
+                let mut disconnected = Box::pin(FAIL_SKINNING_PROJECTION.scope(
+                    (usize::MAX, Arc::clone(&projection_attempts)),
+                    owner.use_craft(
+                        deps.actor,
+                        command,
+                        intent.clone(),
+                        Some(ItemKey::Instance(id(tool))),
+                        Some(ItemKey::Instance(corpse)),
+                    ),
+                ));
+                tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                    tokio::select! {
+                        result = &mut disconnected => Err(format!(
+                            "skinning settled before the projection fault: {result:?}"
+                        )),
+                        () = async {
+                            while projection_attempts.load(Ordering::Acquire) == 0 {
+                                tokio::task::yield_now().await;
+                            }
+                        } => Ok(()),
+                    }
+                })
+                .await??;
+                drop(disconnected);
+
+                let settled = skinning_state(&harness, corpse, yield_key).await?;
+                assert_eq!(settled, (spent.into(), 2, 1, 1));
+                let progress =
+                    super::achievement_granters::assert_gathering(&harness, Some(achievement))
+                        .await?;
+                super::maintain_ready(owner.root).await?;
+                let replay = owner
+                    .use_craft(deps.actor, command, intent.clone(), None, None)
+                    .await
+                    .ok_or("skinning emitted no recovered disposition")?;
+                assert_eq!(replay.disposition, UseDisposition::Committed);
+                assert_eq!(skinning_state(&harness, corpse, yield_key).await?, settled);
+                assert_eq!(
+                    super::achievement_granters::assert_gathering(&harness, Some(achievement))
+                        .await?,
+                    progress,
                 );
             } else {
                 let result = owner
