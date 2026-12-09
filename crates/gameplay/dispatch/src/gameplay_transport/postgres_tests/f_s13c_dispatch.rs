@@ -855,10 +855,6 @@ async fn stale_party_predecessor(
             .map_err(debug)?;
         tx.rollback().await?;
 
-        let position = runtime
-            .read_actor_position(recipient)
-            .map_err(debug)?
-            .position();
         runtime.remove_test_actor(recipient).map_err(debug)?;
         let admitted = runtime
             .reserve_fresh_session(member_session)
