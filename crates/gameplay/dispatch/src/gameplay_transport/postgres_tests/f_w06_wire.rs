@@ -88,10 +88,19 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .revision(key)
             .and_then(|revision| index.definition_ref("Item", key, revision))
     };
-    let (bytes, pins) = wire::bundle(
+    let (bytes, mut pins) = wire::bundle(
         item_ref(wire::DOOR).ok_or("door reference")?.get() - 1,
         item_ref(wire::COIN).ok_or("coin reference")?.get() - 1,
     )?;
+    let mut authored = oteryn_world_bundle::bundle::read(&bytes)?;
+    // Combat needs a source appearance for the walking fixture's ground.
+    authored.manifest.palette[0].key = "oteryn:terrain.tibia.i100".to_owned();
+    let bytes = oteryn_world_bundle::writer::write(
+        &authored.manifest,
+        &authored.sectors,
+        &authored.spawns,
+    )?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
     let bundle = boot(
         &bytes,
@@ -129,6 +138,19 @@ async fn lifecycle(h: &Harness) -> TestResult {
             },
         )
         .ok_or("bundle room")?;
+    for position in [START, PORTAL] {
+        assert_eq!(
+            crate::gameplay_transport::attack::in_protection_zone_rule(
+                &room,
+                crate::content::LogicalCell {
+                    x: position.x,
+                    y: position.y,
+                    z: i32::from(position.floor),
+                },
+            ),
+            Some(false),
+        );
+    }
     let pin = ChannelContentPin::from_activation(
         world,
         activation.activation_sequence(),
