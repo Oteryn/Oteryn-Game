@@ -163,7 +163,7 @@ fn scenario(shared: bool) -> TestResult {
                     .runtime
                     .lock()
                     .await
-                    .set_test_creature_health(rat, (peer_damage + 1).max(20))
+                    .set_test_creature_health(rat, i64::try_from((peer_damage + 1).max(20))?)
                     .map_err(debug)?;
                 assert_eq!(
                     owner
