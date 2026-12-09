@@ -46,7 +46,8 @@ fn bed_wake_consumes_only_whole_food_periods_even_at_the_vitals_caps() -> TestRe
                         (SELECT count(*) FROM game_house_bed_sleepers)
                         FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
                     )
-                        .fetch_one(&h.pool)
+                    .bind(id(41).as_slice())
+                    .fetch_one(&h.pool)
                     .await?;
                     let [hp, mana, soul, food] = after;
                     assert_eq!(
