@@ -8,13 +8,13 @@ use crate::durability::raid_schedule::{
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId, ScopeOwnershipGeneration};
 use crate::map::boot::BundleCollisionIndexExt;
-use oteryn_gameplay_encounter_rules::raid::{CatalogueSchedule, RaidCatalogue};
+use oteryn_gameplay_encounter_rules::raid::{CHECK_INTERVAL_MS, CatalogueSchedule, RaidCatalogue};
 use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 #[test]
-fn f_w05d_hare_fires_once_at_october_31_save_and_cleans_up_at_reset() -> TestResult {
-    const NAME: &str = "f_w05d_hare_fires_once_at_october_31_save_and_cleans_up_at_reset";
+fn f_w05d_hare_fires_once_after_october_31_save_and_cleans_up_at_reset() -> TestResult {
+    const NAME: &str = "f_w05d_hare_fires_once_after_october_31_save_and_cleans_up_at_reset";
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!("POSTGRES_CASE_COMPLETED {NAME} route_less=true");
         return Ok(());
@@ -176,11 +176,16 @@ async fn exercise(h: &Harness) -> TestResult {
         )
     };
     assert!(check(save - 1, 1, firing).await?.firings.is_empty());
+    // The World admits the post-save slot at the boundary. Its persisted
+    // scheduler cadence makes the first firing due exactly one interval later.
+    assert!(check(save, 1, firing).await?.firings.is_empty());
+    let fired_at = save + CHECK_INTERVAL_MS;
+    assert!(check(fired_at - 1, 1, firing).await?.firings.is_empty());
     assert_eq!(
-        check(save, 1, firing).await?.firings,
+        check(fired_at, 1, firing).await?.firings,
         [(firing, key.clone())]
     );
-    assert!(check(save + 1, 1, id(92)).await?.firings.is_empty());
+    assert!(check(fired_at + 1, 1, id(92)).await?.firings.is_empty());
 
     let advance = |at| {
         h.root.advance_raid_run(
@@ -192,7 +197,7 @@ async fn exercise(h: &Harness) -> TestResult {
             at,
         )
     };
-    let notice = advance(save).await?.ok_or("Hare announcement")?;
+    let notice = advance(fired_at).await?.ok_or("Hare announcement")?;
     assert_eq!(
         notice.action,
         CommittedRaidAction::Announcement {
@@ -206,11 +211,13 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(|()| "visible Hare announcement")?;
     assert_eq!(
         h.root
-            .acknowledge_raid_effect(&h.node, notice.identity, Vec::new(), save)
+            .acknowledge_raid_effect(&h.node, notice.identity, Vec::new(), fired_at)
             .await?,
         RaidWrite::Applied,
     );
-    let wave = advance(save).await?.ok_or("Hare wave at server save")?;
+    let wave = advance(fired_at)
+        .await?
+        .ok_or("Hare wave at first due check")?;
     assert!(matches!(
         wave.action,
         CommittedRaidAction::Wave {
@@ -228,7 +235,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert!(placed[0].placed);
     assert_eq!(
         h.root
-            .acknowledge_raid_effect(&h.node, wave.identity, placed, save)
+            .acknowledge_raid_effect(&h.node, wave.identity, placed, fired_at)
             .await?,
         RaidWrite::Applied,
     );

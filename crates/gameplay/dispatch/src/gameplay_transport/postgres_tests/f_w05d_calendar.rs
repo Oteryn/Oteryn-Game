@@ -75,6 +75,9 @@ async fn exercise(h: &Harness) -> TestResult {
     sqlx::query("CREATE TABLE fixture_seasonal_saves(epoch numeric PRIMARY KEY, saved_at timestamptz NOT NULL)")
         .execute(&h.pool)
         .await?;
+    sqlx::query("INSERT INTO fixture_seasonal_saves VALUES (0, '2025-02-19 06:00 Europe/Berlin')")
+        .execute(&h.pool)
+        .await?;
     for (index, (instant, _)) in saves.iter().enumerate() {
         sqlx::query("INSERT INTO fixture_seasonal_saves VALUES ($1::int, $2::text::timestamptz)")
             .bind(i32::try_from(index + 1)?)
@@ -92,7 +95,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     sqlx::query(
         "CREATE TRIGGER fixture_seasonal_clock BEFORE INSERT ON game_world_reset_epochs
-        FOR EACH ROW WHEN (NEW.reset_epoch > 0) EXECUTE FUNCTION fixture_seasonal_clock()",
+        FOR EACH ROW EXECUTE FUNCTION fixture_seasonal_clock()",
     )
     .execute(&h.pool)
     .await?;
