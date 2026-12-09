@@ -23,9 +23,10 @@ const WEALTH_DURATION: &[u8] = &[1, 1, 119, 143, 0, 0, 0, 0, 128, 238, 54, 0, 0,
 fn f_w09_cube_and_potion_wire_replay_updates_carried_items_and_countdown() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(|| -> Result<(), Error> {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
                 let (client, server) = tokio::io::duplex(64 << 10);
+                let backpack = item(1, 2854)?;
                 let cube = item(2, 36827)?;
                 let potion = item(3, 36727)?;
                 let (release, observed) = tokio::sync::oneshot::channel();
@@ -91,8 +92,8 @@ fn f_w09_cube_and_potion_wire_replay_updates_carried_items_and_countdown() -> Re
                 let view = tokio::time::timeout(WAIT, async {
                     loop {
                         let view = link.feature_form_view(form);
-                        if !view.pending && link.inventory_panel().rows() == [item(1, 2854)?] {
-                            break Ok::<_, Error>(view);
+                        if !view.pending && link.inventory_panel().rows() == [backpack] {
+                            break view;
                         }
                         tokio::task::yield_now().await;
                     }
@@ -100,7 +101,7 @@ fn f_w09_cube_and_potion_wire_replay_updates_carried_items_and_countdown() -> Re
                 .await?;
                 assert!(view.open);
                 assert_eq!(view.text, "Wealth Duplex: 60:00\r\n");
-                assert_eq!(link.inventory_panel().rows(), [item(1, 2854)?]);
+                assert_eq!(link.inventory_panel().rows(), [backpack]);
                 release
                     .send(())
                     .map_err(|_| "replay peer closed before observation")?;
@@ -108,7 +109,7 @@ fn f_w09_cube_and_potion_wire_replay_updates_carried_items_and_countdown() -> Re
                 drop(link);
                 tokio::time::timeout(WAIT, player).await??;
                 Ok(())
-            })
+            })?
         })?
         .join()
         .map_err(|_| "W09 client wire replay panicked")?
