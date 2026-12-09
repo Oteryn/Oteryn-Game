@@ -72,8 +72,8 @@ fn on_thread(field: Field, name: &str) -> TestResult {
 }
 
 async fn scenario(admin: String, field: Field) -> TestResult {
-    // Crystal 201189f8 src/items/magicfield.cpp step-in semantics and TibiaWiki
-    // Magic Wall Rune / Fire Field Rune. The safe fire keeps no damaging condition.
+    // Crystal 201189f8 data/scripts/runes/magic_wall.lua:15-21,40-44 and
+    // src/creatures/combat/combat.cpp:1199-1211,2638-2660 define the wall and safe fire.
     let (tag, rune, product, world_type, step_disposition) = match field {
         Field::MagicWall => (
             "m10_magic_wall",
@@ -188,6 +188,7 @@ async fn scenario(admin: String, field: Field) -> TestResult {
                     cause,
                     before,
                     after,
+                    pruned_stance: None,
                 },
                 formula,
             )
