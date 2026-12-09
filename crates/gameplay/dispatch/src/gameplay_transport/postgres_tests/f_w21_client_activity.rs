@@ -90,7 +90,21 @@ fn scenario(lose_ack: bool) -> TestResult {
         let store = FreshAdmissionStore::from_root(h.root.clone());
         admitted.item_fence =
             item_fence_of(store.current_session_at(admitted.game_session_id).await?.0);
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        let fence = admitted.item_fence.ok_or("source fence")?;
+        owner.required_capabilities =
+            crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+                &[],
+                fence.runtime_scope,
+                fence.scope_ownership_generation.get(),
+                "policy-1",
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            )
+            .map_err(debug)?;
+        let supported: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
+            .iter()
+            .map(|offer| offer.id)
+            .collect();
+        let requested = SelectedCapabilities::select(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[
                 9,
@@ -99,7 +113,19 @@ fn scenario(lose_ack: bool) -> TestResult {
             ],
         )
         .ok_or("boss difficulty capability not offered")?;
-        let fence = admitted.item_fence.ok_or("source fence")?;
+        // The fixture supplies the initial admitted carrier. Bind its selection
+        // to the qualified bundle's policy so the real resume can revalidate it.
+        admitted.continuity.selected_capabilities = owner
+            .required_capabilities
+            .authenticate_resume_support(&supported, requested)
+            .map_err(debug)?
+            .selected();
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_BOSS_DIFFICULTY_V1)
+        );
         let source_cell = {
             let mut runtime = owner.runtime.lock().await;
             runtime
@@ -183,10 +209,6 @@ fn scenario(lose_ack: bool) -> TestResult {
             assert_eq!((panel.context, panel.difficulty), (Some(context), 1));
             assert!(request(&mut panel, Intent::Start).is_none());
             let committed = admitted;
-            let supported: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
-                .iter()
-                .map(|offer| offer.id)
-                .collect();
             admitted = resume_same_session(
                 &owner,
                 source.game_session_id,
