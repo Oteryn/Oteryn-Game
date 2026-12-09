@@ -200,10 +200,7 @@ fn confirmed_party_summons_are_excluded_only_from_lists_that_hide_them()
     view.tick(&link).map_err(|_| "tick")?;
     let plain = view.scene().sprites().len();
     assert!(!link.party_is_open());
-    assert!(matches!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::Party(_)
-    ));
+    assert!(outbox.fixture_party_command(commands.try_recv()?).is_some());
     outbox.party_result(&oteryn_client_runtime::party::PartyResponse {
         status: oteryn_session::CommandStatus::Accepted,
         operation: bytes.clone(),

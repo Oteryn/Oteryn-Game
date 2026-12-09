@@ -238,7 +238,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 let already_pending = link.stash_panel().pending;
                 link.open_stash();
                 if !already_pending {
-                    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+                    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
                 }
                 if matches!(navigation, Navigation::VisitStash) {
                     link.stash_close();

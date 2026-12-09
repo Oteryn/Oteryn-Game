@@ -6,7 +6,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    UseCommand, serve_admitted,
 };
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -21,14 +21,23 @@ fn soulpit_craft_wire_custody_replay_refusals_and_ground_delivery() -> TestResul
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Soulpit craft PostgreSQL scenario panicked")??;
     eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: wire custody replay refusals ground delivery");
     Ok(())
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn soulpit_craft_retries_busy_candidate_checkout_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "soulpit-busy-candidate",
+        256 << 20,
+        || scenario(true),
+    )
+}
+
+fn scenario(busy_candidate: bool) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "soulpit_craft", true, false).await?;
@@ -174,13 +183,67 @@ fn scenario() -> TestResult {
             ))
         };
         let initial = admitted;
-        let placeholder = encode_item_use_intent(&UseIntent {
+        let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
             use_with_position: None,
-        })
-        .map_err(debug)?;
+        };
+        let placeholder = encode_item_use_intent(&intent).map_err(debug)?;
+
+        if busy_candidate {
+            let result: TestResult = async {
+                let (next, result, _) = super::b1t_house_destroy_wire::with_busy_use_checkout(
+                    &owner,
+                    &crate::gameplay_transport::soulpit::SOUL_CORE_CANDIDATE_CHECKOUT,
+                    exchange(&owner, admitted, 1, &placeholder, Some(refs(rat, orc)?)),
+                )
+                .await??;
+                assert_eq!(result, UseDisposition::Committed);
+                assert_eq!(next.continuity.next_command_id, 2);
+                assert_eq!(quantity(&harness, 71).await?, 3);
+                assert_eq!(quantity(&harness, 72).await?, 1);
+                assert_eq!(receipt_count(&harness).await?, 1);
+                eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: busy candidate checkout");
+                Ok(())
+            }
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
+
+        let before_stale = custody_snapshot(&harness).await?;
+        let house = crate::durability::house_scope_handoff::HouseId::new(
+            admitted.world_id,
+            super::house_transfer_fixtures::TRANSFER_TEST_HOUSE,
+        )
+        .ok_or("House scope fixture")?;
+        let mut wrong_scope = fence;
+        wrong_scope.runtime_scope = house.runtime_scope().map_err(debug)?;
+        let result = owner
+            .dispatch_soulpit_items(
+                deps.actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: Some(wrong_scope),
+                },
+                &intent,
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    71,
+                ))),
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    72,
+                ))),
+            )
+            .await
+            .map_err(|()| "Soul Pit scope probe failed")?
+            .ok_or("Soul Pit craft must answer for its own inputs")?;
+        assert_eq!(result.disposition, UseDisposition::Rejected);
+        assert_eq!(custody_snapshot(&harness).await?, before_stale);
 
         // A stale first USE reaches the real Soulpit refusal path with otherwise valid
         // inputs. On a resumed connection, setup::live first reconciles NPC purchases;
@@ -188,7 +251,6 @@ fn scenario() -> TestResult {
         // receipt lookup, so command::execute closes before USE routing. Do not weaken that
         // unrelated owner or mistake its EOF for a Soulpit result. Rebuild the composed
         // owner afterward, as the durable replay cases below simulate process restart.
-        let before_stale = custody_snapshot(&harness).await?;
         let mut stale = initial;
         let mut stale_fence = fence;
         stale_fence.scope_ownership_generation =
@@ -755,10 +817,13 @@ async fn exchange(
             .write_all(&frame)
             .await
             .map_err(|error| format!("Soulpit command{command_id} command frame write: {error}"))?;
-        client
-            .shutdown()
-            .await
-            .map_err(|error| format!("Soulpit command{command_id} command half-close: {error}"))?;
+        let wait_for_retry =
+            crate::gameplay_transport::soulpit::SOUL_CORE_CANDIDATE_CHECKOUT.try_with(|_| ()).is_ok();
+        if !wait_for_retry {
+            client.shutdown().await.map_err(|error| {
+                format!("Soulpit command{command_id} command half-close: {error}")
+            })?;
+        }
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client)
                 .await
@@ -770,6 +835,9 @@ async fn exchange(
                     let disposition =
                         oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
                             .map_err(debug)?;
+                    if wait_for_retry {
+                        client.shutdown().await?;
+                    }
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }

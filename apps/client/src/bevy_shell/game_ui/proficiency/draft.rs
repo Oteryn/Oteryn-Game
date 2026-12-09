@@ -7,6 +7,7 @@ pub(super) struct Draft {
     choices: BTreeMap<usize, Option<usize>>,
     base: Option<ProficiencyCatalogueEntry>,
     waiting: Option<(usize, Option<usize>)>,
+    generation: Option<(u64, u64)>,
     pub(super) applying: bool,
     // A pending Close can have been requested with no notice visible.
     close: Option<Option<RecoveryPresentation>>,
@@ -49,6 +50,13 @@ pub(super) fn perform(
     let link = &play.link;
     let recovery_control = matches!(kind, Kind::AcknowledgeNotice | Kind::LogoutToReconnect);
     let d = &mut state.draft;
+    let generation = link.proficiency_draft_generation();
+    if d.generation != Some(generation) {
+        *d = Draft {
+            generation: Some(generation),
+            ..Draft::default()
+        };
+    }
     if d.applying && !recovery_control {
         if matches!(kind, Kind::Close) {
             d.close.get_or_insert_with(|| state.recovery_notice.clone());
@@ -236,7 +244,10 @@ pub(super) fn advance(
         return;
     };
     let d = &mut state.draft;
-    if play.view.gameplay_input_blocked(&play.link) {
+    if play.view.gameplay_input_blocked(&play.link)
+        || d.generation
+            .is_some_and(|generation| generation != play.link.proficiency_draft_generation())
+    {
         state.dirty |= !d.choices.is_empty() || d.applying || d.ask_close;
         *d = Draft::default();
         return;

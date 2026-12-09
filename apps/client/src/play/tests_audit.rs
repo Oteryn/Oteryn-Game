@@ -24,7 +24,7 @@ fn wire_test(
         .map_err(|_| "audit wire test panicked")?
 }
 
-async fn wire_admission(
+pub(in crate::play) async fn wire_admission(
     generation: u64,
     caps: &[u32],
     queued: Option<oteryn_session::AdmissionQueue>,
@@ -88,25 +88,75 @@ async fn wire_admission(
             oteryn_session::write_frame(&mut peer, &refusal).await?;
         } else {
             oteryn_session::write_frame(&mut peer, &accepted).await?;
-            for frame in wire::encode_single_chunk_snapshot(
-                generation,
-                1,
-                40,
-                &[
-                    DomainSnapshot {
-                        domain_id: 1,
-                        revision: 1,
-                        snapshot_type: 2,
-                        payload: &snapshot,
-                    },
-                    DomainSnapshot {
-                        domain_id: 2,
-                        revision: 0,
-                        snapshot_type: 1,
-                        payload: &[],
-                    },
-                ],
-            )? {
+            let inventory = caps
+                .contains(&4)
+                .then(|| wire::item_view::encode_character_inventory(&Default::default()))
+                .transpose()
+                .map_err(SessionError::ItemView)?;
+            let container_views = caps
+                .contains(&14)
+                .then(|| wire::container_tree::encode_container_views(&Default::default()))
+                .transpose()
+                .map_err(|error| format!("{error:?}"))?;
+            let map = caps
+                .contains(&18)
+                .then(|| {
+                    wire::world_map::encode_world_map_snapshot(
+                        &wire::world_map::WorldMapViewSnapshot {
+                            header: wire::world_map::MapViewHeader {
+                                content_generation: [1; 32],
+                                bundle_digest: [2; 32],
+                                reset_epoch: 1,
+                                origin: position,
+                                first_visible_floor: wire::world_map::first_visible_floor_start(
+                                    position.floor,
+                                ),
+                            },
+                            tiles: Vec::new(),
+                        },
+                    )
+                })
+                .transpose()
+                .map_err(|error| format!("{error:?}"))?;
+            let mut domains = vec![DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 2,
+                payload: &snapshot,
+            }];
+            if !caps.contains(&18) {
+                domains.push(DomainSnapshot {
+                    domain_id: 2,
+                    revision: 0,
+                    snapshot_type: 1,
+                    payload: &[],
+                });
+            }
+            if let Some(inventory) = &inventory {
+                domains.push(DomainSnapshot {
+                    domain_id: 9,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: inventory,
+                });
+            }
+            if let Some(views) = &container_views {
+                domains.push(DomainSnapshot {
+                    domain_id: 14,
+                    revision: 1,
+                    snapshot_type: wire::container_tree::SNAPSHOT_TYPE_CONTAINER_VIEWS_V1,
+                    payload: views,
+                });
+            }
+            if let Some(map) = &map {
+                domains.push(DomainSnapshot {
+                    domain_id: 17,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: map,
+                });
+            }
+            for frame in wire::encode_single_chunk_snapshot(generation, 1, 40, &domains)? {
                 oteryn_session::write_frame(&mut peer, &frame).await?;
             }
         }
@@ -124,6 +174,20 @@ async fn wire_admission(
     let (session, sent) = tokio::join!(oteryn_session::Session::admit(client, admission), server);
     sent?;
     Ok((session, peer))
+}
+
+/// A scripted Stepper supplies a decoded reply. Record a correlated write on the fixture's
+/// real registry progress so the worker exercises hold and retirement on the registered route.
+pub(crate) fn fixture_feature_exchange(
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    progress: &oteryn_session::ExchangeProgress,
+    reply: oteryn_session::GatedCommandResult,
+) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+    if progress.fixture_first_write(command.kind, reply.command_id) {
+        Ok(reply)
+    } else {
+        Err(SessionError::LogoutInterrupted { sent: false })
+    }
 }
 
 async fn probe_answer(

@@ -43,7 +43,7 @@ fn party_portrait_projects_pinned_outfit_artwork_into_bevy_image() -> Result {
         portrait_colours: [[255, 100, 50]; 4],
     });
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     publish(&outbox, &result, party::PartyDisposition::Ok)?;
     app.update();
     let portrait = app
@@ -88,7 +88,7 @@ fn open_party_refreshes_live_vitals_without_overlapping_requests_or_polling_when
     app.update();
     app.update();
     assert_eq!(
-        command(&mut commands)?.kind,
+        command(&outbox, &mut commands)?.kind,
         party::COMMAND_TYPE_PARTY_QUERY
     );
     for _ in 0..3 {
@@ -137,7 +137,7 @@ fn a_summon_row_cannot_select_its_owner_for_kicking() -> Result {
         portrait_colours: [[0; 3]; 4],
     });
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    let _ = command(&mut commands)?;
+    let _ = command(&outbox, &mut commands)?;
     publish(&outbox, &result, party::PartyDisposition::Ok)?;
     app.update();
     let row = app

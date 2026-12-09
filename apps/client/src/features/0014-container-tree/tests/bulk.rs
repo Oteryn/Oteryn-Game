@@ -37,9 +37,12 @@ fn managed_container_moves_all_through_live_handles_and_stops_on_refusal()
     assert!(!link.container_move_all(0));
     assert!(commands.try_recv().is_err());
     assert!(link.container_move_all(1));
-    let crate::combat_input::PlayCommand::MoveContents(requests) = commands.try_recv()? else {
-        return Err("move contents command".into());
-    };
+    use crate::combat_input::PlayCommand;
+    use crate::play::mailbox::logout::{ExchangeCommand, ExchangeReply};
+    let marker = commands.try_recv()?;
+    let requests = outbox
+        .fixture_bulk_requests(marker.clone())
+        .ok_or("move contents command")?;
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].source, item(11)?.handle);
     assert_eq!(requests[1].source, item(12)?.handle);
@@ -49,18 +52,43 @@ fn managed_container_moves_all_through_live_handles_and_stops_on_refusal()
     );
     assert_eq!(requests[0].count, None);
     assert!(!link.container_move_all(1));
-    assert!(
-        outbox.container_bulk_result(Some(oteryn_client_runtime::inventory::MoveResponse {
-            outcome: ItemMoveOutcome::Moved,
-            detail: None
-        }))
-    );
-    assert!(
-        !outbox.container_bulk_result(Some(oteryn_client_runtime::inventory::MoveResponse {
-            outcome: ItemMoveOutcome::NoRoom,
-            detail: None
-        }))
-    );
+    let PlayCommand::RegisteredExchange { epoch, serial } = marker else {
+        return Err("bulk FIFO marker".into());
+    };
+    let mut attempt = outbox
+        .take_ordered_exchange(epoch, serial)
+        .ok_or("bulk attempt")?;
+    for (index, (expected, outcome)) in requests
+        .iter()
+        .zip([ItemMoveOutcome::Moved, ItemMoveOutcome::NoRoom])
+        .enumerate()
+    {
+        assert!(
+            matches!(attempt.command, ExchangeCommand::ItemMove(request) if request == *expected)
+        );
+        let command_id = 1 + u64::try_from(index)?;
+        assert!(attempt.progress.fixture_first_write(9, command_id));
+        outbox.hold_registered_reply(
+            attempt.id,
+            Ok(ExchangeReply::ItemMove {
+                command_id,
+                response: oteryn_client_runtime::inventory::MoveResponse {
+                    outcome,
+                    detail: None,
+                },
+            }),
+        )?;
+        let (ended, next) = outbox.publish_exchange_reply_and_next(attempt.id);
+        assert!(!ended);
+        let more = index == 0;
+        assert_eq!(link.container_panel().bulk.pending, more);
+        assert!(commands.try_recv().is_err());
+        if more {
+            attempt = next.ok_or("adjacent bulk continuation")?;
+        } else {
+            assert!(next.is_none());
+        }
+    }
     let panel = link.container_panel();
     assert!(!panel.bulk.pending);
     assert_eq!(panel.bulk.completed, 1);
@@ -92,10 +120,18 @@ fn managed_container_menu_opens_the_selected_live_inventory_container()
         false,
     );
     assert!(link.inventory_select(backpack.handle));
-    let other = oteryn_session::ItemEntry {handle: 11.try_into()?, ..backpack};
-    outbox.inventory_initialize(Some(oteryn_session::CharacterInventory {
-        main_backpack: Some(backpack), entries: vec![other], ..Default::default()
-    }), false);
+    let other = oteryn_session::ItemEntry {
+        handle: 11.try_into()?,
+        ..backpack
+    };
+    outbox.inventory_initialize(
+        Some(oteryn_session::CharacterInventory {
+            main_backpack: Some(backpack),
+            entries: vec![other],
+            ..Default::default()
+        }),
+        false,
+    );
     assert!(link.inventory_select(other.handle));
     assert!(!link.discovery_action(98, 9, &[], 0));
     assert!(link.discovery_action(98, 7, &[], 0));
@@ -231,7 +267,10 @@ fn scenario(refuse_second: bool) -> Result<(), Box<dyn std::error::Error>> {
                         outbox,
                     ));
                     tokio::time::timeout(Duration::from_secs(3), async {
-                        while link.container_panel().views.is_none() {
+                        while {
+                            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+                            mailbox.scope_initialize || mailbox.containers.views.is_none()
+                        } {
                             tokio::task::yield_now().await;
                         }
                     })

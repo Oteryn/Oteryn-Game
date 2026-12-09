@@ -1250,6 +1250,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/creature_push_fixtures.rs",
         1,
     ),
+    // The equipment restart fixture binds only its bundle room (`SeamRooms::new(None, ..)`).
+    (
+        "gameplay_transport/postgres_tests/support/e2e_eqp_restart.rs",
+        2,
+    ),
     (
         "gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs",
         1,

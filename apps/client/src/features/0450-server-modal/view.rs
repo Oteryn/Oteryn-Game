@@ -1,17 +1,15 @@
-use super::protocol::Submission;
 use oteryn_client_runtime::server_modal::input::DialogInput;
-use oteryn_client_ui::server_modal::Dialog;
+use oteryn_client_ui::server_modal::{Answer, Dialog};
 use oteryn_client_ui::server_modal_input::Entry;
-use std::sync::{Arc, Mutex};
-use tokio::sync::mpsc::Sender;
+use tokio::sync::oneshot;
 pub(super) fn open(
     dialog: Dialog,
     input: Option<DialogInput>,
     remember: bool,
-    (sender, entry): (Sender<Submission>, Arc<Mutex<Entry>>),
+    submit: impl Fn(Answer, Entry, oneshot::Sender<bool>) -> bool + Send + Sync + 'static,
 ) {
     {
-        let _ = (dialog, input, remember, sender, entry);
+        let _ = (dialog, input, remember, submit);
     }
 }
 

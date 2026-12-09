@@ -44,7 +44,7 @@ fn proficiency_recovery_logout_honors_confirmation_preference() -> Result {
         let (link, mut commands, outbox) = recovery_channel(&character);
         outbox.bevy_proficiency_initialize();
         open(&link)?;
-        assert_eq!(command(&mut commands)?.kind, 660);
+        assert_eq!(command(&outbox, &mut commands)?.kind, 660);
         publish(&outbox, &catalogue(150))?;
         let mut app = shell(link)?;
         crate::bevy_shell::gameplay_dialogs::install(&mut app);
@@ -138,7 +138,7 @@ fn recovery_logout_cancels_target_walk(confirm: bool) -> Result {
         })
     );
     open_toolbar_proficiency(&mut app)?;
-    assert_eq!(command(&mut commands)?.kind, 660);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
     publish(&outbox, &catalogue(150))?;
     outbox
         .test_proficiency_set_recovery_guidance(&character)
@@ -190,7 +190,7 @@ fn proficiency_recovery_logout_accepts_activation_during_reads() -> Result {
             outbox.bevy_proficiency_initialize();
             outbox.bevy_proficiency_state_initialize();
             open(&link)?;
-            assert_eq!(command(&mut commands)?.kind, 660);
+            assert_eq!(command(&outbox, &mut commands)?.kind, 660);
             publish(&outbox, &catalogue(150))?;
             outbox
                 .test_proficiency_set_recovery_guidance(&character)
@@ -208,7 +208,7 @@ fn proficiency_recovery_logout_accepts_activation_during_reads() -> Result {
                 }
                 assert!(link.weapon_proficiency_panel().pending);
             }
-            assert_eq!(command(&mut commands)?.kind, kind);
+            assert_eq!(command(&outbox, &mut commands)?.kind, kind);
             app.update();
             click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
             tick_play(&mut app)?;
@@ -250,10 +250,10 @@ fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
         .view
         .arrow(StepDir::North);
     tick_play(&mut app)?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::Step(StepDir::North)
-    ));
+    assert_eq!(
+        outbox.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::North)
+    );
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let play = owner.play.as_mut().ok_or("play")?;
@@ -262,7 +262,7 @@ fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
         assert_eq!(play.view.next_step(), None, "East is paced behind North");
     }
     open_toolbar_proficiency(&mut app)?;
-    assert_eq!(command(&mut commands)?.kind, 660);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
     publish(&outbox, &catalogue(150))?;
     outbox
         .test_proficiency_set_recovery_guidance(character)
@@ -311,7 +311,7 @@ impl crate::play::PlayLink {
             let link = self.bevy_item_details_link();
             let mut app = shell(self)?;
             open(&link)?;
-            assert_eq!(command(&mut commands)?.kind, 660);
+            assert_eq!(command(outbox, &mut commands)?.kind, 660);
             publish(outbox, &catalogue(150))?;
             app.update();
             let visible = |app: &mut App, expected| {
@@ -349,10 +349,13 @@ impl crate::play::PlayLink {
                     click(&mut app, |kind| matches!(kind, Kind::Close))?;
                 }
             }
-            assert!(matches!(
-                commands.try_recv()?,
-                PlayCommand::ProficiencySubmission(_)
-            ));
+            let submitted = command(outbox, &mut commands)?;
+            assert_eq!(submitted.capability, 195);
+            assert!(
+                oteryn_client_runtime::raw_feature::GatedCommandResult::is_proficiency_mutation(
+                    submitted.kind
+                )
+            );
             assert!(link.weapon_proficiency_panel().pending);
             click(&mut app, |kind| matches!(kind, Kind::AcknowledgeNotice))?;
             app.update();
@@ -757,7 +760,7 @@ fn recovery_logout_discards_cooldown_activation(preview_slot: Option<usize>) -> 
             app.update();
             if preview_slot.is_some() {
                 tick_play(&mut app)?;
-                assert_eq!(command(&mut commands)?.kind, 6147);
+                assert_eq!(command(&outbox, &mut commands)?.kind, 6147);
             }
             let slot = super::super::super::actions::tests::slot(
                 &mut app,
@@ -765,10 +768,10 @@ fn recovery_logout_discards_cooldown_activation(preview_slot: Option<usize>) -> 
             )?;
             app.world_mut().trigger(Activate { entity: slot });
             if preview_slot.is_none() {
-                assert_eq!(command(&mut commands)?.kind, 6147);
+                assert_eq!(command(&outbox, &mut commands)?.kind, 6147);
             }
             open_recovery_logout(&mut app, &outbox, &character)?;
-            assert_eq!(command(&mut commands)?.kind, 660);
+            assert_eq!(command(&outbox, &mut commands)?.kind, 660);
             publish(&outbox, &catalogue(150))?;
             activate_recovery_logout(&mut app, confirm)?;
             if reply_before_tick {
@@ -865,7 +868,7 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
     }
     app.update();
     open_recovery_logout(&mut app, &outbox, &character)?;
-    assert_eq!(command(&mut commands)?.kind, 660);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
     publish(&outbox, &catalogue(150))?;
     activate_recovery_logout(&mut app, false)?;
     tick_play(&mut app)?;
@@ -913,7 +916,10 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
         .view
         .arrow(StepDir::West);
     tick_play(&mut app)?;
-    assert_eq!(commands.try_recv()?, PlayCommand::Step(StepDir::West));
+    assert_eq!(
+        outbox.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::West)
+    );
     Ok(())
 }
 
@@ -946,7 +952,7 @@ fn proficiency_recovery_logout_refusal_is_visible_with_cursor_spell_armed() -> R
                 .any(|text| text.contains("Spell 1: Click a tile"))
         );
         open_recovery_logout(&mut app, &outbox, &character)?;
-        assert_eq!(command(&mut commands)?.kind, 660);
+        assert_eq!(command(&outbox, &mut commands)?.kind, 660);
         publish(&outbox, &catalogue(150))?;
         activate_recovery_logout(&mut app, confirm)?;
         tick_play(&mut app)?;

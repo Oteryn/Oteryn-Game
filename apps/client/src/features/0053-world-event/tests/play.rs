@@ -19,6 +19,16 @@ fn world_event_shell_query_crosses_the_session_loop()
                 }
             }
             impl Stepper for Features {
+                async fn feature_exchange(
+                    &mut self,
+                    command: &FeatureCommand,
+                    _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+                    progress: &oteryn_session::ExchangeProgress,
+                ) -> Result<GatedCommandResult, SessionError> {
+                    let reply = self.feature(command).await?;
+                    crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+                }
+
                 async fn step(
                     &mut self,
                     _: oteryn_session::StepDirection,

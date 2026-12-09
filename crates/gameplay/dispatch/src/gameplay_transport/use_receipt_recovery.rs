@@ -19,6 +19,11 @@ use sha2::{Digest, Sha256};
 mod house_command;
 pub(super) use house_command::HouseCommandReceipt;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MOVE_RECOVERY_TERMINAL_BUSY: std::cell::Cell<Option<super::HolderBusy>>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
@@ -423,9 +428,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .command_ingress
                 .complete_item_move(reference, ItemMoveOutcome::Rejected)
         };
-        let collect_receipt = match self.read_committed_item_move(actor, command).await {
+        let transfer = self.read_committed_item_move(actor, command);
+        #[cfg(test)]
+        let (transfer, checkout_busy) = crate::durability::observe_checkout_refusal(transfer).await;
+        #[cfg(not(test))]
+        let transfer = transfer.await;
+        let collect_receipt = match transfer {
             Ok(Some(_)) => Some(RecoverableCollectReceipt::Transfer),
-            Err(_) => return None,
+            Err(_error) => {
+                #[cfg(test)]
+                if let (
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::RootNotReady,
+                    ),
+                    Some(busy),
+                ) = (_error, checkout_busy)
+                {
+                    let _ =
+                        MOVE_RECOVERY_TERMINAL_BUSY.try_with(|terminal| terminal.set(Some(busy)));
+                }
+                return None;
+            }
             Ok(None) => {
                 // Match live Command 9: transfer, equipment, then the inventory loop.
                 match super::equipment_move::committed_equipment_move(self, actor, command).await {
