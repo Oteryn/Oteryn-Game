@@ -807,9 +807,10 @@ async fn busy_walk(
     trade.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
     trade.game_session_id = crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?;
     let actor = admitted.runtime_actor.ok_or("walking actor")?;
+    let server_barrier = Arc::clone(&barrier);
     let serve = DurabilityRoot::with_holder_owner(async {
         let mut serving = std::pin::pin!(STEP_PREFLIGHT_BARRIER.scope(
-            Arc::clone(&barrier),
+            server_barrier,
             serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
         ));
         std::future::poll_fn(|context| {
