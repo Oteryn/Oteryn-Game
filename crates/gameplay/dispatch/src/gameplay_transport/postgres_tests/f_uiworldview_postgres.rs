@@ -7,8 +7,13 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{
     ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
+use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::gameplay_transport::tcp_tls::read_frame;
 use oteryn_protocol_oteryn::world_map::MapOrigin;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection, StepDisposition};
+use oteryn_protocol_oteryn::{
+    FoundationProtocolError, MessageType, decode_protocol_error, decode_wire_envelope,
+};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
@@ -129,9 +134,6 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                 .await
                 .initialize_first_entry_position(deps.actor)?;
             deps.initialize(&owner).await;
-            if !matches!(case, Case::MissingOwner) {
-                super::track(&owner, &deps)?;
-            }
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             let fence = super::death_ml_loss_composed_fixtures::current_fence(
@@ -139,6 +141,23 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                 admitted.game_session_id,
             )
             .await?;
+            let (current, _) =
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(admitted.game_session_id)
+                    .await?;
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )?;
+            if matches!(case, Case::Walk) {
+                assert!(owner.track_restored(
+                    admitted.game_session_id,
+                    deps.actor,
+                    &AdmissionPosition::FirstLogin,
+                    fence,
+                ));
+            }
             admitted.item_fence = Some(fence.item_fence());
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 18, 21])
@@ -273,14 +292,24 @@ fn exercise(case: Case, name: &'static str) -> TestResult {
                     end
                 };
                 let read = async move {
-                    let mut frame = [0];
-                    client.read(&mut frame).await
+                    let frame = read_frame(&mut client).await?;
+                    let refusal = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+                    assert_eq!(
+                        decode_protocol_error(refusal.payload())
+                            .map_err(debug)?
+                            .error_code,
+                        FoundationProtocolError::SessionJoinUnavailable.code()
+                    );
+                    let mut trailing = [0];
+                    assert_eq!(client.read(&mut trailing).await?, 0);
+                    Ok::<_, Box<dyn std::error::Error>>(())
                 };
-                let (end, bytes) =
+                let (end, refused) =
                     tokio::time::timeout(Duration::from_secs(10), join_two(serve, read)).await?;
                 sqlx::query("ALTER TABLE unavailable_map_item_mint_receipts RENAME TO game_map_item_mint_receipts")
                     .execute(&h.pool).await?;
-                assert_eq!(bytes?, 0, "snapshot bytes escaped before map owner refusal");
+                refused?;
                 let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
                     return Err(format!("expected disconnected session, got {end:?}").into());
                 };
