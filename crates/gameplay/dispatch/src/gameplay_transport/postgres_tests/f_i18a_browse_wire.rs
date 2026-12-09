@@ -20,6 +20,7 @@ enum Case {
     NoCapability,
     Budget,
     Paging,
+    // The reused fixture runs its durable stale-fence probes for this variant.
     Backpack,
     Duplicate,
     ReplacedGeneration,
@@ -430,8 +431,11 @@ mod wire {
         use protocol::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles;
 
         let recovery = RecoverySource::start(harness).await?;
-        let mut owner = owner.clone();
-        owner.evidence = &recovery.evidence;
+        let owner = ComposedFreshAdmission {
+            evidence: &recovery.evidence,
+            activity_runtimes: Default::default(),
+            ..owner.clone()
+        };
         let target = if drop_opened_ack {
             FIELD
         } else {
@@ -442,7 +446,7 @@ mod wire {
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = serve_admitted(&mut server, admitted, &owner, LIVENESS);
         let driving = async {
-            snapshot(&mut client).await?;
+            let _ = snapshot(&mut client).await?;
             send(&mut client, 1, &payload).await?;
             if drop_opened_ack {
                 // The transport receives the result, but the player disconnects
@@ -502,7 +506,7 @@ mod wire {
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = serve_admitted(&mut server, resumed, &owner, LIVENESS);
         let driving = async move {
-            snapshot(&mut client).await?;
+            let _ = snapshot(&mut client).await?;
             let id = resumed.continuity.next_command_id;
             send_command(
                 &mut client,
@@ -616,7 +620,7 @@ mod wire {
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = serve_admitted(&mut server, admitted, owner, LIVENESS);
         let client_task = async move {
-            snapshot(&mut client).await?;
+            let _ = snapshot(&mut client).await?;
             send(&mut client, 1, payload).await?;
             outcome(
                 &mut client,
