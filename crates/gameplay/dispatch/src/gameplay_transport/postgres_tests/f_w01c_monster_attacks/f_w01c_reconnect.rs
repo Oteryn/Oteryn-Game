@@ -61,6 +61,19 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
                 .await?
                 .0,
         );
+        let item_fence = prior.item_fence.ok_or("admitted Character fence")?;
+        let lease = crate::foundation::CharacterLease::new(
+            crate::foundation::CharacterId::decode(item_fence.character_id.as_bytes())
+                .map_err(debug)?,
+            item_fence.character_lease_generation,
+        )
+        .map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(actor, session, lease)
+            .map_err(debug)?;
         prior.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
         owner.states.command_ingress.admit(session);
         deps.initialize_player(&owner, actor, session).await;
@@ -71,13 +84,6 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             .ok_or("vitals save fence")?;
         assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
 
-        let command_id = prior.continuity.next_command_id;
-        let (prior, sent) = attack_cancel_without_ack(&owner, prior, command_id).await?;
-        assert_eq!(prior.continuity.next_command_id, command_id + 1);
-        assert_cancel(&sent, command_id, CommandStatus::Accepted)?;
-
-        // The transport closed before acknowledging the cancel reply. The
-        // native hit commits before the lost controller is replaced.
         let original = vitals(&owner, prior).await?;
         let start = owner.owner_now().get() + 10_000_000;
         let mut committed = None;
@@ -102,6 +108,12 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         .await?;
         assert_eq!(durable.0, i64::from(after_hit.0));
 
+        let command_id = prior.continuity.next_command_id;
+        let (prior, sent) = attack_cancel_without_ack(&owner, prior, command_id).await?;
+        assert_eq!(prior.continuity.next_command_id, command_id + 1);
+        assert_cancel(&sent, command_id, CommandStatus::Accepted)?;
+
+        // Cut over after the HP commit and without acknowledging the cancel reply.
         publish_loss(&owner, prior).await?;
         let token = RecoverySource::token(93)?;
         let successor = resume_same_session(
@@ -120,7 +132,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         assert_eq!(vitals(&owner, successor).await?, after_hit);
 
         // A second owner turn at the original attack deadline cannot charge the
-        // successor again, even though the old connection never saw the hit.
+        // successor again, even though the old connection acknowledged no update.
         drain_ready_monster_melee_at(&owner, hit_at).await?;
         assert_eq!(vitals(&owner, successor).await?, after_hit);
         let (replayed, frames) = attack_cancel_without_ack(&owner, successor, command_id).await?;
