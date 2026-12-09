@@ -714,6 +714,91 @@ async fn prove_donor_case(
     Ok(())
 }
 
+/// Keep the actual length-prefixed frames the native session consumed.
+struct CapturedConnection {
+    stream: tokio::io::DuplexStream,
+    sent: Vec<u8>,
+}
+
+impl tokio::io::AsyncRead for CapturedConnection {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_read(cx, buffer)
+    }
+}
+
+impl tokio::io::AsyncWrite for CapturedConnection {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        let this = self.get_mut();
+        let written = std::pin::Pin::new(&mut this.stream).poll_write(cx, bytes);
+        if let std::task::Poll::Ready(Ok(count)) = written {
+            this.sent.extend_from_slice(&bytes[..count]);
+        }
+        written
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+    }
+}
+
+fn expected_wire_replies(mut frames: &[u8], lose_ack: bool) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+        world_object::decode_use_result,
+    };
+    let mut replies = Vec::new();
+    while !frames.is_empty() {
+        let prefix = frames.get(..4).ok_or("captured frame length")?;
+        let size = usize::try_from(u32::from_be_bytes(prefix.try_into()?))?;
+        let (payload, rest) = frames[4..]
+            .split_at_checked(size)
+            .ok_or("truncated frame capture")?;
+        frames = rest;
+        let envelope = decode_wire_envelope(payload)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            replies.push((
+                result.command_id,
+                result.status,
+                decode_use_result(result.payload).map_err(debug)?,
+            ));
+        }
+    }
+    if lose_ack {
+        assert!(
+            replies.is_empty(),
+            "the original connection sent no USE result"
+        );
+    } else {
+        assert_eq!(
+            replies,
+            [
+                (1, CommandStatus::Accepted, UseDisposition::NothingToUse),
+                (2, CommandStatus::Accepted, UseDisposition::Committed),
+            ]
+        );
+    }
+    Ok(())
+}
+
 async fn native_client_harvest(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: super::AdmittedSession,
@@ -734,7 +819,11 @@ async fn native_client_harvest(
     };
     use std::time::Duration;
 
-    let (mut server, stream) = tokio::io::duplex(1 << 20);
+    let (wire, stream) = tokio::io::duplex(1 << 20);
+    let mut server = CapturedConnection {
+        stream: wire,
+        sent: Vec::new(),
+    };
     let serving = async {
         let frame = read_frame(&mut server).await?;
         assert_eq!(
@@ -761,7 +850,9 @@ async fn native_client_harvest(
         } else {
             serving.await
         };
+        let capture = std::mem::take(&mut server.sent);
         drop(server);
+        expected_wire_replies(&capture, lose_ack)?;
         match end {
             ConnectionEnd::AdmittedThenDisconnected(retained) => {
                 Ok::<_, Box<dyn std::error::Error>>(retained)
