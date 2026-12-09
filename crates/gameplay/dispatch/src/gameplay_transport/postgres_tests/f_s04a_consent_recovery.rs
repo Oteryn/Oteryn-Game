@@ -1,21 +1,27 @@
+use super::chat_world_fixture as world;
 use super::fixture::{self, Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
 use super::party_membership_fixtures::read_live_frame;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::durability::guild_chat_fixture::{historical_character, sid, uuid};
+use crate::chat::relay::{RelayKey, RelayKeyRing};
+use crate::durability::guild_chat_fixture::uuid;
 use crate::gameplay_transport::{
+    ComposedFreshAdmission,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    chat_relay::ChatRelay,
     connection::{
-        ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-        IDLE_LIVENESS, serve_admitted,
+        AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome,
+        FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
     },
     tcp_tls::write_frame,
 };
+use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
     encode_client_command, vip,
+    vip_presence::{self as presence, PresenceEntry, Status},
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[test]
@@ -46,31 +52,62 @@ async fn scenario(admin: String) -> TestResult {
 
 async fn exercise(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
+    let (node, dependencies) = world::admit_second_node(h).await?;
+    let root = h.independent_root()?;
+    assert!(root.maintain_ready_once().await?);
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = root.open_character_authority(&seal).await.map_err(debug)?;
+    let observer = dependencies.owner_from(&root, &node, &authority);
+    dependencies.initialize(&observer).await;
+    let mut watching = dependencies.admitted;
+    watching.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 43, 258])
+            .ok_or("VIP observer selection")?;
+    let keys = RelayKeyRing::new(vec![RelayKey::new(1, 0, [37; 32])]).map_err(debug)?;
+    let options = root
+        .chat_relay_connect_options()
+        .ok_or("VIP observer relay options")?;
+    let relay = Arc::new(ChatRelay::new(keys, id(42), options).map_err(debug)?);
+    observer.states.chat.install_relay(relay.clone());
+    let stop = CancellationToken::new();
+    let scenario = async {
+        while !relay.is_ready() {
+            tokio::task::yield_now().await;
+        }
+        replay_consent(h, &observer, watching).await
+    };
+    tokio::select! {
+        result = scenario => result,
+        () = relay.run(&observer.states.chat, &stop) => Err("VIP observer relay exited".into()),
+    }
+}
+
+async fn replay_consent(
+    h: &Harness,
+    observer: &ComposedFreshAdmission<'_, '_, '_>,
+    watching: AdmittedSession,
+) -> TestResult {
     let source = RecoverySource::start(h).await?;
-    let alice = sid(90, 1);
-    let alice_account = sid(90, 2);
-    historical_character(
-        &h.pool,
-        90,
-        crate::domain::CharacterId::from_bytes(alice).map_err(debug)?,
-        alice_account,
-        id(42),
-        "Alice",
-    )
-    .await?;
+    let inviter = id(world::RECIPIENT);
+    let inviter_account = id(world::RECIPIENT_ACCOUNT);
     let mut tx = h.pool.begin().await?;
     sqlx::query(
         "INSERT INTO game_vip_lists(account_id,world_id,next_entry_no) VALUES($1::uuid,$2::uuid,2)",
     )
-    .bind(uuid(alice_account))
+    .bind(uuid(inviter_account))
     .bind(uuid(id(42)))
     .execute(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO game_vip_entries(account_id,world_id,character_id,entry_no,notify) VALUES($1::uuid,$2::uuid,$3::uuid,1,true)")
-        .bind(uuid(alice_account)).bind(uuid(id(42))).bind(uuid(id(41))).execute(&mut *tx).await?;
+        .bind(uuid(inviter_account)).bind(uuid(id(42))).bind(uuid(id(41))).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_vip_consents(account_id,world_id,inviter_character_id,character_id,consent,invite_expires_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1,clock_timestamp()+interval '1 day')")
-        .bind(uuid(alice_account)).bind(uuid(id(42))).bind(uuid(alice)).bind(uuid(id(41))).execute(&mut *tx).await?;
+        .bind(uuid(inviter_account)).bind(uuid(id(42))).bind(uuid(inviter)).bind(uuid(id(41))).execute(&mut *tx).await?;
     tx.commit().await?;
+    let pending = observe(observer, watching).await?;
+    assert_eq!(
+        (pending.status, pending.announce),
+        (Status::Unconfirmed, false)
+    );
 
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -108,7 +145,7 @@ async fn exercise(h: &Harness) -> TestResult {
         let (status, query) = reply(&mut peer, 1, first).await?;
         assert_eq!((status, query.code), (CommandStatus::Accepted, 1));
         let view: serde_json::Value = serde_json::from_str(&query.view)?;
-        assert_eq!(view["consents"][0]["name"], "Alice");
+        assert_eq!(view["consents"][0]["name"], world::RECIPIENT_NAME);
         let handle = view["consents"][0]["handle"]
             .as_u64()
             .ok_or("consent handle")?;
@@ -137,6 +174,11 @@ async fn exercise(h: &Harness) -> TestResult {
     };
     let (end, result) = fixture::join_two(serving, client).await;
     let (kind, payload, stored) = result?;
+    let accepted = observe(observer, watching).await?;
+    assert_eq!(
+        (accepted.status, accepted.announce),
+        (Status::Online, false)
+    );
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("old consent transport: {end:?}").into());
     };
@@ -183,7 +225,30 @@ async fn exercise(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(durable, (1, 1, 1, 1));
+    let after = observe(observer, watching).await?;
+    assert_eq!(
+        after, accepted,
+        "consent replay must not generate a presence alert"
+    );
     Ok(())
+}
+
+async fn observe(
+    observer: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<PresenceEntry> {
+    observer.states.chat.vip.invalidate();
+    let delta = observer
+        .vip_presence_refresh(admitted)
+        .await
+        .ok_or("VIP presence observation")?;
+    let batch = presence::decode(&delta).map_err(debug)?;
+    assert_eq!(batch.entries.len(), 1);
+    batch
+        .entries
+        .into_iter()
+        .next()
+        .ok_or_else(|| "VIP observer entry".into())
 }
 
 async fn snapshot(client: &mut DuplexStream, generation: u64) -> TestResult {
