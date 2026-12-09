@@ -5,9 +5,10 @@ use super::house_transfer_fixtures::{
 };
 use super::item_look_fixtures::seed_main_backpack;
 use super::{TestResult, antidup};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-use crate::gameplay_transport::house_rotation::{execute, offered};
+use crate::gameplay_transport::house_rotation::execute;
+use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use oteryn_protocol_oteryn::house_rotation::{self as rotate, Reply, Request, Target};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -65,16 +66,29 @@ async fn rotate_cycle(h: &Harness, cycle: &[u32]) -> TestResult {
     owner.active_generation = Some(controller.active().ok_or("active generation")?);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
+    const OFFERS: &[OfferedCapability] = &[
+        OfferedCapability { id: 49, requires: &[] },
+        OfferedCapability { id: 86, requires: &[] },
+        OfferedCapability { id: rotate::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1, requires: &[49] },
+    ];
+    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &[],
+        crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
+        1, "policy-1", OFFERS,
+    ).map_err(debug)?;
     let mut source =
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     source.continuity.selected_capabilities = SelectedCapabilities::select(
-        &offered(owner.offered_capabilities(), true),
+        OFFERS,
         &[49, 86, rotate::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1],
     ).ok_or("rotation capability")?;
     let mut request = vec![8, 1, 18, u8::try_from(TRANSFER_TEST_HOUSE.len())?];
     request.extend(TRANSFER_TEST_HOUSE.as_bytes());
-    let (inside, _) = owner.transfer_house(source, 1, &request).await.ok_or("House transfer")?;
-    let admitted = inside.ok_or("House admission")?;
+    let (inside, transfer_reply) = owner.transfer_house(source, 1, &request).await.ok_or("House transfer")?;
+    let admitted = inside.ok_or_else(|| format!(
+        "House admission {:?}",
+        oteryn_protocol_oteryn::house_transfer::decode_house_transfer_refusal(&transfer_reply)
+    ))?;
     let position = owner.runtime.lock().await
         .house_actor_state(admitted.runtime_actor.ok_or("House actor")?, admitted.game_session_id)
         .map_err(debug)?.position;

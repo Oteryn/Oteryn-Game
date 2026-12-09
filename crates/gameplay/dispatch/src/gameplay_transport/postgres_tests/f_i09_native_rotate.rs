@@ -17,6 +17,7 @@ use crate::gameplay_transport::item_rotate::{Target, execute};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, RotationReply};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use oteryn_protocol_oteryn::container_tree::{
     self as tree, ContainerViewIntent, ContainerViewOutcome,
 };
@@ -160,6 +161,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
+    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &[],
+        crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
+        1, "policy-1", owner.offered_capabilities(),
+    ).map_err(debug)?;
 
     let mut admitted = if case == Case::HouseDenied {
         let house_owner = create_other_house_owner(h, &authority, &evidence.evidence).await?;
