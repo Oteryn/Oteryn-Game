@@ -23,6 +23,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream
 struct Transcript {
     server: Vec<u8>,
     client: Vec<u8>,
+    receipt_boundaries: Vec<(usize, usize)>,
 }
 
 pub(super) struct RecordingPeer {
@@ -39,11 +40,17 @@ impl AsyncRead for RecordingPeer {
         let this = self.get_mut();
         let start = buf.filled().len();
         let result = Pin::new(&mut this.stream).poll_read(cx, buf);
-        if matches!(result, Poll::Ready(Ok(()))) {
-            this.transcript
-                .borrow_mut()
-                .server
-                .extend_from_slice(&buf.filled()[start..]);
+        if matches!(result, Poll::Ready(Ok(()))) && buf.filled().len() > start {
+            let mut transcript = this.transcript.borrow_mut();
+            transcript.server.extend_from_slice(&buf.filled()[start..]);
+            let boundary = (transcript.client.len(), transcript.server.len());
+            if let Some(last) = transcript.receipt_boundaries.last_mut()
+                && last.0 == boundary.0
+            {
+                *last = boundary;
+            } else {
+                transcript.receipt_boundaries.push(boundary);
+            }
         }
         result
     }
@@ -133,19 +140,35 @@ pub(super) async fn record_and_replay(
     })
     .await??;
 
-    let Transcript { server, client } = captured.take();
+    let Transcript {
+        server,
+        client,
+        receipt_boundaries,
+    } = captured.take();
     assert!(!server.is_empty() && !client.is_empty());
     let played = Rc::new(RefCell::new(Transcript::default()));
     let (mut playback, replay) = tokio::io::duplex(1 << 20);
     let frames = async {
-        playback.write_all(&server).await?;
-        playback.shutdown().await?;
-        let mut requests = Vec::new();
-        playback.read_to_end(&mut requests).await?;
+        let mut requests = vec![0; client.len()];
+        let mut sent = 0;
+        let mut received = 0;
+        // A result must stay behind the request that caused it. In particular,
+        // the idle reader must not see the following command's result early.
+        for (client_end, server_end) in receipt_boundaries {
+            playback
+                .read_exact(&mut requests[received..client_end])
+                .await?;
+            assert_eq!(requests[received..client_end], client[received..client_end]);
+            received = client_end;
+            playback.write_all(&server[sent..server_end]).await?;
+            sent = server_end;
+        }
+        playback.read_exact(&mut requests[received..]).await?;
         assert_eq!(
             requests, client,
             "client issued identical requests during replay"
         );
+        playback.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let decoding = async {
