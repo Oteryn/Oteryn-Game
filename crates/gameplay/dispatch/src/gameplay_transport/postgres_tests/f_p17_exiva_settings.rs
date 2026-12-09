@@ -349,7 +349,7 @@ fn f_p17_permission_options_round_trip_at_their_wire_bits() -> TestResult {
     postgres(
         "f_p17_permission_options_round_trip_at_their_wire_bits",
         async |h, owner, mut admitted| {
-            // Crystal 201189f8 protocolgame.cpp:11921-11927 emits the options in
+            // Crystal 201189f8 protocolgame.cpp:11919-11924 emits the options in
             // source order. The Oteryn v1 adapter packs those options into one byte
             // and reserves bit 1 for the named player list.
             assert_eq!(
