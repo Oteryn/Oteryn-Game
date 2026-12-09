@@ -44,37 +44,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
         let fast_status = if let Some(proof) = &fast_proof {
             let store = FreshAdmissionStore::from_root(self.root.clone());
-            let stored = budget
-                .retry_unavailable(async || {
-                    store
-                        .match_reconnect_proof(
-                            proof.session.session,
-                            proof.session.character,
-                            (proof.session.world, self.channel_id),
-                            proof.session.generation,
-                            crate::durability::fresh_admission::ReconnectProofDigestV1 {
-                                digest: digest(attempt.recovery_material),
-                                expires_at: proof.expires_at,
-                            },
-                            proof.key.key_id(),
+            let read_proof = async || {
+                budget
+                    .retry_unavailable(async || {
+                        store
+                            .match_reconnect_proof(
+                                proof.session.session,
+                                proof.session.character,
+                                (proof.session.world, self.channel_id),
+                                proof.session.generation,
+                                crate::durability::fresh_admission::ReconnectProofDigestV1 {
+                                    digest: digest(attempt.recovery_material),
+                                    expires_at: proof.expires_at,
+                                },
+                                proof.key.key_id(),
+                            )
+                            .await
+                            .map_err(|error| match error {
+                                error if error.is_holder_unavailable() || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded) => {
+                                    AdmissionRefusal::Unavailable
+                                }
+                                _ => AdmissionRefusal::Classified(
+                                    FoundationProtocolError::ReconnectReconciliationUnavailable,
+                                ),
+                            })
+                    })
+                    .await
+                    .map_err(|_| {
+                        AdmissionRefusal::Classified(
+                            FoundationProtocolError::ReconnectReconciliationUnavailable,
                         )
-                        .await
-                        .map_err(|error| match error {
-                            error if error.is_holder_unavailable() || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded) => {
-                                AdmissionRefusal::Unavailable
-                            }
-                            _ => AdmissionRefusal::Classified(
-                                FoundationProtocolError::ReconnectReconciliationUnavailable,
-                            ),
-                        })
-                })
-                .await
-                .map_err(|_| {
-                    AdmissionRefusal::Classified(
-                        FoundationProtocolError::ReconnectReconciliationUnavailable,
-                    )
-                })?
-                .ok_or_else(invalid_game_proof)?;
+                    })?
+                    .ok_or_else(invalid_game_proof)
+            };
+            // Capture before the read so a concurrent publication can finish without losing
+            // its notification. Wait only after PostgreSQL has authenticated the exact proof.
+            let pending_loss = || {
+                crate::gameplay_transport::listener::transport_loss_publication(
+                    proof.session.session,
+                    proof.session.generation.get(),
+                )
+            };
+            let publication = pending_loss();
+            let mut stored = read_proof().await?;
+            if stored.0 != GameSessionState::Terminal
+                && let Some(mut publication) = publication.or_else(pending_loss)
+            {
+                // The loss owner needs the same holder to publish. Release this
+                // admission's FIFO reservation while it waits for that owner.
+                let _ = self
+                    .root
+                    .without_holder_reservation(tokio::time::timeout_at(
+                        budget.deadline,
+                        publication.changed(),
+                    ))
+                    .await
+                    .map_err(|_| {
+                        AdmissionRefusal::Classified(
+                            FoundationProtocolError::ReconnectReconciliationUnavailable,
+                        )
+                    })?;
+                stored = read_proof().await?;
+            }
             if stored.2 < proof.expires_at - VALIDITY_SECONDS {
                 return Err(invalid_game_proof());
             }

@@ -1,5 +1,63 @@
 use super::*;
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
+use std::{cell::RefCell, collections::HashMap};
+use tokio::sync::watch;
+
+type LossKey = (GameSessionId, u64);
+
+tokio::task_local! {
+    static PUBLISHING_LOSSES: RefCell<HashMap<LossKey, watch::Receiver<()>>>;
+}
+
+/// A proof owner arriving during a definite loss can wait for its existing
+/// lifecycle to publish. This signal carries no session or controller authority.
+struct LossPublication {
+    key: LossKey,
+    _completion: watch::Sender<()>,
+}
+
+impl LossPublication {
+    fn begin(session: AdmittedSession) -> Option<Self> {
+        let key = (
+            session.game_session_id,
+            session.continuity.connection_generation,
+        );
+        PUBLISHING_LOSSES.with(|losses| {
+            let mut losses = losses.borrow_mut();
+            let std::collections::hash_map::Entry::Vacant(entry) = losses.entry(key) else {
+                return None;
+            };
+            let (completion, receiver) = watch::channel(());
+            entry.insert(receiver);
+            Some(Self {
+                key,
+                _completion: completion,
+            })
+        })
+    }
+}
+
+impl Drop for LossPublication {
+    fn drop(&mut self) {
+        let _ = PUBLISHING_LOSSES.try_with(|losses| losses.borrow_mut().remove(&self.key));
+        // Dropping the sender wakes any Prepare already waiting on this decision.
+    }
+}
+
+pub(super) fn transport_loss_publication(
+    session: GameSessionId,
+    generation: u64,
+) -> Option<watch::Receiver<()>> {
+    PUBLISHING_LOSSES
+        .try_with(|losses| losses.borrow().get(&(session, generation)).cloned())
+        .ok()
+        .flatten()
+}
+
+struct EndedConnection {
+    lost: LostControl,
+    publication: Option<LossPublication>,
+}
 
 pub async fn serve_listener<
     A: FreshAdmissionAuthority,
@@ -47,7 +105,8 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     O: ConnectionObserver,
 {
     let units = Semaphore::new(limits.handshake_units);
-    let mut connections: Vec<Pin<Box<dyn Future<Output = Option<LostControl>> + '_>>> = Vec::new();
+    let mut connections: Vec<Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>>> =
+        Vec::new();
     // Loss/grace lifecycles of ended admitted connections. They hold no socket
     // and at most one exists per admitted session, so they stay outside the
     // connection budget; shutdown cancels them.
@@ -64,7 +123,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     let mut loss_drain_timeout = None;
     // After an accept error (e.g. EMFILE) accepting pauses instead of spinning.
     let mut accept_pause: Option<Pin<Box<tokio::time::Sleep>>> = None;
-    poll_fn(|context| {
+    let listener = poll_fn(|context| {
         let poll_started = std::time::Instant::now();
         if !stopped && stopping.as_mut().poll(context).is_ready() {
             stopped = true;
@@ -109,11 +168,11 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             |connection| match timed_poll(connection.as_mut(), context) {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
-                    if let Some(lost) = lost
+                    if let Some(EndedConnection { lost, publication }) = lost
                         && !loss_drain_elapsed
                     {
                         let mut lifecycle = Box::pin(DurabilityRoot::with_holder_owner(
-                            control_loss_lifecycle(authority, lost, shutdown),
+                            run_control_loss_lifecycle(authority, lost, shutdown, publication),
                         ));
                         // Registers the lifecycle's first wake-up.
                         if lifecycle.as_mut().poll(context).is_pending() {
@@ -148,8 +207,8 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         } else {
             Poll::Pending
         }
-    })
-    .await;
+    });
+    PUBLISHING_LOSSES.scope(RefCell::default(), listener).await;
 }
 
 /// One poll of the shared listener task, or of one connection in it, that runs at least this
@@ -164,9 +223,9 @@ const RESET_LOSS_DRAIN_WINDOW: Duration = Duration::from_secs(SAME_SESSION_GRACE
 
 /// Polls one connection and reports a poll that kept the shared listener task (NBDIAG-6).
 fn timed_poll(
-    connection: Pin<&mut (dyn Future<Output = Option<LostControl>> + '_)>,
+    connection: Pin<&mut (dyn Future<Output = Option<EndedConnection>> + '_)>,
     context: &mut std::task::Context<'_>,
-) -> Poll<Option<LostControl>> {
+) -> Poll<Option<EndedConnection>> {
     let started = std::time::Instant::now();
     let poll = connection.poll(context);
     let polled = started.elapsed();
@@ -267,7 +326,7 @@ async fn serve_accepted<A, I, O>(
     observer: &O,
     shutdown: &CancellationToken,
     drain: Option<&gameplay_drain::GameplayDrain>,
-) -> Option<LostControl>
+) -> Option<EndedConnection>
 where
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
@@ -432,13 +491,40 @@ where
                 ),
             },
         };
-        JOIN_RECOVERY.with(|join| (end, served, join.take_pending(), join.published()))
+        let failure = tcp_tls::FRAME_FAILURE.with(std::cell::Cell::get);
+        JOIN_RECOVERY.with(|join| (end, served, join.take_pending(), join.published(), failure))
     });
-    let (end, served, pending_join, published) = JOIN_RECOVERY
-        .scope(JoinRecovery::by(join_deadline), join)
+    let (end, served, pending_join, published, failure) = tcp_tls::FRAME_FAILURE
+        .scope(
+            std::cell::Cell::new(None),
+            JOIN_RECOVERY.scope(JoinRecovery::by(join_deadline), join),
+        )
         .await;
+    let definite_failure = failure.is_some()
+        || matches!(
+            end,
+            ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::MalformedEnvelope)
+        );
+    let publication = match (&end, served && published && definite_failure) {
+        (
+            ConnectionEnd::AdmittedThenDisconnected(session)
+            | ConnectionEnd::AdmittedThenClosed(session, _)
+            | ConnectionEnd::AdmittedThenControlLost(session),
+            true,
+        ) => LossPublication::begin(*session),
+        _ => None,
+    };
     drop(stream);
     report_transport_close(&end, served, admit_started.elapsed(), trace);
+    if published && let Some(failure) = failure {
+        operator_event_with_trace(
+            &format!(
+                "event=transport_frame_failure stage={} kind={:?}",
+                failure.stage, failure.kind
+            ),
+            trace,
+        );
+    }
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
     | ConnectionEnd::AdmittedThenControlLost(session)
@@ -446,8 +532,8 @@ where
     {
         authority.cast_end(*session).await;
     }
-    // Liveness proved the loss: record it now. A closed or failed transport alone is not
-    // proof (FND-04B §4): control is lost once the detection window passes unanswered.
+    // A definite failure establishes loss as soon as the transport ends. An
+    // open, silent transport still has to reach the existing missed-probe limit.
     let lost = match (&end, served) {
         (ConnectionEnd::AdmittedThenControlLost(session), true) => Some((*session, Duration::ZERO)),
         (
@@ -456,7 +542,7 @@ where
             true,
         ) => Some((
             *session,
-            if published {
+            if published && !definite_failure {
                 IDLE_LIVENESS
                     .interval
                     .saturating_mul(IDLE_LIVENESS.missed_limit)
@@ -482,15 +568,18 @@ where
     observer.ended(end);
     lost.map(|(session, wait)| {
         let reset = drain.and_then(|drain| drain.reset());
-        LostControl {
-            pending_join,
-            session,
-            wait: if reset.is_some() {
-                Duration::ZERO
-            } else {
-                wait
+        EndedConnection {
+            lost: LostControl {
+                pending_join,
+                session,
+                wait: if reset.is_some() {
+                    Duration::ZERO
+                } else {
+                    wait
+                },
+                reset,
             },
-            reset,
+            publication,
         }
     })
 }
@@ -503,12 +592,22 @@ pub(super) struct LostControl {
     pub(super) reset: Option<crate::durability::world_reset::RetiringWorldReset>,
 }
 
-/// Durable loss, then grace-expiry release, of one ended admitted connection.
-/// Shutdown cancels it; a durable decision already in flight stays atomic.
+#[cfg(test)]
 pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     authority: &A,
     lost: LostControl,
     shutdown: &CancellationToken,
+) {
+    run_control_loss_lifecycle(authority, lost, shutdown, None).await;
+}
+
+/// Durable loss, then grace-expiry release, of one ended admitted connection.
+/// Shutdown cancels it; a durable decision already in flight stays atomic.
+async fn run_control_loss_lifecycle<A: FreshAdmissionAuthority>(
+    authority: &A,
+    lost: LostControl,
+    shutdown: &CancellationToken,
+    mut publication: Option<LossPublication>,
 ) {
     let deadline =
         tokio::time::Instant::now() + lost.wait + crate::durability::ROOT_RECOVERY_WINDOW;
@@ -564,7 +663,9 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             Ok(Err(())) | Err(_) => return,
         };
     let authority = scoped.as_ref().unwrap_or(authority);
-    let lifecycle = async {
+    // The full loss and grace futures include spell and item reconciliation.
+    // Keep their state off the listener stack through timeout and shutdown polling.
+    let lifecycle = Box::pin(async {
         let mut wait = lost.wait;
         // A planned loss has one recovery window. Ordinary disconnects retain
         // the exact transport for later attempts while the listener is serving.
@@ -574,7 +675,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
         loop {
             let result = super::within_operation(
                 deadline,
-                authority.lose_control(lost.session, wait, lost.reset.as_ref()),
+                Box::pin(authority.lose_control(lost.session, wait, lost.reset.as_ref())),
             )
             .await
             .unwrap_or(ControlLossResult::Unknown);
@@ -593,11 +694,14 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                 });
                 previous_result = Some(result);
             }
+            if result != ControlLossResult::Unknown {
+                drop(publication.take());
+            }
             match result {
                 ControlLossResult::Recorded => {
                     // KILL-REWARD-COMP-1 §1.3: an unknown expiry keeps its fence, kill mark and
                     // parked kills, and runs again behind the backoff, unbounded in count.
-                    while authority.expire_control_loss(lost.session).await
+                    while Box::pin(authority.expire_control_loss(lost.session)).await
                         == GraceExpiryResult::Unknown
                     {
                         tokio::time::sleep(backoff).await;
@@ -607,7 +711,8 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                     break;
                 }
                 ControlLossResult::ResumedHistory => {
-                    if authority.release_abandoned(lost.session).await != GraceExpiryResult::Unknown
+                    if Box::pin(authority.release_abandoned(lost.session)).await
+                        != GraceExpiryResult::Unknown
                     {
                         authority.finish_activity_connection_lineage(lost.session);
                     }
@@ -619,7 +724,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                     loop {
                         match super::within_operation(
                             deadline,
-                            authority.reconcile_terminal(lost.session),
+                            Box::pin(authority.reconcile_terminal(lost.session)),
                         )
                         .await
                         {
@@ -668,7 +773,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                 }
             }
         }
-    };
+    });
     let _ = first(lifecycle, shutdown.cancelled()).await;
 }
 

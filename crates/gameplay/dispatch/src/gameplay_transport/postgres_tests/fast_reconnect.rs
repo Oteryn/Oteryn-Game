@@ -1,3 +1,6 @@
+#[path = "fast_reconnect/transport_loss.rs"]
+mod transport_loss;
+
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::RecoverySource;
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
@@ -69,6 +72,7 @@ enum Case {
     Kick,
     Death,
     Shutdown,
+    TransportLoss(transport_loss::Failure),
 }
 
 #[test]
@@ -320,6 +324,9 @@ fn scenario(case: Case) -> TestResult {
                 client_build_id: "fast-reconnect-pg",
                 supported_capabilities: supported,
             }).map_err(debug)?;
+            if let Case::TransportLoss(failure) = case {
+                return transport_loss::reconnect_after_drop(&owner, &bootstrap, failure).await;
+            }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let mut admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
                 .await
@@ -551,7 +558,7 @@ fn scenario(case: Case) -> TestResult {
                         assert_stored_hash(&harness, again, &newest).await?;
                     }
                 }
-                Case::Issue | Case::OptionalIssuance => {}
+                Case::Issue | Case::OptionalIssuance | Case::TransportLoss(_) => {}
             }
             if let Some(tx) = operator.take() {
                 tx.rollback().await?;

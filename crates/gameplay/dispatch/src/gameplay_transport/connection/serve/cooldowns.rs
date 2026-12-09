@@ -133,6 +133,7 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     })
     .await
     .map_err(|_| ServeEnd::Disconnected)?
+    .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
     .map_err(|_| ServeEnd::Disconnected)
 }
 

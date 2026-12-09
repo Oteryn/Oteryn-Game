@@ -1,9 +1,32 @@
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use std::io;
 use std::sync::Arc;
+use std::{cell::Cell, io};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
+
+/// Frame I/O errors survive the serve paths that translate them into a generic disconnect.
+/// The listener polls each connection under its own scope.
+#[derive(Clone, Copy)]
+pub(super) struct FrameFailure {
+    pub(super) stage: &'static str,
+    pub(super) kind: io::ErrorKind,
+}
+
+tokio::task_local! {
+    pub(super) static FRAME_FAILURE: Cell<Option<FrameFailure>>;
+}
+
+fn record_failure(stage: &'static str, error: &io::Error) {
+    let _ = FRAME_FAILURE.try_with(|slot| {
+        if slot.get().is_none() {
+            slot.set(Some(FrameFailure {
+                stage,
+                kind: error.kind(),
+            }));
+        }
+    });
+}
 
 pub(super) fn tls_config(
     certificates: Vec<CertificateDer<'static>>,
@@ -76,6 +99,12 @@ impl FrameReader {
         &mut self,
         reader: &mut R,
     ) -> io::Result<Vec<u8>> {
+        self.read(reader)
+            .await
+            .inspect_err(|error| record_failure("read", error))
+    }
+
+    async fn read<R: AsyncRead + Unpin>(&mut self, reader: &mut R) -> io::Result<Vec<u8>> {
         if let Some(frame) = self.unread.take() {
             return frame;
         }
@@ -102,9 +131,12 @@ impl FrameReader {
             self.prefix_filled += read;
             if self.prefix_filled == self.prefix.len() {
                 let length = crate::foundation::FrameLength::from_prefix(&self.prefix)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+                    .inspect_err(|error| record_failure("frame_length", error))?;
                 if self.max_body.is_some_and(|max| length.get() as usize > max) {
-                    return Err(io::ErrorKind::InvalidData.into());
+                    let error = io::ErrorKind::InvalidData.into();
+                    record_failure("frame_length", &error);
+                    return Err(error);
                 }
                 self.body = Some(vec![0; length.get() as usize]);
             }
@@ -121,13 +153,6 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     writer: &mut W,
     body: &[u8],
 ) -> io::Result<()> {
-    #[cfg(test)]
-    if FAIL_FRAME_WRITE
-        .try_with(|fail| fail(body))
-        .unwrap_or(false)
-    {
-        return Err(io::ErrorKind::BrokenPipe.into());
-    }
     write_frame_with_progress(writer, body, &mut false).await
 }
 
@@ -137,13 +162,6 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     body: &[u8],
     started: &mut bool,
 ) -> io::Result<()> {
-    #[cfg(test)]
-    if FAIL_FRAME_WRITE
-        .try_with(|fail| fail(body))
-        .unwrap_or(false)
-    {
-        return Err(io::ErrorKind::BrokenPipe.into());
-    }
     let length = u32::try_from(body.len()).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -153,14 +171,29 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     let length = crate::foundation::FrameLength::new(length)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let prefix = length.to_prefix();
-    let written = writer.write(&prefix).await?;
-    if written == 0 {
-        return Err(io::ErrorKind::WriteZero.into());
+    let result = async {
+        #[cfg(test)]
+        if FAIL_FRAME_WRITE
+            .try_with(|fail| fail(body))
+            .unwrap_or(false)
+        {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let written = writer.write(&prefix).await?;
+        if written == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        *started = true;
+        writer.write_all(&prefix[written..]).await?;
+        writer.write_all(body).await?;
+        writer.flush().await
     }
-    *started = true;
-    writer.write_all(&prefix[written..]).await?;
-    writer.write_all(body).await?;
-    writer.flush().await
+    .await;
+    result.inspect_err(record_write_failure)
+}
+
+pub(super) fn record_write_failure(error: &io::Error) {
+    record_failure("write", error);
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
