@@ -110,15 +110,17 @@ fn refusals() -> TestResult {
                 ..live_fence
             },
         );
-        assert_eq!(
-            exchange(&owner, &mut admitted, 5, BADGES, &hide).await?,
-            (CommandStatus::Rejected, vec![]),
-            "the connection envelope and item fence disagree"
+        assert!(
+            owner
+                .cyclopedia_character_wire(admitted, 5, BADGES, &hide)
+                .await
+                .is_err(),
+            "the badge handler refuses a fence from a different connection generation"
         );
 
         admitted.item_fence = Some(live_fence);
         assert_eq!(
-            exchange(&owner, &mut admitted, 6, BADGES, &query).await?,
+            exchange(&owner, &mut admitted, 5, BADGES, &query).await?,
             (CommandStatus::Accepted, original)
         );
         let edits: (i64, i64) = sqlx::query_as(
@@ -424,10 +426,13 @@ fn qualification_boundaries() -> TestResult {
                 );
             }
         }
+        // Keep both characters below the threshold when their total first exceeds it.
+        let sibling_level = 42;
+        seed_progression(&h.pool, 59, sibling_level).await?;
         for (threshold, badge) in [(500, 9), (1000, 10), (2000, 11)] {
             for level in [threshold - 1, threshold, threshold + 1] {
                 command += 1;
-                set_level(&h.pool, 41, level).await?;
+                set_level(&h.pool, 41, level - sibling_level).await?;
                 if level > threshold {
                     expected.push(badge);
                 }
@@ -461,25 +466,26 @@ fn qualification_boundaries() -> TestResult {
             sqlx::query("SET LOCAL session_replication_role = replica")
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("INSERT INTO game_character_progression_state VALUES(encode($1,'hex')::uuid,1,1,0,'profile-1','ruleset-1','content-1','simulation-1','evidence-1','declaration-1','policy-1','reward-1')")
-                .bind(id(character).as_slice()).execute(&mut *tx).await?;
-            sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,0,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($1,'hex')::uuid)")
+            sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($1,'hex')::uuid)")
                 .bind(id(character).as_slice()).bind(vocation).execute(&mut *tx).await?;
             tx.commit().await?;
         }
         for (level, class, extended, monk) in
             [(100, 12, 22, 25), (250, 13, 23, 26), (500, 14, 24, 27)]
         {
-            for (character, _) in players {
-                set_level(&h.pool, character, level - 1).await?;
+            for character in [60, 61, 62] {
+                set_level(&h.pool, character, level).await?;
             }
+            set_level(&h.pool, 63, level - 1).await?;
+            set_level(&h.pool, 64, level - 1).await?;
             for (step, awards) in [
                 (&[][..], &[][..]),
-                (&[60, 61, 62, 63][..], &[class][..]),
-                (&[64][..], &[extended, monk][..]),
+                (&[(64, level)][..], &[monk][..]),
+                (&[(64, level - 1), (63, level)][..], &[class][..]),
+                (&[(64, level)][..], &[extended][..]),
             ] {
-                for character in step {
-                    set_level(&h.pool, *character, level).await?;
+                for &(character, at_level) in step {
+                    set_level(&h.pool, character, at_level).await?;
                 }
                 expected.extend_from_slice(awards);
                 expected.sort_unstable();
@@ -508,6 +514,18 @@ fn qualification_boundaries() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn seed_progression(pool: &sqlx::PgPool, character: u8, level: i64) -> TestResult {
+    super::fixture::pvp_source_death_fixture::seed_root(pool, 41, character, 42).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_progression_state VALUES(encode($1,'hex')::uuid,1,$2,0,'profile-1','ruleset-1','content-1','simulation-1','evidence-1','declaration-1','policy-1','reward-1')")
+        .bind(id(character).as_slice()).bind(level).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 async fn set_level(pool: &sqlx::PgPool, character: u8, level: i64) -> TestResult {
