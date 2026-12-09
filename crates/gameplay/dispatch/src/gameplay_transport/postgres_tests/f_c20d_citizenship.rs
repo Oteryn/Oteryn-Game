@@ -69,6 +69,7 @@ async fn scenario(admin: String, citizenship: Option<u32>) -> TestResult {
     cells.sort_unstable();
     cells.dedup();
     fixture.manifest.subareas = table;
+    fixture.manifest.palette.truncate(1);
     let sector = fixture.sectors.first_mut().ok_or("fixture sector")?;
     let ground = sector.tiles.first().ok_or("fixture ground")?.clone();
     sector.tiles = cells
