@@ -514,14 +514,22 @@ async fn check_redraw(
         assert_eq!(taint.soul_war, count);
         assert!(redraw.contains(&format!("Soul War taints: {count}")));
     } else {
+        let (flags, bosses) = [
+            (0, "none"),
+            (0b0010, "Murcion"),
+            (0b0110, "Murcion Vemiath"),
+            (0b1110, "Murcion Vemiath Chagorz"),
+            (0b1111, "Ichgahal Murcion Vemiath Chagorz"),
+        ][usize::from(count)];
         assert_eq!(
             (
                 taint.rotten_blood,
-                taint.rotten_blood_flags.count_ones(),
+                taint.rotten_blood_flags,
                 taint.rotten_blood_final
             ),
-            (count, u32::from(count), finished)
+            (count, flags, finished)
         );
+        assert!(redraw.contains(&format!("Rotten Blood bosses defeated: {bosses}\n")));
         let final_status = if finished { "yes" } else { "no" };
         assert!(redraw.contains(&format!(
             "Rotten Blood taints: {count}; final taint: {final_status}"
