@@ -198,13 +198,6 @@ fn scenario_adapter(catalogue: &QuestStateCatalogue, quest: &str) -> Option<Scen
     // changed graph needs a fresh review of the choreography and reward checks.
     match (quest, binding.recipe_sha256.as_str()) {
         (
-            "oteryn:quest.alawar_s_vault_quest",
-            "002be36b73457b507959b33614aab35b3095fd72f7a5d21bbdb675f7815817c5",
-        ) => Some(|| {
-            use super::alawars_vault_journey_fixtures::{NAME, START};
-            super::quest_world_callbacks_fixtures::scenario(NAME, START, false)
-        }),
-        (
             "oteryn:quest.serpentine_tower_quest",
             "bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
         ) => Some(super::serpentine_tower_journey_fixtures::journey),
@@ -273,7 +266,12 @@ fn plan<'a>(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(format!("stage drivers pending: {stages}"));
+        let reason = if quest == "oteryn:quest.alawar_s_vault_quest" {
+            "Alawar scenario exceeds the 64 MiB stack; stage drivers pending"
+        } else {
+            "stage drivers pending"
+        };
+        return Err(format!("{reason}: {stages}"));
     }
     if let Some(recipe) = definition
         .get("recipe")
