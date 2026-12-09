@@ -528,6 +528,9 @@ mod gift_of_life_tests {
         settings.sync_local_preferences(&link);
         assert_eq!(link.spell_slot_labels()[0], "Cooldown");
         assert!(link.spell_slot_tooltips()[0].contains("Stage 3 · Cooldown"));
+        settings.preferences.action_bar.cooldowns = false;
+        settings.sync_local_preferences(&link);
+        assert_eq!(link.spell_slot_labels()[0], "");
         lock(&link.mailbox).wheel.gift_status_refresh_at = Some(Instant::now());
         assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
         lock(&link.mailbox).wheel.gift_status_refresh_at = None;

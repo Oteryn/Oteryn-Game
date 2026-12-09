@@ -39,7 +39,7 @@ mod tests {
         record["custom_hotkeys"]["SUPER+ALT+F12"] = chord.clone();
         record["custom_hotkey_profiles"] = serde_json::json!({"Other": {"SUPER+ALT+F12": chord}});
         std::fs::write(&path, serde_json::to_vec(&record)?)?;
-        let store = PreferenceStore::load(path)?;
+        let mut store = PreferenceStore::load(path.clone())?;
         let prefs = store.preferences();
         assert!(!prefs.hud_mana);
         let decoded = serde_json::to_value(prefs)?;
@@ -59,6 +59,13 @@ mod tests {
         ] {
             assert_eq!(bindings["SUPER+ALT+F12"]["ability"], "Unknown");
         }
+        let mut edited = store.preferences().clone();
+        edited.hud_mana = true;
+        store.apply(edited)?;
+        let reloaded = PreferenceStore::load(path)?;
+        let mut expected = decoded;
+        expected["hud_mana"] = serde_json::json!(true);
+        assert_eq!(serde_json::to_value(reloaded.preferences())?, expected);
         Ok(())
     }
 
