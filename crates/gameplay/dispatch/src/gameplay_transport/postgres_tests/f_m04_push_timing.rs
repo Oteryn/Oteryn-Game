@@ -20,6 +20,7 @@ use tokio::io::AsyncWriteExt;
 enum Case {
     ExhaustionBoundary,
     LostReply,
+    ReservedTrap,
 }
 
 fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
@@ -170,6 +171,29 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                         });
                         tokio::time::pause();
                         let assertions = async {
+                            if matches!(case, Case::ReservedTrap) {
+                                let key = crate::map::view::placement_key(trap, 1)
+                                    .ok_or("trap placement")?;
+                                let before = map.facts.object_revision(key);
+                                let closed = map
+                                    .facts
+                                    .quest_callback_replacement(key, 3945)
+                                    .ok_or("closed trap definition")?;
+                                let reservation = map
+                                    .facts
+                                    .reserve_source_boss_lever(key, before, closed)
+                                    .ok_or("trap placement revision reservation")?;
+                                assert_eq!(
+                                    push(&mut client, 1, target, at(4, 2)).await?,
+                                    Disposition::Moved as u8,
+                                );
+                                assert_eq!(position().await?.position(), at(4, 2));
+                                assert_eq!(map.facts.object_revision(key), before);
+                                assert_eq!(appearance()?, 3944);
+                                assert_eq!(health().await?, baseline_hp);
+                                drop(reservation);
+                                return Ok(());
+                            }
                             let before = tokio::time::Instant::now();
                             let reply = push(&mut client, 1, target, at(4, 2)).await?;
                             assert_eq!(tokio::time::Instant::now(), before);
@@ -213,6 +237,7 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                                     assert_eq!(position().await?, landed);
                                     assert_eq!(appearance()?, 3945);
                                 }
+                                Case::ReservedTrap => unreachable!(),
                             }
                             assert_eq!(health().await?, after_hp);
                             Ok::<(), Box<dyn std::error::Error>>(())
@@ -251,4 +276,11 @@ fn push_exhaustion_expires_at_exactly_one_second_and_trap_reopens_on_exit() -> T
 #[test]
 fn lost_trap_push_reply_replays_without_relocation_or_second_hit() -> TestResult {
     creature_trap_case("m04_lost_trap_reply", Case::LostReply)
+}
+
+// Crystal 201189f8 data/scripts/movements/trap.lua:35-44 transforms the trap
+// before invoking combat. Reserve the map placement so the close cannot commit.
+#[test]
+fn pushed_monster_takes_no_trap_damage_when_trap_cannot_close() -> TestResult {
+    creature_trap_case("m04_trap_transform_before_hit", Case::ReservedTrap)
 }
