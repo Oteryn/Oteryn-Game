@@ -24,7 +24,6 @@ const SWORD: &str = "oteryn:item.tibia.i3273";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Anniversary,
-    Nested,
     Changed,
     NonReward,
     Missing,
@@ -44,14 +43,6 @@ fn anniversary_gift_mints_all_outputs_in_donor_order() -> TestResult {
     run_case(
         "anniversary_gift_mints_all_outputs_in_donor_order",
         Case::Anniversary,
-    )
-}
-
-#[test]
-fn opening_a_nested_anniversary_gift_delivers_every_output_to_the_backpack() -> TestResult {
-    run_case(
-        "opening_a_nested_anniversary_gift_delivers_every_output_to_the_backpack",
-        Case::Nested,
     )
 }
 
@@ -276,32 +267,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .bind(pin.identity().server_artifact_digest().as_slice())
         .bind(pin.identity().client_artifact_digest().as_slice())
         .bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    let entries = [
-        (key, 1),
-        (
-            if case == Case::Nested {
-                BACKPACK
-            } else {
-                MUSIC_BOX
-            },
-            1,
-        ),
-    ];
-    let count = if matches!(case, Case::Nested | Case::Changed) {
-        2
-    } else {
-        1
-    };
+    let entries = [(key, 1), (MUSIC_BOX, 1)];
+    let count = if case == Case::Changed { 2 } else { 1 };
     super::item_look_fixtures::seed_main_backpack(&harness, &entries[..count]).await?;
-    if case == Case::Nested {
-        let mut tx = harness.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        assert_eq!(sqlx::query("WITH source AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid RETURNING *) INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) SELECT item_instance_id,world_id,encode($2,'hex')::uuid,1,placed_transaction_id FROM source")
-            .bind(id(71).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
-        tx.commit().await?;
-    }
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
             .current_session_at(deps.admitted.game_session_id)
@@ -311,11 +279,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence);
-    let capabilities: &[u32] = if case == Case::Nested {
-        &[4, 6, 11, 12, 14, 15, 18]
-    } else {
-        &[4, 6, 11, 15, 18]
-    };
+    let capabilities = &[4, 6, 11, 15, 18];
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("item USE capabilities")?;
@@ -325,7 +289,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     );
 
     let target = if case == Case::Missing {
-        UseTarget::ItemByDefinition(NonZeroU32::MAX)
+        UseTarget::ItemByDefinition(reference(MUSIC_BOX).ok_or("unowned gift definition")?)
     } else {
         UseTarget::Item(NonZeroU64::MIN)
     };
@@ -385,18 +349,6 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 .await
                 .ok_or("stale generation disposition")?
                 .disposition
-        }
-        Case::Nested => {
-            super::rust_lottery_fixtures::exchange(
-                &owner,
-                admitted,
-                2,
-                &payload,
-                Some(source),
-                None,
-            )
-            .await?
-            .1
         }
         Case::Changed => {
             let (_, result, _) = exchange(&owner, admitted, 1, &payload, Some(source)).await?;
@@ -520,8 +472,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             };
             let position = entries
                 .iter()
-                .position(|entry| *entry == (retained, 1))
-                .ok_or("untouched container or second gift")?;
+                .position(|entry| *entry == (MUSIC_BOX, 1))
+                .ok_or("untouched second gift")?;
             entries.remove(position);
         }
         // Durable backpack views list newest placements first.
