@@ -542,12 +542,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     Cast::LevelTooLow,
                 ),
                 (
-                    "mana before premium",
-                    cast_payload(index(book, "utani gran hur")?),
-                    CommandStatus::Accepted,
-                    Cast::NotEnoughMana,
-                ),
-                (
                     "vocation",
                     cast_payload(index(book, "exura infir ico")?),
                     CommandStatus::Accepted,
@@ -596,12 +590,42 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     "{gate}"
                 );
             }
+            // Keep Exura otherwise admissible and exercise the mana gate without
+            // introducing the separate movement-source prerequisites of a haste.
+            let low_mana = ActorVitals { mana: 19, ..before };
+            {
+                let runtime = owner.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("caster")?
+                    .restore_saved_vitals(low_mana.health, low_mana.mana);
+            }
+            send_cast(&mut client, 8, exura).await?;
+            let refused = reply(&mut client, 8).await?;
+            assert_eq!(
+                (refused.status, refused.payload.as_slice()),
+                (CommandStatus::Accepted, &[8, Cast::NotEnoughMana as u8][..])
+            );
+            assert!(refused.cooldowns.is_empty());
+            for published in refused.vitals {
+                assert_eq!(published, low_mana, "mana refusal published changed vitals");
+            }
+            assert_eq!(
+                owner
+                    .observe_vitals(actor, session)
+                    .await
+                    .ok_or("after mana refusal")?
+                    .1,
+                low_mana
+            );
+
             // A barrier makes a vitals or cooldown delta sent after the final refusal observable.
             send(&mut client, 9, 65_535, &[]).await?;
             let barrier = reply(&mut client, 9).await?;
             assert!(barrier.cooldowns.is_empty());
             for published in barrier.vitals {
-                assert_eq!(published, before, "refused cast published changed vitals");
+                assert_eq!(published, low_mana, "refused cast published changed vitals");
             }
             assert!(paid_receipts(h).await?.is_empty());
             client.shutdown().await?;
