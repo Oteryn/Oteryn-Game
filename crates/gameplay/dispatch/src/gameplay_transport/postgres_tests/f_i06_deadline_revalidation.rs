@@ -859,3 +859,158 @@ async fn loot_race(
     }
     Ok(())
 }
+
+#[test]
+fn corpse_decay_batch_does_not_cross_scope_handoff() -> TestResult {
+    scenario(
+        "corpse_decay_batch_does_not_cross_scope_handoff",
+        batch_handoff,
+    )
+}
+
+async fn batch_handoff(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use std::time::Duration;
+
+    for id in 60_000..60_002 {
+        kill(owner, &admitted, "moonstone_miner", id).await?;
+    }
+    let (scope, generation, corpses) = {
+        let runtime = owner.runtime.lock().await;
+        (
+            runtime.binding().runtime_scope(),
+            runtime.owner_fence().map_err(debug)?.generation(),
+            runtime.visible_corpses(),
+        )
+    };
+    assert_eq!(corpses.len(), 2);
+    for corpse in corpses {
+        make_due(h, owner, corpse.item.item_instance_id).await?;
+    }
+    let due = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await
+        .map_err(debug)?;
+    let [first, waiting] = due.corpses.as_slice() else {
+        return Err("expected two due corpses for the batch".into());
+    };
+    for candidate in [first, waiting] {
+        assert!(
+            candidate
+                .decay_at_unix_ms
+                .is_some_and(|deadline| deadline <= due.database_now_unix_ms)
+        );
+    }
+    let first = Uuid::from_bytes(first.corpse_item_instance_id);
+    let waiting = waiting.corpse_item_instance_id;
+    let waiting_contents = owner
+        .root
+        .read_corpse_contents(owner.character, waiting)
+        .await?
+        .ok_or("waiting corpse contents")?;
+    assert!(!waiting_contents.is_empty());
+
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_decay_retire_receipts IN SHARE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let mut successor = owner.clone();
+    let handoff = async {
+        // The batch has captured the predecessor fence when its first write waits in PG.
+        until(async || {
+            sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(pid)
+            .fetch_one(&h.pool)
+            .await
+        })
+        .await?;
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime.owner_fence().map_err(debug)?.generation(),
+            generation
+        );
+        blocker.rollback().await?;
+
+        // Let the first corpse commit with the old fence while its publication
+        // queues for the runtime mutex. Queue the successor behind publication.
+        until(async || {
+            sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_item_decay_retire_receipts
+                WHERE item_instance_id=$1 AND corpse_item_instance_id=$1)",
+            )
+            .bind(first)
+            .fetch_one(&h.pool)
+            .await
+        })
+        .await?;
+        let replace = super::corpse_decay_fixtures::restart_channel_owner(&mut successor, h);
+        let release = async {
+            until(async || {
+                sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_durability_admission_runtime_guards
+                    WHERE ownership_generation=$1::text::numeric AND ready)",
+                )
+                .bind((generation.get() + 1).to_string())
+                .fetch_one(&h.pool)
+                .await
+            })
+            .await?;
+            drop(runtime);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (actor, ()) = tokio::try_join!(replace, release)?;
+        assert_eq!(actor.scope_generation().get(), generation.get() + 1);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let ((), handoff) = tokio::time::timeout(
+        Duration::from_secs(20),
+        super::fixture::join_two(owner.drain_corpse_deadline_batch(2), handoff),
+    )
+    .await?;
+    handoff?;
+
+    assert_eq!(
+        successor
+            .root
+            .read_corpse_contents(successor.character, waiting)
+            .await?
+            .as_ref(),
+        Some(&waiting_contents),
+        "the predecessor batch must leave the second corpse for a new sweep",
+    );
+    successor.drain_corpse_deadline_batch(2).await;
+    assert!(
+        successor
+            .root
+            .read_corpse_contents(successor.character, waiting)
+            .await?
+            .is_none()
+    );
+    let generation_used: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT fence_scope_ownership_generation::text FROM game_item_decay_retire_receipts
+         WHERE corpse_item_instance_id=$1",
+    ).bind(Uuid::from_bytes(waiting)).fetch_all(&h.pool).await?;
+    assert_eq!(generation_used, [(generation.get() + 1).to_string()]);
+    Ok(())
+}
+
+async fn until(mut predicate: impl AsyncFnMut() -> Result<bool, sqlx::Error>) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !predicate().await? {
+            tokio::task::yield_now().await;
+        }
+        Ok::<_, sqlx::Error>(())
+    })
+    .await??;
+    Ok(())
+}
