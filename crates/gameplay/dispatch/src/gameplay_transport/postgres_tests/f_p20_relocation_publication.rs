@@ -14,7 +14,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, LogoutReply, serve_admitted,
 };
 use crate::gameplay_transport::spell_premium_coordinator::{
-    SpellPremiumCoordinator, purchase_fixture,
+    RegisteredSpellAccessOwner, SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, decode_world_spatial};
@@ -280,6 +280,9 @@ async fn relocate(
         )
         .await?;
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
+        // Crystal 201189f8, data/XML/vocations.xml:62,123: Knight caps at 100 soul,
+        // and Elite Knight caps at 200 while the permanent promotion is active.
+        assert_soul_maximum(&owner, purchased, 200).await?;
         record_vocation(&owner, purchased, "current-vocation").await?;
         assert_eq!(
             owner.logout_session(purchased).await,
@@ -326,6 +329,7 @@ async fn relocate(
                 .get(&admitted.game_session_id),
             Some(&false)
         );
+        assert_soul_maximum(&login, admitted, 100).await?;
         record_vocation(&login, admitted, "expired-vocation").await?;
         admitted
     } else {
@@ -377,6 +381,9 @@ async fn relocate(
         proof.authority_revision += 1;
         consumer.prove_for_test(proof);
         assert!(login.premium_gate(id(40)).await.premium_current());
+        if buy_promotion {
+            assert_soul_maximum(&login, admitted, 200).await?;
+        }
     }
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -492,6 +499,25 @@ async fn wire_login(
         admitted.continuity.connection_generation
     );
     Ok(admitted)
+}
+
+async fn assert_soul_maximum(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: u32,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("soul actor")?;
+    let session = admitted.game_session_id;
+    let access = owner.refresh_and_apply_spell_access(actor, session).await;
+    assert!(!matches!(
+        access.as_ref(),
+        RegisteredSpellAccessOwner::Unavailable { .. }
+    ));
+    let runtime = owner.runtime.lock().await;
+    let spell = owner.states.spell_states.lock().await;
+    let state = spell.get(&runtime, actor, session).ok_or("soul state")?;
+    assert_eq!(state.character_facts().max_soul, expected);
+    Ok(())
 }
 
 async fn record_vocation(
