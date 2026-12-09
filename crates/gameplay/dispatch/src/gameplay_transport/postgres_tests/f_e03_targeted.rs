@@ -102,8 +102,13 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         super::item_look_fixtures::seed_main_backpack(&h, &[(TEMPORARY, 1), (GOLD, 100)]).await?;
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
         sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES(encode($1,'hex')::uuid,1,1)")
-            .bind(id(71).as_slice()).execute(&h.pool).await?;
+            .bind(id(71).as_slice()).execute(&mut *seed).await?;
+        seed.commit().await?;
         deps.initialize(&owner).await;
         deps.runtime
             .lock()

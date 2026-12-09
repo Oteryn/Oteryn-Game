@@ -242,8 +242,13 @@ fn exhausted_converter_cannot_spend_again_but_original_intent_replays() -> TestR
             NAME,
             &[("oteryn:item.tibia.i25719", 1), (GOLD, 100), (GOLD, 100)],
             async |h, deps, owner, command| {
+                let mut seed = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *seed)
+                    .await?;
                 sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES(encode($1,'hex')::uuid,1,1)")
-                .bind(id(71).as_slice()).execute(&h.pool).await?;
+                .bind(id(71).as_slice()).execute(&mut *seed).await?;
+                seed.commit().await?;
                 let attempt = |command_id, target| {
                     owner.use_coin_converter(
                         deps.actor,
