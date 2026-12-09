@@ -133,7 +133,13 @@ fn automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order() -
     postgres_case(NAME, || {
         with_converter(
             NAME,
-            &[(MAGIC, 1), (GOLD, 99), (GOLD, 101), (PLATINUM, 99)],
+            &[
+                (MAGIC, 1),
+                (GOLD, 100),
+                (PLATINUM, 100),
+                (GOLD, 99),
+                (GOLD, 101),
+            ],
             async |h, deps, owner, command| {
                 // Crystal 201189f8 data/scripts/actions/items/magic_gold_converter.lua:13-27.
                 // Current Tibia documents exact stacks and 500 charges:
@@ -143,14 +149,8 @@ fn automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order() -
                     .await
                     .ok_or("magic toggle")?;
                 assert_eq!(toggled.disposition, UseDisposition::Committed);
-                let before = inventory(h).await?;
-                let session = command.game_session_id;
-                assert!(owner.tick_magic_converter(session).await);
-                assert_eq!(inventory(h).await?, before);
                 assert_eq!(charges(h).await?, Some(500));
-
-                sqlx::query("UPDATE game_item_instances SET quantity=100 WHERE item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
-            .bind(id(72).as_slice()).bind(id(74).as_slice()).execute(&h.pool).await?;
+                let session = command.game_session_id;
                 assert!(owner.tick_magic_converter(session).await);
                 assert_eq!(charges(h).await?, Some(499));
                 let active = "oteryn:item.tibia.i28526";
@@ -158,6 +158,7 @@ fn automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order() -
                     inventory(h).await?,
                     [
                         (active.to_owned(), 1),
+                        (GOLD.to_owned(), 99),
                         (GOLD.to_owned(), 100),
                         (GOLD.to_owned(), 101),
                         (CRYSTAL.to_owned(), 1)
@@ -165,16 +166,16 @@ fn automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order() -
                 );
                 assert!(owner.tick_magic_converter(session).await);
                 assert_eq!(charges(h).await?, Some(498));
-                assert_eq!(
-                    inventory(h).await?,
-                    [
-                        (active.to_owned(), 1),
-                        (GOLD.to_owned(), 101),
-                        (PLATINUM.to_owned(), 1),
-                        (CRYSTAL.to_owned(), 1)
-                    ]
-                );
+                let after = [
+                    (active.to_owned(), 1),
+                    (GOLD.to_owned(), 99),
+                    (GOLD.to_owned(), 101),
+                    (PLATINUM.to_owned(), 1),
+                    (CRYSTAL.to_owned(), 1),
+                ];
+                assert_eq!(inventory(h).await?, after);
                 assert!(owner.tick_magic_converter(session).await);
+                assert_eq!(inventory(h).await?, after);
                 assert_eq!(charges(h).await?, Some(498));
                 Ok(())
             },
