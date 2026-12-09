@@ -3,10 +3,10 @@
 #[path = "support/world_item_actions.rs"]
 mod support;
 
-use oteryn_client_runtime::world_interaction::{self, Action, Command, Selection, Target};
+use oteryn_client_runtime::world_interaction::{self, Action, Command, Target};
 use oteryn_session::{ItemEntry, item_view, read_frame, write_frame};
 use std::{num::NonZeroU32, time::Duration};
-use support::{BoxError, ORIGIN, envelope, field, handle, joined, message, run, scalar};
+use support::{BoxError, envelope, field, handle, joined, message, run, scalar};
 
 #[test]
 fn f_w19e_winning_losing_and_rust_removal_use_replies_update_client_inventory()
@@ -26,10 +26,7 @@ fn f_w19e_winning_losing_and_rust_removal_use_replies_update_client_inventory()
                 Command {
                     target: Target::Item(target),
                     action: Action::UseOn(source),
-                    selection: Some(Selection {
-                        position: ORIGIN,
-                        binding: None,
-                    }),
+                    selection: None,
                 }
             } else {
                 Command {
@@ -74,10 +71,11 @@ fn f_w19e_winning_losing_and_rust_removal_use_replies_update_client_inventory()
             session.wait_for_events(Duration::from_secs(1)).await?;
             assert_eq!(session.inventory(), Some(&inventory));
 
-            let sent = if rust {
-                world_interaction::use_with_payload(source, &Target::Item(target))?
+            // USE handle 2, optionally targeting carried handle 3.
+            let sent: &[u8] = if rust {
+                &[18, 2, 8, 2, 34, 4, 26, 2, 8, 3]
             } else {
-                world_interaction::world_object::encode_use_item_intent(source)
+                &[18, 2, 8, 2]
             };
             inventory.entries = reward
                 .map(|definition| item(handle(4), definition))
@@ -90,7 +88,7 @@ fn f_w19e_winning_losing_and_rust_removal_use_replies_update_client_inventory()
             let after = item_view::encode_character_inventory_with_equip_drop(&inventory, true)
                 .map_err(|error| format!("resulting inventory: {error:?}"))?;
             let server = tokio::spawn(async move {
-                let request = message(&[scalar(1, 7), scalar(2, 2), field(4, &sent)]);
+                let request = message(&[scalar(1, 7), scalar(2, 2), field(4, sent)]);
                 assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
                 let result = message(&[scalar(1, 7), scalar(2, 1), field(5, &[8, 1])]);
                 write_frame(&mut peer, &envelope(8, 1, 42, &result)).await?;
