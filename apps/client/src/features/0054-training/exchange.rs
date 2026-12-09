@@ -67,6 +67,14 @@ impl ExchangeProjection for TrainingExchange {
         if super::super::protocol::apply_to_mailbox(mailbox, &self.command, &reply) {
             return ExchangeReduction::Terminal(TerminalDisposition::Training);
         }
+        use oteryn_client_runtime::raw_feature::{loop_training as training, training_result};
+        if self.command.kind == training::COMMAND_TYPE_EXERCISE_TRAINING
+            && !matches!(training::decode_exercise_training(&self.command.payload), Ok(training::ExerciseIntent::Status))
+            && training_result(&reply.payload).is_some_and(|result| matches!(result.disposition, 1 | 2))
+            && matches!(reply.status, oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay)
+        {
+            mailbox.connection.notices.confirm(ExchangeSlot::Training, &mailbox.properties.training.feedback);
+        }
         ExchangeReduction::Applied
     }
 

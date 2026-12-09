@@ -272,11 +272,13 @@ pub(in crate::play) fn open_from_depot(
         return;
     }
     show_market(&mut m);
-    if m.market.accept_refresh_due() {
-        super::protocol::details::enqueue_deferred_refresh(&mut m, commands);
-    } else {
-        enqueue_refresh(&mut m, commands);
-    }
+    m.request_panel_read(crate::play::activity_scope::PanelRead::Market, commands, |mailbox, commands| {
+        if mailbox.market.accept_refresh_due() {
+            super::protocol::details::enqueue_deferred_refresh(mailbox, commands);
+        } else {
+            enqueue_refresh(mailbox, commands);
+        }
+    });
 }
 
 pub(super) fn show_market(mailbox: &mut Mailbox) {

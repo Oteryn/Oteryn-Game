@@ -95,7 +95,8 @@ pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
         | Slot::HouseTransfer
         | Slot::Imbue
         | Slot::ItemMove
-        | Slot::PersonalMapMarks => {
+        | Slot::PersonalMapMarks
+        | Slot::Support => {
             return None;
         }
     })

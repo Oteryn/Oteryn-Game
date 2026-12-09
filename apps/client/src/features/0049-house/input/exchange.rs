@@ -110,7 +110,7 @@ impl ExchangeProjection for HouseExchange {
         if current {
             house.apply(&self.command, &reply);
         }
-        if self.mutation && mailbox.terminal_claimed() {
+        if self.mutation {
             let house = &mailbox.properties.house;
             let feedback = if current && self.ownership {
                 house.ownership.model.feedback.as_str()
@@ -119,7 +119,7 @@ impl ExchangeProjection for HouseExchange {
             } else {
                 self.terminal_feedback(&reply)
             };
-            mailbox.connection.notices.confirm(Family::House, feedback);
+            mailbox.connection.notices.confirm(ExchangeSlot::House, feedback);
         }
         ExchangeReduction::Applied
     }

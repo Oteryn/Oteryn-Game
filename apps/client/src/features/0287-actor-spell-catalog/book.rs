@@ -224,7 +224,7 @@ pub(in crate::play) fn open(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
 ) -> bool {
-    if !mailbox.spellbook_details.selected {
+    if !mailbox.spellbook_details.selected && !mailbox.scope_initialize {
         return false;
     }
     mailbox.spellbook_details.open = true;

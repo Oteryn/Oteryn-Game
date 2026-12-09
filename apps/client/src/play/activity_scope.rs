@@ -114,7 +114,13 @@ impl Outbox {
             && (mailbox.scope_session.is_some() || scope.is_some());
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
+            let admission_reads = if reset_modal {
+                Vec::new()
+            } else {
+                mailbox.take_open_panel_reads()
+            };
             reset_scope(&mut mailbox, binding, scope, session);
+            mailbox.restore_panel_reads(admission_reads);
             mailbox.scope_reset_modal = reset_modal;
         }
         mailbox.scope_session = binding.or(mailbox.scope_session);

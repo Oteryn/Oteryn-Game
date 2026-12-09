@@ -9,8 +9,10 @@ use oteryn_client_ui::vip::{Intent, request};
 use tokio::sync::mpsc::UnboundedSender;
 impl PlayLink {
     pub fn account_friends_open(&self) {
-        submit(&mut lock(&self.mailbox), &self.commands, 0);
-        lock(&self.mailbox).vip.account_open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::AccountFriends, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, 0);
+        });
     }
     pub fn account_friends_control(&self, action: usize, fields: [String; 2]) {
         let mut mailbox = lock(&self.mailbox);

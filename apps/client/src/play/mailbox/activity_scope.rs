@@ -27,6 +27,12 @@ impl Mailbox {
         self.reset_wire_frame();
         self.chat.scope = self.chat.scope.wrapping_add(1);
         self.cancel_queued_requests(owned);
+        if !owned.contains(&ExchangeSlot::ServerInfo) {
+            self.quest_info_revision = None;
+        }
+        self.quest.titles.clear();
+        self.spell_catalog.info.clear();
+        self.spellbook_details.info.clear();
     }
 
     fn discard_cyclopedia_requests(&mut self, owned: &BTreeSet<ExchangeSlot>) {
@@ -54,11 +60,7 @@ impl Mailbox {
         }
         if !owned.contains(&ExchangeSlot::ServerInfo) {
             self.server_info.pending.clear();
-            self.quest_info_revision = None;
         }
-        self.quest.titles.clear();
-        self.spell_catalog.info.clear();
-        self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
         self.quest_automatic_pending = false;
@@ -212,7 +214,15 @@ impl Mailbox {
         self.npc_shop.live.weights.clear();
         self.dialogue.pending = false;
         self.prey.pending = Default::default();
+        let imbue_feedback = if logout && !self.imbue.pending {
+            self.imbue.feedback
+        } else {
+            None
+        };
         self.imbue.invalidate_item_scope();
+        if let Some(feedback) = imbue_feedback {
+            self.imbue.feedback = Some(feedback);
+        }
         self.player_trade.pending = Default::default();
         self.player_trade.items.pending = false;
         self.vip.pending = Default::default();

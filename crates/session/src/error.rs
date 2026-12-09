@@ -21,6 +21,11 @@ pub enum SessionError {
         code: u32,
         connection_trace: Option<[u8; 16]>,
     },
+    /// A validated House transfer committed before the destination stream failed.
+    HouseDestination {
+        acknowledgement: GatedCommandResult,
+        error: Box<Self>,
+    },
     WorldSpatial(world_spatial::WorldSpatialError),
     WorldObject(world_object::WorldObjectError),
     ActorSpell(actor_spell::ActorSpellError),
@@ -210,6 +215,12 @@ impl fmt::Display for SessionError {
                 ),
                 None => write!(formatter, "server closed the connection with E{code:04}"),
             },
+            Self::HouseDestination { error, .. } => {
+                write!(
+                    formatter,
+                    "house transfer committed but destination failed: {error}"
+                )
+            }
             Self::WorldSpatial(error) => {
                 write!(formatter, "WORLD_SPATIAL decode failed: {error:?}")
             }

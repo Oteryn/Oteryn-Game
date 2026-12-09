@@ -1,7 +1,7 @@
 #[path = "account.rs"]
 pub(in crate::play) mod account;
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, activity_scope::PanelRead, mailbox::{Mailbox, lock}};
 use oteryn_client_ui::vip::{Intent, request};
 use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
 
@@ -34,13 +34,7 @@ impl PlayLink {
     }
 
     pub fn vip_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request(&mut mailbox.vip, intent)
-            && self.commands.send(PlayCommand::Vip(command)).is_err()
-        {
-            mailbox.vip.pending = false;
-            mailbox.vip.feedback = Some(tr!("The session has ended").into());
-        }
+        submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn vip_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if events.iter().any(|event| matches!(event,NormalizedInputEvent::Key {code,state:ButtonState::Pressed,modifiers,repeat:false} if *code==oteryn_input_actions::KeyCode::KEY_F && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super))) {
@@ -50,9 +44,25 @@ impl PlayLink {
         if !open {
             return false;
         }
-        self.vip_request(Intent::Query(0));
-        lock(&self.mailbox).vip.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.vip.open = true;
+        mailbox.request_panel_read(PanelRead::Vip, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, Intent::Query(0));
+        });
         true
+    }
+}
+
+fn submit(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    intent: Intent,
+) {
+    if let Some(command) = request(&mut mailbox.vip, intent)
+        && commands.send(PlayCommand::Vip(command)).is_err()
+    {
+        mailbox.vip.pending = false;
+        mailbox.vip.feedback = Some(tr!("The session has ended").into());
     }
 }
 
