@@ -347,7 +347,7 @@ async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
         assert_eq!(received.cues.len(), before_exit + 1);
         assert_eq!(received.cues.last(), Some(&0));
     } else {
-        assert_eq!(received.cues, [], "unselected ambient domain");
+        assert_eq!(received.cues, [0_u32; 0], "unselected ambient domain");
     }
     Ok(())
 }
