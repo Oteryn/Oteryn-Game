@@ -1,0 +1,3 @@
+# C15 hunting stamina
+
+- **NOT FIXED** — `crates/gameplay/durability/src/durability/cyclopedia_character.rs:274`. After a native rat kill from 842 minutes, the pre-checkpoint GeneralStats reply should contain 5 XP and 840 minutes. PostgreSQL reproduction returned 5 XP and 842 minutes while the active hunter had 840 minutes. GeneralStats reads the checkpointed build projection. Fixing the live reply requires a change in the Cyclopedia mechanic. The failing test `native_hunt_shows_tier_crossing_in_reply_checkpoint_and_readmission` is preserved in commit `600b26e75dd0e5367fbcb27fbebdab7ff47042b3`.

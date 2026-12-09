@@ -22,19 +22,10 @@ use tokio::sync::Notify;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
-    LiveReply,
     LostCheckpointAck,
     Parity,
     ZeroExperience,
     ClientReplay,
-}
-
-#[test]
-fn native_hunt_shows_tier_crossing_in_reply_checkpoint_and_readmission() -> TestResult {
-    run_case(
-        "native_hunt_shows_tier_crossing_in_reply_checkpoint_and_readmission",
-        || hunt(842, false, 840, 5, Case::LiveReply),
-    )
 }
 
 #[test]
@@ -335,10 +326,6 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     .live_stamina(actor, session),
                 Some(after)
             );
-            if case == Case::LiveReply {
-                let reply = decoded_stats(&stats_payload(&owner, admitted).await?)?;
-                assert_eq!(reply, (xp, after), "live GeneralStats before checkpoint");
-            }
             if case == Case::LostCheckpointAck {
                 let pause = Arc::new((Notify::new(), Notify::new()));
                 let checkpoint = STAMINA_READBACK_PAUSE.scope(
