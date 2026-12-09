@@ -158,7 +158,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
                     .map(|step| Ok((step.state, i64::try_from(step.after.as_millis())?)))
                     .collect::<TestResult<Vec<_>>>()?,
             };
-            Ok(h.root
+            h.root
                 .apply_terrain_tool(
                     &permit,
                     &authority,
@@ -173,7 +173,7 @@ fn counted_case(name: &'static str, reconnect: bool) -> TestResult {
                     Some(mutation),
                 )
                 .await
-                .map_err(debug)?)
+                .map_err(debug)
         };
 
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -279,7 +279,7 @@ pub(super) async fn snapshot(
         if envelope.message_type() == MessageType::SnapshotChunk {
             for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
                 if domain.domain_id == STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES {
-                    return Ok(decode_achievement_notices_snapshot(domain.payload).map_err(debug)?);
+                    return decode_achievement_notices_snapshot(domain.payload).map_err(debug);
                 }
             }
         }
