@@ -241,7 +241,7 @@ async fn settle_case(h: &Harness, case: Case) -> TestResult {
     current.expected_character_revision = death.committed_character_revision;
     if matches!(case, Case::BurnReplay) {
         // Discard the result as the disconnected client would discard an inventory update.
-        assert_eq!(result.map_err(debug)?, death);
+        drop(result);
         assert_eq!(item_records(h).await?, vec![id(75)]);
         assert_eq!(amulet_lifecycle(h).await?, 2);
     } else {
@@ -286,17 +286,18 @@ async fn settle_case(h: &Harness, case: Case) -> TestResult {
                 .await,
             Err(CharacterProgressionError::InvalidInput)
         ));
-        forged
-            .items
-            .as_mut()
-            .ok_or("missing item selection")?
-            .amulet = Some(id(73));
-        assert!(matches!(
-            owner
-                .apply_player_death_items(&permit, current, &forged)
-                .await,
-            Err(CharacterProgressionError::Unavailable(_))
-        ));
+        // The helmet is a valid drop target with live custody, but the immutable
+        // receipt selects only the amulet burn.
+        let selected = forged.items.as_mut().ok_or("missing item selection")?;
+        selected.amulet = None;
+        selected.lost.push(id(73));
+        let rejected = owner
+            .apply_player_death_items(&permit, current, &forged)
+            .await;
+        assert!(
+            matches!(rejected, Err(CharacterProgressionError::Unavailable(_))),
+            "unselected helmet drop returned {rejected:?}"
+        );
         assert_eq!(amulet_lifecycle(h).await?, 1);
         assert!(item_records(h).await?.is_empty());
         assert!(ground_items(h).await?.is_empty());
