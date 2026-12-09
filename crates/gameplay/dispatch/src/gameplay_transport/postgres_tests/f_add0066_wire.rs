@@ -326,8 +326,7 @@ async fn check_refusals(
     )
     .map_err(debug)?;
     let use_at = |x, y, revision| -> TestResult<Vec<u8>> {
-        encode_use_intent(&object(digest, pos(x, y), revision)?)
-            .map_err(|error| debug(error).into())
+        encode_use_intent(&object(digest, pos(x, y), revision)?).map_err(debug)
     };
     let cases = [
         ("invalid STEP", 1, vec![8, 127], &[8, 3][..], &[][..]),
