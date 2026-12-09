@@ -153,6 +153,21 @@ async fn assert_promoted_soul_cadence(
     let _clock = owner.freeze_owner_clock_for_test();
     let now = owner.owner_now().get();
     owner.states.soul_kills.mark([(character, hook)]);
+    let stale_session = crate::foundation::GameSessionId::decode(&super::fixture::id(93))
+        .map_err(debug)?;
+    owner.apply_soul_kills(actor, stale_session).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        assert!(
+            states
+                .get(&runtime, actor, session)
+                .ok_or("live spell state after stale fence")?
+                .soul_window()
+                .is_none(),
+            "a stale session fence must not install the recorded soul window"
+        );
+    }
     owner.apply_soul_kills(actor, session).await;
     let state = {
         let runtime = owner.runtime.lock().await;

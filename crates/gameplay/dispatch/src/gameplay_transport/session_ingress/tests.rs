@@ -376,6 +376,94 @@ fn session_ingress_unknown_pending_work_cannot_resume_or_reexecute()
 }
 
 #[test]
+fn pending_market_ordinal_replays_its_recorded_receipt_exactly_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::command_replay::{CommittedCommandProof, CommittedCommandReply};
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::durability::market::MarketMutation;
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    use oteryn_protocol_oteryn::market::{MarketReply, MarketRequest};
+
+    let owner = SessionCommands::default();
+    let mut admitted = session()?;
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(*admitted.world_id.as_bytes())?,
+        game_session_id: admitted.game_session_id,
+        runtime_scope: RuntimeScopeRefV1::Channel {
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+        },
+        connection_generation: ConnectionGeneration::new(1)?,
+        character_lease_generation: 1,
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1)?,
+    };
+    admitted.item_fence = Some(fence);
+    let command = crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+    let request = MarketRequest {
+        action: 7,
+        definition: 0,
+        offer: [7; 16],
+        amount: 0,
+        price: 0,
+        anonymous: false,
+        page: 0,
+    };
+    let key = MarketMutation {
+        command,
+        request,
+        definition: None,
+        town: 0,
+    }
+    .receipt_key(fence)?;
+    let reply = MarketReply {
+        action: 7,
+        code: 1,
+        offer: [7; 16],
+        rows: Vec::new(),
+    };
+    let proof = Arc::new(CommittedCommandProof {
+        key,
+        reply: CommittedCommandReply::Market(reply),
+    });
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    owner.retain_committed_receipt(&admitted, key);
+    admitted.continuity.next_command_id = stream.next_command_id();
+    drop(stream);
+
+    assert_eq!(
+        owner.committed_receipt_for_resume(&admitted),
+        Some(Some(key))
+    );
+    owner
+        .complete_committed_receipt(&admitted, Arc::clone(&proof), false, &[9])
+        .ok_or("first reconciliation")?;
+    owner
+        .complete_committed_receipt(&admitted, Arc::clone(&proof), false, &[9])
+        .ok_or("idempotent reconciliation")?;
+    owner
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("restore continuity")?;
+    assert_eq!(admitted.continuity.next_command_id, 2);
+    assert!(owner.resumable(&admitted));
+    let commands = owner.0.lock().map_err(|_| "commands")?;
+    let state = commands
+        .get(&admitted.game_session_id)
+        .ok_or("session")?
+        .lock()
+        .map_err(|_| "stream")?;
+    assert_eq!(
+        state.ingress.retained_count(),
+        1,
+        "one receipt settles the ordinal once"
+    );
+    Ok(())
+}
+
+#[test]
 fn discarded_step_recovery_fences_generation_and_uses_the_current_egress_cursor()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::world_spatial::{
