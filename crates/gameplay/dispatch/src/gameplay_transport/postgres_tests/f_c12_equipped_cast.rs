@@ -868,7 +868,9 @@ async fn exercise_combat(
     let base = expected_spell_roll(owner, admitted, ordinal, (12, 17))?;
     let first = base + base / 4;
     let stacked = first + first / 4;
-    let critical = stacked * 3 / 2;
+    // Tibia news 8421 adds 10% intrinsic critical damage to both 25% item bonuses.
+    // https://www.tibia.com/news/?subtopic=newsarchive&id=8421
+    let critical = stacked * 8 / 5;
     let reduced = (critical as f64
         * (1.0 - mitigation.numerator as f64 / mitigation.denominator as f64 / 100.0))
         .trunc();
