@@ -21,6 +21,7 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::autowalk_fixtures::{read, send};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::gameplay_transport::appearance_change::observation::{Observation, ObservationError};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, IDLE_LIVENESS,
@@ -360,10 +361,7 @@ async fn exercise_indexed_cast(
                 }
             }
         }
-        let own = owner
-            .appearance_observation_projected(actor, session, true, vec![entity])
-            .await
-            .ok_or("own appearance")?;
+        let own = project_appearance(owner, actor, session, true, entity).await?;
         assert!(
             matches!(own.bindings.as_slice(), [binding] if matches!(binding.look, Look::Outfit { .. }))
         );
@@ -439,15 +437,8 @@ async fn exercise_indexed_cast(
         // Both observer capability combinations use the same expiry.
         clock.set(START + 199_999_999);
         for empty_outfit in [false, true] {
-            let hidden = owner
-                .appearance_observation_projected(
-                    observer,
-                    observer_session,
-                    empty_outfit,
-                    vec![entity],
-                )
-                .await
-                .ok_or("hidden appearance")?;
+            let hidden =
+                project_appearance(owner, observer, observer_session, empty_outfit, entity).await?;
             assert!(hidden.bindings.is_empty());
         }
         assert_eq!(
@@ -457,10 +448,7 @@ async fn exercise_indexed_cast(
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible,
         );
         clock.set(START + 200_000_000);
-        let restored = owner
-            .appearance_observation_projected(observer, observer_session, true, vec![entity])
-            .await
-            .ok_or("restored appearance")?;
+        let restored = project_appearance(owner, observer, observer_session, true, entity).await?;
         assert_eq!(restored.bindings.len(), 1);
         assert_eq!(restored.bindings[0].entity, entity);
         assert_eq!(restored.bindings[0].look, own.bindings[0].look);
@@ -494,24 +482,8 @@ async fn exercise_indexed_cast(
                 .mana,
             MANA - 1
         );
-        let still_visible = tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                owner.root.await_ready().await?;
-                if let Some(visible) = owner
-                    .appearance_observation_projected(
-                        observer,
-                        observer_session,
-                        true,
-                        vec![entity],
-                    )
-                    .await
-                {
-                    return Ok::<_, crate::durability::DurabilityError>(visible);
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await??;
+        let still_visible =
+            project_appearance(owner, observer, observer_session, true, entity).await?;
         assert_eq!(still_visible.bindings.len(), 1);
         assert_eq!(still_visible.bindings[0].look, restored.bindings[0].look);
         client.shutdown().await?;
@@ -520,6 +492,37 @@ async fn exercise_indexed_cast(
     let (_, result): (_, TestResult) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
     result
+}
+
+async fn project_appearance(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    observer: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    empty_outfit: bool,
+    entity: EntityRef,
+) -> TestResult<Observation> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            owner.root.await_ready().await?;
+            match owner
+                .appearance_observation_projected_result(
+                    observer,
+                    session,
+                    empty_outfit,
+                    vec![entity],
+                    false,
+                )
+                .await
+            {
+                Ok(observation) => return Ok(observation),
+                Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
+                    tokio::task::yield_now().await;
+                }
+                Err(error) => return Err(debug(error).into()),
+            }
+        }
+    })
+    .await?
 }
 
 async fn resume_after_reply_loss(
