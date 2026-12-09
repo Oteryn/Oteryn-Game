@@ -131,14 +131,7 @@ fn scenario(case: Case) -> TestResult {
         };
         let active = controller.active().ok_or("active generation")?;
         let (deps, rat) = if movement {
-            let room = pin.qualified_room().clone();
-            super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
-            let deps = super::Dependencies::with_content_and_capacity(
-                pin.into_channel_pin(),
-                room,
-                crate::spell::cast::v1_spell_book().map_err(debug)?,
-                8,
-            )?;
+            let deps = bundle_dependencies(&h, &pin).await?;
             let rat = {
                 let mut runtime = deps.runtime.lock().await;
                 active
@@ -159,8 +152,7 @@ fn scenario(case: Case) -> TestResult {
                         pin,
                         "oteryn:creature.rat",
                         crate::foundation::MovementLocalPosition {
-                            x: start.x,
-                            y: start.y + 1,
+                            x: start.x + 10,
                             ..start
                         },
                     )
@@ -177,8 +169,8 @@ fn scenario(case: Case) -> TestResult {
             owner.evidence = &recovery.evidence;
         }
         if movement {
-            owner.rooms =
-                crate::gameplay_transport::SeamRooms::new(Some(&deps.room), Some(&deps.room));
+            let room = deps.combat_room.as_ref().ok_or("bundle combat room")?;
+            owner.movement_cells = room.movement_cells().into();
         }
         deps.initialize(&owner).await;
         let legacy = SelectedCapabilities::select(owner.offered_capabilities(), &[6])
@@ -399,11 +391,6 @@ fn scenario(case: Case) -> TestResult {
                         x: start.x + 10,
                         ..start
                     };
-                    let pin = runtime.content_pin().clone();
-                    let rat = runtime
-                        .realize_native_qualification_spawn(pin, "oteryn:creature.rat", edge)
-                        .map_err(|error| format!("Rat at viewport edge: {error:?}"))?
-                        .actor;
                     let peer_session = crate::foundation::GameSessionId::decode(&id(110))?;
                     let pending = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
                     let peer = runtime.commit_fresh_session(pending).map_err(debug)?;
@@ -429,6 +416,85 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn bundle_dependencies(
+    h: &Harness,
+    pin: &crate::content::NativeEntryContentPin,
+) -> TestResult<super::Dependencies> {
+    use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
+    use crate::map::{
+        boot::{BootPins, boot},
+        facts::ItemDefinition,
+        overlay::TilePos,
+    };
+    let world = WorldId::decode(&id(42))?;
+    let channel = crate::foundation::ChannelId::decode(&id(43))?;
+    let (bytes, bundle) = super::creature_push_fixtures::bundle(None)?;
+    let base = crate::map::load(&bytes, &bundle).map_err(debug)?;
+    let map = boot(
+        &bytes,
+        &BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle,
+            start: TilePos {
+                x: 2,
+                y: 2,
+                floor: -7,
+            },
+        },
+        world,
+        channel,
+        |key| {
+            Some(ItemDefinition {
+                reference: std::num::NonZeroU32::new(match key {
+                    "oteryn:item.tibia.i3944" => 4,
+                    "oteryn:item.tibia.i3945" => 5,
+                    "oteryn:item.tibia.i12368" => 6,
+                    "oteryn:item.tibia.i12369" => 7,
+                    _ => return None,
+                })?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)?;
+    let room = pin.qualified_room().clone();
+    let start = NativeEntryStart {
+        x: 2,
+        y: 2,
+        floor: 7,
+    };
+    let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+    let combat_room = room
+        .bundle_view(
+            cells,
+            pin.frame_binding().digest(),
+            map.map_revision_digest(),
+            start,
+        )
+        .ok_or("bundle combat room")?;
+    let channel_pin = ChannelContentPin::from_activation(
+        world,
+        pin.activation_sequence(),
+        pin.identity().server_artifact_digest(),
+        pin.identity().client_artifact_digest(),
+        pin.frame_binding().digest(),
+        map.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    super::tutorial_vitals_fixture::publish_native_activation(h, pin).await?;
+    let mut deps = super::Dependencies::with_content_and_capacity(
+        channel_pin,
+        room,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        8,
+    )?;
+    deps.combat_room = Some(combat_room);
+    Ok(deps)
 }
 
 fn assert_name(channel: &ChannelEntities, actor: ExactActorRef, expected: &str) -> TestResult {
