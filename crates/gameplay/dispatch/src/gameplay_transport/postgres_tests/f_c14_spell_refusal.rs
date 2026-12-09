@@ -46,7 +46,10 @@ fn automatic_learning_preserves_manual_unlocks_and_cast_refuses_ineligible_spell
             spell["costs"]["mana"] = 0.into();
         }
         input.catalog.bytes = serde_json::to_vec(&catalog)?;
-        input.catalog.sha256 = format!("{:x}", Sha256::digest(&input.catalog.bytes));
+        input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         let (controller, pin) =
             crate::content::native_gameplay::test_support::try_activate_input(world, &input)
                 .map_err(debug)?;
