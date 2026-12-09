@@ -244,13 +244,11 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse) {
-            let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
-            Some(recovery)
+            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
         } else {
-            prepare_current_session(&h).await?;
             None
         };
+        prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -297,9 +295,6 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                 current.current_character_lease(),
             )
             .map_err(debug)?;
-        if recovery.is_some() {
-            deps.initialize(&owner).await;
-        }
         if matches!(case, Case::LostMoveReply) {
             let outcome = lost_move_reply(&owner, admitted).await;
             if outcome.is_ok() {
@@ -805,15 +800,27 @@ async fn busy_walk(
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
+    let waiter = &Notify::new();
+    let armed = &std::cell::Cell::new(false);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let mut trade = admitted.item_fence.ok_or("character fence")?;
     trade.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
     trade.game_session_id = crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?;
     let actor = admitted.runtime_actor.ok_or("walking actor")?;
-    let serve = DurabilityRoot::with_holder_owner(STEP_PREFLIGHT_BARRIER.scope(
-        Arc::clone(&barrier),
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-    ));
+    let serve = DurabilityRoot::with_holder_owner(async {
+        let mut serving = std::pin::pin!(STEP_PREFLIGHT_BARRIER.scope(
+            Arc::clone(&barrier),
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        ));
+        std::future::poll_fn(|context| {
+            let status = std::future::Future::poll(serving.as_mut(), context);
+            if armed.get() && owner.root.has_holder_waiter() {
+                waiter.notify_one();
+            }
+            status
+        })
+        .await
+    });
     let drive = DurabilityRoot::with_holder_owner(async move {
         let outcome = async {
             while decode_wire_envelope(&read(&mut client).await?)?.message_type()
@@ -835,13 +842,11 @@ async fn busy_walk(
                         .states
                         .player_trades
                         .retain_test_request(binding, trade)?;
+                    armed.set(true);
                     barrier.1.notify_one();
-                    let waiting = tokio::time::timeout(Duration::from_secs(2), async {
-                        while !owner.root.has_holder_waiter() {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await;
+                    let waiting =
+                        tokio::time::timeout(Duration::from_secs(1), waiter.notified()).await;
+                    armed.set(false);
                     let position = owner
                         .runtime
                         .lock()
