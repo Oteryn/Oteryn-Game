@@ -38,6 +38,9 @@ enum Case {
     Facing,
     Stale,
     OutOfView,
+    OffFloor,
+    Obstructed,
+    Protected,
     Replay,
 }
 
@@ -70,6 +73,30 @@ fn f_c18a_held_target_leaving_view_refuses_without_facing_fallback() -> TestResu
     run_case(
         "f_c18a_held_target_leaving_view_refuses_without_facing_fallback",
         Case::OutOfView,
+    )
+}
+
+#[test]
+fn f_c18a_held_target_on_another_floor_refuses_without_payment() -> TestResult {
+    run_case(
+        "f_c18a_held_target_on_another_floor_refuses_without_payment",
+        Case::OffFloor,
+    )
+}
+
+#[test]
+fn f_c18a_wall_between_caster_and_held_opponent_refuses_without_payment() -> TestResult {
+    run_case(
+        "f_c18a_wall_between_caster_and_held_opponent_refuses_without_payment",
+        Case::Obstructed,
+    )
+}
+
+#[test]
+fn f_c18a_held_opponent_entering_protection_zone_refuses_without_payment() -> TestResult {
+    run_case(
+        "f_c18a_held_opponent_entering_protection_zone_refuses_without_payment",
+        Case::Protected,
     )
 }
 
@@ -123,22 +150,24 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     .map_err(debug)?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
-    let bundle = crate::map::spell_tiles::tests::movement_arena::rectangle((0, 0), (24, 24), -7);
-    let room = pin
-        .qualified_room()
-        .bundle_view(
-            bundle
-                .movement_cells(pin.qualified_room().movement_cells())
-                .map_err(debug)?,
-            bundle.frame_binding_digest(world),
-            bundle.map_revision_digest(),
-            crate::content::NativeEntryStart {
-                x: 2,
-                y: 11,
-                floor: 7,
-            },
-        )
-        .ok_or("native room")?;
+    let source_map = matches!(case, Case::OffFloor | Case::Obstructed | Case::Protected);
+    let floor = if source_map { -7 } else { 7 };
+    let room = if source_map {
+        pin.qualified_room().clone()
+    } else {
+        let bundle =
+            crate::map::spell_tiles::tests::movement_arena::rectangle((0, 0), (24, 24), -7);
+        pin.qualified_room()
+            .bundle_view(
+                bundle
+                    .movement_cells(pin.qualified_room().movement_cells())
+                    .map_err(debug)?,
+                bundle.frame_binding_digest(world),
+                bundle.map_revision_digest(),
+                crate::content::NativeEntryStart { x: 2, y: 11, floor },
+            )
+            .ok_or("native room")?
+    };
     let cp = ChannelContentPin::from_activation(
         world,
         1,
@@ -146,7 +175,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (2, 11, 7),
+        (2, 11, floor),
     );
     let mut deps =
         Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 3)?;
@@ -252,7 +281,11 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             .map_err(debug)?;
         let coordinates = [
             (caster.x + 1, caster.y, caster.floor),
-            (caster.x, caster.y - 1, caster.floor),
+            (
+                caster.x,
+                caster.y + if source_map { 1 } else { -1 },
+                caster.floor,
+            ),
             (caster.x + 3, caster.y + 3, caster.floor),
         ];
         runtime
@@ -355,27 +388,37 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             .await,
         attack::AttackIntentDisposition::Ok,
     );
-    let refused = matches!(case, Case::Stale | Case::OutOfView);
+    let destination = match case {
+        Case::OutOfView => Some((16, 14, 7)),
+        Case::OffFloor => Some((1, 10, -6)),
+        // Thalom (3, 10, -7) blocks the sight line to (4, 9, -7).
+        Case::Obstructed => Some((4, 9, -7)),
+        Case::Protected => Some((1, 10, -7)),
+        _ => None,
+    };
+    let refused = destination.is_some() || case == Case::Stale;
     if refused {
         let mut runtime = deps.runtime.lock().await;
-        if case == Case::Stale {
-            runtime.remove_encounter_actor(held).map_err(debug)?;
+        if let Some((x, y, floor)) = destination {
+            let before = runtime.read_actor_position(held).map_err(debug)?;
+            let after = runtime
+                .borrow_movement_position()
+                .commit_creature_relocation(
+                    held,
+                    before,
+                    crate::foundation::MovementLocalPosition { x, y, floor },
+                )
+                .map_err(debug)?;
+            assert_eq!(
+                (
+                    after.position().x,
+                    after.position().y,
+                    after.position().floor
+                ),
+                (x, y, floor)
+            );
         } else {
-            let caster = runtime
-                .read_actor_position(actor)
-                .map_err(debug)?
-                .position();
-            let mut position = runtime.read_actor_position(held).map_err(debug)?;
-            while crate::gameplay_transport::attack::sees(caster, position.position()) {
-                let next = crate::foundation::MovementLocalPosition {
-                    x: position.position().x + 1,
-                    ..position.position()
-                };
-                position = runtime
-                    .borrow_movement_position()
-                    .commit_cardinal(position, next)
-                    .map_err(debug)?;
-            }
+            runtime.remove_encounter_actor(held).map_err(debug)?;
         }
     }
     let before = owner

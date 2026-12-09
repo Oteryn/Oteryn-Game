@@ -33,6 +33,10 @@ fn id(marker: u8) -> [u8; 16] {
 
 const CAPABILITIES: [u32; 2] = [6, 17];
 const TARGET_CAST: [u8; 6] = [0x08, 9, 0x10, 2, 0x20, 1];
+const REPLACEMENT: EntityRef = EntityRef {
+    identity: [8; 16],
+    generation: 4,
+};
 const CAST: [u8; 2] = [0x08, 1];
 const TARGET_ILLEGAL: [u8; 2] = [0x08, 9];
 
@@ -166,10 +170,7 @@ async fn peer(mut stream: DuplexStream) -> Result<DuplexStream, Error> {
             )
             .await?;
             let replacement = attack::encode_actor_combat_state(&ActorCombatState {
-                target: Some(EntityRef {
-                    identity: [8; 16],
-                    generation: 4,
-                }),
+                target: Some(REPLACEMENT),
                 modes: FightModes::DEFAULT,
                 in_fight: true,
             })
