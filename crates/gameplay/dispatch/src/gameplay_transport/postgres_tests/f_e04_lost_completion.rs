@@ -188,6 +188,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Ok(())
     };
     let mut owner = deps.owner(h, &authority);
+    configure(&mut owner, 1)?;
+    owner.active_generation = Some(active);
+    owner.evidence = &source.evidence;
+    owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    let (a, mut server_a, mut client_a) = fresh(&owner, id(40), characters[0], 51, 1).await?;
+    let (b, mut server_b, mut client_b) = fresh(&owner, id(120), characters[1], 52, 1).await?;
 
     let (first, second) = if recovering_side_confirms_last {
         (1, 0)
