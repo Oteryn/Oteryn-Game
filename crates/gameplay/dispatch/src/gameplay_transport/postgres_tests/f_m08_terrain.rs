@@ -374,18 +374,23 @@ fn scenario(
                         .execute(&harness.pool)
                         .await?;
                 }
+                // The non-rope definition selector reaches terrain without attempting a
+                // handle-based inventory read in the preceding enchantment and rope routes.
                 let outcome = owner
-                    .use_terrain_tool(
+                    .use_craft(
                         deps.actor,
                         UseCommand {
                             game_session_id: admitted.game_session_id,
                             command_id,
                             item_fence: Some(command_fence),
                         },
-                        &intent,
-                        Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
-                            71,
-                        ))),
+                        UseIntent {
+                            target: UseTarget::ItemByDefinition(
+                                current_source.ok_or("scythe definition")?,
+                            ),
+                            ..intent.clone()
+                        },
+                        None,
                         None,
                     )
                     .await;
@@ -394,10 +399,7 @@ fn scenario(
                         .execute(&harness.pool)
                         .await?;
                 }
-                outcome
-                    .map_err(|()| "terrain route did not settle")?
-                    .ok_or("terrain route fell through")?
-                    .disposition
+                outcome.ok_or("terrain route fell through")?.disposition
             } else {
                 let (next, disposition, _) =
                     exchange(&owner, admitted, command_id, &payload, current_source).await?;
@@ -857,9 +859,7 @@ async fn prove_harvest_recovery(
     reference: impl Fn(&str) -> Option<std::num::NonZeroU32>,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::{
-        connection::ControlLossResult, item_view::ItemKey, session_ingress::UseReceipt,
-    };
+    use crate::gameplay_transport::{connection::ControlLossResult, session_ingress::UseReceipt};
     use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
     let map = owner.bundle_map().ok_or("harvest map")?;
     let first = crate::map::view::placement_key(
@@ -881,7 +881,7 @@ async fn prove_harvest_recovery(
     )
     .ok_or("second wheat placement")?;
     let (lost, payload, sequence) =
-        native_client_harvest(owner, admitted, intent, reference, true).await?;
+        native_client_harvest(owner, admitted, intent, &reference, true).await?;
     assert_eq!(
         map.facts.pinned().object_revision(first),
         0,
@@ -935,6 +935,7 @@ async fn prove_harvest_recovery(
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&second.to_be_bytes());
     let redirected = UseIntent {
+        target: UseTarget::ItemByDefinition(reference(SCYTHE).ok_or("scythe definition")?),
         use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
             placement,
             expected_revision: 0,
@@ -958,7 +959,7 @@ async fn prove_harvest_recovery(
                 item_fence: Some(stale_fence),
             },
             redirected,
-            Some(ItemKey::Instance(id(71))),
+            None,
             None,
         )
         .await
