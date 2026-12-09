@@ -23,7 +23,7 @@ pub(super) async fn inspect_expired_offer(
         let _ = server_b.shutdown().await;
         end
     };
-    let open_offer = async {
+    let open_offer = async move {
         let stack = backpack_entry(&mut client_a)
             .await?
             .ok_or("offerer's fish handle")?;
@@ -55,11 +55,11 @@ pub(super) async fn inspect_expired_offer(
         assert_eq!(before.items.len(), 1);
         assert_eq!(before.items[0].count, 3);
 
-        Ok::<_, Box<dyn std::error::Error>>(inspect)
+        Ok::<_, Box<dyn std::error::Error>>((inspect, client_a, client_b))
     };
     tokio::time::timeout(Duration::from_secs(30), async {
         let mut serving = std::pin::pin!(super::super::fixture::join_two(serve_a, serve_b));
-        let inspect = tokio::select! {
+        let (inspect, mut client_a, mut client_b) = tokio::select! {
             opened = open_offer => opened?,
             _ = &mut serving => return Err("trade connection closed before the offer opened".into()),
         };
