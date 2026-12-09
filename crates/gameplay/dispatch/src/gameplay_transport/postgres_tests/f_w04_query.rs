@@ -257,7 +257,12 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
     } else {
         ((32_825, 32_667), (32_888, 32_675))
     };
-    let start = (i32::from(from_x), i32::from(from_y), 7);
+    let entry_x = from_x
+        + u16::from(matches!(
+            case,
+            StampedeCase::LostAck | StampedeCase::StaleNode
+        ));
+    let start = (i32::from(entry_x), i32::from(from_y), 7);
     let world = crate::map::spell_tiles::tests::movement_arena::rectangle((from_x, from_y), to, -7);
     deps.room = activated.qualified_room().clone();
     let cells = world
@@ -456,17 +461,45 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
             use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
 
             let catalogue = RaidCatalogue::embedded().map_err(debug)?;
-            let selected = catalogue.get(&ProductionKey::new(KEY).map_err(debug)?)
-                .ok_or("Stampede definition")?.select(bundle, firing).map_err(debug)?;
+            let selected = catalogue
+                .get(&ProductionKey::new(KEY).map_err(debug)?)
+                .ok_or("Stampede definition")?
+                .select(bundle, firing)
+                .map_err(debug)?;
             let owner_generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
-            let wave = h.root.advance_raid_run(&h.node, firing, channel, owner_generation, selected.definition.clone(), 2_000)
-                .await?.ok_or("pending wave")?;
-            assert!(matches!(wave.action, CommittedRaidAction::Wave { wave: 0, inserted: 16, .. }));
-            let outcomes = owner.apply_raid_wave(&wave, &selected, bundle)
-                .await.map_err(debug)?.ok_or("placed wave")?;
+            let wave = h
+                .root
+                .advance_raid_run(
+                    &h.node,
+                    firing,
+                    channel,
+                    owner_generation,
+                    selected.definition.clone(),
+                    2_000,
+                )
+                .await?
+                .ok_or("pending wave")?;
+            assert!(matches!(
+                wave.action,
+                CommittedRaidAction::Wave {
+                    wave: 0,
+                    inserted: 16,
+                    ..
+                }
+            ));
+            let outcomes = owner
+                .apply_raid_wave(&wave, &selected, bundle)
+                .await
+                .map_err(debug)?
+                .ok_or("placed wave")?;
             assert_eq!(outcomes.len(), 16);
             assert!(outcomes.iter().all(|outcome| outcome.placed));
-            let live = deps.runtime.lock().await.raid_creatures(firing).map_err(debug)?;
+            let live = deps
+                .runtime
+                .lock()
+                .await
+                .raid_creatures(firing)
+                .map_err(debug)?;
             assert_eq!(live.len(), 16);
             let before_ack = h.root.query_raid_schedule(channel).await?;
             assert!(before_ack.running);
@@ -474,13 +507,22 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
             assert_eq!(before_ack.active_creatures, 0);
             if case == StampedeCase::StaleNode {
                 let successor = super::fixture::registered_node(&h.root, 2).await?;
-                super::planned_world_reset_fixtures::reset_fixture::replace(h, world_id, channel, &successor).await?;
-                let assignment = h.root.read_runtime_scope_assignment(RuntimeScopeRefV1::channel(world_id, channel))
-                    .await.map_err(debug)?.ok_or("replacement assignment")?;
+                super::planned_world_reset_fixtures::reset_fixture::replace(
+                    h, world_id, channel, &successor,
+                )
+                .await?;
+                let assignment = h
+                    .root
+                    .read_runtime_scope_assignment(RuntimeScopeRefV1::channel(world_id, channel))
+                    .await
+                    .map_err(debug)?
+                    .ok_or("replacement assignment")?;
                 assert_eq!(assignment.ownership_generation, 2);
                 assert_eq!(assignment.holder, Some(successor.fact()));
                 assert_eq!(
-                    h.root.acknowledge_raid_effect(&h.node, wave.identity, outcomes, 2_000).await?,
+                    h.root
+                        .acknowledge_raid_effect(&h.node, wave.identity, outcomes, 2_000)
+                        .await?,
                     RaidWrite::CompareFailed
                 );
                 let pending: i16 = sqlx::query_scalar(
@@ -507,7 +549,10 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
         .raid_creatures(firing)
         .map_err(debug)?;
     if let Some(before_ack) = unacknowledged {
-        assert_eq!(actors, before_ack, "retry preserves each live actor identity");
+        assert_eq!(
+            actors, before_ack,
+            "retry preserves each live actor identity"
+        );
     }
     assert_eq!(
         actors.iter().filter(|actor| actor.alive).count(),
