@@ -7,9 +7,9 @@ use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
-    container_tree::{ContainerViewIntent, ContainerViewOutcome},
     item_view::{ItemHandle, ItemMoveIntent},
-    world_map::{MapItem, MapOrigin, WorldMapViewSnapshot},
+    world_map::{MapDefinition, MapItem, MapOrigin, WorldMapViewSnapshot},
+    world_object::UseDisposition,
 };
 use oteryn_session::{Session, SessionEvent};
 use sqlx::types::Uuid;
@@ -266,9 +266,8 @@ async fn connected_client(
     mut admitted: AdmittedSession,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
-    use oteryn_protocol_oteryn::{
-        browse_field::CAPABILITY_BROWSE_FIELD_V1,
-        item_view::{ItemMoveDestination, ItemMoveOutcome, WorldTilePosition},
+    use oteryn_protocol_oteryn::item_view::{
+        ItemMoveDestination, ItemMoveOutcome, WorldTilePosition,
     };
 
     kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
@@ -290,10 +289,23 @@ async fn connected_client(
 
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
+        &[4, 6, 12, 15, 18],
     )
     .ok_or("corpse observer capabilities")?;
 
+    let body = &corpse.item;
+    let definition = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| {
+            index.definition_ref(
+                &body.definition_family,
+                &body.definition_production_key,
+                &body.definition_revision_ref,
+            )
+        })
+        .ok_or("corpse map definition")?;
     let wire = RefCell::new(Vec::new());
     let replay = with_recorded_peer(owner, admitted, &wire, async |mut session| {
         let map = session.world_map_snapshot().ok_or("initial world map")?;
@@ -311,7 +323,9 @@ async fn connected_client(
             .items
             .iter()
             .find_map(|item| match item.origin {
-                MapOrigin::Handle(handle) => Some(handle),
+                MapOrigin::Handle(handle) if item.definition == MapDefinition::Item(definition) => {
+                    Some(handle)
+                }
                 _ => None,
             })
             .ok_or("corpse handle")?;
@@ -353,11 +367,7 @@ async fn connected_client(
         };
         assert_eq!(coins_on_ground.count, 7);
 
-        let open_intent = ContainerViewIntent::Open {
-            handle: body_handle,
-            replace_view: None,
-        };
-        let panel = open_panel(&mut session, open_intent, children.len()).await?;
+        let panel = open_panel(&mut session, body_handle, children.len()).await?;
         let checkpoint = wire.borrow().len();
         session.take_events();
 
@@ -376,7 +386,6 @@ async fn connected_client(
         let replay = RetirementRecording {
             checkpoint,
             ground_drop,
-            open_intent,
             body_handle,
             ordinary: (**coins_handle, **coins_on_ground),
             loot_rows: children.len(),
@@ -402,7 +411,6 @@ fn dynamic_items(map: &WorldMapViewSnapshot) -> BTreeMap<ItemHandle, MapItem> {
 struct RetirementRecording {
     checkpoint: usize,
     ground_drop: ItemMoveIntent,
-    open_intent: ContainerViewIntent,
     body_handle: ItemHandle,
     ordinary: (ItemHandle, MapItem),
     loot_rows: usize,
@@ -410,31 +418,29 @@ struct RetirementRecording {
 
 async fn open_panel(
     session: &mut Session<DuplexStream>,
-    intent: ContainerViewIntent,
+    handle: ItemHandle,
     loot_rows: usize,
 ) -> TestResult<oteryn_client_ui::container_tree::ContainerPanel> {
-    let opened = session.container_view(intent).await?;
-    assert_eq!(opened, Some(ContainerViewOutcome::Opened));
+    assert_eq!(
+        session.use_item(handle).await?.disposition,
+        UseDisposition::Committed
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
         while session
-            .container_views()
-            .is_none_or(|views| views.views.is_empty())
+            .open_container()
+            .is_none_or(|view| view.container_handle.is_none())
         {
             session.wait_for_events(Duration::from_secs(5)).await?;
         }
         Ok::<_, oteryn_session::SessionError>(())
     })
     .await??;
+    let open = session.open_container().ok_or("open corpse snapshot")?;
+    assert_eq!(open.container_handle, Some(handle));
+    assert_eq!(open.entries.len(), loot_rows);
     let mut panel = oteryn_client_ui::container_tree::ContainerPanel::default();
-    panel.apply(session.container_views().cloned());
-    assert_eq!(panel.rows().len(), loot_rows);
-    let ContainerViewIntent::Open { handle, .. } = intent else {
-        return Err("expected an open corpse intent".into());
-    };
-    assert_eq!(
-        panel.current().ok_or("open corpse view")?.container_handle,
-        handle
-    );
+    panel.apply_corpse(open.clone());
+    assert_eq!(panel.corpse(), Some(open));
     Ok(panel)
 }
 
@@ -449,9 +455,9 @@ async fn observe_retirement(
         while !(closed && removed) {
             for event in session.wait_for_events(Duration::from_secs(5)).await? {
                 match event {
-                    SessionEvent::ContainerViews(delta) => {
+                    SessionEvent::OpenContainer(delta) => {
                         assert_eq!(delta.value, Default::default());
-                        panel.apply(Some(delta.value));
+                        panel.apply_corpse(delta.value);
                         closed = true;
                     }
                     SessionEvent::WorldMap(_) => {
@@ -467,8 +473,7 @@ async fn observe_retirement(
             final_map.get(&recording.ordinary.0),
             Some(&recording.ordinary.1)
         );
-        assert!(panel.current().is_none());
-        assert!(panel.rows().is_empty());
+        assert!(panel.corpse().is_none());
         Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await
@@ -489,7 +494,7 @@ async fn replay_retirement(
         dropped.outcome,
         oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
     );
-    let panel = open_panel(&mut session, recording.open_intent, recording.loot_rows).await?;
+    let panel = open_panel(&mut session, recording.body_handle, recording.loot_rows).await?;
     let map = dynamic_items(
         &session
             .world_map_snapshot()
@@ -776,29 +781,34 @@ async fn species_deadlines(
             "{species}"
         );
 
-        let schedules: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        let schedules: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT p.definition_production_key, p.target_production_key,
                     p.expires_at_unix_ms - m.materialized_at
              FROM game_spell_field_temporal_schedules p JOIN game_item_mint_receipts m USING(item_instance_id)
              WHERE p.item_instance_id=$1 AND p.source_transaction_id=m.transaction_id
-               AND p.source_ordinal=0 ORDER BY p.source_stage",
+               AND p.source_ordinal=0 AND p.target_production_key IS NOT NULL ORDER BY p.source_stage",
         ).bind(item).fetch_all(&h.pool).await?;
         let mut elapsed = 0;
         let mut expected = Vec::new();
-        for (stage, (source, duration)) in chain.iter().enumerate() {
+        for pair in chain.windows(2) {
+            let [(source, duration), (target, _)] = pair else {
+                return Err("expected successive stages".into());
+            };
             elapsed += duration;
             expected.push((
                 format!("oteryn:item.tibia.i{source}"),
-                chain
-                    .get(stage + 1)
-                    .map(|(target, _)| format!("oteryn:item.tibia.i{target}")),
+                format!("oteryn:item.tibia.i{target}"),
                 elapsed,
             ));
         }
-        assert_eq!(schedules, expected, "{species}: authored stage deadlines");
+        assert_eq!(
+            schedules, expected,
+            "{species}: authored transform deadlines"
+        );
 
+        // The final stage is removed by corpse retirement, whose exact lifetime
+        // is checked separately from transforms and exercised below.
         for (from, to, boundary) in expected {
-            let Some(to) = to else { continue };
             for (age, expected_stage) in [(boundary - 3_000, &from), (boundary, &to)] {
                 set_age(h, item, age).await?;
                 owner
@@ -1002,7 +1012,10 @@ async fn loot_race(
             QuickLootInput::Legacy(request),
         )
         .await;
-    assert_eq!(old, Some((CommandStatus::Rejected, Vec::new())));
+    assert_eq!(
+        old, None,
+        "the predecessor actor no longer has a connection"
+    );
     owner.drain_corpse_deadline_batch(2).await;
     owner.drain_corpse_deadline_batch(2).await;
 
@@ -1145,6 +1158,14 @@ async fn batch_handoff(
             .await
         })
         .await?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !owner.root.is_ready() {
+                super::maintain_ready(owner.root).await?;
+                tokio::task::yield_now().await;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await??;
         let replace = super::corpse_decay_fixtures::restart_channel_owner(&mut successor, h);
         let release = async {
             until(async || {
