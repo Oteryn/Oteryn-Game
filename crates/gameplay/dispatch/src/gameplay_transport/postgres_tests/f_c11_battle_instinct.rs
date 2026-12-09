@@ -25,25 +25,44 @@ use oteryn_protocol_oteryn::battle_instinct_status::{
     BattleInstinctStatus, CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
     COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
 };
+use oteryn_protocol_oteryn::skill_display::{
+    CAPABILITY_SKILL_DISPLAY_V1, COMMAND_TYPE_SKILL_DISPLAY_QUERY, SkillDisplay,
+};
 use oteryn_simulation_determinism::ExactI64;
 use std::{sync::Arc, time::Duration};
 
 #[test]
 fn framed_battle_instinct_survives_resume_and_expires_at_premium_loss() -> TestResult {
+    run_case(
+        "framed_battle_instinct_survives_resume_and_expires_at_premium_loss",
+        false,
+    )
+}
+
+#[test]
+fn battle_instinct_skill_display_increases_club_sword_axe_and_shielding_only() -> TestResult {
+    run_case(
+        "battle_instinct_skill_display_increases_club_sword_axe_and_shielding_only",
+        true,
+    )
+}
+
+fn run_case(name: &'static str, compare_skills: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            run(async |admin| Box::pin(exercise(admin)).await).map_err(|err| err.to_string())
+        .spawn(move || {
+            run(async move |admin| Box::pin(exercise(admin, name, compare_skills)).await)
+                .map_err(|err| err.to_string())
         })?
         .join()
         .map_err(|_| "Battle Instinct worker panicked")??;
     Ok(())
 }
 
-async fn exercise(admin: String) -> TestResult {
+async fn exercise(admin: String, name: &str, compare_skills: bool) -> TestResult {
     let h =
         Harness::create_with_admission_seed(admin, "f_c11_battle_instinct", false, false).await?;
     let recovery = RecoverySource::start(&h).await?;
@@ -213,12 +232,26 @@ async fn exercise(admin: String) -> TestResult {
             .position()
     };
     admitted.item_fence = Some(fence.item_fence());
+    let supported: &[u32] = if compare_skills {
+        &[
+            CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+            CAPABILITY_SKILL_DISPLAY_V1,
+        ]
+    } else {
+        &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1]
+    };
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        &[OfferedCapability {
-            id: CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
-            requires: &[],
-        }],
-        &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1],
+        &[
+            OfferedCapability {
+                id: CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
+                requires: &[],
+            },
+            OfferedCapability {
+                id: CAPABILITY_SKILL_DISPLAY_V1,
+                requires: &[],
+            },
+        ],
+        supported,
     )
     .ok_or("Battle Instinct negotiation")?;
     let neighbors = (-1..=1)
@@ -279,6 +312,10 @@ async fn exercise(admin: String) -> TestResult {
         ),
         (8, BattleInstinctStatus::default()),
     ];
+    let mut baseline: Option<(
+        oteryn_protocol_oteryn::skill_progress::SkillProgressSnapshot,
+        [u32; 8],
+    )> = None;
     for (round, (count, expected)) in rounds.into_iter().enumerate() {
         if round == 3 {
             let predecessor = admitted;
@@ -327,16 +364,13 @@ async fn exercise(admin: String) -> TestResult {
         if !expected.active {
             expire();
         }
-        let (result, _) = exchange(
-            &owner,
-            &mut admitted,
-            &[(COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, vec![])],
-            false,
-            false,
-        )
-        .await?;
-        let [(status, payload)] = result.as_slice() else {
-            return Err("one Battle Instinct reply".into());
+        let mut commands = vec![(COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, vec![])];
+        if compare_skills {
+            commands.push((COMMAND_TYPE_SKILL_DISPLAY_QUERY, vec![]));
+        }
+        let (results, _) = exchange(&owner, &mut admitted, &commands, false, false).await?;
+        let Some((status, payload)) = results.first() else {
+            return Err("Battle Instinct reply".into());
         };
         assert_eq!(*status, CommandStatus::Accepted);
         assert_eq!(
@@ -344,14 +378,30 @@ async fn exercise(admin: String) -> TestResult {
             Some(expected),
             "{count} adjacent creatures"
         );
+        if compare_skills {
+            let [_, (status, payload)] = results.as_slice() else {
+                return Err("one Skill Display reply".into());
+            };
+            assert_eq!(*status, CommandStatus::Accepted);
+            let observed = SkillDisplay::decode(payload).ok_or("Skill Display payload")?;
+            let live = observed.current_levels.ok_or("live skill levels")?;
+            if let Some((trained, original)) = baseline {
+                assert_eq!(observed.trained, trained);
+                // Crystal 201189f8 src/creatures/players/player.cpp:7424–7433:
+                // Battle Instinct applies to club/sword/axe and shielding. Fist
+                // only receives its independent Wheel dedication bonus.
+                let boost = [0, 0, 1, 1, 1, 0, 6, 0];
+                assert_eq!(live, std::array::from_fn(|i| original[i] + boost[i]));
+                break;
+            }
+            baseline = Some((observed.trained, live));
+        }
     }
     drop(owner);
     drop(authority);
     drop(seal);
     drop(recovery);
     h.cleanup().await?;
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED framed_battle_instinct_survives_resume_and_expires_at_premium_loss"
-    );
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
