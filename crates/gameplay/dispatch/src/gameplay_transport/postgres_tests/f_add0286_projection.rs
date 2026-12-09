@@ -5,6 +5,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
 use crate::gameplay_transport::npc_talk::{NpcTalkBook, NpcTalkEntry};
 use crate::gameplay_transport::world_spatial::ChannelEntities;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
