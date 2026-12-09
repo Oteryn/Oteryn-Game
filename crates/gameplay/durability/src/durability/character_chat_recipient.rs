@@ -2,8 +2,8 @@
 //!
 //! The recipient is resolved by name key in the sender's World with the find-person query: an
 //! active Character root with an eligible admission guard held by an Active session that has a
-//! current transport and no control loss. The answer is a routing fact only, read without row
-//! locks; delivery stays at most once.
+//! current transport. A resumed session can retain its previous control-loss epoch. The answer
+//! is a routing fact only, read without row locks. Delivery stays at most once.
 
 use crate::durability::db::commit_semantic_read;
 use super::DurabilityRoot;
@@ -40,7 +40,7 @@ impl DurabilityRoot {
                            AND g.eligible AND g.world_id = r.world_id \
                            AND s.character_id = r.character_id AND s.world_id = r.world_id \
                            AND s.session_state = 2 AND s.current_transport_ref IS NOT NULL \
-                           AND s.control_loss_epoch IS NULL AND r.name_key = $2 \
+                           AND r.name_key = $2 \
                          LIMIT 1",
                     )
                     .bind(world.as_slice())
