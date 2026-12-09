@@ -202,7 +202,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         (2, 11, floor),
     );
     let mut deps =
-        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 3)?;
+        Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 6)?;
     deps.combat_room = Some(room);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
@@ -705,13 +705,25 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             (north, east)
         };
         // Crystal 201189f8 src/creatures/combat/spells.cpp:1238-1261 resolves a held target
-        // before the direction fallback. Scorch's 8 mana and formula are from
-        // https://www.tibiawiki.com.br/wiki/Scorch (level 1 and magic level 0 yield 2–4 fire).
+        // before the direction fallback. Crystal 201189f8
+        // data/scripts/spells/attack/scorch.lua:5-8,57 supplies the 2–4 bounds at level 1,
+        // magic level 0, and the 8 mana cost. Draw zero uses Oteryn's deterministic stream.
         if case == Case::Replay {
             assert_eq!(runtime.live_creature_health(hit), None);
         } else {
             let damage = HEALTH - runtime.live_creature_health(hit).ok_or("wave victim")?;
-            assert!((2..=4).contains(&damage), "Scorch dealt {damage}");
+            use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
+            use oteryn_simulation_determinism::{
+                DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+            };
+            let draw = deterministic_decision_u64(
+                &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command_id)),
+                "spell.cast.draw",
+                0,
+            )
+            .map_err(debug)?;
+            assert_eq!(damage, 2 + draw % 3, "Scorch reference magnitude");
         }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(
@@ -1000,6 +1012,9 @@ async fn exchange(
                 let envelope = decode_wire_envelope(frame).map_err(debug)?;
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    let (_, expected_id, _) =
+                        commands.get(results.len()).ok_or("extra command reply")?;
+                    assert_eq!(result.command_id, *expected_id);
                     results.push((result.status, result.payload.to_vec()));
                 }
                 cursor = &cursor[4 + len..];
