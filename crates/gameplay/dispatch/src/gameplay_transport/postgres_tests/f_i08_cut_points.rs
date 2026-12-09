@@ -82,6 +82,14 @@ fn primal_bag_lost_commit_reply_replays_after_reconnect_with_one_mint() -> TestR
 }
 
 #[test]
+fn primal_bag_replays_the_accepted_reply_lost_on_the_wire_without_a_second_mint() -> TestResult {
+    run_single(
+        "primal_bag_replays_the_accepted_reply_lost_on_the_wire_without_a_second_mint",
+        Case::AcceptedReply,
+    )
+}
+
+#[test]
 fn primal_bag_blocked_writer_loses_authority_when_generation_advances() -> TestResult {
     run_single(
         "primal_bag_blocked_writer_loses_authority_when_generation_advances",
@@ -97,12 +105,13 @@ enum Case {
     Death,
     Weight,
     LostReply,
+    AcceptedReply,
     Takeover,
 }
 
 fn run_single(name: &'static str, case: Case) -> TestResult {
     // The first roll selects the armor, which weighs more than the bag.
-    let (roll, reward_id) = if matches!(case, Case::LostReply) {
+    let (roll, reward_id) = if matches!(case, Case::LostReply | Case::AcceptedReply) {
         (8_000, 39150)
     } else {
         (0, 39147)
@@ -196,7 +205,7 @@ async fn exercise_case(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let recovery = if matches!(case, Case::LostReply) {
+    let recovery = if matches!(case, Case::LostReply | Case::AcceptedReply) {
         Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
     } else {
         None
@@ -358,36 +367,67 @@ async fn exercise_case(
                 exchange(&owner, admitted, command_id, &payload, Some(source_ref)).await?;
             assert_eq!(disposition, UseDisposition::Committed, "roll {roll}");
         }
-        Case::LostReply => {
-            let (lost, original) = exchange_lost_primal_reply(&owner, admitted, source_ref).await?;
-            let reference = CommandRef::new(
+        Case::LostReply | Case::AcceptedReply => {
+            let drop_accepted_reply = matches!(case, Case::AcceptedReply);
+            let (lost, original) =
+                exchange_lost_primal_reply(&owner, admitted, source_ref, drop_accepted_reply)
+                    .await?;
+            let command_ref = CommandRef::new(
                 lost.game_session_id,
                 CommandId::new(command_id).map_err(debug)?,
             );
-            assert!(
-                owner
-                    .states
-                    .command_ingress
-                    .pending_reconciliation(reference)
+            let ingress = &owner.states.command_ingress;
+            assert_eq!(
+                ingress.pending_reconciliation(command_ref),
+                !drop_accepted_reply
+            );
+            assert_eq!(
+                ingress.original_terminalized(command_ref),
+                drop_accepted_reply
             );
             assert_eq!(bag_lifecycle(&harness, source).await?, (0, 2));
             let before = super::antidup::totals(&harness.pool).await?;
-            owner.root.await_ready().await?;
-            assert_eq!(
-                owner
-                    .lose_control_for_cause(lost, Duration::ZERO, None)
-                    .await,
-                crate::gameplay_transport::connection::ControlLossResult::Recorded,
-            );
-            let (_, replay) = super::item_mutation_receipt::resume_replay_command(
-                &owner,
-                lost,
-                reference,
-                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-                &original,
-                admitted.continuity.server_sequence,
-            )
-            .await?;
+            super::e2e_eqp_wire::publish_loss(&owner, lost).await?;
+            let use_kind = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+            let replay = if drop_accepted_reply {
+                let nonce = 81;
+                let token = super::house_transfer_fixtures::RecoverySource::token(nonce)?;
+                let mut last_applied = lost;
+                last_applied.continuity.server_sequence = admitted.continuity.server_sequence;
+                let (_, inventory, replay) = super::e2e_eqp_wire::signed_successor(
+                    &harness.pool,
+                    &owner,
+                    last_applied,
+                    (nonce, &token),
+                    &super::e2e_eqp_wire::Replay {
+                        ordinal: command_id,
+                        kind: use_kind,
+                        payload: &original,
+                        target: None,
+                    },
+                )
+                .await?;
+                let [item] = inventory.entries.as_slice() else {
+                    return Err("resumed inventory must expose only the reward".into());
+                };
+                assert_eq!(
+                    item.item_definition_ref,
+                    reference("oteryn:item.tibia.i39150").ok_or("quiver definition")?
+                );
+                assert_eq!(item.count.get(), 1);
+                replay
+            } else {
+                super::item_mutation_receipt::resume_replay_command(
+                    &owner,
+                    lost,
+                    command_ref,
+                    use_kind,
+                    &original,
+                    admitted.continuity.server_sequence,
+                )
+                .await?
+                .1
+            };
             assert_eq!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
                 UseDisposition::Committed,
@@ -466,7 +506,7 @@ async fn exercise_case(
             assert_eq!(super::antidup::totals(&harness.pool).await?, before);
         }
     }
-    if matches!(case, Case::CutPoint | Case::LostReply) {
+    if matches!(case, Case::CutPoint | Case::LostReply | Case::AcceptedReply) {
         assert_eq!(bag_lifecycle(&harness, source).await?, (0, 2));
         let backpack = harness
             .root
@@ -653,78 +693,48 @@ async fn exchange_lost_primal_reply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     source_ref: NonZeroU32,
+    drop_accepted_reply: bool,
 ) -> TestResult<(AdmittedSession, Vec<u8>)> {
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
-    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-    use oteryn_protocol_oteryn::{
-        self as protocol, ClientCommandValue, MessageType, item_view,
-        world_object::COMMAND_TYPE_USE_INTENT,
+    use super::e2e_eqp_wire::{
+        assert_no_result, disconnected, read_inventory_snapshot, send_command,
     };
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::FAIL_FRAME_WRITE;
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, encode_use_item_intent};
+    use tokio::io::AsyncWriteExt;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let end = crate::durability::item_craft::lose_item_craft_ack(serve_admitted(
-            &mut server,
-            admitted,
-            owner,
-            IDLE_LIVENESS,
-        ))
-        .await;
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if drop_accepted_reply {
+            FAIL_FRAME_WRITE.scope(is_committed_use_result, serve).await
+        } else {
+            crate::durability::item_craft::lose_item_craft_ack(serve).await
+        };
         drop(server);
         end
     };
+    let generation = admitted.continuity.connection_generation;
+    let command_id = admitted.continuity.next_command_id;
     let driving = async {
-        let mut handle = None;
-        loop {
-            let frame = read_frame(&mut client).await?;
-            let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
-            match envelope.message_type() {
-                MessageType::SnapshotChunk => {
-                    for domain in protocol::decode_snapshot_chunk(envelope.payload())
-                        .map_err(debug)?
-                        .1
-                    {
-                        if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                            let inventory = item_view::decode_character_inventory(domain.payload)
-                                .map_err(debug)?;
-                            handle = inventory
-                                .entries
-                                .iter()
-                                .find(|item| item.item_definition_ref == source_ref)
-                                .map(|item| item.handle)
-                                .or(handle);
-                        }
-                    }
-                }
-                MessageType::SnapshotCommit => break,
-                _ => {}
-            }
-        }
-        let payload = encode_item_use_intent(&UseIntent {
-            target: UseTarget::Item(handle.ok_or("current Primal Bag handle")?),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        })
-        .map_err(debug)?;
-        let frame = protocol::encode_client_command(
-            admitted.continuity.connection_generation,
-            &ClientCommandValue {
-                command_id: admitted.continuity.next_command_id,
-                command_type: COMMAND_TYPE_USE_INTENT,
-                payload: &payload,
-            },
+        let inventory = read_inventory_snapshot(&mut client, generation).await?;
+        let handle = inventory
+            .entries
+            .iter()
+            .find(|item| item.item_definition_ref == source_ref)
+            .ok_or("current Primal Bag handle")?
+            .handle;
+        let payload = encode_use_item_intent(handle);
+        send_command(
+            &mut client,
+            generation,
+            command_id,
+            COMMAND_TYPE_USE_INTENT,
+            &payload,
         )
-        .map_err(debug)?;
-        write_frame(&mut client, &frame).await?;
+        .await?;
         client.shutdown().await?;
-        let mut unread = Vec::new();
-        client.read_to_end(&mut unread).await?;
-        assert!(
-            unread.is_empty(),
-            "the original transport delivered a frame after the commit acknowledgement was lost"
-        );
+        assert_no_result(&mut client, command_id).await?;
         Ok::<_, Box<dyn std::error::Error>>(payload)
     };
     let joined = super::fixture::join_two(serving, driving);
@@ -735,8 +745,18 @@ async fn exchange_lost_primal_reply(
             return Err("maintenance stopped while serving USE".into());
         }
     };
-    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
-        return Err(format!("lost Primal Bag reply ended the connection with {end:?}").into());
+    Ok((disconnected(end, "initial Primal Bag USE")?, payload?))
+}
+
+fn is_committed_use_result(frame: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::{self as protocol, CommandStatus, MessageType};
+    let Ok(envelope) = protocol::decode_wire_envelope(frame) else {
+        return false;
     };
-    Ok((lost, payload?))
+    envelope.message_type() == MessageType::CommandResult
+        && protocol::decode_command_result(envelope.payload()).is_ok_and(|result| {
+            result.status == CommandStatus::Accepted
+                && protocol::world_object::decode_use_result(result.payload)
+                    == Ok(UseDisposition::Committed)
+        })
 }
