@@ -753,6 +753,8 @@ async fn exercise_familiar(
     );
     if matches!(finish, Finish::Return) {
         let fresh = super::hireling_lifecycle_fixtures::bed_rest_fresh(owner, admitted).await?;
+        // The direct harness has no node pump to replenish a holder retired by admission.
+        h.root.await_ready().await?;
         let fresh_actor = fresh.runtime_actor.ok_or("fresh familiar owner")?;
         assert_ne!(fresh.game_session_id, admitted.game_session_id);
         assert_ne!(fresh_actor, actor);
