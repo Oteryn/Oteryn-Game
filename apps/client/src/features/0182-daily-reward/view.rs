@@ -1,4 +1,4 @@
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
 use oteryn_client_ui::daily_reward::DailyRewardPanel;
 impl PlayLink {
     #[cfg(bevy_shell)]
@@ -15,8 +15,11 @@ impl PlayLink {
 
 impl PlayLink {
     pub fn open_returner_reward(&self) {
-        self.returner_reward_request(false);
-        lock(&self.mailbox).daily_reward.returner_open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.daily_reward.returner_open = true;
+        mailbox.request_panel_read(PanelRead::Returner, &self.commands, |mailbox, commands| {
+            super::input::enqueue_returner(mailbox, commands, false);
+        });
     }
 }
 

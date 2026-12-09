@@ -353,3 +353,51 @@ fn highscores_app(owner: HostOwner) -> App {
         .add_systems(PostUpdate, finish);
     app
 }
+
+#[test]
+fn highscores_closed_during_admission_sends_no_read() -> Result {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.fixture_begin_admission();
+    outbox.fixture_select_highscores();
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        link,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
+            .map_err(|error| error.to_string())?,
+    });
+    owner
+        .settings
+        .preferences
+        .rebind("0009-highscores-open", "ALT+H")
+        .map_err(|error| error.to_string())?;
+    owner.route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(11).map_err(|error| error.to_string())?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Alt),
+            repeat: false,
+        }],
+        false,
+    );
+    assert_eq!(
+        owner.controls.highscores_generation,
+        Some(owner.generation())
+    );
+    let mut app = highscores_app(owner);
+    app.update();
+    activate_kind(&mut app, Kind::Close)?;
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .controls
+            .highscores_generation,
+        None
+    );
+    outbox.fixture_finish_admission();
+    assert!(
+        commands.try_recv().is_err(),
+        "closed highscores enqueued a read"
+    );
+    Ok(())
+}

@@ -1,5 +1,5 @@
 use super::protocol::{refresh_notice, submit};
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
 use oteryn_client_ui::party::Intent;
 
 impl PlayLink {
@@ -23,7 +23,9 @@ impl PlayLink {
             let mut mailbox = lock(&self.mailbox);
             let start = !mailbox.party.open;
             mailbox.party.open = true;
-            submit(&mut mailbox, &self.commands, Intent::Refresh);
+            mailbox.request_panel_read(PanelRead::Party, &self.commands, |mailbox, commands| {
+                submit(mailbox, commands, Intent::Refresh);
+            });
             start
         };
         if start {

@@ -107,6 +107,7 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
+    pub(super) pending_panel_reads: Vec<super::activity_scope::PendingPanelRead>,
     pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
     pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
