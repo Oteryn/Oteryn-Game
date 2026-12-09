@@ -408,7 +408,8 @@ async fn resume_after_lost_reply(h: &Harness) -> TestResult {
             .find(|domain| domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
             .ok_or("resumed inventory domain")?;
         let snapshot =
-            item_view::decode_character_inventory_with_appearances(domain.payload, true, true)?;
+            item_view::decode_character_inventory_with_appearances(domain.payload, true, true)
+                .map_err(debug)?;
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(snapshot)
     };
