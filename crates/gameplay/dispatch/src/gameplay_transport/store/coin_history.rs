@@ -11,7 +11,7 @@ pub(super) async fn page(
     } else {
         &request.page_cursor
     };
-    let page = client.history(account, before, 32).await.ok()?;
+    let page = client.history(account, before, 32).await.inspect_err(purchase_recovery::flag_protocol).ok()?;
     let entries = page
         .entries
         .into_iter()

@@ -449,6 +449,19 @@ async fn decide(
     })
 }
 
+async fn store_character_service_pending(
+    tx: &mut Tx<'_>,
+    character: &str,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM game_store_character_service_reservations
+                       WHERE character_id=$1::uuid AND state=1)",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn execute(
     durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
@@ -478,11 +491,7 @@ async fn execute(
     if in_session(tx, character, account).await? {
         return Ok("CHAR_CMD_CHARACTER_IN_SESSION");
     }
-    let store_pending: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                       WHERE character_id=$1::uuid AND state=1)",
-    ).bind(character).fetch_one(&mut **tx).await?;
-    if store_pending {
+    if store_character_service_pending(tx, character).await? {
         return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
     }
     let mut new_name = name.clone();

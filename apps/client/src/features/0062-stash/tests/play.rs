@@ -12,6 +12,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Peer {
     logout_gate: oteryn_session::LogoutGate,
     prices: bool,
+    amount_limit: bool,
     reverse_pages: bool,
     emptied_last: bool,
     grow: bool,
@@ -287,6 +288,20 @@ impl Stepper for Peer {
             reply.transaction = Some([8; 16]);
             reply.stowed_quantity = 1;
         }
+        if self.amount_limit {
+            match intent.action {
+                stash::StashAction::Browse => reply.rows[0].quantity = 5_000,
+                stash::StashAction::Stow(handle) => {
+                    assert_eq!(self.carried.map(|item| item.handle), Some(handle));
+                    reply.outcome = stash::StashOutcome::AmountLimit;
+                }
+                stash::StashAction::Withdraw { row, amount } => {
+                    assert_eq!((row, amount), ([7; 16], 2_100));
+                    reply.outcome = stash::StashOutcome::AmountLimit;
+                }
+                _ => return Err(SessionError::SessionUnusable),
+            }
+        }
         let wire = stash::encode_stash_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
         Ok(StashResponse {
             status: CommandStatus::Accepted,
@@ -545,6 +560,51 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
         })?
         .join()
         .map_err(|_| "Stash UI test thread panicked")?
+}
+
+#[test]
+fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                let (link, incoming, outbox) = play_channel();
+                let source = oteryn_session::ItemEntry {
+                    handle: 1u64.try_into()?,
+                    item_definition_ref: 42.try_into()?,
+                    count: 1.try_into()?,
+                    appearance_id: 0,
+                    sub_type: 0,
+                };
+                let peer = Peer {
+                    amount_limit: true,
+                    carried: Some(source),
+                    ..Default::default()
+                };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !stash_admitted(&link) {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                link.open_stash();
+                ready(&link).await?;
+                for (intent, expected) in [
+                    (Intent::Stow(source.handle), "The requested amount exceeds the stash limit."),
+                    (Intent::Withdraw { row: 0, amount: 2_100 }, "You can only withdraw up to 20 stacks at a time from the stash."),
+                ] {
+                    link.stash_request(intent);
+                    ready(&link).await?;
+                    assert_eq!(link.stash_panel().feedback.as_deref(), Some(expected));
+                }
+                drop(link);
+                task.await?;
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "Stash amount limit test panicked")??
 }
 
 #[test]

@@ -96,7 +96,7 @@ const FORMS: &[FeatureForm] = &[
     entry(crate::play::feature_0097_character_info::view::form, None),
     FeatureForm::CHARACTER_TITLES,
     entry(crate::play::feature_0099_guildhall::view::form, None),
-    entry(crate::play::feature_0103_guild_war::view::form, None),
+    entry(crate::play::feature_0103_guild_war::view::form, None).with_localized_captions(),
     entry(
         crate::play::feature_0115_mail::view::form_window,
         Some(crate::play::feature_0115_mail::input::tick),

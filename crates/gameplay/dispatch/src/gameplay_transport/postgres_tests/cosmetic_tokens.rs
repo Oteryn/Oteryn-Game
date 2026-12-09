@@ -1421,8 +1421,21 @@ async fn cosmetic_regression(
             } else {
                 ledger.lock().map_err(|_| "ledger")?.fail_before_debit = true;
             }
-            let first = serve(owner, admitted, &[command(&request)?]).await?;
-            assert_eq!(first, [(CommandStatus::Rejected, Vec::new())]);
+            let pending = crate::foundation::CommandRef::new(admitted.game_session_id,
+                crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?);
+            let original = command(&request)?;
+            let replies = serve(owner, admitted, std::slice::from_ref(&original)).await?;
+            assert!(replies.is_empty(), "uncertain cosmetic purchase terminalized: {replies:?}");
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(pending));
+            let (reference, payload, receipt) = ingress
+                .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+                .ok_or("pending cosmetic read")?.ok_or("cosmetic purchase owner")?;
+            assert_eq!(reference, pending);
+            assert_eq!(payload, original.1);
+            assert!(matches!(receipt,
+                crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(fence, _)
+                    if Some(fence) == admitted.item_fence));
             if lost {
                 ledger.lock().map_err(|_| "ledger")?.malformed = false;
                 let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_store_purchase_history")
@@ -1469,7 +1482,7 @@ async fn cosmetic_regression(
                     () = &mut worker => return Err("cosmetic worker exited".into()),
                     replay = async {
                         tokio::time::timeout(std::time::Duration::from_secs(10), ready.notified()).await?;
-                        purchase(owner, admitted, command(&request)?).await
+                        recover_cosmetic_purchase(owner, admitted, pending).await
                     } => assert_eq!(replay?.code, wire::StorePurchaseCode::Accepted),
                 }
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, [request.price]);
@@ -1497,6 +1510,8 @@ async fn cosmetic_regression(
                     .fetch_one(&harness.pool).await?;
                 assert_eq!(receipts, 1);
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, [request.price]);
+                let original = recover_cosmetic_purchase(owner, admitted, pending).await?;
+                assert_eq!(original.code, wire::StorePurchaseCode::Accepted);
                 return Ok(());
             }
             if matches!(case, Regression::LegacyRefusal) {
@@ -1506,7 +1521,13 @@ async fn cosmetic_regression(
                 sqlx::query("UPDATE store_purchase_requests SET state=2,answer=$2 WHERE purchase_request_id=encode($1,'hex')::uuid")
                     .bind(request.purchase_request_id.as_slice()).bind(refusal).execute(&harness.pool).await?;
             }
-            request.purchase_request_id = id(81);
+            let original = recover_cosmetic_purchase(owner, admitted, pending).await?;
+            if matches!(case, Regression::LegacyRefusal) {
+                assert_eq!(original.code, wire::StorePurchaseCode::InsufficientBalance);
+                request.purchase_request_id = id(81);
+            } else {
+                assert_eq!(original.code, wire::StorePurchaseCode::Accepted);
+            }
             let recovered = purchase(owner, admitted, command(&request)?).await?;
             assert_eq!(recovered.code, wire::StorePurchaseCode::Accepted);
             assert_eq!(purchase(owner, admitted, command(&request)?).await?, recovered);
@@ -1514,6 +1535,32 @@ async fn cosmetic_regression(
         }
     }
     Ok(())
+}
+
+async fn recover_cosmetic_purchase(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: crate::foundation::CommandRef,
+) -> TestResult<wire::StorePurchaseResult> {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if owner.recover_pending_use_receipt_at_loss(admitted, None).await == Some(()) { break; }
+        if tokio::time::Instant::now() >= deadline { return Err("cosmetic recovery did not complete".into()); }
+        tokio::task::yield_now().await;
+    }
+    let ingress = &owner.states.command_ingress;
+    assert!(!ingress.pending_reconciliation(command));
+    ingress.recover_trade_continuity(admitted).ok_or("cosmetic continuity")?;
+    let mut resumed = SessionCommandStream::open(Some(ingress), admitted).ok_or("cosmetic stream")?;
+    let Ok(CommandAction::Replay(frame, _)) = resumed.begin(command.command_id().get(),
+        admitted.continuity.connection_generation, admitted.continuity.server_sequence, false)
+    else { return Err("original cosmetic purchase did not replay".into()); };
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+    admitted.continuity.server_sequence = envelope.server_sequence();
+    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+    wire::decode_purchase_result(result.payload).map_err(debug)
 }
 
 async fn buy_catalogue_expansion(

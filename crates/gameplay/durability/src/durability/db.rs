@@ -2906,11 +2906,44 @@ pub async fn commit_semantic_transaction(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
+    commit_semantic_transaction_by(deadline, || async {
+        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+        #[cfg(any(test, feature = "test-support"))]
+        let store_command = STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok();
+        commit_transaction(transaction).await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if store_command && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
+            return Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
+        }
+        Ok(())
+    }).await
+}
+
+/// Store retrieval observation shares the COMMIT deadline/issuance boundary.
+pub(super) async fn commit_store_retrieval_transaction(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+    command: crate::foundation::CommandRef,
+) -> Result<(), DurabilityError> {
+    commit_semantic_transaction_by(deadline, || async {
+        house_command_commit_issued(command);
+        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+        commit_transaction(transaction).await
+    }).await
 }
 
 tokio::task_local! {
+    static STORE_COMMAND_ISSUED: (crate::foundation::CommandRef, fn(crate::foundation::CommandRef));
     static HOUSE_COMMAND_ISSUED: fn(crate::foundation::CommandRef);
+}
+
+/// Observe Store writes without treating successful receipt reads as issuance.
+pub async fn observe_store_command_commit<F: Future>(
+    command: crate::foundation::CommandRef,
+    issued: fn(crate::foundation::CommandRef),
+    operation: F,
+) -> F::Output {
+    STORE_COMMAND_ISSUED.scope((command, issued), operation).await
 }
 
 /// Observe the write boundary of the House command that owns this operation.
@@ -2937,13 +2970,14 @@ pub(super) async fn commit_semantic_read(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction(transaction, deadline).await
+    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
 }
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
+    static LOSE_STORE_COMMIT_ACK: std::cell::Cell<bool>;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
 }
 
@@ -2977,6 +3011,17 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
         .scope(std::cell::Cell::new(false), async {
             let result = operation.await;
             (result, STALL_COMMIT_RESPONSE.with(std::cell::Cell::get))
+        })
+        .await
+}
+
+/// Lose the acknowledgement after an actual Store write COMMIT succeeds.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_store_commit_ack_loss<F: Future>(operation: F) -> (F::Output, bool) {
+    LOSE_STORE_COMMIT_ACK
+        .scope(std::cell::Cell::new(true), async {
+            let result = operation.await;
+            (result, !LOSE_STORE_COMMIT_ACK.with(std::cell::Cell::get))
         })
         .await
 }

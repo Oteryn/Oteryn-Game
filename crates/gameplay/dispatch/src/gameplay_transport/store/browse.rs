@@ -93,6 +93,7 @@ pub(super) async fn execute(
             .root
             .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
             .await
+            .inspect_err(purchase_recovery::flag)
             .ok()?
     };
     let cursor_domain = if recent {
@@ -104,7 +105,7 @@ pub(super) async fn execute(
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
     let account = uuid_text(&admitted.controller?.account_id);
     let mut client = owner.store.as_ref()?.lock().await;
-    let balances = client.balance(&account).await.ok()?;
+    let balances = client.balance(&account).await.inspect_err(purchase_recovery::flag_protocol).ok()?;
     let [balance] = balances.balances.as_slice() else {
         return None;
     };

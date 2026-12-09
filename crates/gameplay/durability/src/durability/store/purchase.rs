@@ -197,6 +197,9 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    // A lost COMMIT reply can leave the debit finishing on its
+                    // original connection. Prove absence only after its request lock.
+                    lock_request(&mut tx, &request).await?;
                     let answer = sqlx::query_scalar(
                         "SELECT answer FROM store_purchase_requests WHERE state=2 \
                          AND purchase_request_id=encode($1,'hex')::uuid \
@@ -482,11 +485,18 @@ pub(super) async fn lock_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
 ) -> Result<(), DurabilityError> {
+    lock_request_id(tx, request.purchase_request_id).await
+}
+
+pub(super) async fn lock_request_id(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    purchase_request_id: [u8; 16],
+) -> Result<(), DurabilityError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
          'oteryn:store-purchase:'||encode($1,'hex'),0))",
     )
-    .bind(request.purchase_request_id.as_slice())
+    .bind(purchase_request_id.as_slice())
     .execute(&mut **tx)
     .await?;
     Ok(())

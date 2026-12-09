@@ -24,6 +24,8 @@ pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture
 #[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
+#[path = "recovery_locator.rs"]
+mod recovery_locator;
 mod supervision;
 mod t94;
 mod world_reset;
@@ -79,6 +81,7 @@ use crate::native_admission_source::descriptor::ProducerDescriptor;
 use crate::native_admission_source::public_projections::{
     self, MtlsPublicSink, PublicProjectionDescriptor,
 };
+use crate::native_admission_source::recovery_locator::{MAX_COUNTER, RecoveryLocatorDescriptor};
 use crate::native_admission_source::runtime_status::{RuntimeStatusDescriptor, SystemClock};
 use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
@@ -531,6 +534,12 @@ type BazaarTransportMaterial = (
     bool,
 );
 
+struct RuntimeReportingMaterial {
+    status: std::sync::Arc<RuntimeStatusDescriptor>,
+    epoch: u64,
+    recovery_locator: std::sync::Mutex<Option<RecoveryLocatorDescriptor>>,
+}
+
 /// Everything read before any socket is bound (D1).
 struct Material {
     config: NodeConfig,
@@ -540,8 +549,8 @@ struct Material {
     intents: ProducerDescriptor,
     platform_client_leaves: Vec<CertificateDer<'static>>,
     store: ProducerDescriptor,
-    /// Runtime-status identity and declared epoch; `None` disables reporting.
-    runtime_status: Option<(std::sync::Arc<RuntimeStatusDescriptor>, u64)>,
+    /// Reporting credentials and their shared assignment epoch.
+    runtime_status: Option<RuntimeReportingMaterial>,
     /// `ListCharactersForAccount` publisher: its identity, source authority
     /// and epoch fence; `None` disables it. Taken once by the serving loop.
     account_characters:
@@ -786,7 +795,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         client_key.clone_key(),
     )
     .map_err(|_| invalid("platform"))?;
-    let runtime_status = match &platform.runtime_status {
+    let mut runtime_status = match &platform.runtime_status {
         None => None,
         Some(status) => {
             let chain = certificates(&secret(
@@ -817,7 +826,11 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 &[&client],
             )
             .map_err(|_| invalid("platform.runtime_status"))?;
-            Some((std::sync::Arc::new(descriptor), status.assignment_epoch))
+            Some(RuntimeReportingMaterial {
+                status: std::sync::Arc::new(descriptor),
+                epoch: status.assignment_epoch,
+                recovery_locator: std::sync::Mutex::new(None),
+            })
         }
     };
     let account_characters = match &platform.account_characters {
@@ -1192,6 +1205,35 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         secret,
     )?;
     platform_client_leaves.extend(store_leaf);
+    if let (Some(locator), Some(reporting)) = (&platform.recovery_locator, &mut runtime_status) {
+        let started = tokio::time::Instant::now();
+        match load_recovery_locator(
+            &config,
+            locator,
+            &platform_client_leaves,
+            &gameplay_chain,
+            &roots,
+            owner,
+        ) {
+            Ok((reporter, leaf)) => {
+                platform_client_leaves.push(leaf);
+                reporting.recovery_locator = std::sync::Mutex::new(Some(reporter));
+            }
+            Err(_) => {
+                use crate::native_admission_source::recovery_locator::OPERATION;
+                event_traced(
+                    &format!(
+                        "event={OPERATION} world_id={} channel_id={} result=invalid_identity elapsed_ms={}",
+                        config.scope.world_id,
+                        config.scope.channel_id,
+                        started.elapsed().as_millis(),
+                    ),
+                    None,
+                );
+            }
+        }
+    }
+
     let intents = ProducerDescriptor::new(
         CHARACTER_BOOTSTRAP_INTENT_ISSUER.into(),
         endpoint,
@@ -3978,6 +4020,118 @@ fn enforcement_startup(
     Ok(clients)
 }
 
+fn load_recovery_locator(
+    config: &NodeConfig,
+    locator: &super::config::RecoveryLocatorConfig,
+    native_leaves: &[CertificateDer<'static>],
+    gameplay_chain: &[CertificateDer<'static>],
+    roots: &[CertificateDer<'static>],
+    owner: u32,
+) -> Result<(RecoveryLocatorDescriptor, CertificateDer<'static>), BootError> {
+    use oteryn_gameplay_social::platform_streams::{
+        LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
+        enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR},
+        profile_b::transport::{AUTHORITY_IDENTITY_VAR, CHANGES_IDENTITY_VAR},
+    };
+    const CERT: &str = "platform.recovery_locator.client_certificate_file";
+    const KEY: &str = "platform.recovery_locator.client_key_file";
+    let read_chain = |key, path: &Path| {
+        certificates(&read_file(
+            key,
+            path,
+            FileClass::Secret,
+            owner,
+            MAX_PEM_BYTES,
+        )?)
+        .map_err(|_| invalid(key))
+    };
+    let chain = read_chain(CERT, &locator.client_certificate_file)?;
+    let leaf = platform_client_leaf(&chain, CERT)?;
+    let key = private_key(
+        KEY,
+        &read_file(
+            KEY,
+            &locator.client_key_file,
+            FileClass::Secret,
+            owner,
+            MAX_GAMEPLAY_KEY_BYTES,
+        )?,
+    )?;
+    let mut other_chains = Vec::new();
+    for identity in [
+        crate::premium::client::IDENTITY_VAR,
+        LOYALTY_IDENTITY_VAR,
+        SANCTION_IDENTITY_VAR,
+        SECURITY_REVOCATION_IDENTITY_VAR,
+        READER_IDENTITY_VAR,
+        RESULTS_IDENTITY_VAR,
+        AUTHORITY_IDENTITY_VAR,
+        CHANGES_IDENTITY_VAR,
+    ] {
+        if let Some(path) = std::env::var_os(identity) {
+            other_chains.push(read_chain(identity, Path::new(&path))?);
+        }
+    }
+    if let Some(journal) = config
+        .journal
+        .as_ref()
+        .filter(|_| config.game_journal_items_export_enabled)
+    {
+        other_chains.push(read_chain(
+            "journal.client_certificate_file",
+            &journal.client_certificate_file,
+        )?);
+    }
+    if let Some(path) = std::env::var_os("OTERYN_COIN_SOURCE_CONFIG") {
+        #[derive(serde::Deserialize)]
+        struct CoinIdentity {
+            client_certificate_der: std::path::PathBuf,
+            client_key_der: std::path::PathBuf,
+        }
+        const COINS: &str = "OTERYN_COIN_SOURCE_CONFIG";
+        let identity: CoinIdentity = serde_json::from_slice(&read_file(
+            COINS,
+            Path::new(&path),
+            FileClass::Secret,
+            owner,
+            8192,
+        )?)
+        .map_err(|_| invalid(COINS))?;
+        if [&locator.client_certificate_file, &locator.client_key_file]
+            .into_iter()
+            .any(|path| {
+                path == &identity.client_certificate_der || path == &identity.client_key_der
+            })
+        {
+            return Err(invalid(CERT));
+        }
+        other_chains.push(vec![CertificateDer::from(read_file(
+            COINS,
+            &identity.client_certificate_der,
+            FileClass::Secret,
+            owner,
+            4096,
+        )?)]);
+    }
+    let others = native_leaves
+        .iter()
+        .map(std::slice::from_ref)
+        .chain(std::iter::once(gameplay_chain))
+        .chain(other_chains.iter().map(Vec::as_slice))
+        .collect::<Vec<_>>();
+    let platform = &config.platform;
+    let descriptor = RecoveryLocatorDescriptor::new(
+        (platform.endpoint.ip().to_string(), platform.endpoint.port()),
+        platform.peer_name.clone(),
+        roots.to_vec(),
+        chain,
+        key,
+        &others,
+    )
+    .map_err(|_| invalid("platform.recovery_locator"))?;
+    Ok((descriptor, leaf))
+}
+
 fn platform_client_identity_paths(config: &NodeConfig) -> Vec<(&'static str, &Path)> {
     let platform = &config.platform;
     let mut paths: Vec<(&'static str, &Path)> = vec![(
@@ -4364,6 +4518,39 @@ async fn boot_and_serve(
     let assignment = boot_report::complete(Step::Assignment, generation)?;
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
+    let locator_assignment = if let Some(epoch) = config
+        .platform
+        .runtime_status
+        .as_ref()
+        .and_then(|status| i64::try_from(status.assignment_epoch).ok())
+        .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))
+    {
+        // This binds durable producer inputs. Delivery is started separately
+        // and cannot affect the readiness or transaction paths.
+        with_retries(
+            root,
+            (Step::Assignment, BootErrorKind::DatabaseUnavailable),
+            config.boot_pass_deadline(),
+            boot_step_retryable,
+            root_busy,
+            || {
+                root.bind_recovery_locator_assignment(
+                    &assignment,
+                    fact,
+                    epoch,
+                    config.readiness.source_authority.clone(),
+                )
+            },
+        )
+        .await
+        .map_err(|_| BootError::AssignmentWait)?;
+        Some(
+            recovery_locator::Assignment::new(config, generation, epoch)
+                .map_err(|_| BootError::AssignmentWait)?,
+        )
+    } else {
+        None
+    };
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
@@ -4526,14 +4713,14 @@ async fn boot_and_serve(
         }
     }
     // Contract §8.1: report the committed publication; never gates serving.
-    let reporter = material.runtime_status.as_ref().map(|(descriptor, epoch)| {
+    let reporter = material.runtime_status.as_ref().map(|reporting| {
         super::runtime_status::start_platform(
-            descriptor.clone(),
+            reporting.status.clone(),
             super::runtime_status::Reported {
                 world_id: config.scope.world_id.clone(),
                 channel_id: config.scope.channel_id.clone(),
                 node_id: uuid_text(fact.node_id().as_bytes()),
-                epoch: *epoch,
+                epoch: reporting.epoch,
             },
             root.clone(),
             scope,
@@ -4547,6 +4734,11 @@ async fn boot_and_serve(
                 .filter(|status| status.event_instances_enabled)
                 .map(|_| proof.clone()),
         )
+    });
+    let _recovery_locator = locator_assignment.and_then(|assignment| {
+        let reporting = material.runtime_status.as_ref()?;
+        let descriptor = reporting.recovery_locator.lock().ok()?.take()?;
+        recovery_locator::start(root, assignment, descriptor, signalled.clone())
     });
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();

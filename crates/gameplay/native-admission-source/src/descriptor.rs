@@ -34,6 +34,7 @@ pub enum Operation {
     ReportEventInstancesV1,
     /// Node runtime-status report (`oteryn-game-native-runtime-status-v1` §3).
     ReportRuntimeStatusV1,
+    ReportRecoveryLocatorV1,
     /// `ListCharactersForAccount` snapshot (`oteryn-game-list-characters-for-account-v1` §3).
     PublishAccountCharactersV1,
     /// `ListCharactersForAccount` liveness watermark (same contract, §5.1).
@@ -119,6 +120,7 @@ impl Operation {
             Self::ReadPremiumSnapshotV1 => "/v1/premium/snapshot",
             Self::ReportEventInstancesV1 => super::event_instances::PATH,
             Self::ReportRuntimeStatusV1 => "/internal/v1/game-auth/native-runtime-status",
+            Self::ReportRecoveryLocatorV1 => super::recovery_locator::PATH,
             Self::PublishAccountCharactersV1 => "/internal/v1/game-auth/native-account-characters",
             Self::PublishProjectionWatermarkV1 => {
                 "/internal/v1/game-auth/native-account-characters/watermark"
@@ -196,6 +198,7 @@ impl Operation {
             Self::PublishBazaarCharacterCommandReceiptV2 => super::bazaar::transport::RECEIPT_BYTES,
             Self::ReportEventInstancesV1 => super::event_instances::REPORT_BYTES,
             Self::ReportRuntimeStatusV1 => super::runtime_status::REPORT_BYTES,
+            Self::ReportRecoveryLocatorV1 => super::recovery_locator::REPORT_BYTES,
             Self::PublishAccountCharactersV1 => super::account_characters::SNAPSHOT_BYTES,
             Self::PublishProjectionWatermarkV1 => super::account_characters::WATERMARK_BYTES,
             Self::ReportScopeAssignmentV1 | Self::ReportScopeRevocationV1 => {

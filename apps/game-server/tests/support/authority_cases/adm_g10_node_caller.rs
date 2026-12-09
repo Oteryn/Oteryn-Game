@@ -426,6 +426,31 @@ async fn assert_only_committed_audit(
             "ADMIN".to_owned(),
         )]
     );
+    let anl_outbox_exists: bool = sqlx::query_scalar(
+        "SELECT to_regclass('game_adm_g10_anl_outbox') IS NOT NULL",
+    ).fetch_one(&h.pool).await?;
+    assert!(anl_outbox_exists, "committed {operation:?} has no ANL ADMIN_ACTION outbox");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_adm_g10_anl_outbox")
+            .fetch_one(&h.pool)
+            .await?,
+        1,
+    );
+    let (wire, requester, authority_revision, bound_receipt): (Vec<u8>, String, i64, Uuid) =
+        sqlx::query_as(
+            "SELECT o.envelope,a.requester,a.authority_revision,o.receipt_id
+             FROM game_adm_g10_anl_outbox o JOIN admin_effect_authorization_audit a USING(request_id)
+             WHERE o.event_id=$1::uuid",
+        ).bind(event_id).fetch_one(&h.pool).await?;
+    let (event, action) = oteryn_gameplay_durability::durability::admin_action_audit::decode_admin_action_envelope(&wire)
+        .map_err(debug)?;
+    assert_eq!(event.event_id, Uuid::parse_str(event_id)?.as_bytes());
+    assert_eq!(action.admin_operation_id, Uuid::parse_str(&receipt.operation_id)?.as_bytes());
+    assert_eq!(action.receipt_id, bound_receipt.as_bytes());
+    assert_eq!(bound_receipt, Uuid::parse_str(&receipt.ledger_id)?);
+    assert_eq!(action.operation, operation.name());
+    assert_eq!(action.operator_principal, requester);
+    assert_eq!(authority_revision, 1);
     Ok(())
 }
 

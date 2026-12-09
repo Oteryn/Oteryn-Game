@@ -52,6 +52,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         Some(crate::gameplay_transport::server_modal::ServerModalOutcome::Reply(reply)) => {
             Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply)
         }
+        Some(crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(outcome)) => {
+            outcome
+                .map(|(status, payload)| Dispatch::Reply(status, payload))
+                .route_if_not_issued()
+                .unwrap_or(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    Vec::new(),
+                ))
+        }
         Some(outcome) => Dispatch::ServerModal(outcome),
         None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
     }

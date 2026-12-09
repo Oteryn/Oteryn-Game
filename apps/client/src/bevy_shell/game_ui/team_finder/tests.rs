@@ -869,37 +869,80 @@ fn regression_rejected_equivalent_publish_keeps_raw_draft() -> Result {
 
 #[test]
 fn lane03_full_listing_accepts_new_application() -> Result {
-    lane03_application(MemberStatus::None, true, true)
+    let (mut app, mut rx, outbox) = fixture(true)?;
+    let mut full = page(MemberStatus::None);
+    if let TeamFinderResult::Browse { listings, .. } = &mut full {
+        listings[0].occupied_slots = listings[0].listing.slots;
+        listings[0].listing.free_slots = 0;
+    }
+    lane03_application_page(&mut app, &mut rx, &outbox, &full)?;
+    lane03_apply(&mut app, &mut rx)?;
+    reply(&outbox, vec![]);
+    app.update();
+    assert!(shown(
+        &mut app,
+        tr!("Decision confirmed; refresh to see current membership")
+    ));
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::Pending))?;
+    assert!(shown(&mut app, tr!("Application pending")));
+    Ok(())
 }
 
 #[test]
 fn lane03_declined_application_cannot_be_resubmitted() -> Result {
-    lane03_application(MemberStatus::Denied, false, false)
+    let (mut app, mut rx, outbox) = fixture(true)?;
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::None))?;
+    lane03_apply(&mut app, &mut rx)?;
+    outbox.bevy_team_response(&ServerMechanicResponse {
+        command_id: 2,
+        status: oteryn_session::CommandStatus::Rejected,
+        server_sequence: 2,
+        payload: vec![],
+    });
+    app.update();
+    assert!(shown(&mut app, tr!("The server refused the request")));
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::Denied))?;
+    assert!(shown(&mut app, tr!("Application declined")));
+    assert_eq!(lane03_apply_disabled(&mut app), Some(true));
+    click(&mut app, Kind::Apply(false))?;
+    assert!(rx.is_empty());
+    Ok(())
 }
 
-fn lane03_application(status: MemberStatus, full: bool, allowed: bool) -> Result {
-    let (mut app, mut rx, outbox) = fixture(true)?;
-    click(&mut app, Kind::Browse(false))?;
-    let _ = command(&mut rx)?;
-    let mut result = page(status);
-    if let TeamFinderResult::Browse { listings, .. } = &mut result
-        && full
-    {
-        listings[0].occupied_slots = listings[0].listing.slots;
-        listings[0].listing.free_slots = 0;
-    }
+fn lane03_application_page(
+    app: &mut App,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: &Outbox,
+    result: &TeamFinderResult,
+) -> Result {
+    click(app, Kind::Browse(false))?;
+    let _ = command(rx)?;
     reply(
-        &outbox,
-        encode_result(&result).map_err(|error| format!("{error:?}"))?,
+        outbox,
+        encode_result(result).map_err(|error| format!("{error:?}"))?,
     );
     app.update();
-    let disabled = app
-        .world_mut()
+    Ok(())
+}
+
+fn lane03_apply(
+    app: &mut App,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Result {
+    assert_eq!(lane03_apply_disabled(app), Some(false));
+    click(app, Kind::Apply(false))?;
+    let sent = command(rx)?;
+    assert_eq!((sent.capability, sent.command_type), (232, 445));
+    assert_eq!(
+        decode_member_action(&sent.payload).map_err(|error| format!("{error:?}"))?,
+        MemberAction::Request { leader: 7 }
+    );
+    Ok(())
+}
+
+fn lane03_apply_disabled(app: &mut App) -> Option<bool> {
+    app.world_mut()
         .query::<(&Control, Has<InteractionDisabled>)>()
         .iter(app.world())
-        .find_map(|(control, disabled)| (control.kind == Kind::Apply(false)).then_some(disabled));
-    assert_eq!(disabled, Some(!allowed));
-    click(&mut app, Kind::Apply(false))?;
-    assert_eq!(rx.try_recv().is_ok(), allowed);
-    Ok(())
+        .find_map(|(control, disabled)| (control.kind == Kind::Apply(false)).then_some(disabled))
 }
