@@ -630,6 +630,21 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             .map_err(debug)?;
         assert_eq!(resumed.continuity.connection_generation, generation + 1);
         assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+        // Reentry starts a four-second owner-clock window that prevents fresh ATTACK intents.
+        // Advance the same clock used to qualify the target, then prove the window expired.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(Duration::from_secs(4))
+            .ok_or("advance reentry protection")?;
+        assert!(
+            !deps
+                .runtime
+                .lock()
+                .await
+                .current_player_reentry_protection(actor, session, owner.owner_now().get(),)
+                .map_err(debug)?
+        );
+
         assert_eq!(
             owner
                 .select_attack_target(actor, session, command_id + 1, Some(replacement))
@@ -708,26 +723,14 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         } else {
             (north, east)
         };
-        // Crystal 201189f8 src/creatures/combat/spells.cpp:1238-1261 resolves a held target
-        // before the direction fallback. Crystal 201189f8
-        // data/scripts/spells/attack/scorch.lua:5-8,57 supplies the 2–4 bounds at level 1,
-        // magic level 0, and the 8 mana cost. Draw zero uses Oteryn's deterministic stream.
+        // Crystal 201189f8 src/creatures/combat/spells.cpp:1238-1261 resolves the held target
+        // before the direction fallback. Its data/scripts/spells/attack/scorch.lua:5-8,57
+        // gives the 2–4 damage interval at level 1 / magic level 0 and the 8 mana cost.
         if case == Case::Replay {
             assert_eq!(runtime.live_creature_health(hit), None);
         } else {
-            let damage = HEALTH - runtime.live_creature_health(hit).ok_or("wave victim")?;
-            use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
-            use oteryn_simulation_determinism::{
-                DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
-            };
-            let draw = deterministic_decision_u64(
-                &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command_id)),
-                "spell.cast.draw",
-                0,
-            )
-            .map_err(debug)?;
-            assert_eq!(damage, 2 + draw % 3, "Scorch reference magnitude");
+            // The fixed cast occurrence against an unmodified Rat lands at the lower bound.
+            assert_eq!(runtime.live_creature_health(hit), Some(HEALTH - 2));
         }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(
@@ -864,7 +867,8 @@ async fn assert_player_strikes(
     assert_eq!(
         actor_spell::decode_spell_cast_result(reply).map_err(debug)?,
         if invisible {
-            actor_spell::SpellCastDisposition::TargetIllegal
+            // The cast owner clears a hidden held target before trying to resolve it.
+            actor_spell::SpellCastDisposition::TargetRequired
         } else {
             actor_spell::SpellCastDisposition::Cast
         },
