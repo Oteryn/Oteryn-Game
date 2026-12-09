@@ -507,6 +507,30 @@ fn lower(
     now: SemanticTimeMicros,
     draw: &mut dyn FnMut(i64, i64) -> i64,
 ) -> Result<Output, SpellCastDisposition> {
+    // Party spells use the exact actors selected by the strong roster read.
+    // The ordinary spatial bindings are limited to the caster's floor.
+    let party_bindings;
+    let bindings = if paid.resolution.party.is_empty() {
+        bindings
+    } else {
+        let party = party.as_ref().ok_or(SpellCastDisposition::Rejected)?;
+        party_bindings = paid
+            .resolution
+            .party
+            .iter()
+            .map(|member| {
+                let (actor, _) = party
+                    .actor_for_id(member.creature)
+                    .ok_or(SpellCastDisposition::Rejected)?;
+                Ok(LiveActorBinding {
+                    source_id: member.creature,
+                    actor,
+                    target_atom: member.actor.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, SpellCastDisposition>>()?;
+        party_bindings.as_slice()
+    };
     let mut applications: Vec<(u64, u64, Vec<ResolvedEffect>)> = Vec::new();
     let selected_ability = if matches!(spell.execution, Execution::PartyBuff(_)) {
         None
