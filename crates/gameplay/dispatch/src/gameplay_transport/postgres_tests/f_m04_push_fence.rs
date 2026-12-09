@@ -2,6 +2,7 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::autowalk_fixtures::{at, place};
 use super::creature_push_fixtures::{bundle, reference};
 use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
+use super::f_m04_push_clock::with_frozen_push_clock;
 use super::fixture::{Harness, debug, fence, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -161,6 +162,7 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                     destination: ActorPosition { x: destination.x, y: destination.y, floor: destination.floor },
                 };
                 let push = owner.push_creature_now(pusher_actor, pusher.game_session_id, intent);
+                with_frozen_push_clock(async {
                 match case {
                     Case::StepClock => {
                         assert_eq!(owner.actor_step_deadline_now(target_actor).await, None);
@@ -170,10 +172,8 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                             .ok_or("a successful push must restart the target step clock")?;
                         assert_eq!(owner.begin_actor_step_now(target_actor, &holder).await, Some(due));
 
-                        tokio::time::pause();
                         tokio::time::advance(due.saturating_duration_since(tokio::time::Instant::now())).await;
                         assert_eq!(owner.begin_actor_step_now(target_actor, &holder).await, None);
-                        tokio::time::resume();
                     }
                     Case::PusherReplaced | Case::TargetReplaced => {
                         let origin = owner.runtime.lock().await.read_actor_position(target_actor).map_err(debug)?;
@@ -202,6 +202,8 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                         assert!(owner.drain_step_publication(target_actor, pushed.game_session_id).await.map_err(debug)?.is_none());
                     }
                 }
+                    Ok::<(), Box<dyn std::error::Error>>(())
+                }).await?;
 
                 drop(owner);
                 drop(authority);
