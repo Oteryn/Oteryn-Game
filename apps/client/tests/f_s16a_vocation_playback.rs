@@ -102,16 +102,19 @@ async fn replay() -> TestResult {
     write_frame(&mut peer, &confirmed).await?;
     write_frame(&mut peer, &conversation(5, 3, DAWNPORT_CONFIRMED)?).await?;
 
-    link.tutorial_vocation_request(None);
-    respond(
+    // A later notice on the same stream proves both copies reached the
+    // feature dispatcher before inspecting the dialogue presentation.
+    use wire::tutorial_notices::{
+        STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, encode_tutorial_notice,
+    };
+    let notice =
+        encode_tutorial_notice(&TutorialNotice::Hint(2)).map_err(|error| format!("{error:?}"))?;
+    write_frame(
         &mut peer,
-        6,
-        vocation::COMMAND_TYPE_TUTORIAL_VOCATION,
-        &[],
-        NEWHAVEN_OFFER,
+        &wire::encode_state_delta(1, 6, STATE_DOMAIN_TUTORIAL_NOTICES, 1, 2, 1, &notice)?,
     )
     .await?;
-    while link.tutorial_vocation_panel().pending {
+    while link.notices_panel().tutorial.is_empty() {
         tokio::task::yield_now().await;
     }
     let dialogue = link.npc_dialogue_panel();
@@ -123,6 +126,18 @@ async fn replay() -> TestResult {
     );
     assert!(!link.npc_dialogue_reply(oressa, &quote.lines, "yes"));
 
+    link.tutorial_vocation_request(None);
+    respond(
+        &mut peer,
+        7,
+        vocation::COMMAND_TYPE_TUTORIAL_VOCATION,
+        &[],
+        NEWHAVEN_OFFER,
+    )
+    .await?;
+    while link.tutorial_vocation_panel().pending {
+        tokio::task::yield_now().await;
+    }
     assert_eq!(
         tutorial_vocation::choices(&link.tutorial_vocation_panel()),
         [
@@ -136,7 +151,7 @@ async fn replay() -> TestResult {
     link.tutorial_vocation_request(Some(4));
     respond(
         &mut peer,
-        7,
+        8,
         vocation::COMMAND_TYPE_TUTORIAL_VOCATION,
         &[4],
         NEWHAVEN_SELECTED,
