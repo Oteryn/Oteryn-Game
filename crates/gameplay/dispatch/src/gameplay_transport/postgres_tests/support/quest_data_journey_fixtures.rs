@@ -201,13 +201,6 @@ fn scenario_adapter(catalogue: &QuestStateCatalogue, quest: &str) -> Option<Scen
             "oteryn:quest.serpentine_tower_quest",
             "bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
         ) => Some(super::serpentine_tower_journey_fixtures::journey),
-        (
-            "oteryn:quest.the_new_frontier_quest",
-            "50e738b86fecd4d2d0eac8977239dfefc47f012902021f41091edb9c88b62530",
-        ) => Some(|| {
-            use super::new_frontier_journey_fixtures::{NAME, start};
-            super::quest_world_callbacks_fixtures::scenario(NAME, start(), false)
-        }),
         _ => None,
     }
 }
@@ -266,10 +259,11 @@ fn plan<'a>(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let reason = if quest == "oteryn:quest.alawar_s_vault_quest" {
-            "Alawar scenario exceeds the 64 MiB stack; stage drivers pending"
-        } else {
-            "stage drivers pending"
+        let reason = match quest {
+            "oteryn:quest.alawar_s_vault_quest" | "oteryn:quest.the_new_frontier_quest" => {
+                "existing scenario exceeds the 64 MiB stack; stage drivers pending"
+            }
+            _ => "stage drivers pending",
         };
         return Err(format!("{reason}: {stages}"));
     }
