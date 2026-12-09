@@ -107,7 +107,8 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         channel_pin,
         room.clone(),
         native.spell_book().clone(),
-        5,
+        // Activation reserves half of this small carrier for player admission.
+        8,
     )?;
     deps.combat_room = Some(room.clone());
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
@@ -155,7 +156,7 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
                 rat.into(),
                 health,
             )])
-            .map_err(debug)?;
+            .map_err(|error| format!("activate the two reference rats: {error:?}"))?;
         let visible = runtime.visible_entities();
         let monster_at = |position| {
             visible
