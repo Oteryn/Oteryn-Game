@@ -327,15 +327,21 @@ async fn assert_podium_refusals(
         assert_eq!(podium_row(h).await?, stored);
         assert_eq!(item_state(h, 81).await?, instance);
     }
-    let fence_house = |operation: Option<String>| {
-        sqlx::query(
+    // Set the access fixture without running a production House move-out.
+    let fence_house =
+        async |operation: Option<&str>| -> TestResult {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
             "UPDATE game_house_properties SET content_fence_operation=$1::uuid WHERE house_key=$2",
         )
-        .bind(operation)
-        .bind(HOUSE)
-        .execute(&h.pool)
-    };
-    fence_house(Some("018f0000-0000-7000-8000-000000000001".into())).await?;
+        .bind(operation).bind(HOUSE).execute(&mut *tx).await?;
+            tx.commit().await?;
+            Ok(())
+        };
+    fence_house(Some("018f0000-0000-7000-8000-000000000001")).await?;
     set.display_kind = 3;
     let refused = set_podium(owner, admitted, &set).await;
     fence_house(None).await?;
