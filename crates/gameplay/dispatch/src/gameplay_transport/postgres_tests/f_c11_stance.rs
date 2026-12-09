@@ -149,7 +149,7 @@ async fn exercise(
     follow_up: FollowUp,
 ) -> TestResult {
     reset();
-    let h = Harness::create_with_admission_seed(admin, "f_c11_stance", true, false).await?;
+    let h = Harness::create_with_admission_seed(admin, "f_c11_stance", false, false).await?;
     let admission = prepare_current_session(&h).await?;
     if follow_up == FollowUp::Serene {
         h.seed_pvp_target().await?;
