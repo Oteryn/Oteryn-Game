@@ -144,18 +144,25 @@ compiled. Paste these into every risk-class packet and every fix packet:
   caller, commit or write path, scope kind (Channel, House, Activity,
   offline, ownership or generation change) and lock site the change touches,
   each with `file:line`. A path left out of the inventory is a finding.
-- Fix the class, not the line. A finding names one instance; the fix covers
-  every instance of its class in the inventory, with one test per instance
-  through the production path (`oteryn-review` §7 sweep list).
-- Self-check before the push: review the diff against
+- Fix the class, not the line. The fix list is the verified tree-wide sweep
+  of `oteryn-review` §7: every instance of each finding's class, sibling tests
+  in other crates or languages included, plus the class guard test. Instances
+  outside the packet's owned paths are reported `OUT OF SCOPE` for their
+  owner, never left silent.
+- Self-check before the push: review the diff at effort high against
   `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
   (`oteryn-coding` *Before you push*, item 5).
-- Never push an unbuilt crate: `cargo check --tests` on every changed crate
-  before the push. The dispatch crate is built on the PC lane or left to CI,
-  and the report says which.
-- One path per PR. A risk-class change that grows past about 800 hand-written
-  lines or more than one independent path (for example placement plus a
-  reporter plus configuration) is split before review.
+- Never push an unbuilt crate. Route the pre-push build by dependency, not
+  only by changed crate: `cargo check --tests` in Codex Cloud covers changed
+  crates that do not depend on `oteryn-gameplay-dispatch`; dispatch and every
+  crate that depends on it (for example `oteryn-game-server`) are built and
+  tested on the PC lane or left to CI, and the report says which. A build is
+  not a PostgreSQL run: the PostgreSQL pre-push rule of `oteryn-dev`
+  `references/ci-merge.md` still applies.
+- Size is a warning, not a split order. A risk-class change past about 800
+  hand-written lines or spanning several paths is split only when the parts
+  are independently reviewable and mergeable (`AGENTS.md`, *Work in
+  batches*); an owner and its consumer stay in one PR.
 
 The coordinator checks that a packet carries these lines before forwarding
 it; a lane packet without them goes back to its lane.
