@@ -1,17 +1,20 @@
 use oteryn_client::play::{PlayView, play_channel, run_session};
 use oteryn_client_ui::chat::{ChannelTab, panel_text};
 use oteryn_protocol_oteryn as wire;
-use oteryn_protocol_oteryn::npc_service::{
-    self, NpcConversation, NpcConversationState, NpcOffer, NpcTradeSide, NpcTradeWindow,
-};
+use oteryn_protocol_oteryn::npc_service::{self, NpcConversation, NpcTradeSide, NpcTradeWindow};
 use oteryn_protocol_oteryn::world_spatial::{self, ActorPosition, WorldSpatialObservation};
-use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
-use std::{num::NonZeroU64, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPS: &[u32] = &[3, 7, 81];
+const CAPS: &[u32] = &[
+    3,
+    7,
+    81,
+    wire::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+    wire::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+];
 const TIMEOUT: Duration = Duration::from_secs(5);
 const PORT: ActorPosition = ActorPosition {
     x: 32310,
@@ -22,10 +25,6 @@ const ARRIVAL: ActorPosition = ActorPosition {
     x: 32954,
     y: 32022,
     floor: 6,
-};
-const RASHID: EntityRef = EntityRef {
-    identity: [3; 16],
-    generation: 2,
 };
 
 fn id(marker: u8) -> [u8; 16] {
@@ -145,6 +144,32 @@ async fn until(mut condition: impl FnMut() -> Result<bool, Error>) -> Result<(),
     .await?
 }
 
+// Valindara chat captured at the live owner's egress and Rashid dialogue and shop
+// captured from the native connection at the scheduled counter.
+// Crystal 201189f8 data-global/npc/valindara.lua:31-36.
+const VALINDARA_VOICE: &[u8] = &[
+    0x08, 0x01, 0x12, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
+    0xeb, 0x19, 0xa8, 0xd1, 0x18, 0x01, 0x22, 0x09, 0x56, 0x61, 0x6c, 0x69, 0x6e, 0x64, 0x61, 0x72,
+    0x61, 0x28, 0x01, 0x3a, 0x3a, 0x49, 0x27, 0x6d, 0x20, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x65, 0x73,
+    0x74, 0x65, 0x64, 0x20, 0x69, 0x6e, 0x20, 0x73, 0x68, 0x69, 0x6e, 0x79, 0x20, 0x70, 0x72, 0x65,
+    0x63, 0x69, 0x6f, 0x75, 0x73, 0x20, 0x74, 0x68, 0x69, 0x6e, 0x67, 0x73, 0x2c, 0x20, 0x69, 0x66,
+    0x20, 0x79, 0x6f, 0x75, 0x20, 0x68, 0x61, 0x76, 0x65, 0x20, 0x73, 0x6f, 0x6d, 0x65, 0x2e, 0x42,
+    0x02, 0x08, 0x02,
+];
+const RASHID_TRADE_DIALOGUE: &[u8] = &[
+    0x0a, 0x14, 0x0a, 0x10, 0x7d, 0x26, 0xb3, 0x55, 0x3d, 0x5e, 0x2a, 0x18, 0xc0, 0x83, 0x89, 0x0d,
+    0xcf, 0x21, 0x10, 0xf2, 0x10, 0x01, 0x10, 0x01, 0x1a, 0x33, 0x54, 0x61, 0x6b, 0x65, 0x20, 0x61,
+    0x6c, 0x6c, 0x20, 0x74, 0x68, 0x65, 0x20, 0x74, 0x69, 0x6d, 0x65, 0x20, 0x79, 0x6f, 0x75, 0x20,
+    0x6e, 0x65, 0x65, 0x64, 0x20, 0x74, 0x6f, 0x20, 0x64, 0x65, 0x63, 0x69, 0x64, 0x65, 0x20, 0x77,
+    0x68, 0x61, 0x74, 0x20, 0x79, 0x6f, 0x75, 0x20, 0x77, 0x61, 0x6e, 0x74, 0x21,
+];
+const RASHID_TRADE_WINDOW: &[u8] = &[
+    0x0a, 0x14, 0x0a, 0x10, 0x7d, 0x26, 0xb3, 0x55, 0x3d, 0x5e, 0x2a, 0x18, 0xc0, 0x83, 0x89, 0x0d,
+    0xcf, 0x21, 0x10, 0xf2, 0x10, 0x01, 0x10, 0xb1, 0xbf, 0xce, 0xf3, 0x8a, 0x95, 0xa7, 0xcc, 0xf7,
+    0x01, 0x1a, 0x0b, 0x08, 0x93, 0xe8, 0x01, 0x10, 0x02, 0x18, 0x01, 0x20, 0x96, 0x01, 0x22, 0x0b,
+    0x0a, 0x07, 0x62, 0x61, 0x6e, 0x64, 0x61, 0x6e, 0x61, 0x10, 0x01,
+];
+
 // Raw payloads from the PostgreSQL Petros dispatch case's native connection.
 const PETROS_QUOTE: &[u8] = &[
     0x0a, 0x14, 0x0a, 0x10, 0x97, 0xad, 0xcb, 0xa8, 0xac, 0x5d, 0x83, 0x4b, 0x24, 0x18, 0x61, 0x67,
@@ -207,25 +232,14 @@ async fn replay() -> Result<(), Error> {
     let origin = view.scene().view().origin();
     let (link, commands, outbox) = play_channel();
     let run = tokio::spawn(run_session(session, commands, outbox));
-    // Crystal 201189f8 data-global/npc/valindara.lua:34.
-    let voice = wire::chat::encode_chat_line(&wire::chat::ChatLine::Local {
-        speaker: wire::chat::ChatSpeaker {
-            identity: [1; 16],
-            generation: NonZeroU64::MIN,
-        },
-        speaker_name: "Valindara".into(),
-        mode: wire::chat::ChatSpeechMode::Say,
-        text: "I'm eager for a bath in the lake.".into(),
-        position: PORT,
-    })
-    .map_err(|e| format!("{e:?}"))?;
     write_frame(
         &mut peer,
-        &wire::encode_state_delta(1, 2, 12, 1, 2, 1, &voice)?,
+        &wire::encode_state_delta(1, 2, 12, 1, 2, 1, VALINDARA_VOICE)?,
     )
     .await?;
     until(|| {
-        Ok(panel_text(&link.chat_panel()).contains("Valindara: I'm eager for a bath in the lake."))
+        Ok(panel_text(&link.chat_panel())
+            .contains("Valindara: I'm interested in shiny precious things, if you have some."))
     })
     .await?;
 
@@ -275,44 +289,55 @@ async fn replay() -> Result<(), Error> {
     drop(peer);
     tokio::time::timeout(TIMEOUT, run).await??;
 
-    let (replacement, mut peer) = connect(2, ARRIVAL).await?;
+    let (replacement, mut peer) = connect(2, destination).await?;
+    assert_eq!(
+        replacement.join_snapshot().world_spatial.actor_position,
+        ARRIVAL
+    );
     let (link, commands, outbox) = play_channel();
     let run = tokio::spawn(run_session(replacement, commands, outbox));
-    let offer = NpcOffer {
-        item_definition_ref: 5,
-        side: NpcTradeSide::Sell,
-        count: 1,
-        unit_price: 30_000,
-    };
-    let window = npc_service::encode_npc_trade_window(&NpcTradeWindow {
-        open: Some((RASHID, 10)),
-        offers: vec![offer],
-        details: vec![],
-    })
-    .map_err(|e| format!("{e:?}"))?;
-    let dialogue = npc_service::encode_npc_conversation(&NpcConversation {
-        open: Some((RASHID, NpcConversationState::Open)),
-        lines: vec!["Of course, old friend. You can also browse only armor.".into()],
-    })
-    .map_err(|e| format!("{e:?}"))?;
+    let expected_window =
+        npc_service::decode_npc_trade_window_selected(RASHID_TRADE_WINDOW, true, true)
+            .map_err(|error| format!("{error:?}"))?;
+    let (actor, revision) = expected_window.open.ok_or("recorded Rashid trade window")?;
     write_frame(
         &mut peer,
-        &wire::encode_state_delta(2, 2, 7, 1, 2, 1, &dialogue)?,
+        &wire::encode_state_delta(2, 2, 7, 1, 2, 1, RASHID_TRADE_DIALOGUE)?,
     )
     .await?;
     write_frame(
         &mut peer,
-        &wire::encode_state_delta(2, 3, 8, 1, 2, 1, &window)?,
+        &wire::encode_state_delta(2, 3, 8, 1, 2, 1, RASHID_TRADE_WINDOW)?,
     )
     .await?;
-    until(|| Ok(link.npc_shop_panel().live.window.open == Some((RASHID, 10)))).await?;
-    assert_eq!(link.npc_dialogue_panel().target, Some(RASHID));
+    until(|| Ok(link.npc_shop_panel().live.window.open.is_some())).await?;
+    assert_eq!(link.npc_dialogue_panel().target, Some(actor));
     let shop = link.npc_shop_panel();
-    assert_eq!(shop.live.window.offers, [offer]);
-    assert_eq!(shop.live.quotes().len(), 1);
+    assert_eq!(shop.live.window, expected_window);
+    assert_eq!(shop.live.window.offers.len(), 1);
+    let offer = shop.live.window.offers[0];
     assert_eq!(
-        link.chat_panel().console.npc_lines,
-        ["Of course, old friend. You can also browse only armor."]
+        (offer.side, offer.count, offer.unit_price),
+        (NpcTradeSide::Sell, 1, 150)
+    );
+    let quotes = shop.live.quotes();
+    assert_eq!(quotes.len(), 1);
+    let quote = quotes[0];
+    assert_eq!(
+        (quote.npc, quote.revision, quote.offer_index),
+        (actor, revision, 0)
+    );
+    assert_eq!(
+        (quote.item, quote.side, quote.count, quote.price),
+        (offer.item_definition_ref, NpcTradeSide::Sell, 1, 150)
+    );
+    link.chat_channel_dialog_open();
+    link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+    assert!(link.chat_channel_dialog_confirm());
+    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+    assert_eq!(
+        panel_text(&link.chat_panel()),
+        "Take all the time you need to decide what you want!\n"
     );
     drop(link);
     drop(peer);
