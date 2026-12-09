@@ -108,9 +108,11 @@ async fn exercise(h: &Harness) -> TestResult {
     let observer = observer_deps.owner_from(&observer_root, &node, &observer_authority);
     observer_deps.initialize(&observer).await;
     let mut observer_admitted = observer_deps.admitted;
-    observer_admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 43, 258])
-            .ok_or("VIP presence capability selection")?;
+    observer_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[6, 7, 43, 258, chat::CAPABILITY_CHAT_SYSTEM_MESSAGE_V1],
+    )
+    .ok_or("VIP presence capability selection")?;
 
     let target_deps = Dependencies::new()?;
     let mut target = target_deps.owner(h, &authority);
