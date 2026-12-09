@@ -509,7 +509,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_gameplay_items::fishing::is_sculpture(tool, target)
                     })
                 {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 }
                 let actor_cell = crate::durability::spell_items_abi::decode_ground_cell(
                     &placement.spatial_position,
