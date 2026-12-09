@@ -1,0 +1,685 @@
+use super::party_membership_fixtures::{Step, roundtrip};
+use crate::bestiary_postgres_harness::{
+    CHANNEL, Harness, TestResult, WORLD, configured_admin, debug, id, runtime,
+};
+use crate::foundation::{ChannelId, ChannelRuntimeV1, WorldId};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission,
+    capabilities::SelectedCapabilities,
+    connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity},
+    party_command::SessionPartyView,
+};
+use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
+use oteryn_protocol_oteryn::{party::*, world_spatial_entities::EntityRef};
+use tokio::sync::Mutex;
+
+fn postgres(
+    name: &'static str,
+    body: impl AsyncFnOnce(
+        &Harness,
+        &ComposedFreshAdmission<'_, '_, '_>,
+        &mut [AdmittedSession],
+        &[EntityRef],
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            runtime()?
+                .block_on(async move {
+                    let h = Harness::create(admin, name, false).await?;
+                    let result = with_party_owner(&h, body).await;
+                    h.cleanup().await?;
+                    result?;
+                    println!("POSTGRES_CASE_COMPLETED {name}");
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "S01 party thread panicked")??;
+    Ok(())
+}
+
+async fn with_party_owner(
+    h: &Harness,
+    body: impl AsyncFnOnce(
+        &Harness,
+        &ComposedFreshAdmission<'_, '_, '_>,
+        &mut [AdmittedSession],
+        &[EntityRef],
+    ) -> TestResult,
+) -> TestResult {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let mut currents = Vec::new();
+    for (character, account, session) in [(60, 63, 70), (61, 64, 71), (62, 65, 72)] {
+        currents.push(
+            crate::world_party_runtime_postgres_cases::committed_fresh_player(
+                h, character, account, session, now,
+            )
+            .await?,
+        );
+    }
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let recovery = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+    let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
+    let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+    let channel_pin = ChannelContentPin::test(world);
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        channel,
+        h.node.fact().node_id(),
+        h.node.fact().registration_revision(),
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        5,
+        channel_pin,
+    )
+    .map_err(debug)?;
+    let mut admitted = Vec::new();
+    for current in &currents {
+        let session = current.current_game_session_id();
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        admitted.push(AdmittedSession {
+            game_session_id: session,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: crate::gameplay_transport::item_fence_of(*current),
+        });
+    }
+    let entities = runtime.visible_entities().players;
+    let targets: Vec<_> = entities
+        .iter()
+        .map(|p| EntityRef {
+            identity: p.actor.placement_identity(),
+            generation: p.generation,
+        })
+        .collect();
+    let content = crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
+        .map_err(debug)?;
+    let door_fence = crate::world_runtime::ScopeContentGenerationFence::for_test(
+        currents[0].current_runtime_scope(),
+        currents[0].current_scope_generation(),
+        content,
+    );
+    let door = Mutex::new(
+        crate::world_runtime::bind_native_entry_door(
+            room.door(),
+            &door_fence,
+            currents[0].current_runtime_scope(),
+            currents[0].current_scope_generation(),
+        )
+        .map_err(debug)?,
+    );
+    let descriptor=crate::native_admission_source::descriptor::ProducerDescriptor::new("platform-test".into(),("127.0.0.1".into(),1),"source.test".into(),"source.test".into(),
+        vec![rustls::pki_types::CertificateDer::from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/ca.der").to_vec())],
+        vec![rustls::pki_types::CertificateDer::from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client.der").to_vec())],
+        rustls::pki_types::PrivateKeyDer::try_from(include_bytes!("../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client-key.der").to_vec())?).map_err(debug)?;
+    let evidence = crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
+    let spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
+    let achievements =
+        crate::achievement_catalogue::AchievementCatalogue::embedded().map_err(debug)?;
+    let charms =
+        crate::content::charm_source::CanonicalCharmCatalogue::embedded().map_err(debug)?;
+    let runtime = Mutex::new(runtime);
+    let required_capabilities =
+        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+            &[], currents[0].current_runtime_scope(), 1, "policy-1",
+            crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, None),
+        ).map_err(debug)?;
+    let owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
+        root: &h.root,
+        character: &recovery,
+        holder: &h.node,
+        evidence: &evidence,
+        world_id: world,
+        channel_id: channel,
+        required_capabilities,
+        runtime: &runtime,
+        door: &door,
+        spells: &spells,
+        achievements: &achievements,
+        imported_charms: &charms,
+        room: &room,
+    }
+    .build();
+    for session in &mut admitted {
+        session.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, CAPABILITY_PARTY_V1])
+                .ok_or("party offer")?;
+    }
+    body(h, &owner, &mut admitted, &targets).await
+}
+
+// Member, invitation, party receipt and audit counts are independent of the transport result.
+async fn footprint(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_party_members),
+                (SELECT count(*) FROM game_party_invitations),
+                (SELECT count(*) FROM game_world_party_receipts),
+                (SELECT count(*) FROM game_world_party_audit_outbox)",
+    )
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn disposition(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: AdmittedSession,
+    command: u64,
+    intent: PartyIntent,
+) -> TestResult<PartyDisposition> {
+    let payload = encode_party_intent(intent).map_err(debug)?;
+    let result = owner
+        .party_command(
+            session,
+            command,
+            COMMAND_TYPE_PARTY_INTENT,
+            &payload,
+            &mut SessionPartyView::default(),
+        )
+        .await
+        .ok_or("registered party intent")?;
+    Ok(decode_party_result(&result).map_err(debug)?.disposition)
+}
+
+#[test]
+fn malformed_unnegotiated_and_invalid_party_commands_have_no_membership_effects() -> TestResult {
+    postgres(
+        "f_s01_invalid_party_commands",
+        async |h, owner, sessions, targets| {
+            assert_eq!(footprint(h).await?, (0, 0, 0, 0));
+            let selected = sessions[0].continuity.selected_capabilities;
+            sessions[0].continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[6])
+                    .ok_or("old selection")?;
+            assert!(
+                roundtrip(owner, &mut sessions[0], &[Step::Invite(targets[1])])
+                    .await?
+                    .is_empty()
+            );
+            sessions[0].continuity.selected_capabilities = selected;
+            assert!(
+                roundtrip(owner, &mut sessions[0], &[Step::Malformed])
+                    .await?
+                    .is_empty()
+            );
+            assert_eq!(footprint(h).await?, (0, 0, 0, 0));
+
+            let command = sessions[0].continuity.next_command_id;
+            let mut unknown = targets[1];
+            unknown.generation += 1;
+            assert_eq!(
+                disposition(owner, sessions[0], command, PartyIntent::Invite(unknown)).await?,
+                PartyDisposition::NotVisible
+            );
+            assert_eq!(
+                disposition(
+                    owner,
+                    sessions[0],
+                    command + 1,
+                    PartyIntent::PassLeadership(1)
+                )
+                .await?,
+                PartyDisposition::NotMember
+            );
+            assert_eq!(
+                disposition(
+                    owner,
+                    sessions[0],
+                    command + 2,
+                    PartyIntent::Invite(targets[0])
+                )
+                .await?,
+                PartyDisposition::NotVisible
+            );
+            assert_eq!(footprint(h).await?, (0, 0, 0, 0));
+
+            // Fail the receipt write after the writer has attempted to create the party
+            // and invitation. The same transaction must roll back those writes too.
+            sqlx::raw_sql(
+                "CREATE FUNCTION refuse_s01_receipt() RETURNS trigger LANGUAGE plpgsql
+                 AS $$ BEGIN RAISE EXCEPTION 'S01 receipt unavailable'; END; $$;
+                 CREATE TRIGGER refuse_s01_receipt BEFORE INSERT ON game_world_party_receipts
+                 FOR EACH ROW EXECUTE FUNCTION refuse_s01_receipt()",
+            )
+            .execute(&h.pool)
+            .await?;
+            assert_eq!(
+                disposition(
+                    owner,
+                    sessions[0],
+                    command + 3,
+                    PartyIntent::Invite(targets[1])
+                )
+                .await?,
+                PartyDisposition::Unavailable
+            );
+            assert_eq!(footprint(h).await?, (0, 0, 0, 0));
+            assert_eq!(h.count("game_parties").await?, 0);
+            Ok(())
+        },
+    )
+}
+
+async fn submit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: AdmittedSession,
+    view: &mut SessionPartyView,
+    command: u64,
+    intent: Option<PartyIntent>,
+) -> TestResult<PartyResult> {
+    let (command_type, payload) = match intent {
+        Some(intent) => (
+            COMMAND_TYPE_PARTY_INTENT,
+            encode_party_intent(intent).map_err(debug)?,
+        ),
+        None => (COMMAND_TYPE_PARTY_QUERY, Vec::new()),
+    };
+    let response = owner
+        .party_command(session, command, command_type, &payload, view)
+        .await
+        .ok_or("registered party command")?;
+    decode_party_result(&response).map_err(|error| debug(error).into())
+}
+
+#[test]
+fn competing_party_accepts_commit_only_one_membership() -> TestResult {
+    postgres(
+        "f_s01_competing_accepts",
+        async |h, owner, sessions, targets| {
+            let (first, second) = tokio::join!(
+                disposition(owner, sessions[0], 1, PartyIntent::Invite(targets[2])),
+                disposition(owner, sessions[1], 1, PartyIntent::Invite(targets[2])),
+            );
+            assert_eq!(first?, PartyDisposition::Ok);
+            assert_eq!(second?, PartyDisposition::Ok);
+            assert_eq!(footprint(h).await?, (2, 2, 2, 2));
+
+            let mut first_view = SessionPartyView::default();
+            let mut second_view = SessionPartyView::default();
+            let roster = submit(owner, sessions[2], &mut first_view, 1, None).await?;
+            let other = submit(owner, sessions[2], &mut second_view, 2, None).await?;
+            assert_eq!(roster, other);
+            assert_eq!(roster.invitations.len(), 2);
+            let (first, second) = tokio::join!(
+                submit(
+                    owner,
+                    sessions[2],
+                    &mut first_view,
+                    3,
+                    Some(PartyIntent::Accept(roster.invitations[0].handle))
+                ),
+                submit(
+                    owner,
+                    sessions[2],
+                    &mut second_view,
+                    4,
+                    Some(PartyIntent::Accept(roster.invitations[1].handle))
+                ),
+            );
+            let first = first?.disposition;
+            let second = second?.disposition;
+            assert!(
+                matches!(
+                    (first, second),
+                    (PartyDisposition::Ok, PartyDisposition::AlreadyInParty)
+                        | (PartyDisposition::AlreadyInParty, PartyDisposition::Ok)
+                ),
+                "competing accept outcomes: {first:?}, {second:?}",
+            );
+            assert_eq!(footprint(h).await?, (3, 1, 4, 4));
+            let invited = sessions[2].item_fence.ok_or("invitee fence")?.character_id;
+            let members: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_party_members WHERE uuid_send(character_id)=$1",
+            )
+            .bind(invited.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(members, 1);
+            let roster = submit(
+                owner,
+                sessions[2],
+                &mut SessionPartyView::default(),
+                5,
+                None,
+            )
+            .await?;
+            assert_eq!(roster.members.len(), 2);
+            assert_eq!(
+                roster.members.iter().filter(|member| member.leader).count(),
+                1
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn accepting_a_live_invitation_to_a_full_party_records_only_the_refusal() -> TestResult {
+    postgres("f_s01_full_party", async |h, owner, sessions, targets| {
+        assert_eq!(
+            disposition(owner, sessions[0], 1, PartyIntent::Invite(targets[1])).await?,
+            PartyDisposition::Ok
+        );
+        // Seed offline members only. The leader and live invitation came from the owner.
+        let leader = sessions[0].item_fence.ok_or("leader fence")?.character_id;
+        let inserted = sqlx::query(
+            "WITH party AS (
+                SELECT p.party_id, i.seq AS invitation_seq
+                FROM game_parties p JOIN game_party_invitations i USING (party_id)
+                WHERE uuid_send(p.leader_character_id)=$1
+            ), members AS (
+                INSERT INTO game_character_roots (
+                    character_id,account_id,world_id,lifecycle,character_revision,
+                    profile_revision,ruleset_revision,content_revision,starter_template_revision,name
+                )
+                SELECT game_character_uuid_v7(),account_id,world_id,lifecycle,character_revision,
+                    profile_revision,ruleset_revision,content_revision,starter_template_revision,
+                    'Party Reserve ' || chr(65+n/26) || chr(65+n%26)
+                FROM game_character_roots CROSS JOIN generate_series(1,$2::integer) n
+                WHERE uuid_send(character_id)=$1
+                RETURNING character_id
+            )
+            INSERT INTO game_party_members (character_id,party_id,seq,presence_state)
+            SELECT character_id,party_id,invitation_seq+row_number() OVER (ORDER BY character_id),3
+            FROM members CROSS JOIN party",
+        ).bind(leader.as_bytes().as_slice()).bind(i32::try_from(MAX_PARTY_MEMBERS - 1)?)
+            .execute(&h.pool).await?.rows_affected();
+        assert_eq!(inserted, u64::try_from(MAX_PARTY_MEMBERS - 1)?);
+        let full = i64::try_from(MAX_PARTY_MEMBERS)?;
+        assert_eq!(footprint(h).await?, (full, 1, 1, 1));
+        let result = roundtrip(owner, &mut sessions[1], &[Step::Query, Step::Accept]).await?;
+        assert_eq!(result[0].invitations.len(), 1);
+        assert_eq!(
+            result[1],
+            PartyResult::refused(PartyDisposition::NotInvited)
+        );
+        assert_eq!(footprint(h).await?, (full, 1, 2, 2));
+        Ok(())
+    })
+}
+
+fn record_party_payload(kind: &str, payload: &[u8]) {
+    if std::env::var_os("OTERYN_RECORD_F_S01").is_some() {
+        println!("F_S01_RECORD {kind} {payload:?}");
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LostPartyReply {
+    Accept,
+    Pass([u8; 16]),
+}
+
+async fn lose_reply_and_replay(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    action: LostPartyReply,
+) -> TestResult {
+    use super::party_membership_fixtures::read_live_frame;
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        tcp_tls::write_frame,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    async fn exchange(
+        client: &mut tokio::io::DuplexStream,
+        session: AdmittedSession,
+        command_id: u64,
+        command_type: u32,
+        payload: &[u8],
+    ) -> TestResult<(CommandStatus, Vec<u8>)> {
+        use super::party_membership_fixtures::read_live_frame;
+        let generation = session.continuity.connection_generation;
+        let frame = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id,
+                command_type,
+                payload,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(client, &frame).await?;
+        loop {
+            let frame = read_live_frame(client, generation).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                return Ok((result.status, result.payload.to_vec()));
+            }
+        }
+    }
+
+    let mut pending = None;
+    for replay in [false, true] {
+        if replay {
+            // Advance the durable transport generation through the same journal
+            // fixture used by the Forge replay case. Keep the logical session and
+            // its command stream while replacing its connection-local view.
+            let previous = *admitted;
+            let updated = sqlx::query(
+                "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
+                 WHERE game_session_id=encode($1,'hex')::uuid",
+            ).bind(previous.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
+            assert_eq!(updated.rows_affected(), 1);
+            let current =
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(previous.game_session_id)
+                    .await?
+                    .0;
+            let fence =
+                crate::gameplay_transport::item_fence_of(current).ok_or("resumed item fence")?;
+            let generation = fence.connection_generation.get();
+            assert_eq!(generation, previous.continuity.connection_generation + 1);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .replace_cooldown_transport(
+                    previous.runtime_actor.ok_or("party actor")?,
+                    previous.game_session_id,
+                    generation,
+                );
+            admitted.continuity.connection_generation = generation;
+            admitted.item_fence = Some(fence);
+        }
+        let session = *admitted;
+        let (mut server, mut client) = tokio::io::duplex(16_384);
+        let serving =
+            async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
+        let driving = async {
+            loop {
+                let frame =
+                    read_live_frame(&mut client, session.continuity.connection_generation).await?;
+                if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            if let Some((id, intent)) = pending {
+                let (status, reply) = exchange(
+                    &mut client,
+                    session,
+                    id,
+                    COMMAND_TYPE_PARTY_INTENT,
+                    &encode_party_intent(intent).map_err(debug)?,
+                )
+                .await?;
+                assert_eq!(status, CommandStatus::DuplicateReplay);
+                assert_eq!(
+                    decode_party_result(&reply).map_err(debug)?,
+                    PartyResult::refused(PartyDisposition::Ok)
+                );
+            } else {
+                let query_id = session.continuity.next_command_id;
+                let (status, reply) = exchange(
+                    &mut client,
+                    session,
+                    query_id,
+                    COMMAND_TYPE_PARTY_QUERY,
+                    &[],
+                )
+                .await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                let roster = decode_party_result(&reply).map_err(debug)?;
+                if matches!(action, LostPartyReply::Accept) {
+                    record_party_payload("invited", &reply);
+                }
+                let intent = match action {
+                    LostPartyReply::Accept => {
+                        PartyIntent::Accept(roster.invitations.first().ok_or("invitation")?.handle)
+                    }
+                    LostPartyReply::Pass(target) => {
+                        let handle = crate::gameplay_transport::party_command::party_member_handle(
+                            session, target,
+                        )
+                        .ok_or("member handle")?;
+                        assert!(roster.members.iter().any(|member| member.handle == handle));
+                        PartyIntent::PassLeadership(handle)
+                    }
+                };
+                let id = query_id + 1;
+                // The test peer acts as the transport relay. Consume the result frame so
+                // the server has sent it, then disconnect before delivering its payload.
+                let dropped = exchange(
+                    &mut client,
+                    session,
+                    id,
+                    COMMAND_TYPE_PARTY_INTENT,
+                    &encode_party_intent(intent).map_err(debug)?,
+                )
+                .await?;
+                record_party_payload(
+                    match action {
+                        LostPartyReply::Accept => "accept",
+                        LostPartyReply::Pass(_) => "pass",
+                    },
+                    &dropped.1,
+                );
+                pending = Some((id, intent));
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, result) = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            super::fixture::join_two(serving, driving),
+        )
+        .await?;
+        result?;
+        let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+            return Err(format!("party peer ended: {end:?}").into());
+        };
+        *admitted = current;
+    }
+    Ok(())
+}
+
+#[test]
+fn losing_accept_and_pass_replies_replays_success_without_rewriting_the_roster() -> TestResult {
+    postgres(
+        "f_s01_lost_party_replies",
+        async |h, owner, sessions, targets| {
+            let invite = roundtrip(owner, &mut sessions[0], &[Step::Invite(targets[1])]).await?;
+            assert_eq!(invite[0].disposition, PartyDisposition::Ok);
+            lose_reply_and_replay(h, owner, &mut sessions[1], LostPartyReply::Accept).await?;
+            assert_eq!(footprint(h).await?, (2, 0, 2, 2));
+            let joined = roundtrip(owner, &mut sessions[1], &[Step::Query]).await?;
+            assert_eq!(joined[0].members.len(), 2);
+            assert!(joined[0].invitations.is_empty());
+            record_party_payload("joined", &encode_party_result(&joined[0]).map_err(debug)?);
+            let member = *sessions[1]
+                .item_fence
+                .ok_or("member fence")?
+                .character_id
+                .as_bytes();
+            lose_reply_and_replay(h, owner, &mut sessions[0], LostPartyReply::Pass(member)).await?;
+            assert_eq!(footprint(h).await?, (2, 0, 3, 3));
+            // Set the stored preference as in the shared shield fixture. With no
+            // committed combat activity, the reconnecting observer sees blinking shields.
+            sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1")
+                .execute(&h.pool)
+                .await?;
+            let policy_revision = h.readiness_world_policy_revision().await?;
+            sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)")
+                .bind(id(WORLD).as_slice()).bind(&policy_revision).execute(&h.pool).await?;
+            sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-skull-fixture')")
+                .bind(id(WORLD).as_slice()).bind(&policy_revision).execute(&h.pool).await?;
+            let results = roundtrip(owner, &mut sessions[1], &[Step::Query]).await?;
+            let roster = &results[0];
+            assert!(roster.shared_xp_enabled);
+            record_party_payload("passed", &encode_party_result(roster).map_err(debug)?);
+            assert_eq!(roster.members.len(), 2);
+            let mut observer = sessions[1];
+            observer.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[6, 42, 134])
+                    .ok_or("party icon selection")?;
+            let icons = owner.observe_party_skull(observer).await.map_err(debug)?;
+            for (target, shield) in targets.iter().zip([7, 8, 0]) {
+                assert_eq!(
+                    icons
+                        .iter()
+                        .find(|icon| icon.entity == *target)
+                        .map(|icon| icon.shield),
+                    Some(shield),
+                );
+            }
+            record_party_payload(
+                "icons",
+                &oteryn_protocol_oteryn::party_skull::encode_party_icons(&icons).map_err(debug)?,
+            );
+            assert_eq!(
+                roster
+                    .members
+                    .iter()
+                    .filter(|entry| entry.leader)
+                    .map(|entry| entry.handle)
+                    .collect::<Vec<_>>(),
+                vec![
+                    crate::gameplay_transport::party_command::party_member_handle(
+                        sessions[1],
+                        member
+                    )
+                    .ok_or("leader handle")?
+                ],
+            );
+            Ok(())
+        },
+    )
+}
