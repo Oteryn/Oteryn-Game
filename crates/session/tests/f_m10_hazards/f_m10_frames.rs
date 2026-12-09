@@ -24,7 +24,7 @@ fn id(marker: u8) -> [u8; 16] {
 }
 
 pub struct Frames {
-    pub snapshot: Vec<Vec<u8>>,
+    pub snapshot: [Vec<u8>; 3],
     pub updates: [Vec<u8>; 6],
     pub initial: vitals::ActorVitals,
     pub player: entities::WorldSpatialEntity,
