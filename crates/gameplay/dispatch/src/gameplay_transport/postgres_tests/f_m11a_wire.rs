@@ -883,6 +883,30 @@ async fn lose_ack_and_resume(
     .await?;
     assert_eq!(admitted.runtime_actor, lost.runtime_actor);
     assert_eq!(admitted.continuity.connection_generation, generation + 1);
+    let actor = admitted.runtime_actor.ok_or("resumed actor")?;
+    let before = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    let vitals = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("resumed vitals")?;
+    assert_stale_request_is_silent(owner, *admitted, &request).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        before
+    );
+    assert_eq!(owner.observe_vitals(actor, session).await, Some(vitals));
+    assert_eq!(receipts(h, session).await?, vec![committed.clone()]);
+
     let requests = [(command_type, payload.to_vec())];
     let (replies, _) = exchange_from(owner, admitted, &requests, false, false, command_id).await?;
     assert_eq!(
@@ -896,6 +920,48 @@ async fn lose_ack_and_resume(
         SpellCastDisposition::Cast,
     );
     Ok(committed)
+}
+
+async fn assert_stale_request_is_silent(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    predecessor_request: &[u8],
+) -> TestResult {
+    use super::item_look_fixtures::read_frame;
+    use crate::gameplay_transport::tcp_tls::write_frame;
+    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+    use tokio::io::AsyncReadExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        write_frame(&mut client, predecessor_request).await?;
+        let mut published = Vec::new();
+        client.read_to_end(&mut published).await?;
+        assert!(
+            published.is_empty(),
+            "the predecessor generation published after resume"
+        );
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (end, checked) = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    checked
 }
 
 type Receipt = (Vec<u8>, Vec<u8>, Option<Vec<u8>>);
