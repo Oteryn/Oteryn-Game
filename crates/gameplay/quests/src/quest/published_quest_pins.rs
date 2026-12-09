@@ -519,6 +519,8 @@ const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
     hash(b"2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0");
+const ICE_ISLANDS_WITH_SVEN_ROUND: DefinitionHash =
+    hash(b"e6b0b286b245f5d8ed85d2abe62746268e3eedfcd73cbca71adb579d7e093279");
 // The native route is also loaded without authored bindings. Keep its exact predecessor.
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
@@ -1427,6 +1429,22 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.the_ice_islands_quest",
         hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
         ICE_ISLANDS_TRAIN_PIN,
+    ),
+    // Sven preserves the streak without adding or changing any track defaults.
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
     ),
     (
         "oteryn:quest.the_secret_library_quest",
