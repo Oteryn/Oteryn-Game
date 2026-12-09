@@ -376,9 +376,75 @@ fn scenario(case: Case, name: &str) -> TestResult {
                 reference(&source_key).ok_or("dough reference")?,
             )
             .await?
+        } else if matches!(case, Case::Fenced) {
+            use crate::durability::item_craft::ItemCraftRequest;
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::{
+                fixture_checkout, item_look::typed_definition,
+                item_ref_admission::NativeItemWeights,
+            };
+
+            let permit = fixture_checkout(owner.try_spell_lane_permit().await)?;
+            let weights = NativeItemWeights(native).for_admission(&owner);
+            let station =
+                typed_definition(index, reference(station_key).ok_or("station reference")?)
+                    .ok_or("station definition")?;
+            let request = ItemCraftRequest {
+                command: CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(1).map_err(debug)?,
+                ),
+                source: id(71),
+                tool: None,
+                ingredient: None,
+                station: Some(station),
+                intent: payload,
+                gathering: None,
+                enchanting: None,
+            };
+            let mut blocker = harness.pool.begin().await?;
+            let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *blocker)
+                .await?;
+            // Block the durable craft transaction just before its fence check.
+            sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN EXCLUSIVE MODE")
+                .execute(&mut *blocker)
+                .await?;
+            let craft = harness.root.craft_item(
+                &permit,
+                &authority,
+                &harness.node,
+                fence,
+                request,
+                native,
+                &weights,
+                false,
+            );
+            let supersede = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE 'LOCK TABLE%game_durability_reconnect_sessions%')",
+                    ).bind(pid).fetch_one(&harness.pool).await?;
+                    if blocked {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid")
+                    .bind(admitted.game_session_id.as_bytes().as_slice()).execute(&mut *blocker).await?;
+                assert_eq!(changed.rows_affected(), 1);
+                blocker.commit().await
+            };
+            let (outcome, changed) = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                super::fixture::join_two(craft, supersede),
+            )
+            .await?;
+            changed?;
+            outcome?.ok_or("durable craft outcome")?
         } else if matches!(
             case,
-            Case::Locked | Case::AcrossFloor | Case::Fenced | Case::ContentChanged
+            Case::Locked | Case::AcrossFloor | Case::ContentChanged
         ) {
             use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
             if matches!(case, Case::Locked) {
@@ -394,53 +460,21 @@ fn scenario(case: Case, name: &str) -> TestResult {
                     )
                     .ok_or("trade offer")?;
             }
-            let use_craft = owner.use_craft(
-                deps.actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: 1,
-                    item_fence: Some(fence),
-                },
-                intent,
-                Some(ItemKey::Instance(id(71))),
-                target.map(|_| ItemKey::Instance(id(72))),
-            );
-            let outcome = if matches!(case, Case::Fenced) {
-                let mut blocker = harness.pool.begin().await?;
-                let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-                    .fetch_one(&mut *blocker)
-                    .await?;
-                // The receipt probe can still read. The fresh write must acquire the
-                // admission relation lock before checking the connection generation.
-                sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN EXCLUSIVE MODE")
-                    .execute(&mut *blocker)
-                    .await?;
-                let supersede = async {
-                    loop {
-                        let blocked: bool = sqlx::query_scalar(
-                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE 'LOCK TABLE%game_durability_reconnect_sessions%')",
-                        ).bind(pid).fetch_one(&harness.pool).await?;
-                        if blocked {
-                            break;
-                        }
-                        tokio::task::yield_now().await;
-                    }
-                    let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid")
-                        .bind(admitted.game_session_id.as_bytes().as_slice()).execute(&mut *blocker).await?;
-                    assert_eq!(changed.rows_affected(), 1);
-                    blocker.commit().await
-                };
-                let (outcome, changed) = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    super::fixture::join_two(use_craft, supersede),
+            owner
+                .use_craft(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: 1,
+                        item_fence: Some(fence),
+                    },
+                    intent,
+                    Some(ItemKey::Instance(id(71))),
+                    target.map(|_| ItemKey::Instance(id(72))),
                 )
-                .await?;
-                changed?;
-                outcome
-            } else {
-                use_craft.await
-            };
-            outcome.ok_or("craft outcome")?.disposition
+                .await
+                .ok_or("craft outcome")?
+                .disposition
         } else if let Some(target) = &target_key {
             exchange_carried(
                 &owner,
