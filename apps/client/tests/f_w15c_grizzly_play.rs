@@ -5,8 +5,8 @@ use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_client_ui::quest_log::panel_text;
 use oteryn_protocol_oteryn::{
     CommandStatus, DomainSnapshot, ServerAcceptedValue, decode_server_accepted,
-    decode_snapshot_begin, decode_snapshot_chunk, decode_wire_envelope, encode_server_accepted,
-    encode_single_chunk_snapshot, encode_state_delta,
+    decode_snapshot_begin, decode_snapshot_chunk, decode_wire_envelope, encode_command_result,
+    encode_server_accepted, encode_single_chunk_snapshot, encode_state_delta,
     npc_service::{self, NpcConversation, NpcConversationState},
     quest_log::{self, QuestLine, QuestLog, QuestLogView, QuestMission},
     world_spatial_entities::EntityRef,
@@ -167,14 +167,24 @@ async fn wait_for(link: &PlayLink, expected: &str, journal_revision: u64) -> Res
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let dialogue = link.npc_dialogue_panel();
-            if dialogue.lines == [expected] && link.quest_panel().state.revision == Some(journal_revision) {
+            if dialogue.lines == [expected]
+                && link.quest_panel().state.revision == Some(journal_revision)
+            {
                 assert_eq!(dialogue.target, Some(NPC));
                 assert!(link.npc_dialogue_is_visible());
                 break;
             }
             tokio::task::yield_now().await;
         }
-    }).await.map_err(|_| format!("expected ["{expected}"] at journal revision {journal_revision}, saw {:?} and {:?}", link.npc_dialogue_panel(), link.quest_panel().state.revision))?;
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "expected {expected:?} at journal revision {journal_revision}, saw {:?} and {:?}",
+            link.npc_dialogue_panel(),
+            link.quest_panel().state.revision
+        )
+    })?;
     Ok(())
 }
 
