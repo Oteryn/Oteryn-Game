@@ -323,8 +323,8 @@ mod cases {
         mut applicant: Peer,
         mut other: Peer,
     ) -> TestResult {
-        // The contender uses the same durable caller without another cold join
-        // competing for the fixture's shared admission holder.
+        // The contender uses the same durable caller without relying on a
+        // third framed snapshot from the fixture's shared admission holder.
         let mut contender_view = SessionTeamFinderView::default();
         let browse = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
         let second_listing = contender_browse(owner, &other, &mut contender_view, &browse, 1)
@@ -438,6 +438,8 @@ mod cases {
         };
         assert_eq!(refusal, Some((false, Vec::new())));
         assert_eq!(h.count("game_party_invitations").await?, 1);
+        let invitation = invitation_row(h).await?;
+        assert_eq!(invitation.0.as_slice(), characters[0]);
         assert_eq!(h.count("game_party_members").await?, 1);
         assert_eq!(h.count("game_team_finder_member_receipts").await?, 4);
         let first_view = browse_row(&mut applicant).await?;
@@ -467,12 +469,19 @@ mod cases {
             );
         }
         assert_eq!(h.count("game_party_invitations").await?, 1);
+        assert_eq!(invitation_row(h).await?, invitation);
         assert_eq!(h.count("game_party_members").await?, 1);
         assert_eq!(h.count("game_team_finder_member_receipts").await?, 4);
         leader.shutdown().await?;
         applicant.shutdown().await?;
         other.shutdown().await?;
         Ok(())
+    }
+
+    async fn invitation_row(h: &Harness) -> TestResult<(Vec<u8>, String, String, String)> {
+        Ok(sqlx::query_as(
+            "SELECT uuid_send(invitee), party_id::text, seq::text, expires_at::text FROM game_party_invitations",
+        ).fetch_one(&h.pool).await?)
     }
 
     async fn contender_browse(
