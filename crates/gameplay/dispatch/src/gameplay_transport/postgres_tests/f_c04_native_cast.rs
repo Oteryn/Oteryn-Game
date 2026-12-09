@@ -141,7 +141,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if secondary { (2, 11, -7) } else { (12, 14, -7) },
     );
     let book = native.spell_book();
-    let mut deps = Dependencies::with_content(content, room.clone(), book.clone())?;
+    let mut deps = Dependencies::with_content_and_capacity(
+        content,
+        room.clone(),
+        book.clone(),
+        if secondary { 5 } else { 2 },
+    )?;
     deps.combat_room = Some(room);
     let premium = if secondary {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
@@ -359,6 +364,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 )
             );
             assert!(missing.cooldowns.is_empty());
+            assert!(missing.vitals.is_empty());
             send(
                 &mut client,
                 2,
@@ -372,6 +378,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 (CommandStatus::Accepted, &[8, Cast::TargetIllegal as u8][..])
             );
             assert!(wrong_floor.cooldowns.is_empty());
+            assert!(wrong_floor.vitals.is_empty());
             assert_eq!(
                 owner
                     .observe_vitals(actor, session)
@@ -395,6 +402,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .ok_or("target health")?;
             send_aimed_cast(&mut client, 3, ice).await?;
             let first = reply(&mut client, 3).await?;
+            assert!(
+                first.vitals.is_empty(),
+                "paid strike vitals follow the result"
+            );
             assert_eq!(
                 (first.status, first.payload.as_slice()),
                 (CommandStatus::Accepted, &[8, Cast::Cast as u8][..])
@@ -445,6 +456,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     (CommandStatus::Accepted, &[8, Cast::CoolingDown as u8][..])
                 );
                 assert!(refused.cooldowns.is_empty());
+                assert!(refused.vitals.is_empty());
                 assert_eq!(
                     deps.runtime.lock().await.live_creature_health(target),
                     Some(hit)
@@ -461,6 +473,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             clock.set(9_000_000);
             send_aimed_cast(&mut client, 6, terra).await?;
             let at_expiry = reply(&mut client, 6).await?;
+            assert!(at_expiry.vitals.is_empty());
             assert_eq!(
                 (at_expiry.status, at_expiry.payload.as_slice()),
                 (CommandStatus::Accepted, &[8, Cast::Cast as u8][..])
@@ -560,6 +573,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     "{gate}"
                 );
                 assert!(refused.cooldowns.is_empty(), "{gate}");
+                for published in refused.vitals {
+                    assert_eq!(published, before, "{gate} published changed vitals");
+                }
                 assert_eq!(
                     owner
                         .observe_vitals(actor, session)
@@ -572,7 +588,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             }
             // A barrier makes a vitals or cooldown delta sent after the final refusal observable.
             send(&mut client, 9, 65_535, &[]).await?;
-            assert!(reply(&mut client, 9).await?.cooldowns.is_empty());
+            let barrier = reply(&mut client, 9).await?;
+            assert!(barrier.cooldowns.is_empty());
+            for published in barrier.vitals {
+                assert_eq!(published, before, "refused cast published changed vitals");
+            }
             assert!(paid_receipts(h).await?.is_empty());
             client.shutdown().await?;
             return Ok(());
@@ -589,6 +609,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             return Ok(());
         }
         let first = reply(&mut client, 1).await?;
+        assert!(
+            first.vitals.is_empty(),
+            "paid heal vitals follow the result"
+        );
         // https://tibia.fandom.com/wiki/Light_Healing lists 20 mana and 1000 ms
         // for both Exura and its healing group.
         assert_eq!(
@@ -623,6 +647,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     (CommandStatus::DuplicateReplay, first.payload)
                 );
                 assert!(replay.cooldowns.is_empty());
+                assert!(replay.vitals.is_empty());
                 assert_exura_receipt(h, exura_key, before).await?;
                 assert_eq!(
                     owner
@@ -644,6 +669,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     (CommandStatus::Accepted, &[8, Cast::CoolingDown as u8][..])
                 );
                 assert!(early.cooldowns.is_empty());
+                assert!(early.vitals.is_empty());
                 assert_eq!(
                     owner
                         .observe_vitals(actor, session)
@@ -655,6 +681,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 clock.set(2_000_000);
                 send_cast(&mut client, 3, exura_gran).await?;
                 let at_expiry = reply(&mut client, 3).await?;
+                assert!(at_expiry.vitals.is_empty());
                 assert_eq!(
                     (at_expiry.status, at_expiry.payload.as_slice()),
                     (CommandStatus::Accepted, &[8, Cast::Cast as u8][..])
@@ -724,6 +751,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 (CommandStatus::DuplicateReplay, &[8, Cast::Cast as u8][..])
             );
             assert!(replayed.cooldowns.is_empty());
+            assert!(replayed.vitals.is_empty());
             loop {
                 let raw = read(&mut client).await?;
                 let frame = decode_wire_envelope(&raw)?;
@@ -961,10 +989,12 @@ struct Reply {
     status: CommandStatus,
     payload: Vec<u8>,
     cooldowns: Vec<presentation::ActorCooldowns>,
+    vitals: Vec<ActorVitals>,
 }
 
 async fn reply(client: &mut DuplexStream, command: u64) -> TestResult<Reply> {
     let mut cooldowns = Vec::new();
+    let mut vitals = Vec::new();
     loop {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -976,15 +1006,14 @@ async fn reply(client: &mut DuplexStream, command: u64) -> TestResult<Reply> {
                     status: result.status,
                     payload: result.payload.to_vec(),
                     cooldowns,
+                    vitals,
                 });
             }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload())?;
-                assert_ne!(
-                    delta.domain_id,
-                    actor_spell::STATE_DOMAIN_ACTOR_VITALS,
-                    "cast vitals must follow its result"
-                );
+                if delta.domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS {
+                    vitals.push(actor_spell::decode_actor_vitals(delta.payload).map_err(debug)?);
+                }
                 if delta.domain_id == presentation::STATE_DOMAIN_ACTOR_COOLDOWNS {
                     assert_eq!(
                         delta.delta_type,
