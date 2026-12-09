@@ -200,9 +200,10 @@ async fn exercise(h: &Harness) -> TestResult {
                         .ok_or("VIP privacy offer")?;
                 for (first_id, preferences, status) in [
                     (100, &[2][..], Status::Offline),
-                    (101, &[1][..], Status::Online),
-                    (102, &[2, 1, 2][..], Status::Offline),
-                    (105, &[1][..], Status::Online),
+                    (101, &[1, 2][..], Status::Offline),
+                    (103, &[1][..], Status::Online),
+                    (104, &[2, 1, 2][..], Status::Offline),
+                    (107, &[1][..], Status::Online),
                 ] {
                     for (offset, visibility) in preferences.iter().copied().enumerate() {
                         let bytes = target
@@ -295,7 +296,7 @@ async fn publish_hint(relay: &ChatRelay, target: CharacterId, online: bool) -> T
             crate::chat::ChatText::parse("presence").map_err(debug)?,
         )
         .await
-        .map_err(|error| debug(error).into())
+        .map_err(debug)
 }
 
 async fn next_system_alert(client: &mut DuplexStream) -> TestResult<String> {

@@ -291,6 +291,7 @@ async fn reply(
         let bytes = read_live_frame(client, generation).await?;
         let frame = decode_wire_envelope(&bytes).map_err(debug)?;
         if frame.message_type() == MessageType::CommandResult {
+            assert_eq!(frame.connection_generation(), generation);
             let reply = decode_command_result(frame.payload()).map_err(debug)?;
             assert_eq!(reply.command_id, command_id);
             return Ok((

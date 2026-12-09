@@ -350,7 +350,7 @@ async fn exchange(
                 (reply.command_id, reply.status),
                 (command_id, CommandStatus::Accepted)
             );
-            return vip::decode_result(reply.payload).map_err(|error| debug(error).into());
+            return vip::decode_result(reply.payload).map_err(debug);
         }
     }
 }
