@@ -254,7 +254,7 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                         assert!(matches!(barrier.scope, oteryn_protocol_oteryn::activity_scope::ActivityScope::Instance { .. }));
                         assert!(barrier.requires_ack);
                         assert_eq!(entry_counts(&h).await?, (1, 1, 1, 1));
-                        finish_fight(&h, &owner, &mut admitted, &barrier).await?;
+                        finish_fight(&h, &owner, source, &mut admitted, &barrier).await?;
                     } else {
                         assert!(barrier.is_none(), "{case:?}");
                         assert_eq!(entry_counts(&h).await?, before, "{case:?}");
@@ -303,6 +303,7 @@ fn inventory_handle(
 async fn finish_fight(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    source: crate::gameplay_transport::connection::AdmittedSession,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
     entry: &oteryn_protocol_oteryn::activity_scope::ActivityScopeSnapshot,
 ) -> TestResult {
@@ -403,8 +404,11 @@ async fn finish_fight(
                         .drive_shared_soulpits(now, true)
                         .await
                         .map_err(|_| "drive completed return")?;
-                    let current = owner.activity_runtimes.current_connection(before_return);
-                    if current.game_session_id != before_return.game_session_id {
+                    // The original Channel lineage survives delivery of the intermediate barrier.
+                    let current = owner.activity_runtimes.current_connection(source);
+                    if current.game_session_id != source.game_session_id
+                        && current.game_session_id != before_return.game_session_id
+                    {
                         return Ok::<(), Box<dyn std::error::Error>>(());
                     }
                     now = deadline
