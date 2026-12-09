@@ -8,7 +8,7 @@ use wire::attack::{self, ActorCombatState, FightModes};
 use wire::world_spatial::{ActorPosition, StepDirection};
 use wire::world_spatial_entities::{
     self as entities, EntityDetail, EntityFields, EntityKind, EntityLights, EntityRef,
-    WorldSpatialEntitiesDelta, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+    WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
 };
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -20,6 +20,25 @@ const OWN: ActorPosition = ActorPosition {
     floor: 7,
 };
 const GENERATION: [u8; 32] = [17; 32];
+
+// Wire fixture recorded with the protocol encoders for the two players below.
+// Sequences 2, 3 and 4 remove the caster, clear combat and restore the same incarnation.
+const HIDDEN: &[u8] = &[
+    8, 9, 16, 1, 24, 2, 34, 76, 8, 1, 16, 1, 24, 2, 32, 2, 42, 66, 10, 32, 17, 17, 17, 17, 17, 17,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    17, 17, 18, 8, 8, 200, 1, 16, 144, 3, 24, 14, 42, 20, 10, 16, 2, 2, 2, 2, 2, 2, 112, 2, 128, 2,
+    2, 2, 2, 2, 2, 2, 16, 1,
+];
+const CLEARED: &[u8] = &[
+    8, 9, 16, 1, 24, 3, 34, 16, 8, 10, 16, 1, 24, 2, 32, 1, 42, 6, 16, 2, 24, 1, 32, 1,
+];
+const RESTORED: &[u8] = &[
+    8, 9, 16, 1, 24, 4, 34, 100, 8, 1, 16, 2, 24, 3, 32, 2, 42, 90, 10, 32, 17, 17, 17, 17, 17, 17,
+    17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    17, 17, 18, 8, 8, 200, 1, 16, 144, 3, 24, 14, 26, 44, 8, 1, 18, 16, 2, 2, 2, 2, 2, 2, 112, 2,
+    128, 2, 2, 2, 2, 2, 2, 2, 24, 1, 34, 8, 8, 202, 1, 16, 144, 3, 24, 14, 40, 3, 56, 100, 106, 6,
+    67, 97, 115, 116, 101, 114,
+];
 
 #[test]
 fn invisibility_replay_removes_selection_and_attack_target_until_actor_returns() -> Result<(), Error>
@@ -77,18 +96,15 @@ async fn replay() -> Result<(), Error> {
     );
     let visible_sprites = view.scene().sprites().len();
 
-    let hidden = spatial_frame(2, 1, vec![], vec![other.entity])?;
-    let cleared = wire::encode_state_delta(
-        1,
-        3,
-        attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
-        1,
-        2,
-        attack::DELTA_TYPE_ACTOR_COMBAT_STATE_V1,
-        &combat(None)?,
-    )?;
-    for frame in [hidden, cleared] {
-        write_frame(&mut peer, &frame).await?;
+    let own_quad_counts: Vec<_> = view
+        .scene()
+        .player_quads()
+        .iter()
+        .map(ExactSizeIterator::len)
+        .collect();
+    assert!(!own_quad_counts.is_empty());
+    for frame in [HIDDEN, CLEARED] {
+        write_frame(&mut peer, frame).await?;
     }
     wait_for(&mut view, &link, |view| {
         view.attack_context(target_tile, &link).is_none()
@@ -99,6 +115,13 @@ async fn replay() -> Result<(), Error> {
     })
     .await?;
     assert_eq!(view.scene().name_count(), 1);
+    assert!(
+        view.scene()
+            .player_quads()
+            .iter()
+            .map(ExactSizeIterator::len)
+            .eq(own_quad_counts.iter().copied())
+    );
     assert!(view.scene().sprites().len() < visible_sprites);
     assert!(view.scene().target().is_none());
     assert!(!view.attack_toggle_click(target_tile, &link));
@@ -111,13 +134,19 @@ async fn replay() -> Result<(), Error> {
         "battle hover must lose the invisible player's exact entity reference",
     );
 
-    let restored = spatial_frame(4, 2, vec![other], vec![])?;
-    write_frame(&mut peer, &restored).await?;
+    write_frame(&mut peer, RESTORED).await?;
     wait_for(&mut view, &link, |view| {
         view.attack_context(target_tile, &link) == Some(false)
     })
     .await?;
     assert_eq!(view.scene().name_count(), 2);
+    assert!(
+        view.scene()
+            .player_quads()
+            .iter()
+            .map(ExactSizeIterator::len)
+            .eq(own_quad_counts.iter().copied())
+    );
     assert!(view.scene().target().is_none());
     assert_eq!(view.attack_context(own_tile, &link), None);
 
@@ -223,35 +252,6 @@ async fn admit_peer(
         write_frame(peer, &frame).await?;
     }
     Ok(())
-}
-
-fn spatial_frame(
-    sequence: u64,
-    revision: u64,
-    enter: Vec<WorldSpatialEntity>,
-    leave: Vec<EntityRef>,
-) -> Result<Vec<u8>, Error> {
-    let payload = entities::encode_world_spatial_entities_delta_with_fields(
-        &WorldSpatialEntitiesDelta {
-            content_generation: GENERATION,
-            actor_position: OWN,
-            enter,
-            update: vec![],
-            leave,
-        },
-        EntityFields::selected(CAPABILITIES),
-        &EntityLights::new(),
-    )
-    .map_err(debug)?;
-    Ok(wire::encode_state_delta(
-        1,
-        sequence,
-        1,
-        revision,
-        revision + 1,
-        2,
-        &payload,
-    )?)
 }
 
 fn actor(marker: u8, position: ActorPosition, name: &str) -> Result<WorldSpatialEntity, Error> {
