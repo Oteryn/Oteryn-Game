@@ -187,7 +187,9 @@ fn scenario() -> TestResult {
         let in_backpack: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM store_delivery_receipts r
-                JOIN game_store_purchase_history h USING (purchase_request_id)
+                JOIN store_purchase_requests p ON p.character_id=r.character_id
+                    AND (convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids') ? r.operation_id::text
+                JOIN game_store_purchase_history h ON h.purchase_request_id=p.purchase_request_id
                 JOIN game_item_bindings b ON b.item_instance_id=r.item_instance_id
                     AND b.character_id=r.character_id
                 JOIN game_item_container_entries e ON e.item_instance_id=r.item_instance_id
@@ -267,7 +269,11 @@ fn scenario() -> TestResult {
         assert_eq!(retry.code, wire::StorePurchaseCode::Accepted);
         assert_eq!(retry.order_id, Some(*lost_order.as_bytes()));
         let durable_delivery: sqlx::types::Uuid = sqlx::query_scalar(
-            "SELECT operation_id FROM store_delivery_receipts WHERE purchase_request_id=$1",
+            "SELECT r.operation_id
+             FROM store_delivery_receipts r
+             JOIN store_purchase_requests p ON p.character_id=r.character_id
+                 AND (convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids') ? r.operation_id::text
+             WHERE p.purchase_request_id=$1",
         )
         .bind(sqlx::types::Uuid::from_bytes(id(lost_seed)))
         .fetch_one(&harness.pool)
