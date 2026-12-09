@@ -2,12 +2,34 @@ use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_client_ui::chat::{ChatPanel, Mode, panel_text};
 use oteryn_protocol_oteryn::{self as wire, chat};
 use oteryn_session::{Admission, Session, read_frame, write_frame};
-use std::{num::NonZeroU64, time::Duration};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, DuplexStream};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CHAT: u32 = chat::CAPABILITY_CHAT_V1;
 const LINE: &str = "Meet at the bridge";
+
+// Typed payloads captured from the composed PostgreSQL dispatch case
+// say_whisper_and_yell_reach_the_exact_audience_with_recipient_specific_text
+// with OTERYN_TEST_RECORD_S18=1. The peer supplies this connection's envelope.
+const RECIPIENT_LINES: [&[u8]; 3] = [
+    &[
+        8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1,
+        34, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 40, 1, 58, 9, 77, 101,
+        101, 116, 32, 104, 101, 114, 101, 66, 8, 8, 200, 1, 16, 200, 1, 24, 14,
+    ],
+    &[
+        8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1,
+        34, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 40, 2, 58, 6, 112, 115,
+        112, 115, 112, 115, 66, 8, 8, 200, 1, 16, 200, 1, 24, 14,
+    ],
+    &[
+        8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1,
+        34, 12, 70, 105, 120, 116, 117, 114, 101, 32, 72, 101, 114, 111, 40, 3, 58, 9, 77, 69, 69,
+        84, 32, 72, 69, 82, 69, 66, 8, 8, 200, 1, 16, 200, 1, 24, 14,
+    ],
+];
+const YELL_REFUSAL: &[u8] = &[8, 3, 16, 30];
 
 fn id(marker: u8) -> [u8; 16] {
     let mut value = [marker; 16];
@@ -37,8 +59,8 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
         wire::world_spatial::encode_world_spatial(&wire::world_spatial::WorldSpatialObservation {
             content_generation: [0x11; 32],
             actor_position: wire::world_spatial::ActorPosition {
-                x: 104,
-                y: 100,
+                x: 108,
+                y: 106,
                 floor: 7,
             },
         });
@@ -72,24 +94,8 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
         write_frame(&mut server, &frame).await?;
     }
 
-    use chat::ChatSpeechMode::{Say, Whisper, Yell};
-    // Recipient-side fixture. The redacted whisper is the only text on the wire.
-    for (revision, mode, text) in [(1, Say, LINE), (2, Whisper, "pspsps"), (3, Yell, "WAIT UP")] {
-        let payload = chat::encode_chat_line(&chat::ChatLine::Local {
-            speaker: chat::ChatSpeaker {
-                identity: id(5),
-                generation: NonZeroU64::MIN,
-            },
-            speaker_name: "Fixture Hero".into(),
-            mode,
-            text: text.into(),
-            position: wire::world_spatial::ActorPosition {
-                x: 100,
-                y: 100,
-                floor: 7,
-            },
-        })
-        .map_err(|error| format!("{error:?}"))?;
+    for (offset, payload) in RECIPIENT_LINES.into_iter().enumerate() {
+        let revision = u64::try_from(offset)? + 1;
         write_frame(
             &mut server,
             &wire::encode_state_delta(
@@ -99,16 +105,18 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
                 revision - 1,
                 revision,
                 chat::DELTA_TYPE_CHAT_LINE_V1,
-                &payload,
+                payload,
             )?,
         )
         .await?;
     }
 
-    for (command_id, disposition, wait_seconds) in [
-        (1, chat::ChatDisposition::Exhausted, 30),
-        (2, chat::ChatDisposition::Ok, 0),
-    ] {
+    let accepted = chat::encode_chat_intent_result(&chat::ChatIntentResult {
+        disposition: chat::ChatDisposition::Ok,
+        wait_seconds: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for (command_id, result) in [(1, YELL_REFUSAL), (2, accepted.as_slice())] {
         let frame = read_frame(&mut server).await?;
         let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
         assert_eq!(command.command_id, command_id);
@@ -116,16 +124,10 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
         assert_eq!(
             chat::decode_chat_intent(command.payload).map_err(|error| format!("{error:?}"))?,
             chat::ChatIntent::Say {
-                mode: Yell,
+                mode: chat::ChatSpeechMode::Yell,
                 text: LINE.into()
             }
         );
-        // A valid chat command has a typed disposition inside an accepted envelope.
-        let result = chat::encode_chat_intent_result(&chat::ChatIntentResult {
-            disposition,
-            wait_seconds,
-        })
-        .map_err(|error| format!("{error:?}"))?;
         write_frame(
             &mut server,
             &wire::encode_command_result(
@@ -133,7 +135,7 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
                 4 + command_id,
                 command_id,
                 wire::CommandStatus::Accepted,
-                &result,
+                result,
             )?,
         )
         .await?;
@@ -188,9 +190,9 @@ fn native_console_labels_recipient_speech_and_allows_retry_after_yell_refusal() 
                 assert_eq!(
                     lines,
                     [
-                        "[Say] Fixture Hero: Meet at the bridge",
+                        "[Say] Fixture Hero: Meet here",
                         "[Whisper] Fixture Hero: pspsps",
-                        "[Yell] Fixture Hero: WAIT UP",
+                        "[Yell] Fixture Hero: MEET HERE",
                     ]
                 );
 
