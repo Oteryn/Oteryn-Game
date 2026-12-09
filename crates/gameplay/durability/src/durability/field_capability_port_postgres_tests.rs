@@ -119,7 +119,7 @@ fn admit_cap_2_postgres_exact_receipt_replays_before_refusing_new_field_writes()
         let expected_scope = scope;
         let allowed = SpellFieldOrigin::Player(Arc::new(move |scope, generation, policy| {
             observed.fetch_add(1, Ordering::SeqCst);
-            scope == expected_scope && generation == 1 && policy == "world-policy-1"
+            scope == expected_scope && generation == 1 && policy == harness::WORLD_POLICY_REVISION
         }));
         let mut tx = h.pool.begin().await?;
         let (_permit, authority) = player_authority(&mut tx, h, request.command).await?;
@@ -144,6 +144,7 @@ fn admit_cap_2_postgres_exact_receipt_replays_before_refusing_new_field_writes()
         );
         tx.rollback().await?;
         assert_eq!(spell_footprint(h).await?, before);
+        eprintln!("POSTGRES_CASE_COMPLETED admit_cap_2_replay");
         Ok(())
     })
 }
