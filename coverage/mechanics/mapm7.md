@@ -5,6 +5,11 @@
 | S07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W18 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | L |
 | ADD-0026 | FULL | PARTIAL | NONE | NONE | PARTIAL | M |
+| P19 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S09 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| S10 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| S16d | EXCLUDED (owner) | — | — | — | — | — |
+| W01a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
 
 Coverage at base 16fe2d513bddc44394352cf46b08283604893f45. FULL covers the applicable aspect, PARTIAL covers a slice, and NONE means no qualifying evidence found. For autonomous mechanics, the clock, scheduler, or world event replaces client intent. Transient mechanics use live authority state where applicable. Scripted client peers count for their asserted feature behavior. Gap sizes estimate distinct test cases after grouping parameterized scenarios.
 
@@ -67,3 +72,55 @@ Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_tra
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0026-world-weather/tests/play.rs:23,45,59 drives weather scene apps/client/src/features/0026-world-weather/view.rs:3 and asserts floor/clear/light behavior. | Recorded snapshot and delta -> decoded overlay replaces and clears across region transitions. |
 
 Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P19 Potwory influenced i fiendish
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/party_xp_fixtures.rs:1363,1661 drains real attacks and rewards. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:106,156 reads PG dust and corpse MINT through crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:2584. | Send attack and open/loot corpse over the connection -> one physical sliver stack and matching dust/XP projection. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:100,106 asserts eligibility permutations. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/party_xp_fixtures.rs:1403,1420 covers stale lease at settlement. | Forge reward from an already replaced creature generation -> unchanged dust/XP and no mint; assert served rejection where the command has a reply. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/party_xp_fixtures.rs:1654,1659 replays the pending kill. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:223,236 checks retry across duplex expiry. | Disconnect before settle reply and take over -> matching projection and one kill receipt, one sliver mint. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:93,112,157 checks XP order, dust cap and fiendish sliver bounds at the durable settlement caller. | Pinned current reference tiers, assignment cadence and influenced/fiendish XP and dust endpoints -> matching outcomes across roll boundaries. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0006-world-spatial-entities/tests/play.rs:94,104 drives scene marks through presentation state. | Recorded mark, kill, corpse and balance frames -> marks clear and loot and balance match settlement. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S09 Wylogowanie, PZ i bezczynność
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/idle_kick.rs:277,315,392,399 runs crates/gameplay/dispatch/src/gameplay_transport/connection/serve/idle.rs:37 and asserts warning, terminal row and saved position. | Client logout in safe PZ via real wire -> accepted reply and one durable final-position write. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/idle_kick.rs:339,348 covers NOLOGOUT and late relocation at release fence. | Fight lock outside PZ, busy release and unavailable exemption facts -> expected retry/refusal behavior with active session and one warning. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/idle_kick.rs:384 checks that stale transport cannot release or save. | Reconnect after warning -> retained deadline and no duplicate warning. Lose accepted logout reply -> terminal state and one save across retry. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/idle_kick.rs:315,370 exercises production warning once and NOLOGOUT lifecycle. | Pinned 15-minute warning and removal boundary, with gameplay input, passive traffic and PZ/fight transitions -> exact timers and order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0021-logout/tests/play.rs:6,14 checks only refusal message formatting via logout_refusal_text. | Recorded fight refusal then accepted logout -> stays in play until accepted and shows correct feedback. |
+
+Gap size: M · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S10 NPC: mowa, podróże i Rashid
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_paid_travel_fixtures.rs:64,1250,1253,1263 reaches composed NPC owner used by crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc.rs:37 and checks conversation, gold and saved arrival. | Native served conversation through arrival -> dialogue, inventory and movement frames match PG. Complete Rashid access/service through scheduled NPC placement -> one durable unlock. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_paid_travel_fixtures.rs:1173,1217,1218 checks invalid answer and transaction refusal without fare. | Expired quote, malformed actor, out-of-range actor, wrong confirmation, insufficient funds and ineligible quest or premium -> branch response, no debit or relocation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_paid_travel_fixtures.rs:1248,1270,1278 checks retained arrival and one receipt after replay. | Reconnect during quote and after lost arrival reply -> no stale branch accepted, fare deducted once, new generation sees arrival. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_paid_travel_fixtures.rs:1253,1261 asserts quoted source-route fare and destination at the real owner. | Reference matrix for voice assignment, route/price, scripted quest order and daily Rashid service -> reachable matching profile at each location and day. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0003-npc-service/tests/play.rs:179,201,209 asserts conversation text, outgoing NPC intent and late-open suppression through dialogue ingress. | Recorded voice, travel and Rashid service frames -> correct text/tab, arrival and available actions after reconnect. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S16d Dawnport: pokoje, drzwi i ekwipunek
+
+EXCLUDED (owner)
+
+### W01a AI potworów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_attacks.rs:260,277,282 drives crates/gameplay/dispatch/src/gameplay_transport/monster_ai_cycle.rs:130 and checks actual selection and health loss between swings. | Full served acquisition/chase/flee/cast scenario -> visible motion and effects match authoritative hit results, durable damage where applicable. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_attacks.rs:176,177,187 tests full armor absorption through the real AI drain. | Target despawn, protected tile, blocked line of sight, missing profile and expired room -> suppress only affected action with no damage or cooldown leakage. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_attacks.rs:181,183 repeats the same instant and observes no duplicate block publication. | Replace target generation mid-think and reconnect during a queued attack -> no hit on stale handle and one publication for accepted action. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/monster-ai/src/ai_think/think_tests/native_parity.rs:224,226,233 exercises think’s Crystal flee/cast order. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_attacks.rs:324,331,333 checks loaded field rules in the real owner case. | Source traces with multiple candidates, retarget intervals, summon/defense/spell ordering and blocked chase -> expected actions per tick under real owner. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0006-world-spatial-entities/tests/play.rs:47,55 drives spatial update application, a generic projection slice. | Record aggro/chase/flee/vanish frames -> rendered actor and target changes follow the authoritative AI sequence. |
+
+Gap size: L · Owning test directory: `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
