@@ -19,7 +19,7 @@ use oteryn_protocol_oteryn::recovery::{ClientResumeValue, encode_client_resume};
 use oteryn_session::{Recovery, Session};
 use std::sync::atomic::Ordering;
 
-const RESUMED_AT: u64 = 2_000_000;
+const RESUMED_AT: u64 = 40_000_000;
 const CAPABILITIES: &[u32] = &[6, 17];
 
 struct ResumeTransport(AuthenticatedTransportRefV1);
@@ -36,15 +36,27 @@ impl ConnectionIdentifiers for ResumeTransport {
 
 #[test]
 fn f_s15b_resumed_client_clears_target_and_can_retry_attack_at_four_seconds() -> TestResult {
-    resume_case(false, "f_s15b_resumed_client_clears_target_and_can_retry_attack_at_four_seconds")
+    resume_case(Case::Client, "f_s15b_resumed_client_clears_target_and_can_retry_attack_at_four_seconds")
 }
 
 #[test]
 fn f_s15b_lost_resume_ack_replay_preserves_one_window_and_fences_old_generation() -> TestResult {
-    resume_case(true, "f_s15b_lost_resume_ack_replay_preserves_one_window_and_fences_old_generation")
+    resume_case(Case::LostAck, "f_s15b_lost_resume_ack_replay_preserves_one_window_and_fences_old_generation")
 }
 
-fn resume_case(lose_ack: bool, name: &'static str) -> TestResult {
+#[test]
+fn f_s15b_resumed_player_is_hidden_from_monster_melee_until_expiry() -> TestResult {
+    resume_case(Case::MonsterMelee, "f_s15b_resumed_player_is_hidden_from_monster_melee_until_expiry")
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Client,
+    LostAck,
+    MonsterMelee,
+}
+
+fn resume_case(case: Case, name: &'static str) -> TestResult {
     run_case(async move |h| {
         let recovery = RecoverySource::start(h).await?;
         prepare_owned_session(h).await?;
@@ -53,9 +65,14 @@ fn resume_case(lose_ack: bool, name: &'static str) -> TestResult {
         let world = fence(1)?.runtime_scope.world_id();
         let (content, pin) =
             crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
-        let (deps, rat) = dependencies(content.active().ok_or("active content")?, &pin)?;
+        let active = content.active().ok_or("active content")?;
+        let (deps, rat) = dependencies(active, &pin)?;
         let mut owner = deps.owner(h, &authority);
         owner.evidence = &recovery.evidence;
+        if matches!(case, Case::MonsterMelee) {
+            owner.active_generation = Some(active);
+            owner.movement_cells = deps.room.movement_cells().into();
+        }
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
         let store = FreshAdmissionStore::from_root(h.root.clone());
@@ -76,16 +93,23 @@ fn resume_case(lose_ack: bool, name: &'static str) -> TestResult {
                 .find(|entry| entry.actor == rat).ok_or("visible rat")?.generation,
         };
         owner.states.test_owner_time.store(1_000_001, Ordering::Relaxed);
-        let previous = with_step_peer(&owner, original, async |mut peer| {
+        let (previous, next_command, last_sequence) = with_step_peer(&owner, original, async |mut peer| {
             let reply = peer.attack_target(Some(&target)).await?;
             assert_eq!(reply.disposition, AttackIntentDisposition::Ok);
             wait_for_target(&mut peer, Some(target)).await?;
-            Ok(peer.disconnect())
+            let next_command = peer.next_command_id();
+            let last_sequence = peer.last_server_sequence();
+            Ok((peer.disconnect(), next_command, last_sequence))
         }).await?;
         assert_eq!(
             owner.states.attack.lock().await.combat_state(deps.actor, session, owner.owner_now()).target,
             Some(target)
         );
+        original.continuity.next_command_id = next_command;
+        original.continuity.server_sequence = last_sequence;
+        if matches!(case, Case::MonsterMelee) {
+            require_monster_damage(&owner, deps.actor, session, 10).await?;
+        }
         assert_eq!(
             owner.lose_control(original, Duration::ZERO, None).await,
             ControlLossResult::Recorded
@@ -96,7 +120,37 @@ fn resume_case(lose_ack: bool, name: &'static str) -> TestResult {
         let transport = AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?;
         let identifiers = ResumeTransport(transport);
         owner.states.test_owner_time.store(RESUMED_AT + 1, Ordering::Relaxed);
-        if lose_ack {
+        {
+            let mut runtime = deps.runtime.lock().await;
+            assert!(runtime.restore_control_after_committed_reentry(
+                deps.actor, session, 2, RESUMED_AT
+            ).is_err(), "the loss is for epoch 1");
+            assert!(runtime.current_player_reentry_protection(
+                deps.actor, session, RESUMED_AT
+            ).is_err(), "the failed restore leaves the actor without control");
+        }
+        if matches!(case, Case::MonsterMelee) {
+            let resumed = owner.resume(crate::gameplay_transport::connection::ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                transport,
+                last_applied_server_sequence: last_sequence,
+                supported_capabilities: CAPABILITIES,
+            }).await.map_err(debug)?;
+            assert_eq!(resumed.continuity.connection_generation, 2);
+            let before = player_health(&owner, deps.actor, session).await?;
+            for elapsed in [0, 1_000_000, 2_000_000, 3_000_000, 3_999_999] {
+                tick_monster(&owner, RESUMED_AT + elapsed).await;
+                assert_eq!(player_health(&owner, deps.actor, session).await?, before);
+                let states = owner.states.spell_states.lock().await;
+                assert!(
+                    states.monster_melee.creature_ai.native_melee_selection(rat, 0)
+                        .is_none_or(|selection| selection.target != Some(deps.actor)),
+                    "monster selected the resumed player at {elapsed} microseconds"
+                );
+            }
+            require_monster_damage(&owner, deps.actor, session, 44).await?;
+        } else if matches!(case, Case::LostAck) {
             let claim = encode_client_resume(&ClientResumeValue {
                 game_session_id: session,
                 recovery_material: token.as_bytes(),
@@ -216,4 +270,36 @@ async fn wait_for_target(
         Ok::<_, oteryn_session::SessionError>(())
     }).await??;
     Ok(())
+}
+
+async fn tick_monster(owner: &ComposedFreshAdmission<'_, '_, '_>, now: u64) {
+    owner.states.test_owner_time.store(now + 1, Ordering::Relaxed);
+    owner.drain_monster_melee_at(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now)).await;
+}
+
+async fn player_health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult<u32> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    Ok(states.get(&runtime, actor, session).ok_or("live player spell state")?.vitals().health)
+}
+
+async fn require_monster_damage(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    start_second: u64,
+) -> TestResult {
+    let before = player_health(owner, actor, session).await?;
+    // The source Rat can roll zero on a legal hit.
+    for tick in start_second..start_second + 16 {
+        tick_monster(owner, tick * 1_000_000).await;
+        if player_health(owner, actor, session).await? < before {
+            return Ok(());
+        }
+    }
+    Err(format!("adjacent rat dealt no damage from owner second {start_second}").into())
 }
