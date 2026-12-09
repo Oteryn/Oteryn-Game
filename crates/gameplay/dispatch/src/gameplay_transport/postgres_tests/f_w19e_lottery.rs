@@ -671,7 +671,7 @@ async fn capture_use(
             tokio::select! {
                 result = super::item_craft_fixtures::maintain_ready(owner) => {
                     result?;
-                    Err("connection maintenance ended".into())
+                    Err::<_, Box<dyn std::error::Error>>("connection maintenance ended".into())
                 }
                 result = super::fixture::join_two(serving, driving) => Ok(result),
             }
