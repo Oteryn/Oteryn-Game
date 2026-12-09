@@ -6,7 +6,7 @@ use crate::foundation::WorldId;
 use crate::gameplay_transport::{
     ComposedFreshAdmission, SeamRooms,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted},
+    connection::{IDLE_LIVENESS, serve_admitted},
     kill_reward::{DrainOutcome, TakeOutcome},
     tcp_tls::read_frame,
 };

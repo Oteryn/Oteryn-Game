@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::attack::{
     encode_attack_target_intent,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::time::Duration;
 
 #[test]
 fn replaced_fiendish_generation_is_refused_and_awards_no_xp_dust_or_slivers() -> TestResult {
@@ -123,7 +124,7 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
             &[6, 7, 17],
         )
         .ok_or("attack capability negotiation")?;
-    super::super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
+    let wire = super::super::admitted_wire_fixtures::drive(&owner, &mut admitted, async |peer| {
         for target in [
             old,
             EntityRef {
@@ -141,17 +142,19 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
             );
         }
         Ok(())
-    })
-    .await?;
+    });
+    tokio::time::timeout(Duration::from_secs(15), wire).await??;
     assert_eq!(rewards(h).await?, before);
     Ok(())
 }
 
-async fn rewards(h: &Harness) -> TestResult<(i64, i64, i64)> {
+async fn rewards(h: &Harness) -> TestResult<(i64, i64, i64, i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_character_xp_receipts)
               + (SELECT count(*) FROM game_party_kill_xp_receipts),
+                (SELECT coalesce(sum(total_experience),0)::bigint FROM game_character_progression_state),
                 (SELECT count(*) FROM game_character_forge_dust_entries),
+                (SELECT coalesce(sum(balance),0)::bigint FROM game_character_forge_dust),
                 (SELECT count(*) FROM game_item_mint_receipts
                   WHERE loot_purpose_key='oteryn:item.tibia.i37109')",
     )
