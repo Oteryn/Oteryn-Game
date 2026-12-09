@@ -173,13 +173,19 @@ async fn scenario(admin: String) -> TestResult {
                 // Drop the first result at the transport boundary, then resend the
                 // same command id and target after the item leaves the backpack.
                 let original = wire.next - 1;
+                // Change fixture custody while keeping the authored text available in PG.
+                let mut fixture_edit = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *fixture_edit)
+                    .await?;
                 let removed = sqlx::query(
                     "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
                 )
                 .bind(id(71).as_slice())
-                .execute(&harness.pool)
+                .execute(&mut *fixture_edit)
                 .await?;
                 assert_eq!(removed.rows_affected(), 1);
+                fixture_edit.commit().await?;
                 let before_retry = antidup::totals(&harness.pool).await?;
                 assert_eq!(
                     wire.look_with_id(original, ItemLookTarget::Item(goblet), CommandStatus::DuplicateReplay).await?,
