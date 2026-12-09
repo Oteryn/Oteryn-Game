@@ -10,8 +10,10 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 #[test]
 fn f_s08_world_and_mode_rules_gate_live_targets_before_any_harm() -> TestResult {
-    super::item_look_fixtures::large_stack(|| {
-        run(async |admin| {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| {
             for world_type in [1_i16, 2, 3] {
                 let h = Harness::create_with_admission_seed(
                     admin.clone(),
@@ -29,7 +31,11 @@ fn f_s08_world_and_mode_rules_gate_live_targets_before_any_harm() -> TestResult 
             );
             Ok(())
         })
-    })
+        .map_err(|error| error.to_string())
+    })?
+    .join()
+    .map_err(|_| "S08 target matrix thread panicked")?
+    .map_err(Into::into)
 }
 
 async fn target_matrix(h: &Harness, world_type: i16) -> TestResult {
