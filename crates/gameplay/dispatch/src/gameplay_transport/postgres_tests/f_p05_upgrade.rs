@@ -97,7 +97,9 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
         true,
         |owner, admitted, h| {
             Box::pin(async move {
-                use crate::durability::character_progression::CharacterProgressionError;
+                use crate::durability::character_progression::{
+                    CharacterProgressionError, CurrentCharacterGameplayFence,
+                };
                 use crate::durability::quest_state::QuestCause;
                 use crate::durability::task_board::TaskBoardCommand;
                 use crate::foundation::{CommandId, CommandRef};
@@ -168,37 +170,46 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                     .await
                     .map_err(|()| "resumed lease fence read")?
                     .ok_or("resumed lease fence")?;
-                assert_ne!(
-                    stale.character_lease_generation,
-                    current.character_lease_generation
-                );
+                assert_ne!(stale.connection_generation, current.connection_generation);
+                // A reconnect supersedes the transport. Independently exercise the
+                // lease guard on the current transport with the previous lease number.
+                let previous_lease = CurrentCharacterGameplayFence {
+                    character_lease_generation: current
+                        .character_lease_generation
+                        .checked_sub(1)
+                        .filter(|generation| *generation > 0)
+                        .ok_or("previous lease generation")?,
+                    ..current
+                };
                 let before_stale = snapshot(h).await?;
-                let result = h
-                    .root
-                    .commit_task_board(
-                        owner.character,
-                        owner.holder,
-                        stale,
-                        TaskBoardCommand {
-                            cause: QuestCause::Command(CommandRef::new(
-                                stale.game_session_id,
-                                CommandId::new(900_005)?,
-                            )),
-                            action: TaskBoardAction::UpgradeTalisman { path: 0 },
-                            payload_binding: request(18, 0)?,
-                            fee_change: None,
-                        },
-                        owner
-                            .shared_task_board_catalogue()
-                            .ok_or("Task Board catalogue")?,
-                        None,
-                    )
-                    .await;
-                assert!(
-                    matches!(result, Err(CharacterProgressionError::AuthorityRejected)),
-                    "{result:?}"
-                );
-                assert_eq!(snapshot(h).await?, before_stale);
+                for (fence, command) in [(stale, 900_005), (previous_lease, 900_006)] {
+                    let result = h
+                        .root
+                        .commit_task_board(
+                            owner.character,
+                            owner.holder,
+                            fence,
+                            TaskBoardCommand {
+                                cause: QuestCause::Command(CommandRef::new(
+                                    fence.game_session_id,
+                                    CommandId::new(command)?,
+                                )),
+                                action: TaskBoardAction::UpgradeTalisman { path: 0 },
+                                payload_binding: request(18, 0)?,
+                                fee_change: None,
+                            },
+                            owner
+                                .shared_task_board_catalogue()
+                                .ok_or("Task Board catalogue")?,
+                            None,
+                        )
+                        .await;
+                    assert!(
+                        matches!(result, Err(CharacterProgressionError::AuthorityRejected)),
+                        "{fence:?}: {result:?}"
+                    );
+                    assert_eq!(snapshot(h).await?, before_stale);
+                }
                 let accepted = upgrade(owner, &mut resumed, 0).await?;
                 assert_eq!(
                     (
