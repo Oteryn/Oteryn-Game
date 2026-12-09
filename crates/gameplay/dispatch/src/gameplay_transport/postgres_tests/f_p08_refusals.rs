@@ -257,6 +257,13 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
         assert!(in_zone);
+        let mut inventory = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *inventory).await?;
+        sqlx::query("DELETE FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&mut *inventory).await?;
+        sqlx::query("DELETE FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&mut *inventory).await?;
+        inventory.commit().await?;
         super::item_look_fixtures::seed_character_backpack(&harness, 41, 170, &[(ORB, 2)]).await?;
         let starting_dust = match case {
             Case::Refusals => 100,
@@ -427,6 +434,12 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                         assert_eq!(Some(slot.entry_index), expected_entry);
                         assert_eq!(slot.pending_offer.is_some(), operation == ModificationOperation::ReshapeOffer);
                     }
+                    if operation == ModificationOperation::OrbRank {
+                        assert_eq!(
+                            send(client, generation, command, operation.command_type(), &request.encode()).await?,
+                            (CommandStatus::DuplicateReplay, bytes),
+                        );
+                    }
                     let row = snapshot().await?;
                     assert_eq!((row.1, row.2, row.3, row.4),
                         (i64::from(progress), dust, orbs, i64::try_from(command)? - 1));
@@ -480,14 +493,43 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         if let Some((command_id, request)) = lost_request {
             let before = snapshot().await?;
             let mut successor = admitted;
-            super::item_forge_fixtures::recovery::fresh_login(&harness, &owner, &deps, &mut successor).await?;
-            assert_ne!(successor.game_session_id, session);
             let original_command = crate::gameplay_transport::connection::UseCommand {
                 game_session_id: session, command_id, item_fence: Some(fence),
             };
             let stale_command = crate::gameplay_transport::connection::UseCommand {
                 command_id: command_id + 1, ..original_command
             };
+            // Park an old mutation behind its Character writer after the old session
+            // has reserved its occurrence. Publish the new login before releasing it.
+            reset_cap()?;
+            let writer = owner.revision_sequencer.acquire(fence.character_id).await;
+            let stale = owner.weapon_proficiency_modify(actor, stale_command, ModificationRequest {
+                operation: ModificationOperation::Clear,
+                expected_revision: revision().await?,
+                ..request
+            });
+            let wait_for_reservation = async {
+                loop {
+                    let reserved = owner.states.proficiencies.lock().map_err(debug)?
+                        .get(&session).ok_or("old live track")?.modification_cap != Default::default();
+                    if reserved {
+                        return TestResult::Ok(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            let mut stale = std::pin::pin!(stale);
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::select! {
+                    biased;
+                    result = stale.as_mut() => Err(format!("old mutation completed before the writer was released: {result:?}").into()),
+                    result = wait_for_reservation => result,
+                }
+            }).await??;
+            super::item_forge_fixtures::recovery::fresh_login(&harness, &owner, &deps, &mut successor).await?;
+            drop(writer);
+            assert!(stale.await.is_none(), "the parked old mutation must lose its session fence");
+            assert_ne!(successor.game_session_id, session);
             let key = receipt::Request {
                 actor_placement: actor.placement_identity(), original_session: session,
                 original_command_id: std::num::NonZeroU64::new(command_id).ok_or("orb command")?,
@@ -504,9 +546,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 }
                 Ok(())
             }).await?);
-            for command in [original_command, stale_command] {
-                assert!(owner.weapon_proficiency_modify(actor, command, request).await.is_none());
-            }
+            assert!(owner.weapon_proficiency_receipt_query(admitted, key).await.is_none());
             assert_eq!(snapshot().await?, before);
             assert_eq!(persisted().await?.2, Some(10));
             let (burns, rank_writes): (i64, i64) = sqlx::query_as(
