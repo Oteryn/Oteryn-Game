@@ -272,7 +272,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .position();
         let placements = [
             (DAWNPORT_CHOICE_NPC, at.x + 1),
-            ("oteryn:npc.sam", at.x - 1),
+            ("oteryn:npc.sam", at.x + 2),
         ]
         .into_iter()
         .map(|(key, x)| {
