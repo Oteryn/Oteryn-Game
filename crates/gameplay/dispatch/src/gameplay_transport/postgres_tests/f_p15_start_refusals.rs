@@ -78,7 +78,7 @@ fn check(name: &'static str, refusal: Case) -> TestResult {
         .spawn(move || {
             run(async |admin| {
                 let started = Instant::now();
-                let result = scenario(admin, refusal).await;
+                let result = Box::pin(scenario(admin, refusal)).await;
                 eprintln!(
                     "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
                     started.elapsed(),
@@ -376,7 +376,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         bytes
     };
     let send = async |command_id, payload: &[u8]| {
-        dispatch(
+        Box::pin(dispatch(
             &owner,
             admitted,
             UseCommand {
@@ -387,7 +387,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             COMMAND_TYPE_EXERCISE_TRAINING,
             payload,
             Some(&items),
-        )
+        ))
         .await
     };
     owner
@@ -536,7 +536,7 @@ async fn race_starts(
             field(&mut payload, 16, weapon.ok_or("weapon handle")?.get());
             field(&mut payload, 24, dummy.ok_or("dummy handle")?.get());
         }
-        dispatch(
+        Box::pin(dispatch(
             owner,
             admitted,
             UseCommand {
@@ -547,7 +547,7 @@ async fn race_starts(
             COMMAND_TYPE_EXERCISE_TRAINING,
             &payload,
             Some(&items),
-        )
+        ))
         .await
         .ok_or_else(|| "exercise reply missing".into())
     };
@@ -657,24 +657,24 @@ async fn reconnect_after_burn(
     };
     maintain_ready(&h.root).await?;
     assert_eq!(
-        owner.lose_control(ended, Duration::ZERO, None).await,
+        Box::pin(owner.lose_control(ended, Duration::ZERO, None)).await,
         ControlLossResult::Recorded
     );
     let token = RecoverySource::token(7)?;
-    let resumed = resume_same_session(
+    let resumed = Box::pin(resume_same_session(
         owner,
         admitted.game_session_id,
         &token,
         7,
         &[4, 6, 18, 21, 54],
-    )
+    ))
     .await?;
     assert_eq!(
         resumed.continuity.connection_generation,
         admitted.continuity.connection_generation + 1
     );
     for (session, expected) in [(admitted, 4), (resumed, 2), (resumed, 2)] {
-        let status = dispatch(
+        let status = Box::pin(dispatch(
             owner,
             session,
             UseCommand {
@@ -685,7 +685,7 @@ async fn reconnect_after_burn(
             COMMAND_TYPE_EXERCISE_TRAINING,
             &[8, 2],
             None,
-        )
+        ))
         .await
         .ok_or("exercise Status after reconnect")?;
         assert_eq!((status.disposition, status.charges), (expected, 0));
