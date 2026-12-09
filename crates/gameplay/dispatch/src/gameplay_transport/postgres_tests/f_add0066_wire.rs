@@ -210,6 +210,26 @@ fn scenario(case: Scenario) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence,
+                active.identity().server_artifact_digest(),
+                fresh.operation(),
+            )
+            .await
+            .map_err(debug)?;
         let digest = world.base().digest();
         deps.initialize(&owner).await;
         let negotiated = &[4, 6, 11, 15, 18, 31, 66];
@@ -247,15 +267,6 @@ fn scenario(case: Scenario) -> TestResult {
                 "overweight_pickup_reports_capacity_without_moving_the_item"
             }
             Scenario::Reconnect => {
-                deps.runtime
-                    .lock()
-                    .await
-                    .bind_attacker_lease(
-                        deps.actor,
-                        admitted.game_session_id,
-                        current.current_character_lease(),
-                    )
-                    .map_err(debug)?;
                 admit_selection(&owner, &mut admitted, negotiated)?;
                 place(&owner, admitted, at(2, 1)).await?;
                 let before = super::full_world_support::ledger(&h).await?;
@@ -379,11 +390,7 @@ async fn check_refusals(
         peer.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, outcome) = join_two(
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        flow,
-    )
-    .await;
+    let (end, outcome) = join_two(serve(&mut server, admitted, owner), flow).await;
     outcome?;
     let ended = disconnected(end)?;
     assert_position(owner, ended, at(1, 1)).await?;
@@ -405,11 +412,7 @@ async fn lost_refusal(
         proxy.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(lost)
     };
-    let (end, lost) = join_two(
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        proxy_flow,
-    )
-    .await;
+    let (end, lost) = join_two(serve(&mut server, admitted, owner), proxy_flow).await;
     let lost = lost?;
     let envelope = decode_wire_envelope(&lost)?;
     let lost = decode_command_result(envelope.payload())?;
@@ -461,11 +464,7 @@ async fn lost_refusal(
         peer.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, retried) = join_two(
-        serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS),
-        retry_flow,
-    )
-    .await;
+    let (end, retried) = join_two(serve(&mut server, resumed, owner), retry_flow).await;
     retried?;
     let ended = disconnected(end)?;
     assert_eq!(ended.continuity.next_command_id, id + 1);
@@ -558,11 +557,7 @@ async fn check_pacing(
         peer.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, outcome) = join_two(
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        flow,
-    )
-    .await;
+    let (end, outcome) = join_two(serve(&mut server, admitted, owner), flow).await;
     outcome?;
     let ended = disconnected(end)?;
     assert_position(owner, ended, at(2, 1)).await?;
@@ -626,11 +621,7 @@ async fn check_capacity(
         peer.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, outcome) = join_two(
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        flow,
-    )
-    .await;
+    let (end, outcome) = join_two(serve(&mut server, admitted, owner), flow).await;
     outcome?;
     let ended = disconnected(end)?;
     assert_position(owner, ended, at(1, 4)).await?;
@@ -665,9 +656,7 @@ async fn native_feedback(
             },
         )?;
         write_frame(&mut server, &accepted).await?;
-        Ok::<_, Box<dyn std::error::Error>>(
-            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
-        )
+        Ok::<_, Box<dyn std::error::Error>>(serve(&mut server, admitted, owner).await)
     };
     let flow = async {
         let mut client = Session::admit(
@@ -752,4 +741,18 @@ async fn native_feedback(
     let (end, outcome) = join_two(dispatch, flow).await;
     outcome?;
     assert_position(owner, disconnected(end?)?, at(0, 4)).await
+}
+
+async fn serve(
+    stream: &mut DuplexStream,
+    admitted: AdmittedSession,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> ConnectionEnd {
+    crate::durability::DurabilityRoot::with_holder_owner(serve_admitted(
+        stream,
+        admitted,
+        owner,
+        IDLE_LIVENESS,
+    ))
+    .await
 }
