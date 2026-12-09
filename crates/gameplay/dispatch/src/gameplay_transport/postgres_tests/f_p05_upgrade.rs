@@ -655,12 +655,9 @@ async fn kill_rat(
         );
     }
     for slot in 0..64 {
-        owner.refresh_attack_weapon(actor, session).await;
-        owner
-            .drain_auto_attacks_at(SemanticTimeMicros::from_micros(
-                now.get() + 3_000_000 * slot,
-            ))
-            .await;
+        let turn = SemanticTimeMicros::from_micros(now.get() + 3_000_000 * slot);
+        owner.refresh_attack_weapon_at(actor, session, turn).await;
+        owner.drain_auto_attacks_at(turn).await;
         if owner
             .states
             .attack
