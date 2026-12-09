@@ -15,6 +15,11 @@
 | P14 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | P15 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | P16 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| P20 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| P22a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P22b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| P22c | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| P22d | FULL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 
 Coverage mapped at `16fe2d513bddc44394352cf46b08283604893f45`. Assessments are from source inspection. Client fixtures that encode or inject replies cover the feature slice. Parity is partial when production assertions pin only selected reference values or ordering. Gap sizes estimate individual scenarios, including cases grouped into a single table-driven test.
 
@@ -197,3 +202,63 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:332` drives dedicated holdings and refuses while retaining Twist of Fate. `apps/client/src/features/0003-npc-service/tests/play.rs:195` fences closed dialogue frames. | Captured NPC quote/success and death protection update -> holdings and fee reconcile across relogin. |
 
 Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P20 Premium, promocja i relokacja
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/promotion_npc_fixtures.rs:159` drives production NPC owner through `crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:171`, verifies PG promotion and fee at :185–206. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_home_town.rs:554` checks first-entry relocation and durable position via `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs:569`. | Wire login with current Premium, buy promotion on wire, expire entitlement and reconnect -> confirmed promotion reply, free temple spawn and retained permanent promotion. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/promotion_npc_fixtures.rs:244` checks no-charge refusal via `crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:229` and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_home_town.rs:521` checks relocation failure rolls back via `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs:569`. | Expired and uncertain Premium at premium-only admission, level/vocation mismatch and expired NPC quote -> correct refusal with unchanged fee and placement. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/promotion_npc_fixtures.rs:191` recovers receipt with one fee, then :285 checks expiry hides benefit while durable promotion persists. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_home_town.rs:582`–613 checks restarted relocation and one obligation consumption. | Expire or renew Premium in the cut between placement and publication, reconnect with an old-generation purchase -> one relocation and one promotion debit. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty_premium_days.rs:36`–86 pins one point per day and correction from the PG control writer. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_home_town.rs:582` pins configured Thais fallback through first entry. | Reference price and eligibility by vocation, promoted formulas and fallback towns -> exact PG state, debits and expired entitlement placement. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0003-npc-service/tests/play.rs:157` and :195 assert generic production dialogue routing and late-frame cleanup. `apps/client/src/features/0199-cyclopedia-character/tests/play.rs:417` renders confirmed promoted vocation. | Replay recorded promotion and expired-account admission frames -> displayed vocation and spawn agree with server. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P22a Tracker bestiariusza
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:518` sends wire add and query, checks row at :568–572 and remove/re-add at :809–820 via `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_tracker.rs:17` and `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:353`. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:495` checks negotiation and :545–562 checks unknown and malformed requests, :809 checks full list refusal via `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_tracker.rs:14`. | Stale generation, unavailable write lane and DB write failure -> rejected command with unchanged membership. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:538` re-adds the same race and checks identical snapshot, :678 reloads membership via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:245`. | Cut the wire after add commit, reconnect then replay add/remove -> one membership change and consistent response current for the lineage. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:530` verifies production thresholds match loaded content, :795–819 checks configured cap via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:353`. | Independent Crystal vectors across Bestiary difficulty classes and multiple entries -> exact thresholds, cap and display order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:152` drives add/remove across cached publication through the client session. | Replay a real captured Bestiary completion snapshot -> completed label, selected row and count remain stable. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P22b Tracker bosstiariusza
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:628` credits the boss, :637 sends wire Add and asserts tracked boss with one kill via `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_tracker.rs:17` and `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:353`. :678 asserts durable restoration. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:552`–561 rejects wrong-kind key and add/remove before first boss kill through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:329`. | Boss-specific cap and stale lease with valid boss key -> reject without adding or removing a row. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:678` verifies rebuilt owner and :650 asserts revision/count on a second credited kill via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:291`. | Drop add ack and race duplicate add with generation change -> exactly one membership row, no stale deletion or duplicate kill. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:642` pins Nemesis thresholds 1/3/5 through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:360`. | Reference Bane and Archfoe thresholds, stage completion flags and ordering -> exact snapshot for each category. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:65` round-trips both widgets independently and :325 converges after a dropped update. | Recorded boss threshold-crossing delta -> completed stage appears without resetting Bestiary. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P22c Trwałość trackerów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:518` and :637 send wire Add for each kind and `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:670` rebuilds owner, decodes PG-backed snapshot and checks both counts via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:245`. :680–698 asserts committed removals. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:794`–802 verifies obsolete row filtering/pruning on a fresh add through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:353`, and :809 verifies overflow leaves loaded list intact. | Cross-character or stale-generation add/remove and transaction failure -> no membership changes in either character or kind. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:658`–679 rebuilds owner with retained command ingress and :803 re-adds existing member without exceeding cap through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:353`. | Commit membership then drop ack and reconnect using a new generation -> one row, stable reply recovery and stale writer rejected. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Use differently ordered adds/removes across a relogin -> loaded ordering, independent caps and persistence match reference behavior. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:152` asserts cached domain updates preserve confirmed add/remove for both kinds. | Replay recorded reconnect join snapshots after removals -> old cached membership cannot resurrect a row. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### P22d Odświeżanie trackerów po zabiciu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:574` drives real rat kill/settlement and :629–653 asserts revisioned rat and boss deltas via `crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:4708` and `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:291`. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:495` tests capability omitted on join and :623–635 verifies untracked boss excluded from snapshot via `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:318`. | Transient tracker PG read failure while refresh marked -> no delta until read recovers, then exactly one current delta. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_tracker.rs:574` settles rat while disconnected and :629 gets next join and cadence delta through `crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:291`. `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:325` checks duplicate client update convergence. | Replay same death settlement and retry refresh after dropped delta during generation change -> one kill credit and next current snapshot converges. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Kill at each reference completion boundary while tracked and untracked -> exact count/stage and push ordering for both kinds. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs:42` fences stale detail over a newer update and :325 reconciles lost boss update. | Use paired captured join and live delta frames for both kinds -> preserve newer count across stale detail and reconnect. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
