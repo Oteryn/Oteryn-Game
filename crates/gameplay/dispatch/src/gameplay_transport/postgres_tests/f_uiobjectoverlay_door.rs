@@ -335,7 +335,6 @@ async fn read_use(
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                 if delta.domain_id == STATE_DOMAIN_WORLD_OBJECT_OVERLAY {
-                    eprintln!("UIOBJECT_CAPTURE_OVERLAY {:02x?}", delta.payload);
                     let entry = entry.ok_or("unexpected overlay delta")?;
                     assert!(saw_result);
                     assert_eq!(
@@ -437,6 +436,7 @@ fn f_uiobjectoverlay_bundle_use_replaces_only_the_door_tile() -> TestResult {
                 .find(|item| matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: 1, .. }))
                 .copied()
         };
+        // Crystal 201189f8 data/items/items.xml:3542-3549 pins 1629 closed and 1630 open.
         let closed = door_item(before_tile).ok_or("closed door item")?;
         assert_eq!(
             closed.origin,
@@ -510,8 +510,6 @@ fn f_uiobjectoverlay_bundle_use_replaces_only_the_door_tile() -> TestResult {
                     .reference
             )
         );
-        eprintln!("UIOBJECT_CAPTURE_MAP_BEFORE {:02x?}", snapshot.payload);
-        eprintln!("UIOBJECT_CAPTURE_MAP_DELTA {:02x?}", delta.payload);
         drop(owner);
         drop(authority);
         drop(seal);
