@@ -277,6 +277,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 // TibiaMonk perk shaping, Refine table:
                 // https://www.tibiamonk.com/en/info/perk-shaping
                 let steps = [125, 200, 275, 350, 425, 500, 575, 650, 725, 800];
+                seed_alpha_draw(&harness, &owner, &catalogue, admitted).await?;
                 let mut expected_balance = starting_dust;
                 for (rank, cost) in std::iter::once(250).chain(steps).enumerate() {
                     if rank == 10 {
@@ -303,6 +304,13 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                     let row = snapshot().await?;
                     assert_eq!((row.2, row.3, row.4), (expected_balance, 2, i64::try_from(rank)? + 1));
                     assert_eq!(persisted().await?.2, Some(i16::try_from(rank)?));
+                    // Crystal 201189f8 src/creatures/players/proficiencies/proficiencies.hpp:78-85
+                    // and proficiencies.cpp:244-329 give Alpha Strike 2% + 0.8% per rank.
+                    let states = owner.states.proficiencies.lock().map_err(debug)?;
+                    let state = states.get(&session).ok_or("live track")?;
+                    assert_eq!(reply.slot.ok_or("alpha slot")?.entry_index, 0);
+                    assert_eq!(state.dispatch_attack(SWORD, 1000, 96, 100), 1020 + 8 * i64::try_from(rank)?);
+                    assert_eq!(state.dispatch_attack(SWORD, 1000, 95, 100), 1000);
                 }
                 return Ok(());
             }
@@ -456,6 +464,52 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
+}
+
+/// Choose a fixture seed for which command 2 draws the first (Alpha Strike) pool entry.
+async fn seed_alpha_draw(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    catalogue: &Arc<ProductionProficiencyCatalogue>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::durability::character_proficiency_modification::ProficiencyShapingSource;
+    use crate::gameplay_transport::{weapon_proficiency_select::submission_occurrence, weapon_proficiency_shaping::ProductionProficiencyShaping};
+    use oteryn_gameplay_domain::domain::weapon_proficiency::proficiency_shaping_seed;
+    use sha2::{Digest, Sha256};
+
+    let actor = admitted.runtime_actor.ok_or("draw actor")?;
+    let session = admitted.game_session_id;
+    let progression = owner.progression_binding(session).ok_or("draw progression")?;
+    let weapon = catalogue.resolve_weapon(SWORD).ok_or("draw weapon")?;
+    let shaping = ProductionProficiencyShaping::embedded(Arc::clone(catalogue)).ok_or("shaping")?;
+    let key = weapon.definition_key.replace("oteryn:proficiency.", "oteryn:proficiency-shaping.");
+    let active = shaping.active(&key).ok_or("active shaping")?;
+    let pool = active.pool.ok_or("draw pool")?;
+    let selected = shaping.perk_identity(&weapon.definition_key, &weapon.definition_revision, 0, 0);
+    assert_eq!(pool.first().ok_or("first entry")?.perk_identity, "alpha_strike_damage");
+    assert_ne!(selected.as_deref(), Some("alpha_strike_damage"));
+    let total = pool.iter()
+        .filter(|entry| Some(entry.perk_identity.as_str()) != selected.as_deref())
+        .map(|entry| u128::from(entry.weight.unwrap_or(0)))
+        .sum::<u128>();
+    let occurrence = submission_occurrence(receipt::Submission::Modify, actor.placement_identity(), session, 2)
+        .ok_or("draw occurrence")?;
+    let seed = (0_u32..10_000).find_map(|candidate| {
+        let secret: [u8; 32] = Sha256::digest(candidate.to_be_bytes()).into();
+        let seed = proficiency_shaping_seed(
+            &secret, &progression.context.simulation, &active.revision, occurrence.as_bytes(),
+        );
+        let hash = Sha256::new().chain_update(seed).chain_update(0_u32.to_be_bytes()).finalize();
+        let word = u64::from_be_bytes(hash[..8].try_into().ok()?);
+        (u128::from(word) * total < (1_u128 << 64)).then_some(secret)
+    }).ok_or("alpha draw seed")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_proficiency_shaping_decision_root SET secret=$1 WHERE singleton")
+        .bind(seed.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 async fn send(
