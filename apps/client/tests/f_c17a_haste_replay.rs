@@ -149,11 +149,7 @@ fn id(marker: u8) -> [u8; 16] {
 }
 
 fn position(x: i32) -> ActorPosition {
-    ActorPosition {
-        x,
-        y: 11,
-        floor: 7,
-    }
+    ActorPosition { x, y: 11, floor: 7 }
 }
 
 fn spatial(x: i32) -> Vec<u8> {
