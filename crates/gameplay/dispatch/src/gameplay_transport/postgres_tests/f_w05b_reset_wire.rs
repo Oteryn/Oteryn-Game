@@ -812,7 +812,7 @@ async fn rotation_with_intent(
         );
         assert_eq!(
             h.root
-                .read_promotion_for_session(&authority, &h.node, &fence.item_fence())
+                .read_promotion_for_session(&authority, &h.node, fence.item_fence())
                 .await?,
             eligibility.promoted,
         );
