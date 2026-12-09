@@ -222,7 +222,10 @@ async fn lifecycle(h: &Harness) -> TestResult {
         .states
         .test_owner_time
         .store(visible_at * 1_000, Relaxed);
-    assert_eq!(portals_on_wire(&owner, deps.actor).await?, 1);
+    assert_eq!(
+        portals_on_wire(&owner, deps.actor, "portal-spawn.bin").await?,
+        1
+    );
     let step_id = admitted.continuity.next_command_id;
     let reply = command(
         &owner,
@@ -236,7 +239,10 @@ async fn lifecycle(h: &Harness) -> TestResult {
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Moved
     );
-    assert_eq!(portals_on_wire(&owner, deps.actor).await?, 0);
+    assert_eq!(
+        portals_on_wire(&owner, deps.actor, "portal-entered.bin").await?,
+        0
+    );
 
     let formation = {
         let mut runtime = owner.runtime.lock().await;
@@ -348,6 +354,7 @@ async fn attack_until_dead(
 async fn portals_on_wire(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
+    recording: &str,
 ) -> TestResult<usize> {
     let mut view = SessionMapView::default();
     let mut items = SessionItemView::resume(ItemViewContinuity::default()).with_map_view();
@@ -360,6 +367,7 @@ async fn portals_on_wire(
     let MapUpdate::Snapshot(snapshot) = update else {
         return Err("first map update must be a snapshot".into());
     };
+    capture(recording, &snapshot.payload)?;
     let map = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
     let mut count = 0;
     for item in map
@@ -487,6 +495,7 @@ async fn open_reward(
                     let delta = decode_state_delta(frame.payload()).map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
                         assert!(opened.is_none());
+                        capture("open-reward.bin", frame.payload())?;
                         opened = Some(decode_open_container(delta.payload).map_err(debug)?);
                     }
                 }
@@ -522,5 +531,13 @@ async fn open_reward(
         },
         driving
     )?;
+    Ok(())
+}
+
+// Record the protocol payloads only when preparing the client replay fixture.
+fn capture(file: &str, bytes: &[u8]) -> TestResult {
+    if let Some(directory) = std::env::var_os("OTERYN_W06_WIRE_CAPTURE_DIR") {
+        std::fs::write(std::path::Path::new(&directory).join(file), bytes)?;
+    }
     Ok(())
 }
