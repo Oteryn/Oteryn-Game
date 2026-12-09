@@ -46,8 +46,7 @@ fn bed_wake_consumes_only_whole_food_periods_even_at_the_vitals_caps() -> TestRe
                         (SELECT count(*) FROM game_house_bed_sleepers)
                         FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
                     )
-                    .bind(id(41).as_slice())
-                    .fetch_one(&h.pool)
+                        .fetch_one(&h.pool)
                     .await?;
                     let [hp, mana, soul, food] = after;
                     assert_eq!(
@@ -218,7 +217,6 @@ mod replay {
     }
     #[test]
     fn wake_hands_the_reserved_pair_to_a_waiting_sleep_without_overlap() -> TestResult {
-        use crate::bestiary_postgres_harness::id;
         use std::time::Duration;
 
         const NAME: &str = "wake_hands_the_reserved_pair_to_a_waiting_sleep_without_overlap";
@@ -229,54 +227,23 @@ mod replay {
             runtime()?.block_on(async {
                 let h = fixture("s07_concurrent_wake_sleep", &admin).await?;
                 let request = request()?;
-                let other = id(81);
-                let waking_session = id(82);
-                let waking_account = id(83);
-                sqlx::query("INSERT INTO game_character_account_guards VALUES (encode($1,'hex')::uuid)")
-                    .bind(waking_account.as_slice())
-                    .execute(&h.pool)
-                    .await?;
-                sqlx::query(
-                    "INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,
-                       character_revision,profile_revision,ruleset_revision,content_revision,
-                       starter_template_revision,name)
-                     SELECT encode($1,'hex')::uuid,encode($3,'hex')::uuid,world_id,1,1,profile_revision,
-                       ruleset_revision,content_revision,starter_template_revision,'Waking Sleeper'
-                     FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid",
-                )
-                .bind(other.as_slice())
-                .bind(request.fence.character_id.as_bytes().as_slice())
-                .bind(waking_account.as_slice())
-                .execute(&h.pool)
-                .await?;
+                let session = request.fence.game_session_id;
+                let character = request.fence.character_id;
+                let generation = request.fence.connection_generation.get().to_string();
+                let lease = request.fence.character_lease_generation;
+                let older_lease = (lease - 1).to_string();
                 sqlx::query(
                     "INSERT INTO game_house_bed_sleepers(character_id,world_id,house_key,bed_x,bed_y,
                        bed_z,lease_generation,occupied_variant,slept_at)
-                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,$6,1,'male',1000)",
+                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,$6,$7::text::numeric,'male',1000)",
                 )
-                .bind(other.as_slice())
+                .bind(character.as_bytes().as_slice())
                 .bind(request.house.world_id().as_bytes().as_slice())
                 .bind(request.house.house_key())
                 .bind(request.head.x)
                 .bind(request.head.y)
                 .bind(request.head.z)
-                .execute(&h.pool)
-                .await?;
-                // The older sleeper has no saved vitals. Qualify the reservation
-                // handoff while a Channel wake is settling its historical row.
-                sqlx::query(
-                    "INSERT INTO game_durability_reconnect_sessions(game_session_id,account_id,
-                       character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
-                       runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,
-                       predecessor_generation,character_lease_generation,scope_ownership_generation,
-                       current_generation,session_state)
-                     SELECT encode($1,'hex')::uuid,account_id,character_id,world_id,1,world_id,
-                       encode($2,'hex')::uuid,1,999999,1,2,1,1,1
-                     FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid",
-                )
-                .bind(waking_session.as_slice())
-                .bind(id(43).as_slice())
-                .bind(other.as_slice())
+                .bind(&older_lease)
                 .execute(&h.pool)
                 .await?;
                 let seal = h.recovery.seal_current().map_err(debug)?;
@@ -297,9 +264,11 @@ mod replay {
                     .execute(&mut *wake).await?;
                 // Hold the actual wake transaction open after it retires the
                 // reservation. The real sleep owner must wait on that writer.
-                sqlx::query("SELECT game_bed_regen_finish(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,2)")
-                    .bind(waking_session.as_slice())
-                    .bind(other.as_slice())
+                sqlx::query("SELECT game_bed_regen_finish(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric)")
+                    .bind(session.as_bytes().as_slice())
+                    .bind(character.as_bytes().as_slice())
+                    .bind(&generation)
+                    .bind(lease.to_string())
                     .execute(&mut *wake)
                     .await?;
                 let mut sleep = Box::pin(owner.commit());
@@ -321,24 +290,22 @@ mod replay {
                     outcome = sleep.as_mut() => return Err(format!("sleep did not wait for wake: {outcome:?}").into()),
                     result = tokio::time::timeout(Duration::from_secs(5), wait_for_sleep_lock) => result??,
                 }
-                let incumbent: Vec<bool> = sqlx::query_scalar(
-                    "SELECT character_id=encode($1,'hex')::uuid FROM game_house_bed_sleepers
+                let incumbent: Vec<String> = sqlx::query_scalar(
+                    "SELECT lease_generation::text FROM game_house_bed_sleepers
                      WHERE freed_at IS NULL LIMIT 2",
                 )
-                .bind(other.as_slice())
                 .fetch_all(&h.pool)
                 .await?;
-                assert_eq!(incumbent, [true]);
+                assert_eq!(incumbent, [older_lease]);
                 wake.commit().await?;
                 assert_eq!(sleep.await.map_err(debug)?, BedSleepOutcome::Slept);
-                let successor: Vec<bool> = sqlx::query_scalar(
-                    "SELECT character_id=encode($1,'hex')::uuid FROM game_house_bed_sleepers
+                let successor: Vec<String> = sqlx::query_scalar(
+                    "SELECT lease_generation::text FROM game_house_bed_sleepers
                      WHERE freed_at IS NULL LIMIT 2",
                 )
-                .bind(id(41).as_slice())
                 .fetch_all(&h.pool)
                 .await?;
-                assert_eq!(successor, [true]);
+                assert_eq!(successor, [lease.to_string()]);
                 assert_eq!(h.count("game_bed_regen_receipts").await?, 1);
                 assert_eq!(h.count("game_house_bed_sleep_receipts").await?, 1);
                 drop(authority);
