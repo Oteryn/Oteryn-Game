@@ -525,6 +525,7 @@ mod device {
         let port = game.local_addr()?.port();
         platform.set_nonblocking(true)?;
         game.set_nonblocking(true)?;
+        let untouched_game = game.try_clone()?;
         let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::aws_lc_rs::default_provider(),
         ))
@@ -580,21 +581,38 @@ mod device {
                 channel_id: Some(CHANNEL.into()),
             }
         });
-        let server = std::thread::Builder::new().stack_size(64 << 20).spawn(move || -> TestResult {
-            tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
-                let platform = tokio::net::TcpListener::from_std(platform)?;
-                let game = tokio::net::TcpListener::from_std(game)?;
-                tokio::time::timeout(DEADLINE, async {
-                    serve_device(&platform, TlsAcceptor::from(Arc::new(tls)), port, revoked, &selected).await?;
-                    if !revoked {
-                        serve_game(&game, &TlsAcceptor::from(Arc::new(game_tls)), Reply::Accepted).await?;
-                    }
-                    let result = game.try_accept();
-                    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::WouldBlock));
-                    Ok(())
-                }).await?
-            })
-        })?;
+        let server =
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn(move || -> TestResult {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()?
+                        .block_on(async {
+                            let platform = tokio::net::TcpListener::from_std(platform)?;
+                            let game = tokio::net::TcpListener::from_std(game)?;
+                            tokio::time::timeout(DEADLINE, async {
+                                serve_device(
+                                    &platform,
+                                    TlsAcceptor::from(Arc::new(tls)),
+                                    port,
+                                    revoked,
+                                    &selected,
+                                )
+                                .await?;
+                                if !revoked {
+                                    serve_game(
+                                        &game,
+                                        &TlsAcceptor::from(Arc::new(game_tls)),
+                                        Reply::Accepted,
+                                    )
+                                    .await?;
+                                }
+                                Ok(())
+                            })
+                            .await?
+                        })
+                })?;
 
         let platform = PlatformClientConfig::new(&url)?;
         let seed = NativeLoginClient::new(&platform, &platform, CLIENT)?;
@@ -633,6 +651,10 @@ mod device {
                 result.err(),
                 Some(GameplayEntryError::Rejected(PublicClass::RetryLogin))
             );
+            assert!(matches!(
+                untouched_game.accept(),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+            ));
             assert_eq!(browser_calls.load(Ordering::SeqCst), 1);
             assert_eq!(form.submit_caption(), "Retry sign-in");
             assert!(vault.read()?.is_none());
@@ -640,7 +662,7 @@ mod device {
             let admitted = result?;
             assert_eq!(admitted.character_id(), CHARACTER);
             assert_eq!(admitted.channel_id(), CHANNEL);
-            admitted.play_view()?;
+            let _ = admitted.play_view()?;
             assert_eq!(browser_calls.load(Ordering::SeqCst), 0);
             assert_eq!(form.message(), "Connected.");
         }
