@@ -8,10 +8,17 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
+#[derive(Clone, Copy)]
+enum Case {
+    YieldTiers,
+    ClientReplay,
+    FullLanding,
+}
+
 #[test]
 fn marble_harvest_at_each_exact_tier_boundary_spends_one_block() -> TestResult {
     run_cases(
-        false,
+        Case::YieldTiers,
         "marble_harvest_at_each_exact_tier_boundary_spends_one_block",
     )
 }
@@ -19,12 +26,20 @@ fn marble_harvest_at_each_exact_tier_boundary_spends_one_block() -> TestResult {
 #[test]
 fn marble_gathering_frames_replay_one_figurine_and_remove_the_block() -> TestResult {
     run_cases(
-        true,
+        Case::ClientReplay,
         "marble_gathering_frames_replay_one_figurine_and_remove_the_block",
     )
 }
 
-fn run_cases(client_replay: bool, name: &str) -> TestResult {
+#[test]
+fn marble_harvest_refuses_when_backpack_and_landing_are_full() -> TestResult {
+    run_cases(
+        Case::FullLanding,
+        "marble_harvest_refuses_when_backpack_and_landing_are_full",
+    )
+}
+
+fn run_cases(case: Case, name: &str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -40,13 +55,13 @@ fn run_cases(client_replay: bool, name: &str) -> TestResult {
                 (60_000, Some(10427)),
                 (60_001, None),
             ];
-            let cases = if client_replay {
-                &boundaries[..1]
-            } else {
+            let cases = if matches!(case, Case::YieldTiers) {
                 &boundaries[..]
+            } else {
+                &boundaries[..1]
             };
             for &(draw, output) in cases {
-                scenario(draw, output, client_replay)
+                scenario(draw, output, case)
                     .map_err(|error| format!("marble draw {draw}: {error}"))?;
             }
             Ok::<_, String>(())
@@ -57,8 +72,9 @@ fn run_cases(client_replay: bool, name: &str) -> TestResult {
     Ok(())
 }
 
-fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
+fn scenario(draw: u32, output: Option<u16>, case: Case) -> TestResult {
     run(async move |admin| {
+        let full_landing = matches!(case, Case::FullLanding);
         let harness =
             Harness::create_with_admission_seed(admin, "marble_harvest", true, false).await?;
         super::reset();
@@ -169,7 +185,26 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
-        super::item_look_fixtures::seed_main_backpack(&harness, &[(knife, 1)]).await?;
+        let mut carried = vec![(knife, 1)];
+        if full_landing {
+            // The setup moves each Ground root through one free backpack slot.
+            carried.resize(19, ("oteryn:item.tibia.i3492", 1));
+        }
+        super::item_look_fixtures::seed_main_backpack(&harness, &carried).await?;
+        let actor_cell =
+            crate::durability::map_item_mint_audit::map_item_spatial_position(6, 0, -7);
+        let ground_roots = async || -> TestResult<i64> {
+            Ok(sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_ground_locations WHERE spatial_position=$1",
+            )
+            .bind(&actor_cell)
+            .fetch_one(&harness.pool)
+            .await?)
+        };
+        if full_landing {
+            fill_landing_and_backpack(&owner, fence).await?;
+            assert_eq!(ground_roots().await?, 64);
+        }
         let session = deps.admitted.game_session_id;
         let target_pos = crate::map::overlay::TilePos {
             x: 7,
@@ -188,7 +223,7 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
             })),
             use_with_position: None,
         };
-        if client_replay {
+        if matches!(case, Case::ClientReplay) {
             let mut admitted = deps.admitted;
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry =
@@ -232,7 +267,8 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
             .await?;
         } else {
             let wire = encode_item_use_intent(&intent).map_err(debug)?;
-            let command_id = (1..=2_000_000)
+            let first = if full_landing { 100_000 } else { 1 };
+            let command_id = (first..=2_000_000)
                 .find(|command| {
                     crate::gameplay_transport::item_craft::gathering_roll(
                         native.source_digest(),
@@ -256,27 +292,33 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
                 )
                 .await
                 .ok_or("no marble USE result")?;
-            assert_eq!(reply.disposition, UseDisposition::Committed, "draw {draw}");
+            let expected = if full_landing {
+                UseDisposition::NoRoom
+            } else {
+                UseDisposition::Committed
+            };
+            assert_eq!(reply.disposition, expected, "draw {draw}");
         }
-        let state: (i64, i64) = sqlx::query_as(
+        let committed = !full_landing;
+        let state: Option<(i64, i64)> = sqlx::query_as(
             "SELECT state_item_id, object_revision FROM game_terrain_tool_transforms WHERE placement=$1",
-        ).bind(&placement).fetch_one(&harness.pool).await?;
-        assert_eq!(state, (0, 1));
+        ).bind(&placement).fetch_optional(&harness.pool).await?;
+        assert_eq!(state, committed.then_some((0, 1)));
         let transforms: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_terrain_tool_transforms")
                 .fetch_one(&harness.pool)
                 .await?;
-        assert_eq!(transforms, 1);
+        assert_eq!(transforms, i64::from(committed));
         let visible = owner.bundle_map().ok_or("gathering map")?;
         let tile =
             crate::map::view::compose_tile(&visible.overlay, &visible.facts.pinned(), target_pos)
                 .map_err(debug)?
                 .ok_or("gathering tile")?;
-        assert!(
-            !tile
-                .entries
+        assert_eq!(
+            tile.entries
                 .iter()
-                .any(|entry| entry.facts.appearance_id == 10426)
+                .any(|entry| entry.facts.appearance_id == 10426),
+            full_landing,
         );
 
         let figurines: Vec<(String, i64)> = sqlx::query_as(
@@ -288,6 +330,7 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
         .fetch_all(&harness.pool)
         .await?;
         let expected = output
+            .filter(|_| committed)
             .into_iter()
             .map(|item| (format!("oteryn:item.tibia.i{item}"), 1))
             .collect::<Vec<_>>();
@@ -296,12 +339,43 @@ fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
             "SELECT (SELECT quantity FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1),
                     (SELECT count(*) FROM game_item_craft_records)",
         ).bind(knife).fetch_one(&harness.pool).await?;
-        assert_eq!((tool, receipts), (1, 1));
+        assert_eq!((tool, receipts), (1, i64::from(committed)));
+        if full_landing {
+            assert_eq!(ground_roots().await?, 64);
+            let carried: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries")
+                    .fetch_one(&harness.pool)
+                    .await?;
+            assert_eq!(carried, 20);
+        }
         drop(owner);
         drop(authority);
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn fill_landing_and_backpack(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+
+    let mut item = Offering {
+        position: Position {
+            x: 6,
+            y: 0,
+            floor: -7,
+        },
+        item: "oteryn:item.tibia.i3264".into(),
+        count: 1,
+    };
+    for ordinal in 2_000..2_064 {
+        super::quest_world_callbacks_fixtures::offering(owner, fence, &item, ordinal).await?;
+    }
+    // Mint the final carried item on the neighboring tile, where there is room.
+    item.position.x = 7;
+    super::quest_world_callbacks_fixtures::input_item(owner, fence, &item, 2_064, true).await
 }
 
 async fn observe_marble_frames(
