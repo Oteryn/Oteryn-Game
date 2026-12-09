@@ -22,6 +22,7 @@ pub const MAIL_INBOX_ITEM_CEILING: u64 = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPostRefusal {
+    NoAddress,
     UnknownRecipient,
     NotMailable,
     RecipientInboxFull,
@@ -181,7 +182,7 @@ impl crate::durability::DurabilityRoot {
                 }
                 _ => return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)),
             };
-            let Some(first) = address_text.as_deref().and_then(|s| s.lines().next()).map(str::trim).filter(|s| !s.is_empty()) else { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); };
+            let Some(first) = address_text.as_deref().and_then(|s| s.lines().next()).map(str::trim).filter(|s| !s.is_empty()) else { return Ok(MailPostOutcome::Refused(MailPostRefusal::NoAddress)); };
             let Ok(address) = CharacterName::parse(first) else { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); };
             let Some(recipient) = mail_recipient_hint(&mut tx, world, &address).await? else { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); };
             for character in mail_root_lock_order(fence.character_id, recipient) {

@@ -270,6 +270,7 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
     match outcome {
         MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted => MailOutcome::Posted,
         MailPostOutcome::Refused(refusal) => match refusal {
+            MailPostRefusal::NoAddress => MailOutcome::NoAddress,
             MailPostRefusal::UnknownRecipient => MailOutcome::UnknownRecipient,
             MailPostRefusal::NotMailable => MailOutcome::NotMailable,
             MailPostRefusal::RecipientInboxFull => MailOutcome::RecipientInboxFull,
