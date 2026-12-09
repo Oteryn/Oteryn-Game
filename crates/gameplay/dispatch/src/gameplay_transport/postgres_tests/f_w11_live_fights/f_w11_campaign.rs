@@ -17,7 +17,9 @@ use crate::map::view::{EntrySource, MapFacts, compose_tile};
 use oteryn_client_ui::boss_encounter::panel_text;
 use oteryn_gameplay_encounters::bosses::goshnars_greed as greed;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_protocol_oteryn::{appearance, decode_snapshot_chunk, item_view, world_object};
+use oteryn_protocol_oteryn::{
+    appearance, decode_snapshot_chunk, item_view, npc_service, world_object,
+};
 use std::time::Duration;
 
 const ASPECT: &str = "oteryn:creature.aspect_of_power";
@@ -197,7 +199,10 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
         )
         .await?;
         let mut supported = CAPABILITIES.to_vec();
-        supported.push(appearance::CAPABILITY_APPEARANCE_V1);
+        supported.extend([
+            appearance::CAPABILITY_APPEARANCE_V1,
+            npc_service::CAPABILITY_NPC_SERVICE_V1,
+        ]);
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::connection::fresh_capability_selection(&owner, &supported)
                 .await
@@ -305,7 +310,7 @@ async fn grant_access(
             .await?;
         (
             "oteryn:npc.bloodshade_sacrifice",
-            &["hi", "quest", "detour", "yes", "yes"],
+            &["hi", "quest", "detour", "yes"],
         )
     };
     let npc = rotten_blood_progression_fixtures::place_npc(owner, player, session, npc).await?;
@@ -315,6 +320,51 @@ async fn grant_access(
             .checked_sub(Duration::from_secs(2))
             .ok_or("NPC action pace")?;
         rotten_blood_progression_fixtures::talk(owner, player, session, npc, command, text).await?;
+    }
+    if !soul {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(Duration::from_secs(2))
+            .ok_or("purchase action pace")?;
+        let confirmation = npc_service::encode_npc_talk_intent(&npc_service::NpcTalkIntent {
+            npc_actor: npc,
+            text: "yes".into(),
+        })
+        .map_err(debug)?;
+        let id = admitted.continuity.next_command_id;
+        let (status, payload) = boss_encounter_fixtures::exchange_kind(
+            owner,
+            admitted,
+            id,
+            npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
+            &confirmation,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            npc_service::decode_npc_intent_result(&payload),
+            Ok(npc_service::NpcIntentDisposition::Ok),
+        );
+        let replay = boss_encounter_fixtures::exchange_kind(
+            owner,
+            admitted,
+            id,
+            npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
+            &confirmation,
+        )
+        .await?;
+        assert_eq!(replay, (CommandStatus::DuplicateReplay, payload));
+        let fees: Vec<i64> = sqlx::query_scalar(
+            "SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_kind=15",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(
+            fees,
+            [i64::try_from(
+                oteryn_gameplay_quests::quest::rotten_blood::ACCESS_PRICE
+            )?]
+        );
     }
     admitted.item_fence = Some(
         soul_war_fixtures::current(owner, session)
