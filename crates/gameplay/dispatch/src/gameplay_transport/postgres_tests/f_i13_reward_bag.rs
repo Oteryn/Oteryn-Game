@@ -1,6 +1,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::item_craft_fixtures::exchange;
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
