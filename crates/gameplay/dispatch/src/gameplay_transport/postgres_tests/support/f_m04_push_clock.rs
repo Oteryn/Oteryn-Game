@@ -64,5 +64,14 @@ pub(super) async fn prepare_push_policy(
         .bind(room.frame_binding().digest().as_slice())
         .execute(&harness.pool)
         .await?;
+    // A live push reads the target's current equipment, including an empty
+    // loadout. Both admitted actors can be the target in these fixtures.
+    sqlx::query(
+        "INSERT INTO game_character_equipment_state(character_id,revision)          VALUES(encode($1,'hex')::uuid,1),(encode($2,'hex')::uuid,1)",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(super::fixture::id(101).as_slice())
+    .execute(&harness.pool)
+    .await?;
     Ok(())
 }
