@@ -738,7 +738,7 @@ async fn refuse_hidden_target(
         .ok_or("invisibility definition")?;
         assert!(states.install_owned_player_self_use_test_condition(
             &runtime,
-            &runtime.owner_fence().map_err(debug)?,
+            runtime.owner_fence().map_err(debug)?,
             stamp,
             target_actor,
             peer_session,
