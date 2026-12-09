@@ -294,16 +294,22 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
             Bonus::Damage | Bonus::Defense => Some(bonus),
             Bonus::Experience | Bonus::Loot => None,
         };
-        for race in [RAT, OTHER] {
+        for (race_index, race) in [RAT, OTHER].into_iter().enumerate() {
             // A bounded sequence of real deaths includes a qualifying draw on both races,
             // so a regression that disables the extra roll cannot pass on an unlucky seed.
             let mut qualifying = false;
             let mut nonqualifying = false;
-            for attempt in 0..128_u64 {
+            for attempt in 0..128_u16 {
+                let turn = u16::try_from(race_index)? * 128 + attempt + 1;
                 let target = {
                     let mut runtime = owner.runtime.lock().await;
                     let target = runtime
-                        .realize_native_qualification_spawn(channel_pin.clone(), race, TARGET_CELL)
+                        .realize_native_qualification_spawn_for_source(
+                            turn,
+                            channel_pin.clone(),
+                            race,
+                            TARGET_CELL,
+                        )
                         .map_err(debug)?;
                     if attempt == 0
                         && let Some(kind) = kind
@@ -344,7 +350,7 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                             session,
                             now,
                             Some(target),
-                            attempt + 1,
+                            u64::from(turn),
                         ),
                         AttackIntentDisposition::Ok
                     );
