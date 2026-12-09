@@ -56,15 +56,28 @@ fn energy_ring_equip_ack_loss_replays_once_and_expiry_rejects_the_old_fence() ->
     Ok(())
 }
 
+#[test]
+fn occupied_ring_slot_with_an_unhosted_deadline_refuses_energy_ring_swap() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run_async(async |admin| exercise(admin, Case::Occupied).await)?;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED occupied_ring_slot_with_an_unhosted_deadline_refuses_energy_ring_swap"
+    );
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Refusals,
     Combat,
     Resume,
+    Occupied,
 }
 
 async fn exercise(admin: String, case: Case) -> TestResult {
-    let equip = case != Case::Refusals;
+    let compatible = case != Case::Refusals;
     let h = Harness::create_with_admission_seed(admin, "i15_refusals", true, false).await?;
     if case == Case::Resume {
         prepare_owned_session(&h).await?;
@@ -127,7 +140,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
                 deps.actor,
                 session,
                 crate::spell::cast::CharacterCastFacts {
-                    vocation: if equip {
+                    vocation: if compatible {
                         crate::spell::Vocation::Knight
                     } else {
                         crate::spell::Vocation::Sorcerer
@@ -159,18 +172,40 @@ async fn exercise(admin: String, case: Case) -> TestResult {
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12])
             .ok_or("equip selection")?;
 
-    let entries = [(ring, 1), (ring, 1)];
-    seed_main_backpack(&h, &entries[..if case == Case::Resume { 2 } else { 1 }]).await?;
+    let entries: &[_] = match case {
+        Case::Resume => &[(ring, 1), (ring, 1)],
+        Case::Occupied => &[(ring, 1), ("oteryn:item.tibia.i907", 1)],
+        Case::Combat | Case::Refusals => &[(ring, 1)],
+    };
+    seed_main_backpack(&h, entries).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,10,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($3,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vocation=EXCLUDED.vocation")
-        .bind(id(41).as_slice()).bind(if equip { "knight" } else { "sorcerer" })
+        .bind(id(41).as_slice()).bind(if compatible { "knight" } else { "sorcerer" })
         .bind(id(30).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
-        .bind(id(41).as_slice()).execute(&h.pool).await?;
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    if case == Case::Occupied {
+        // A legacy shapeshifter ring has custody in the ring slot but no owner for its deadline.
+        // This occupied slot cannot participate in the ordinary atomic swap.
+        let placed: Option<i16> = sqlx::query_scalar(
+            "WITH displaced AS (
+                DELETE FROM game_item_container_entries WHERE item_instance_id=$1
+                RETURNING character_id,item_instance_id,world_id,placed_transaction_id
+             )
+             INSERT INTO game_character_equipment_slots
+                 (character_id,slot,item_instance_id,world_id,placed_transaction_id)
+             SELECT character_id,8,item_instance_id,world_id,placed_transaction_id FROM displaced
+             RETURNING slot",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(id(72)))
+        .fetch_optional(&mut *tx)
+        .await?;
+        assert_eq!(placed, Some(8));
+    }
+    tx.commit().await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -186,7 +221,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
             .ok_or("equipped Energy Ring definition")?;
         resume_equip(&h, owner, admitted, definition, worn).await?;
     } else {
-        combat_or_refusals(&h, &mut owner, admitted, definition, equip).await?;
+        combat_or_refusals(&h, &owner, admitted, definition, case).await?;
     }
     drop(recovery);
     drop(authority);
@@ -196,17 +231,18 @@ async fn exercise(admin: String, case: Case) -> TestResult {
 
 async fn combat_or_refusals(
     h: &Harness,
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     definition: std::num::NonZeroU32,
-    equip: bool,
+    case: Case,
 ) -> TestResult {
+    let equip = case == Case::Combat;
     let actor = admitted.runtime_actor.ok_or("admitted actor")?;
     let session = admitted.game_session_id;
     let generation = admitted.continuity.connection_generation;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, &*owner, IDLE_LIVENESS).await;
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
         drop(server);
         disconnected(end, "I15 refusal stream")
     };
@@ -232,7 +268,24 @@ async fn combat_or_refusals(
             ),
         ];
         let accepted = [(energy.handle, EquipmentSlot::Ring, ItemMoveOutcome::Moved)];
-        let moves: &[_] = if equip { &accepted } else { &refusals };
+        let blocked = [(
+            energy.handle,
+            EquipmentSlot::Ring,
+            ItemMoveOutcome::NotSupported,
+        )];
+        let moves: &[_] = match case {
+            Case::Occupied => {
+                let [occupant] = inventory.equipment.as_slice() else {
+                    return Err("expected the occupied ring slot in the wire snapshot".into());
+                };
+                assert_eq!(occupant.slot, EquipmentSlot::Ring);
+                assert_ne!(occupant.item.item_definition_ref, definition);
+                &blocked
+            }
+            Case::Combat => &accepted,
+            Case::Refusals => &refusals,
+            Case::Resume => return Err("resume uses its own wire exercise".into()),
+        };
         for (offset, &(source, slot, expected)) in moves.iter().enumerate() {
             let ordinal = admitted.continuity.next_command_id + u64::try_from(offset)?;
             let payload = encode_item_move_intent_for(
@@ -281,6 +334,21 @@ async fn combat_or_refusals(
     .await?;
     let custody = if equip { (0, 1, 0, 1) } else { (1, 0, 0, 0) };
     assert_eq!((carried, worn, timed, receipts), custody);
+    let clock_started = owner
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .get(&session)
+        .is_some_and(|clock| clock.items.contains_key(&id(71)));
+    assert_eq!(clock_started, equip);
+    if case == Case::Occupied {
+        let still_worn: sqlx::types::Uuid = sqlx::query_scalar(
+            "SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=$1 AND slot=8",
+        ).bind(sqlx::types::Uuid::from_bytes(id(41))).fetch_one(&h.pool).await?;
+        assert_eq!(still_worn, sqlx::types::Uuid::from_bytes(id(72)));
+    }
 
     {
         use crate::player_lethal::PlayerHitKind;
@@ -290,15 +358,6 @@ async fn combat_or_refusals(
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         let now = SemanticTimeMicros::from_micros(owner.owner_now().get());
-        if equip {
-            record_vitals(
-                states
-                    .get(&runtime, actor, session)
-                    .ok_or("before hits")?
-                    .vitals(),
-            )?;
-        }
-
         // TibiaWiki, https://tibia.fandom.com/wiki/Energy_Ring (15.25: 2 mana per damage).
         // Crystal 201189f8 src/game/game.cpp:8142 excludes Undefined damage from mana shield.
         let shielded = [
@@ -312,7 +371,7 @@ async fn combat_or_refusals(
         let hits: &[_] = if equip { &shielded } else { &unshielded };
         for (step, &(kind, damage, expected)) in hits.iter().enumerate() {
             if equip && step == 1 {
-                // Seed a finite spell shield so the first hit exhausts it and spills to HP.
+                // Seed a finite spell shield so the next hit exhausts it and spills to HP.
                 let state = states
                     .get_mut(&runtime, actor, session)
                     .ok_or("spell state")?;
@@ -347,62 +406,9 @@ async fn combat_or_refusals(
                 expected,
                 "{kind:?} hit for {damage}"
             );
-            if equip {
-                record_vitals(vitals)?;
-            }
         }
     }
 
-    if equip && let Some(dir) = std::env::var_os("I15_CAPTURE_DIR") {
-        use crate::gameplay_transport::{item_move::observe_inventory, item_view::SessionItemView};
-        let mut view = SessionItemView::resume(admitted.continuity.item_view).with_equip_drop();
-        for (name, expire) in [("equipped", false), ("expired", true)] {
-            if expire {
-                owner.clock_origin -= std::time::Duration::from_secs(600);
-                owner.tick_timed_items().await;
-            }
-            let inventory = observe_inventory(owner, actor, session, &view)
-                .await
-                .ok_or("capture inventory")?;
-            let [domain, _] = view.snapshot(inventory, None).map_err(debug)?;
-            std::fs::write(
-                std::path::Path::new(&dir).join(format!("{name}.bin")),
-                domain.payload,
-            )?;
-            if expire {
-                let mut runtime = owner.runtime.lock().await;
-                let mut states = owner.states.spell_states.lock().await;
-                states
-                    .apply_creature_damage(
-                        &mut runtime,
-                        actor,
-                        session,
-                        5,
-                        SemanticTimeMicros::from_micros(owner.owner_now().get()),
-                    )
-                    .ok_or("capture hit after expiry")?;
-                record_vitals(
-                    states
-                        .get(&runtime, actor, session)
-                        .ok_or("capture vitals after expiry")?
-                        .vitals(),
-                )?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn record_vitals(vitals: oteryn_protocol_oteryn::actor_spell::ActorVitals) -> TestResult {
-    if let Some(dir) = std::env::var_os("I15_CAPTURE_DIR") {
-        let payload =
-            oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(&vitals).map_err(debug)?;
-        std::fs::write(
-            std::path::Path::new(&dir)
-                .join(format!("vitals-{}-{}.bin", vitals.health, vitals.mana)),
-            payload,
-        )?;
-    }
     Ok(())
 }
 
@@ -477,6 +483,13 @@ async fn resume_equip(
     })
     .await??;
     maintain_ready(owner.root).await?;
+    let reference = wire::command_ref(lost, ordinal)?;
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
     let committed = wire::durable(&h.pool, session).await?;
     assert_eq!(committed.receipts, (1, 0));
     assert_eq!(committed.equipment_revision, 2);
@@ -516,6 +529,17 @@ async fn resume_equip(
         "duplicate equip changes no durable state"
     );
 
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .original_terminalized(reference)
+    );
+    assert_eq!(
+        hit(&owner, admitted).await?,
+        (1000, 92),
+        "resumed ring shields the next hit"
+    );
     let equipped_at = owner
         .states
         .timed_items
@@ -565,6 +589,8 @@ async fn resume_equip(
     assert_eq!(lifecycle, 2);
     assert_eq!(retired.timed[1].as_array().map(Vec::len), Some(2));
     assert_eq!(retired.receipts, (1, 0));
+    assert_eq!(retired.placement, (0, 0, 0));
+    assert_eq!(retired.equipment_revision, budget.equipment_revision + 1);
 
     let stale = owner
         .move_equipment(
@@ -586,6 +612,20 @@ async fn resume_equip(
     );
     assert_eq!(wire::durable(&h.pool, session).await?, retired);
 
+    assert_eq!(
+        hit(&owner, admitted).await?,
+        (995, 92),
+        "expiry and the old fence leave the shield inactive"
+    );
+    Ok(())
+}
+
+async fn hit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<(u32, u32)> {
+    let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+    let session = admitted.game_session_id;
     let mut runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     states
@@ -596,11 +636,10 @@ async fn resume_equip(
             5,
             SemanticTimeMicros::from_micros(owner.owner_now().get()),
         )
-        .ok_or("creature hit after expiry")?;
+        .ok_or("creature hit")?;
     let vitals = states
         .get(&runtime, actor, session)
-        .ok_or("vitals after expiry")?
+        .ok_or("vitals after hit")?
         .vitals();
-    assert_eq!((vitals.health, vitals.mana), (995, 102));
-    Ok(())
+    Ok((vitals.health, vitals.mana))
 }
