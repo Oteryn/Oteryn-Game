@@ -6,7 +6,7 @@ use oteryn_client_ui::character_info::{Panel, TitleFilter, apply_title_reply, ti
 #[test]
 fn reconnect_title_reply_replaces_revoked_ownership_and_clears_selection()
 -> Result<(), Box<dyn std::error::Error>> {
-    // Command 113 self-query reply body: summary, empty achievement page, then
+    // Command 113 self-query reply body: summary, empty death and PvP history, then
     // [earned count, earned IDs..., selected ID]. Globetrotter (3) was revoked
     // between the two replies. Adept Armorer (1) remains owned.
     let mut before = [0; 73];
