@@ -9,7 +9,15 @@ mod capacity;
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(super) static ASSIGNMENT_READ_FAILURES: (bool, std::cell::Cell<usize>);
+    pub(super) static ASSIGNMENT_READ_FAILURES: (AssignmentReadFault, std::cell::Cell<usize>);
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AssignmentReadFault {
+    UnavailableOnce,
+    Unavailable,
+    InvalidStoredState,
 }
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -21,7 +29,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         loop {
             match self.read_activity_assignment(scope).await {
                 Ok(assignment) => return Ok(assignment),
-                Err(AssignmentError::Unavailable(_)) => {
+                Err(AssignmentError::Unavailable(error)) if error.is_holder_unavailable() => {
                     // Start the retry window at the first failure. The initial
                     // read's own pass deadline can exceed the retry window.
                     let budget =
@@ -49,19 +57,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         scope: RuntimeScopeRefV1,
     ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
         #[cfg(test)]
-        if ASSIGNMENT_READ_FAILURES
-            .try_with(|(persistent, failures)| {
-                if !persistent && failures.get() != 0 {
-                    return false;
+        if let Ok(Some(error)) = ASSIGNMENT_READ_FAILURES.try_with(|(fault, failures)| {
+            use crate::durability::DurabilityError;
+            if *fault == AssignmentReadFault::UnavailableOnce && failures.get() != 0 {
+                return None;
+            }
+            failures.set(failures.get() + 1);
+            Some(match fault {
+                AssignmentReadFault::UnavailableOnce | AssignmentReadFault::Unavailable => {
+                    DurabilityError::RootNotReady
                 }
-                failures.set(failures.get() + 1);
-                true
+                AssignmentReadFault::InvalidStoredState => DurabilityError::InvalidStoredState,
             })
-            .unwrap_or(false)
-        {
-            return Err(AssignmentError::Unavailable(
-                crate::durability::DurabilityError::RootNotReady,
-            ));
+        }) {
+            return Err(AssignmentError::Unavailable(error));
         }
         self.root.read_runtime_scope_assignment(scope).await
     }

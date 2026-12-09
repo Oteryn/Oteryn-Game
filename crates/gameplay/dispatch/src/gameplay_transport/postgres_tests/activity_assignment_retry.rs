@@ -5,7 +5,7 @@ use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, captur
 use crate::durability::quest_state::soul_war::SoulWarCommand;
 use crate::foundation::{CommandStatus, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-use crate::gameplay_transport::activity_content::ASSIGNMENT_READ_FAILURES;
+use crate::gameplay_transport::activity_content::{ASSIGNMENT_READ_FAILURES, AssignmentReadFault};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
@@ -20,7 +20,7 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(false)
+    boss_lever(AssignmentReadFault::UnavailableOnce)
 }
 
 #[test]
@@ -29,10 +29,18 @@ fn activity_assignment_retry_refuses_persistent_unavailability_without_writes_po
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(true)
+    boss_lever(AssignmentReadFault::Unavailable)
 }
 
-fn boss_lever(persistent: bool) -> TestResult {
+#[test]
+fn activity_assignment_retry_rejects_invalid_stored_state_without_retry_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(AssignmentReadFault::InvalidStoredState)
+}
+
+fn boss_lever(fault: AssignmentReadFault) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
         run(async move |admin| {
             reset();
@@ -118,7 +126,7 @@ fn boss_lever(persistent: bool) -> TestResult {
             let payload = wire::encode_boss_key(creature).map_err(debug)?;
             let (reply, failures) = tokio::time::timeout(
                 COMMAND_HOLDER_WINDOW * 5,
-                ASSIGNMENT_READ_FAILURES.scope((persistent, Cell::new(0)), async {
+                ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
                     let reply = owner
                         .boss_activity_wire(
                             admitted,
@@ -141,16 +149,21 @@ fn boss_lever(persistent: bool) -> TestResult {
             );
             let (status, bytes) = reply.ok_or("boss lever command result")?;
             let reply = wire::decode_boss_activity_reply(&bytes).map_err(debug)?;
-            if persistent {
-                assert_eq!(
-                    reply,
-                    BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable)
-                );
+            if fault != AssignmentReadFault::UnavailableOnce {
+                let expected = match fault {
+                    AssignmentReadFault::InvalidStoredState => BossActivityRefusal::AuthorityRejected,
+                    _ => BossActivityRefusal::ContentUnavailable,
+                };
+                assert_eq!(reply, BossActivityReply::Refused(expected));
                 assert_eq!(status, CommandStatus::Rejected);
-                assert!(
-                    failures > 1,
-                    "persistent unavailability must exhaust retries"
-                );
+                if fault == AssignmentReadFault::Unavailable {
+                    assert!(
+                        failures > 1,
+                        "persistent unavailability must exhaust retries"
+                    );
+                } else {
+                    assert_eq!(failures, 1, "integrity failures are terminal");
+                }
                 assert!(owner.activity_runtimes.get(destination, 1).is_none());
                 assert_eq!(
                     super::soul_war_fixtures::current(&owner, admitted.game_session_id)
@@ -197,7 +210,7 @@ fn boss_lever(persistent: bool) -> TestResult {
                 );
             }
             eprintln!(
-                "ACTRETRY POSTGRES_CASE_COMPLETED persistent={persistent} failures={failures}"
+                "ACTRETRY POSTGRES_CASE_COMPLETED failures={failures}"
             );
             drop(owner);
             drop(authority);
