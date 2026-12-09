@@ -490,8 +490,13 @@ async fn exercise_hoard(
     if occupied {
         use crate::gameplay_transport::capabilities::SelectedCapabilities;
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11])
+            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("World Interaction capabilities")?;
+        assert!(
+            admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            )
+        );
         let mut runtime = owner.runtime.lock().await;
         let session = crate::foundation::GameSessionId::decode(&id(77)).map_err(debug)?;
         let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
