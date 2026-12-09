@@ -443,28 +443,17 @@ async fn admit_party_peer(
         item_fence: item_fence_of(current),
         ..*leader
     };
-    let mut leader_view = SessionPartyView::default();
     let invite = encode_party_intent(PartyIntent::Invite(EntityRef {
         identity: actor.placement_identity(),
         generation: actor.actor_local_generation(),
     }))
     .map_err(debug)?;
     let command_id = leader.continuity.next_command_id;
-    let sent = owner
-        .party_wire_command(
-            *leader,
-            command_id,
-            COMMAND_TYPE_PARTY_INTENT,
-            &invite,
-            &mut leader_view,
-        )
-        .await
-        .ok_or("party invite reply")?;
+    let sent = command(owner, leader, command_id, COMMAND_TYPE_PARTY_INTENT, invite).await?;
     assert_eq!(
         decode_party_result(&sent).map_err(debug)?.disposition,
         PartyDisposition::Ok
     );
-    leader.continuity.next_command_id += 1;
 
     let mut peer_view = SessionPartyView::default();
     let query = owner
