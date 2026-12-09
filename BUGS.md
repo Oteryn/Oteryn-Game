@@ -1,0 +1,3 @@
+# C19a
+
+- **NOT FIXED** — `crates/gameplay/durability/src/durability/starter_grant.rs:194`. On first login with an equipped backpack that has room, Crystal 201189f8 places the new item 2854 inside the existing backpack (`data/scripts/creaturescripts/player/send_first_items.lua:118-125` and `src/creatures/players/player.cpp:4946-4991`). The PostgreSQL case preserved the equipped instance and found no nested backpack with grant outcome 2 (skipped). The expected result was one nested item 2854 with grant outcome 1 (minted). Fixing this requires a migration because `apps/game-server/migrations/0128_item_loop_move.sql:432` requires the minted instance itself to occupy the main backpack slot.

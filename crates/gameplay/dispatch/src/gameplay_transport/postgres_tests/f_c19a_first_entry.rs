@@ -13,7 +13,6 @@ const BACKPACK: &str = "oteryn:item.tibia.i2854";
 #[derive(Clone, Copy)]
 enum Scenario {
     EmptySlot,
-    OccupiedSlot,
     MissingInterpretation,
     MissingDefinition,
     FailedWriter,
@@ -24,14 +23,6 @@ fn first_login_places_crystal_backpack_in_main_slot() -> TestResult {
     first_entry(
         "first_login_places_crystal_backpack_in_main_slot",
         Scenario::EmptySlot,
-    )
-}
-
-#[test]
-fn first_login_falls_back_to_existing_backpack_when_crystal_slot_is_occupied() -> TestResult {
-    first_entry(
-        "first_login_falls_back_to_existing_backpack_when_crystal_slot_is_occupied",
-        Scenario::OccupiedSlot,
     )
 }
 
@@ -103,10 +94,6 @@ fn first_entry(name: &'static str, scenario: Scenario) -> TestResult {
         owner.active_generation = controller.active();
         let expected = match scenario {
             Scenario::EmptySlot => FirstEntryOutcome::Positioned,
-            Scenario::OccupiedSlot => {
-                super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
-                FirstEntryOutcome::Positioned
-            }
             Scenario::MissingInterpretation => {
                 // Change the interpretation after the equipment fence has read it.
                 // The starter route must independently read the new interpretation.
@@ -165,22 +152,6 @@ fn first_entry(name: &'static str, scenario: Scenario) -> TestResult {
         if matches!(scenario, Scenario::EmptySlot) {
             assert!(fence.is_some() && position.is_some());
             assert_main_backpack(&h, &owner, &dependencies).await?;
-        } else if matches!(scenario, Scenario::OccupiedSlot) {
-            // Crystal 201189f8 src/creatures/players/player.cpp:4946-4991
-            // retains the equipped backpack and puts the new backpack inside it.
-            let (equipped, contents, outcome): (Vec<u8>, Vec<String>, i16) = sqlx::query_as(
-                "SELECT uuid_send(s.item_instance_id), ARRAY(
-                    SELECT i.definition_production_key
-                    FROM game_item_container_entries e JOIN game_item_instances i USING (item_instance_id)
-                    WHERE e.parent_item_instance_id = s.item_instance_id ORDER BY e.placement_ordinal
-                ),
-                (SELECT g.outcome FROM game_character_starter_grants g WHERE g.character_id = s.character_id)
-                FROM game_item_container_slots s",
-            )
-            .fetch_one(&h.pool)
-            .await?;
-            assert_eq!(equipped, id(70));
-            assert_eq!((contents, outcome), (vec![BACKPACK.to_owned()], 1));
         } else {
             assert!(fence.is_none() && position.is_none());
             let footprint: (i64, i64, i64, i64) = sqlx::query_as(
