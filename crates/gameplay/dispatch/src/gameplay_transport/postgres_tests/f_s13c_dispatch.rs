@@ -745,10 +745,10 @@ async fn staged_party_change(
         .await?;
 
     let fence = owner
-        .current_quest_fence(member_session)
+        .current_quest_fence(session)
         .await
         .map_err(debug)?
-        .ok_or("member fence")?;
+        .ok_or("leader fence")?;
     let lane = SpellLane::new(owner.world_id, owner.channel_id);
     let permit = lane
         .acquire()
@@ -762,20 +762,22 @@ async fn staged_party_change(
         owner.character,
         &h.node,
         &fence.item_fence(),
-        CommandRef::new(member_session, CommandId::new(5).map_err(debug)?),
+        CommandRef::new(session, CommandId::new(5).map_err(debug)?),
         [1; 32],
     )
     .await
     .map_err(debug)?;
-    let leave = world_party::apply_world_party_command_in_transaction(
+    let removal = world_party::apply_world_party_command_in_transaction(
         &mut tx,
         &authority,
-        PartyAction::Leave,
+        PartyAction::Kick {
+            target: *original.current_character_lease().character_id().as_bytes(),
+        },
         None,
     )
     .await
     .map_err(debug)?;
-    assert_eq!(leave.disposition, "APPLIED");
+    assert_eq!(removal.disposition, "APPLIED");
     tx.commit().await?;
     drop(permit);
 
