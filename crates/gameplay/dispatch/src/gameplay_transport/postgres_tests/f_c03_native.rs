@@ -401,7 +401,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         Case::LostAck => {
             use crate::gameplay_transport::capabilities::SelectedCapabilities;
-            use crate::gameplay_transport::connection::ControllerBinding;
+            use crate::gameplay_transport::connection::{
+                ControllerBinding, FreshAdmissionAuthority,
+            };
             let mut admitted = AdmittedSession {
                 game_session_id: session,
                 world_id: world,
@@ -1036,6 +1038,10 @@ async fn reflected_kill_with_unread_reply(
             "SELECT reward_occurrence_id::text FROM game_character_xp_receipts ORDER BY reward_occurrence_id LIMIT 2",
         ).fetch_all(&h.pool).await
     };
+    let (_, before_resume) = owner
+        .observe_vitals(defender, session)
+        .await
+        .ok_or("post-reflection vitals")?;
     let original = receipt().await?;
     assert_eq!(original.len(), 1);
     assert_eq!(
@@ -1072,12 +1078,27 @@ async fn reflected_kill_with_unread_reply(
         owner.drain_kill_rewards(session).await,
         DrainOutcome::Drained
     );
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(session)
+            .await?;
+    assert_eq!(
+        current.current_connection_generation().get(),
+        resumed.continuity.connection_generation
+    );
+    assert_eq!(
+        current.current_transport(),
+        resumed.controller.map(|binding| binding.transport)
+    );
     assert_eq!(receipt().await?, original);
     let (_, after) = owner
         .observe_vitals(defender, session)
         .await
         .ok_or("replacement vitals")?;
-    assert_eq!((after.health, after.mana), (leeched.health, leeched.mana));
+    assert_eq!(
+        (after.health, after.mana),
+        (before_resume.health, before_resume.mana)
+    );
     let quantity: i64 = sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )
