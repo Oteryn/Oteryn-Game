@@ -12,6 +12,7 @@ pub mod event_instances;
 pub mod http1_mtls;
 pub mod journal;
 pub mod public_projections;
+pub mod recovery_locator;
 pub mod restore_notice;
 pub mod runtime_status;
 pub mod scope_assignment;
