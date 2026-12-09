@@ -1,7 +1,7 @@
 //! Synthetic wire recording through native click input, the session task and the play mailbox.
 //! The frozen frames were captured from the protocol-oteryn encoders.
 
-use oteryn_client::combat_input::CombatReport;
+use oteryn_client::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_client::play::{PlayEvent, PlayLink, PlayView, play_channel, run_session};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
@@ -11,6 +11,9 @@ use oteryn_session::{
 };
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, DuplexStream};
+use tokio::sync::mpsc::{
+    UnboundedReceiver, UnboundedSender, error::TryRecvError, unbounded_channel,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -47,8 +50,9 @@ async fn replay() -> TestResult {
         },
     )
     .await?;
-    let (link, commands, outbox) = play_channel();
-    let task = tokio::spawn(run_session(session, commands, outbox));
+    let (link, mut commands, outbox) = play_channel();
+    let (wire_commands, receiver) = unbounded_channel();
+    let task = tokio::spawn(run_session(session, receiver, outbox));
     while link.actor_vitals().is_none() {
         tokio::task::yield_now().await;
     }
@@ -64,6 +68,7 @@ async fn replay() -> TestResult {
     view.cursor_spell_input(std::slice::from_ref(&arm));
     view.click(TileCoord::new(102, 199))?;
     view.tick(&link).map_err(|end| format!("{end:?}"))?;
+    forward_cast(&mut commands, &wire_commands)?;
     let visual = PresentationEventKind::MagicEffect {
         position: ActorPosition {
             x: 102,
@@ -79,11 +84,28 @@ async fn replay() -> TestResult {
     view.cursor_spell_input(&[arm]);
     view.click(TileCoord::new(105, 201))?;
     view.tick(&link).map_err(|end| format!("{end:?}"))?;
+    forward_cast(&mut commands, &wire_commands)?;
     observe_cast(&link, SpellCastDisposition::TargetIllegal, &[]).await?;
     assert_eq!(link.actor_vitals().ok_or("refused vitals")?.mana, 22);
+    drop(wire_commands);
     drop(link);
     task.await?;
     peer.await??;
+    Ok(())
+}
+
+fn forward_cast(
+    commands: &mut UnboundedReceiver<PlayCommand>,
+    wire: &UnboundedSender<PlayCommand>,
+) -> TestResult {
+    let command = commands.try_recv()?;
+    let PlayCommand::Combat(CombatCommand::CastAt { .. }) = command else {
+        return Err("native input did not queue a position cast".into());
+    };
+    // Detect accidental walks and attacks even when the wire peer lacks those capabilities.
+    assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));
+    wire.send(command)
+        .map_err(|_| "session stopped before the cast")?;
     Ok(())
 }
 
