@@ -59,6 +59,7 @@ async fn peer(mut stream: DuplexStream) -> Result<(), Error> {
             own_identity: identity(4),
             entities: vec![entities::WorldSpatialEntity {
                 display_name: None,
+                motion: None,
                 kind: entities::EntityKind::Player,
                 entity: entities::EntityRef {
                     identity: identity(4),
