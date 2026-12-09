@@ -153,7 +153,7 @@ fn reward_replay(lose_ack: bool, name: &'static str) -> TestResult {
         let id = admitted.continuity.next_command_id;
         let mut resumed = if lose_ack {
             let sequence = admitted.continuity.server_sequence;
-            let lost = lose_reward_ack(&owner, admitted, &using).await?;
+            let lost = lose_reward_ack(&h.pool, &owner, admitted, &using).await?;
             let receipt: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM game_reward_claim_mint_receipts
                  WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2)",
@@ -230,50 +230,25 @@ fn reward_replay(lose_ack: bool, name: &'static str) -> TestResult {
 }
 
 async fn lose_reward_ack(
+    pool: &sqlx::PgPool,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     payload: &[u8],
 ) -> TestResult<AdmittedSession> {
     maintain_ready(owner).await?;
-    let (mut server, mut client) = tokio::io::duplex(4096);
-    let (snapshot, snapshotted) = tokio::sync::oneshot::channel();
-    let (armed, arm) = tokio::sync::oneshot::channel();
-    let serving = async {
-        let (end, stalled) = {
-            let mut serve =
-                std::pin::pin!(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS));
-            tokio::select! {
-                end = &mut serve => return Err(format!("chest stream ended before snapshot: {end:?}").into()),
-                received = snapshotted => received?,
-            }
-            armed
-                .send(())
-                .map_err(|_| "chest client closed before fault was armed")?;
-            crate::durability::with_stalled_commit_response(serve).await
-        };
-        drop(server);
-        assert!(
-            stalled,
-            "the durability owner reached the lost COMMIT response"
-        );
-        let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
-            return Err(format!("lost chest acknowledgement ended with {end:?}").into());
-        };
-        Ok::<_, Box<dyn std::error::Error>>(lost)
-    };
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut client).await?;
-            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
-        snapshot
-            .send(())
-            .map_err(|_| "chest stream closed at snapshot")?;
-        arm.await?;
+    let mut lock = pool.begin().await?;
+    // The join journal and chest reads run normally. Arm the fault only
+    // once the actual mint is waiting to insert its receipt.
+    sqlx::query("LOCK TABLE game_reward_claim_mint_receipts IN SHARE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut serving =
+        Box::pin(async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await });
+    let mut driving = Box::pin(async move {
         let frame = encode_client_command(
             admitted.continuity.connection_generation,
             &ClientCommandValue {
@@ -296,13 +271,40 @@ async fn lose_reward_ack(
             }
         }
         Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let (lost, client) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
-    client?;
+    });
+    let lost = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::select! {
+            end = &mut serving => return Err(format!("chest stream ended before mint: {end:?}").into()),
+            result = &mut driving => {
+                result?;
+                return Err("first chest stream closed before mint".into());
+            }
+            ready = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                           AND query LIKE 'INSERT INTO game_reward_claim_mint_receipts%')",
+                    ).bind(blocker).fetch_one(pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }) => ready??,
+        }
+        lock.rollback().await?;
+        let ((end, stalled), observed) = super::fixture::join_two(
+            crate::durability::with_stalled_commit_response(serving),
+            driving,
+        ).await;
+        observed?;
+        assert!(stalled, "the mint COMMIT response was withheld");
+        let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+            return Err(format!("lost chest acknowledgement ended with {end:?}").into());
+        };
+        Ok::<_, Box<dyn std::error::Error>>(lost)
+    }).await??;
     maintain_ready(owner).await?;
-    lost
+    Ok(lost)
 }
