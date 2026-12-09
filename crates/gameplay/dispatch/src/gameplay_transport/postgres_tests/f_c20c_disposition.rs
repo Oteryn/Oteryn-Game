@@ -171,15 +171,6 @@ async fn check(
     let mut owner = dependencies.owner(h, &authority);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
-        owner.required_capabilities =
-            crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-                &[],
-                fence(1)?.runtime_scope,
-                1,
-                "policy-1",
-                BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            )
-            .map_err(debug)?;
     }
     dependencies.initialize(&owner).await;
     let mut request = death_request(90)?;
@@ -226,22 +217,24 @@ async fn check(
         Attempt::MismatchedBlessings => {
             request.held_blessings.pop();
         }
-        Attempt::UnavailableWriter => {
-            // Remove the writer grant in this case's database after setting up read authority.
-            sqlx::query("REVOKE DELETE ON game_character_blessings FROM oteryn_game_runtime")
-                .execute(&h.pool)
-                .await?;
-        }
-        Attempt::Settle | Attempt::Reconnect => {}
+        Attempt::Settle | Attempt::UnavailableWriter | Attempt::Reconnect => {}
     }
+    let writer_lock = if attempt == Attempt::UnavailableWriter {
+        // SHARE allows the durable held-set read and blocks the DELETE until its deadline.
+        let mut lock = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_character_blessings IN SHARE MODE")
+            .execute(&mut *lock)
+            .await?;
+        Some(lock)
+    } else {
+        None
+    };
     let replay = (attempt == Attempt::Reconnect).then(|| request.clone());
     let settled = owner
         .settle_source_player_death(supplied, request, None, None)
         .await;
-    if attempt == Attempt::UnavailableWriter {
-        sqlx::query("GRANT DELETE ON game_character_blessings TO oteryn_game_runtime")
-            .execute(&h.pool)
-            .await?;
+    if let Some(lock) = writer_lock {
+        lock.rollback().await?;
         super::maintain_ready(&h.root).await?;
     }
     if !matches!(attempt, Attempt::Settle | Attempt::Reconnect) {
