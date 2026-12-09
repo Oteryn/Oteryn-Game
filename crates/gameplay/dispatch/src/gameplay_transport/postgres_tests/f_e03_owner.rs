@@ -132,7 +132,7 @@ fn automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order() -
     const NAME: &str = "automatic_conversion_spends_charges_only_on_exact_stacks_in_carried_order";
     postgres_case(NAME, || {
         with_converter(
-            NAME,
+            "e03_stack_vectors",
             &[
                 (MAGIC, 1),
                 (GOLD, 100),
@@ -193,7 +193,7 @@ fn converter_refuses_full_change_destination_and_falls_through_for_missing_or_wr
         // A full ordinary backpack has no destination for the new gold stack.
         let mut entries = vec![(CONVERTER, 1), (PLATINUM, 2)];
         entries.extend([(RUBY, 1); 18]);
-        with_converter(NAME, &entries, async |h, deps, owner, command| {
+        with_converter("e03_refusals", &entries, async |h, deps, owner, command| {
             let before = inventory(h).await?;
             let attempt = |command_id, source, target| {
                 owner.use_coin_converter(
@@ -240,7 +240,7 @@ fn exhausted_converter_cannot_spend_again_but_original_intent_replays() -> TestR
     const NAME: &str = "exhausted_converter_cannot_spend_again_but_original_intent_replays";
     postgres_case(NAME, || {
         with_converter(
-            NAME,
+            "e03_exhausted",
             &[("oteryn:item.tibia.i25719", 1), (GOLD, 100), (GOLD, 100)],
             async |h, deps, owner, command| {
                 let mut seed = h.pool.begin().await?;
@@ -295,7 +295,7 @@ fn magic_converter_tick_schedules_the_next_scan_after_300_milliseconds() -> Test
     const NAME: &str = "magic_converter_tick_schedules_the_next_scan_after_300_milliseconds";
     postgres_case(NAME, || {
         with_converter(
-            NAME,
+            "e03_tick_period",
             &[(MAGIC, 1), (GOLD, 100)],
             async |_h, deps, owner, command| {
                 // Crystal 201189f8 data/scripts/actions/items/magic_gold_converter.lua:35-47.
