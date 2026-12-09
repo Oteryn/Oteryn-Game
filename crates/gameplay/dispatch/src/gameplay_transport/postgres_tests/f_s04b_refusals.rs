@@ -181,16 +181,19 @@ async fn check_invitation_limit(
     room: u16,
 ) -> TestResult {
     use super::private_channel_peers::active_peer;
-    use oteryn_protocol_oteryn::chat::private_channel::MAX_PRIVATE_CHANNEL_INVITES;
+    use oteryn_protocol_oteryn::chat::private_channel::{
+        MAX_INVITED_PRIVATE_CHANNELS, MAX_PRIVATE_CHANNEL_INVITES,
+    };
 
     // Crystal 201189f8 src/creatures/interactions/chat.cpp:50-54 inserts one invitation per
     // player. The 16-place bound is Oteryn's CHATPM-RL-01 in chat-private-channel-world-v1.md.
     assert_eq!(MAX_PRIVATE_CHANNEL_INVITES, 16);
     let fence = admitted.item_fence.ok_or("invitation owner fence")?;
     let mut invited = Vec::new();
+    let mut peers = Vec::new();
     for offset in 0..=u8::try_from(MAX_PRIVATE_CHANNEL_INVITES)? {
         let name = format!("Invite {}", char::from(b'A' + offset));
-        active_peer(h, owner, fence, 600 + u32::from(offset), id(42), &name).await?;
+        peers.push(active_peer(h, owner, fence, 600 + u32::from(offset), id(42), &name).await?);
         let command = 200 + u64::from(offset);
         let invite = ChatIntent::PrivateChannel(Room::Invite { name: name.clone() });
         if usize::from(offset) == MAX_PRIVATE_CHANNEL_INVITES {
@@ -234,5 +237,64 @@ async fn check_invitation_limit(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(quota_receipt, (9, 0));
+
+    // CHATPM-RL-02 also limits how many channels a single invitee may hold.
+    assert_eq!(MAX_INVITED_PRIVATE_CHANNELS, 16);
+    assert_eq!(
+        dispatch(
+            owner,
+            admitted,
+            218,
+            &ChatIntent::PrivateChannel(Room::Exclude {
+                name: "Invite P".into(),
+            })
+        )
+        .await?,
+        refuse(ChatDisposition::Ok),
+    );
+    let candidate = peers.pop().ok_or("candidate session")?;
+    for (index, peer) in peers.into_iter().enumerate() {
+        let channel = 300 + i32::try_from(index)?;
+        sqlx::query(
+            "INSERT INTO game_private_chat_channels(world_id,channel_id,owner_session_id)
+             VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+        )
+        .bind(id(42).as_slice())
+        .bind(channel)
+        .bind(peer.game_session_id.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_private_chat_members(world_id,channel_id,game_session_id)
+             VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+        )
+        .bind(id(42).as_slice())
+        .bind(channel)
+        .bind(candidate.game_session_id.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+    }
+    let invite = ChatIntent::PrivateChannel(Room::Invite {
+        name: "Invite Q".into(),
+    });
+    assert_eq!(
+        dispatch(owner, admitted, 219, &invite).await?,
+        refuse(ChatDisposition::Rejected)
+    );
+    assert_eq!(
+        sqlx::query(
+            "DELETE FROM game_private_chat_members WHERE channel_id=300 AND game_session_id=encode($1,'hex')::uuid",
+        ).bind(candidate.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?.rows_affected(),
+        1
+    );
+    assert_eq!(
+        dispatch(owner, admitted, 220, &invite).await?,
+        refuse(ChatDisposition::Ok)
+    );
+    let rooms: Vec<i32> = sqlx::query_scalar(
+        "SELECT channel_id FROM game_private_chat_members WHERE game_session_id=encode($1,'hex')::uuid ORDER BY channel_id",
+    ).bind(candidate.game_session_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+    let expected: Vec<i32> = std::iter::once(i32::from(room)).chain(301..316).collect();
+    assert_eq!(rooms, expected);
     Ok(())
 }
