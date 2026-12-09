@@ -534,6 +534,8 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
             .and_then(|native| native.training_formula())
             .ok_or("training formula")?;
         let h = Harness::create_newhaven(admin, "c19b_recovery").await?;
+        // The full recovered entry also initializes Prey against the World save epoch.
+        super::daily_reward_fixtures::epoch(&h, 1).await?;
         let recovery = RecoverySource::start(&h).await?;
         let request = prepare_owned_session_request(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
