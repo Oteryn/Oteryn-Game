@@ -59,8 +59,11 @@ async fn active(
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT session_state=2 AND current_transport_ref IS NOT NULL \
          FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
-    ).bind(fence.game_session_id.as_bytes().as_slice())
-        .fetch_optional(&mut **tx).await?.unwrap_or(false))
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
 }
 
 async fn role(
