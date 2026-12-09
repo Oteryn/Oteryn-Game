@@ -19,11 +19,20 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Default)]
 struct CraftAttempt {
     busy: Option<HolderBusy>,
-    fishing_try: Option<u64>,
+    fishing_try: Option<Arc<FishingTry>>,
+}
+
+pub(super) struct FishingTry {
+    at: u64,
+    credited: AtomicBool,
 }
 
 enum CraftInventoryError {
@@ -287,30 +296,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some_and(|result| result.disposition == UseDisposition::Committed)
             {
                 if outcome.is_some()
-                    && let Some(now) = attempt.fishing_try
-                    && let Some(native) = self
-                        .active_generation
-                        .and_then(crate::content::ActiveGeneration::native_gameplay)
+                    && let Some(attempt) = attempt.fishing_try
                 {
-                    #[cfg(test)]
-                    let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
-                    let mut due = Vec::new();
-                    {
-                        let runtime = self.runtime.lock().await;
-                        let mut states = self.states.spell_states.lock().await;
-                        super::attack::skill_training::train_hit(
-                            &mut states,
-                            &runtime,
-                            native.training_formula(),
-                            actor,
-                            command.game_session_id,
-                            SkillFamily::Fishing,
-                            now,
-                            |_| FISHING_TRIES_PER_USE,
-                            &mut due,
-                        );
-                    }
-                    self.save_trained_levels(due).await;
+                    self.credit_fishing_try(actor, command.game_session_id, &attempt)
+                        .await;
                 }
                 return outcome;
             }
@@ -324,6 +313,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
+    }
+
+    pub(super) async fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        attempt: &FishingTry,
+    ) {
+        let Some(native) = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+        else {
+            return;
+        };
+        let mut due = Vec::new();
+        {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            if attempt.credited.swap(true, Ordering::Relaxed) {
+                return;
+            }
+            #[cfg(test)]
+            let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
+            super::attack::skill_training::train_hit(
+                &mut states,
+                &runtime,
+                native.training_formula(),
+                actor,
+                session,
+                SkillFamily::Fishing,
+                attempt.at,
+                |_| FISHING_TRIES_PER_USE,
+                &mut due,
+            );
+        }
+        self.save_trained_levels(due).await;
     }
 
     async fn use_cooking_conversion_once(
@@ -714,7 +739,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
             catch_roll = roll;
             fishing_skill = skill;
-            attempt.fishing_try = Some(now);
+            attempt.fishing_try = Some(Arc::new(FishingTry {
+                at: now,
+                credited: AtomicBool::new(false),
+            }));
             let consumable = if mechanical_sewer { nail } else { worm };
             if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);
@@ -873,7 +901,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ground_change = sculpture_ground
             .as_ref()
             .map(|_| self.states.loop_ground.sculpture_change());
-        let result = retry_busy(&retry, async || {
+        if let Some(attempt) = &attempt.fishing_try
+            && !self.bind_use_receipt_owner(
+                command,
+                Some(super::session_ingress::UseReceipt::Fishing(Arc::clone(
+                    attempt,
+                ))),
+            )
+        {
+            return disposition(UseDisposition::Rejected);
+        }
+        let write = retry_busy(&retry, async || {
             if let Some(ground) = sculpture_ground.clone() {
                 self.root
                     .craft_item_on_ground(
@@ -901,8 +939,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             }
-        })
-        .await;
+        });
+        #[cfg(test)]
+        let write = test_event_craft_writer(write);
+        let result = write.await;
         if let Err(error) = &result
             && super::checkout_outcome(error).is_some()
         {

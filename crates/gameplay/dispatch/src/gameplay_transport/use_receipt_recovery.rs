@@ -1283,7 +1283,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()?
                     .map_or(UseDisposition::Rejected, |result| result.disposition)
             }
-            UseReceipt::Craft | UseReceipt::RewardBag(_) => {
+            UseReceipt::Craft | UseReceipt::Fishing(_) | UseReceipt::RewardBag(_) => {
                 let (source, intent) = if let UseReceipt::RewardBag(instance) = receipt {
                     use crate::durability::item_craft::REWARD_BAG_INSTANCE_INTENT_TAG;
 
@@ -1452,8 +1452,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             self.states.loop_ground.invalidate();
         }
-        if matches!(receipt, UseReceipt::Craft) && disposition == UseDisposition::Committed {
+        if matches!(receipt, UseReceipt::Craft | UseReceipt::Fishing(_))
+            && disposition == UseDisposition::Committed
+        {
             self.states.loop_ground.invalidate();
+        }
+        if let UseReceipt::Fishing(attempt) = &receipt
+            && disposition == UseDisposition::Committed
+        {
+            drop(permit);
+            self.credit_fishing_try(actor, reference.game_session_id(), attempt)
+                .await;
+            ingress.complete_item_use(reference, disposition)?;
+            self.refresh_terrain_tools().await;
+            return Some(());
         }
         ingress.complete_item_use(reference, disposition)?;
         if disposition == UseDisposition::Committed

@@ -11,22 +11,27 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[test]
 fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() -> TestResult {
-    run_fishing(false)
+    run_fishing(false, false)
 }
 
 #[test]
 fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
-    run_fishing(true)
+    run_fishing(true, false)
 }
 
-fn run_fishing(contend: bool) -> TestResult {
+#[test]
+fn recovered_fishing_catch_credits_one_try_postgres() -> TestResult {
+    run_fishing(false, true)
+}
+
+fn run_fishing(contend: bool, recover: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(contend).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(contend, recover).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
     eprintln!(
@@ -36,7 +41,57 @@ fn run_fishing(contend: bool) -> TestResult {
     Ok(())
 }
 
-fn scenario(contend: bool) -> TestResult {
+async fn recover_catch(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+    rod: std::num::NonZeroU32,
+) -> TestResult {
+    use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, STALL_EVENT_CRAFT_COMMIT};
+    use oteryn_protocol_oteryn::world_object as wire;
+    use std::{cell::Cell, time::Duration};
+
+    owner.states.command_ingress.admit(admitted.game_session_id);
+    for ordinal in 1..=128 {
+        let (next, reply, wire_payload) = STALL_EVENT_CRAFT_COMMIT.scope(Cell::new(false), async {
+            let result = exchange_for_receipt(owner, admitted, ordinal, payload, ExchangeOperands {
+                current_source: Some(rod), ..Default::default()
+            }).await?;
+            assert_eq!(STALL_EVENT_CRAFT_COMMIT.with(Cell::get), result.1.is_none(), "catch must reach the real COMMIT");
+            Ok::<_, Box<dyn std::error::Error>>(result)
+        }).await?;
+        if let Some(reply) = reply {
+            assert_eq!(reply, UseDisposition::NothingToUse);
+            admitted = next;
+            continue;
+        }
+        super::maintain_ready(owner.root).await?;
+        assert_eq!(owner.lose_control_for_cause(next, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        let ingress = &owner.states.command_ingress;
+        let (original, retained, _) = ingress.pending_use_receipt(next.game_session_id, next.item_fence)
+            .flatten().ok_or("fishing receipt owner")?;
+        assert_eq!(retained, wire_payload);
+        sqlx::query("ALTER TABLE game_item_craft_records RENAME TO unreadable_fishing_receipts").execute(&h.pool).await?;
+        assert_eq!(owner.recover_pending_use_receipt(&next).await, None);
+        sqlx::query("ALTER TABLE unreadable_fishing_receipts RENAME TO game_item_craft_records").execute(&h.pool).await?;
+        FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
+            let (_, replay) = super::item_mutation_receipt::resume_replay_command(
+                owner, next, original, wire::COMMAND_TYPE_USE_INTENT, &retained, next.continuity.server_sequence,
+            ).await?;
+            assert_eq!(wire::decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+            assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1, "the recovered catch must credit its Fishing try once");
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }).await?;
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+        return Ok(());
+    }
+    Err("no catch in the bounded deterministic command sequence".into())
+}
+
+fn scenario(contend: bool, recover: bool) -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::item_craft::{
             FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
@@ -44,7 +99,15 @@ fn scenario(contend: bool) -> TestResult {
         let harness =
             Harness::create_with_admission_seed(admin, "standard_fishing", true, false).await?;
         super::reset();
-        prepare_current_session(&harness).await?;
+        let recovery = if recover {
+            eprintln!("fishing recovery fixture database created");
+            let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -111,13 +174,21 @@ fn scenario(contend: bool) -> TestResult {
         let cells = map
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let (frame, revision) = if recover {
+            deps.combat_room = Some(super::rust_lottery_fixtures::bundle_action_room(
+                &deps.room, &map, deps.admitted.world_id, &cells,
+            )?);
+            (map.frame_binding_digest(deps.admitted.world_id), map.map_revision_digest())
+        } else {
+            (pin.frame_binding().digest(), pin.qualified_room().map_revision_digest())
+        };
         let content_pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             pin.activation_sequence(),
             pin.identity().server_artifact_digest(),
             pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
+            frame,
+            revision,
             (6, 0, 7),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -150,7 +221,12 @@ fn scenario(contend: bool) -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+        } else {
+            deps.initialize(&owner).await;
+        }
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
         )
@@ -160,7 +236,7 @@ fn scenario(contend: bool) -> TestResult {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
         super::item_look_fixtures::seed_main_backpack(&harness, &[(rod, 1), ("oteryn:item.tibia.i3492", 3)])
             .await?;
         super::achievement_granters::seed_gathering(&harness).await?;
@@ -194,6 +270,13 @@ fn scenario(contend: bool) -> TestResult {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if recover {
+            recover_catch(&harness, &owner, admitted, &payload, reference(rod).ok_or("fishing rod")?).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let mut caught = None;
         for command_id in 1..=128 {
             let operation = exchange(&owner, admitted, command_id, &payload, reference(rod));

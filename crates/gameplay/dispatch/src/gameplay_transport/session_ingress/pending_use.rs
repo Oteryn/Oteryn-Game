@@ -71,6 +71,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         CurrentCharacterItemFence,
         std::sync::Arc<super::super::quest_door_uses::Receipt>,
     ),
+    Fishing(std::sync::Arc<super::super::item_craft::FishingTry>),
     RewardBag([u8; 16]),
     RewardMint,
     Skinning(Vec<u8>),
