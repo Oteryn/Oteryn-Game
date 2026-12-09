@@ -161,7 +161,7 @@ fn s15a_wire_login_keeps_client_health_until_the_rat_can_attack() -> TestResult 
 async fn wire_login(harness: &Harness) -> TestResult {
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use crate::gameplay_transport::tcp_tls::read_frame;
-    use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
+    use oteryn_session::{Admission, Session};
     use std::time::{Duration, Instant};
 
     let evidence = RecoverySource::start(harness).await?;
@@ -248,7 +248,7 @@ async fn wire_login(harness: &Harness) -> TestResult {
                     .map_err(debug)?,
                 admission_material: grant.as_bytes(),
                 client_build_id: "s15a-wire-pg",
-                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                supported_capabilities: &[],
                 deadline: Duration::from_secs(10),
             },
         )
