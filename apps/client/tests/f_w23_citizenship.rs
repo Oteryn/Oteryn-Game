@@ -219,15 +219,13 @@ fn f_w23_private_citizenship_confirmation_and_temple_return_reach_play_view() ->
                         },
                     )
                     .await?;
+                    let mut view = PlayView::from_join(session.join_snapshot())?;
                     let (link, commands, outbox) = play_channel();
                     let session_task = tokio::spawn(run_session(session, commands, outbox));
-                    let mut view =
-                        PlayView::new(TileCoord::new(START.x, START.y), START.floor, &[])?;
                     link.request(StepDir::East);
-                    let mut confirmed = false;
                     let mut stepped = false;
                     let mut away = false;
-                    while !(confirmed && stepped && away) {
+                    while !(stepped && away) {
                         match event(&link).await {
                             PlayEvent::Stepped(outcome) => {
                                 assert_eq!(outcome.disposition, StepDisposition::Moved);
@@ -236,33 +234,42 @@ fn f_w23_private_citizenship_confirmation_and_temple_return_reach_play_view() ->
                                 stepped = true;
                             }
                             PlayEvent::Pushed(push) => {
-                                if !push.chat_lines.is_empty() {
-                                    assert_eq!(
-                                        push.chat_lines,
-                                        [ChatLine::Private {
-                                            speaker_name: "Game".into(),
-                                            text: TEXT.into(),
-                                        }]
-                                    );
-                                    confirmed = true;
-                                }
                                 view.apply_pushed(&push)?;
                                 away |= view.own() == TileCoord::new(9, 11);
+                            }
+                            PlayEvent::Ended(reason) => {
+                                return Err(
+                                    format!("client ended before citizenship: {reason:?}").into()
+                                );
                             }
                             _ => {}
                         }
                     }
+                    assert_eq!(
+                        link.chat_panel().lines,
+                        [ChatLine::Private {
+                            speaker_name: "Game".into(),
+                            text: TEXT.into(),
+                        }]
+                    );
                     return_to_temple
                         .send(())
                         .map_err(|_| "wire peer exited before temple return")?;
                     loop {
-                        if let PlayEvent::Pushed(push) = event(&link).await
-                            && push.own.is_some()
-                        {
-                            view.apply_pushed(&push)?;
-                            assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
-                            assert_eq!(view.floor(), TEMPLE.floor);
-                            break;
+                        match event(&link).await {
+                            PlayEvent::Pushed(push) if push.own.is_some() => {
+                                view.apply_pushed(&push)?;
+                                assert_eq!(view.own(), TileCoord::new(TEMPLE.x, TEMPLE.y));
+                                assert_eq!(view.floor(), TEMPLE.floor);
+                                break;
+                            }
+                            PlayEvent::Ended(reason) => {
+                                return Err(format!(
+                                    "client ended before temple return: {reason:?}"
+                                )
+                                .into());
+                            }
+                            _ => {}
                         }
                     }
                     drop(link);
