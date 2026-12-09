@@ -64,7 +64,7 @@ fn run(
                     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
                     let (generation, _pin) =
                         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-                    let mut owner = deps.owner(&h, &authority);
+                    let mut owner = deps.owner_from(&h.root, &h.node, &authority);
                     owner.active_generation = Some(generation.active().ok_or("active generation")?);
                     scenario(&h, &owner, admitted).await
                 }.await;
