@@ -15,6 +15,9 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
     convert_vocation,
 };
+use crate::durability::character_progression::{
+    ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
     AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, ExactActorRef, GameSessionId,
@@ -43,7 +46,7 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_snapshot_chunk};
-use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+use oteryn_simulation_determinism::{DecisionOccurrenceId, ExactI64, GameplayDecisionRoot};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
@@ -238,23 +241,13 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
         .await?;
     admitted.item_fence = item_fence_of(current);
     owner.admit_progression_session(&mut admitted).await;
-    let progression = owner
-        .progression_binding(session)
-        .ok_or("caster progression")?;
-    harness.root.commit_character_experience(
-            &authority, &harness.node, current_fence(&owner, session).await?,
-            crate::durability::character_progression::ExperienceAwardRequest {
-                occurrence: crate::durability::character_progression::ExperienceRewardOccurrence::from_bytes(id(92)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(2_347_900),
-                context: progression.context.clone(), policy_revision: progression.policy_revision.clone(),
-                reward_revision: progression.reward_revision.clone(), policy: progression.policy.clone(),
-            },
-        ).await.map_err(debug)?;
+    seed_experience(&owner, session, 92, 2_347_900, 54).await?;
     let formula = native.training_formula().ok_or("training formula")?;
     if matches!(case, Scenario::Player | Scenario::LostResult) {
         // The shared target fixture installs Monk state; keep its durable build
         // consistent when the normal logout and fresh-admission owners read it.
         let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+        seed_experience(&owner, target_session, 94, 4_200, 8).await?;
         let build =
             convert_vocation(formula, &DurableBuildState::default(), "monk").map_err(debug)?;
         assert!(matches!(
@@ -428,6 +421,41 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+async fn seed_experience(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+    occurrence: u8,
+    experience: i64,
+    level: u32,
+) -> TestResult {
+    let progression = owner
+        .progression_binding(session)
+        .ok_or("bound character progression")?;
+    let outcome = owner
+        .root
+        .commit_character_experience(
+            owner.character,
+            owner.holder,
+            current_fence(owner, session).await?,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(occurrence))
+                    .map_err(debug)?,
+                amount: ExactI64::new(experience),
+                context: progression.context.clone(),
+                policy_revision: progression.policy_revision.clone(),
+                reward_revision: progression.reward_revision.clone(),
+                policy: progression.policy.clone(),
+            },
+        )
+        .await
+        .map_err(debug)?;
+    let ExperienceCommitOutcome::Committed(award) = outcome else {
+        return Err("the level seed must be a new award".into());
+    };
+    assert_eq!(award.level_after, level);
+    Ok(())
 }
 
 async fn entity_intent(client: &mut DuplexStream, victim: EntityRef) -> TestResult<UseIntent> {
@@ -657,17 +685,18 @@ async fn drive(
 }
 
 async fn assert_durable(harness: &Harness, expected: (i64, i64, i64)) -> TestResult {
-    let actual: (i64, i64, i64, i64) = sqlx::query_as(
+    let actual: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT quantity,
             (SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($2,'hex')::uuid),
             (SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($2,'hex')::uuid),
-            (SELECT COALESCE(sum(damage),0)::bigint FROM game_character_pvp_harm WHERE game_session_id=encode($2,'hex')::uuid)
+            (SELECT COALESCE(sum(damage),0)::bigint FROM game_character_pvp_harm WHERE game_session_id=encode($2,'hex')::uuid),
+            (SELECT count(*) FROM game_character_xp_receipts WHERE character_id=encode($3,'hex')::uuid)
          FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-    ).bind(id(71).as_slice()).bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
+    ).bind(id(71).as_slice()).bind(id(50).as_slice()).bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(
         actual,
-        (expected.0, expected.1, expected.2, 0),
-        "(quantity, receipts, harm rows, damage)"
+        (expected.0, expected.1, expected.2, 0, 1),
+        "(quantity, use receipts, harm rows, damage, caster XP receipts)"
     );
     Ok(())
 }
@@ -709,7 +738,18 @@ async fn paralysis(
     Ok(Some((
         instance.started_at(),
         remaining_ms,
-        i64::from(state.owned_base_speed()) + store.active_speed_delta(now),
+        i64::from(
+            crate::gameplay_transport::actor_movement::spell_state_speed(
+                &runtime,
+                state,
+                actor,
+                session,
+                now,
+                Some(0),
+                true,
+            )
+            .ok_or("target effective movement speed")?,
+        ),
     )))
 }
 
