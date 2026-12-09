@@ -4,7 +4,7 @@
 | W10 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W11 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W17 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
-| W21 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
+| W21 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | ADD-0023 | PARTIAL | PARTIAL | PARTIAL | NONE | PARTIAL | M |
 | ADD-0066 | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
 | ADD-0083 | PARTIAL | PARTIAL | NONE | NONE | PARTIAL | M |
@@ -20,6 +20,9 @@
 | UI-WORLD-VIEW | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | W14a | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | — |
 | W14b | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | — |
+| W14c | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | — |
+| W14d | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | — |
+| W14e | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | EXCLUDED | — |
 
 Coverage reflects static inspection at the pinned base. FULL covers the applicable aspect, PARTIAL identifies a verified slice, and NONE means no qualifying assertion was found. Scripted peer replies exercise the client but do not establish recorded production-wire coverage. For projection-only or local features, the happy-path gap is evaluated at the feature’s actual state boundary.
 
@@ -40,7 +43,7 @@ Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 | aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
 |---|---|---|---|
 | happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srvgap2_primal_chain.rs:198` sends the production boss lever routed through `crates/gameplay/dispatch/src/gameplay_transport/endgame_entry.rs:55`, asserts scope and PG hazard/quest settlement at :609 and terminal return at :688. | Real client lever then hazard-selection intent -> durable selection and decoded return/reply. |
-| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_activity.rs:843` asserts level refusal and absent barrier on the world lever path through `crates/gameplay/dispatch/src/gameplay_transport/endgame_entry.rs:55`. | Malformed and unknown boss, unqualified room, stale scope and invalid Hazard selection -> distinct refusal and no handoff/selection write. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/endgame_entry.rs:208` drives the native Primal lever through `crates/gameplay/dispatch/src/gameplay_transport/endgame_entry.rs:55`, asserts exact Level refusal and unchanged counters at :225. | Malformed and unknown boss, unqualified room, stale scope and invalid Hazard selection -> distinct refusal and no handoff/selection write. |
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srvgap2_primal_chain.rs:688` asserts one automatic return and receipt after production death settlement through `crates/gameplay/dispatch/src/gameplay_transport/hazard.rs:140`. | Drop lever ACK, reconnect during combat, retry stale-generation selection -> same run and one unlock. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srvgap2_primal_chain.rs:496` and :633 assert source warmup and 60-second exit policy via the native Primal owner. | Exercise crystal-beast cadence at min/max counts and Hazard damage/level formulas against pinned reference values. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0117-boss-encounter/tests/play.rs:118` exercises the shared boss feature and panel reducer `apps/client/src/features/0117-boss-encounter/protocol.rs:13`. | Record native Primal lever, Hazard selection and return -> current scope and levels display correctly. |
@@ -63,7 +66,7 @@ Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 
 | aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
 |---|---|---|---|
-| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs:460` asserts Drome entry and :1222 checks persisted wave progress through the arena owner, exercised at :1260. | Use actual client on published Svargrond and Drome routes -> paid entry, fight, result and durable claim decoded for both. |
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs:460` asserts Drome entry and :1222 checks persisted wave progress through the arena owner, exercised at :1260. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/arena_pit_item_reset.rs:430` and :474 exercise Svargrond wire entry and durable ground retirement via the same command owner. | Use actual client on published Svargrond and Drome routes -> paid entry, fight, result and durable claim decoded for both. |
 | refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs:423` asserts unqualified Drome entry and :457 checks no fee burn through real arena dispatch. | Exercise insufficient gold, rank locked, occupied arena, premium gate, cooldown, full inventory, invalid reward and stale actor -> each refusal with no fee or reward change. |
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs:1260` drives `arena_match_command` after Channel restart and asserts identical replay, one award and one mint at :1279–1302. | Disconnect in an active wave, drop paid Svargrond ACK and replay under a new generation -> one fee, correct run ownership, no double reward. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w17_drome_native_wave.rs:13` uses a test creature table and actual composed wave tick (`crates/gameplay/dispatch/src/gameplay_transport/tibiadrome.rs:704`); `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs:579` checks spawned wave. | Published native pool -> five qualified profiles with source health scaling, rotation rewards and threshold order. |
@@ -75,10 +78,10 @@ Gap size: L · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
 
 | aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
 |---|---|---|---|
-| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:124` and :154 assert matching windows and :170 checks stored selection through `crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45`; start at :207 refuses without a profile. | Qualified live profile plus actual client Start -> instance handoff at selected difficulty and decoded receipt. |
-| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:109`, :190, :211, :265, :288 and :317 assert unavailable, conflict, no profile, missing, changed and closed via route/owner at `crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45`. | Malformed request, stale fence and accepted profile with no room -> exact invalid/admission refusal and no instance. |
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_activity/difficulty.rs:93` drives actual Start through `crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45`, checks the new instance and PG difficulty at :105–117, then asserts durable victory and next unlock at :128 and :145. Preview/cancel are exercised in `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:154` and :317. | Drive actual client Start and return against the same qualified PG owner -> native panel and instance scope agree after decoding the receipt. |
+| refusals (every refusal code/branch of the route) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:109`, :190, :211, :265, :288 and :317 assert unavailable, conflict, no profile, missing, changed and closed via route/owner at `crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45`. `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_activity/difficulty.rs:62` and :77 assert locked starts at difficulty 2 and 0. | Malformed request, stale fence and accepted profile with no room -> exact invalid/admission refusal and no instance. |
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_difficulty.rs:132` asserts duplicate transport reply and one context; :185 checks same ID with different payload at the durable owner. | Lose Start ACK then reconnect -> one instance and stable receipt; old generation cannot start or cancel. |
-| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Approved reference difficulty profiles -> combat scaling, caps and reward order match published reference, or pin Oteryn contract if no reference mechanic exists. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/boss_activity/difficulty.rs:47` and :145 assert 28 as profile maximum and one-step unlock after real defeat through `crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45`. This is production-profile behavior evidence. | Approved reference difficulty profiles -> independent HP, damage, reward scaling and unlock caps across several levels. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | `apps/client/src/features/0225-boss-difficulty/tests/play.rs:102` submits admitted native commands through the form in `apps/client/src/features/0225-boss-difficulty/view.rs:10`. | Replay production window, preview and start exchange -> correct selected level and pending state after ACK loss. |
 
 Gap size: M · crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
@@ -207,7 +210,7 @@ Gap size: M · apps/client/tests/
 
 | aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
 |---|---|---|---|
-| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `apps/client/src/features/local-reference-preferences/tests/play.rs:263` drives the production PreferenceStore, commits rebind and scale, reloads at :281 and asserts changed input and rendering at :289–302. The durable boundary is the local file. | — |
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | `apps/client/src/features/local-reference-preferences/tests/play.rs:263` drives the production PreferenceStore at `apps/client/src/features/local-reference-preferences/store/publication.rs:4`, commits rebind and scale, reloads at :281 and asserts changed input and rendering at :289–302. The durable boundary is the local file. | — |
 | refusals (every refusal code/branch of the route) | PARTIAL | `apps/client/src/features/local-reference-preferences/tests/play.rs:308` exercises production binding validation at `apps/client/src/features/local-reference-preferences/bindings.rs:114` and asserts invalid save preserves store at :338–351. | Submit conflicting shortcut and invalid import through the Bevy options panel -> visible error with current UI and saved settings preserved. |
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | `apps/client/src/features/local-reference-preferences/tests/play.rs:125`–:154 drives production SettingsState across character switches, restart and failed save/backup restore. | Switch characters while a save is pending then restart -> saved edits land only in their original character profile. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Compare reference keyboard presets, default binding precedence and layout choices with an independently pinned profile fixture. |
@@ -244,5 +247,17 @@ Gap size: M · apps/client/tests/
 EXCLUDED (owner)
 
 ### W14b Przełączniki autoloot i autobank
+
+EXCLUDED (owner)
+
+### W14c Płatny system VIP OT
+
+EXCLUDED (owner)
+
+### W14d Komendy wygody OT
+
+EXCLUDED (owner)
+
+### W14e Aury, shadery i skrzydła OTC
 
 EXCLUDED (owner)
