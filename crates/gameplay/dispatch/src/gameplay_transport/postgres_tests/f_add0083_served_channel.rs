@@ -37,13 +37,14 @@ impl FreshAdmissionAuthority for WithoutChannelSnapshot<'_, '_, '_, '_> {
 
 #[test]
 fn composed_channel_join_displays_durable_scope_and_premium_policy() -> TestResult {
+    use super::e2e_mkt_wire::Transport;
     use super::fixture::id;
-    use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource};
+    use super::house_transfer_fixtures::RecoverySource;
     use super::preadmission_fixtures::{FrozenAdmissionClock, race_grant};
     use crate::foundation::admission_authority_publication::{
         AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
     };
-    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use crate::gameplay_transport::connection::admit_frame;
     use oteryn_session::{Admission, Session};
 
     scenario_thread::run_async(async |admin| {
@@ -86,8 +87,11 @@ fn composed_channel_join_displays_durable_scope_and_premium_policy() -> TestResu
         owner.premium_only = true;
         owner.premium_coordinator = Some(&premium);
 
-        let ids = RecoveryIdentifiers(91);
-        let game_session = ids.game_session_id().ok_or("missing fixture session ID")?;
+        let game_session = crate::foundation::GameSessionId::decode(&id(91))?;
+        let ids = Transport {
+            session: Some(game_session),
+            nonce: 91,
+        };
         let (mut server, client) = tokio::io::duplex(1 << 20);
         let owner = &owner;
         let serve = async move {
