@@ -90,6 +90,8 @@ fn attack_earned_level_grants_light_healing_and_serves_its_catalog_and_cooldown(
             Box::pin(owner.admit_progression_session(&mut admitted)).await;
             let progression = owner.progression_binding(session).ok_or("progression")?;
             let fence = current_fence(&owner, session).await?;
+            let druid =
+                convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
             h.root
                 .commit_character_build(
                     &authority,
@@ -99,8 +101,7 @@ fn attack_earned_level_grants_light_healing_and_serves_its_catalog_and_cooldown(
                         occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                         cause: BuildCause::VocationChoice,
                         before: DurableBuildState::default(),
-                        after: convert_vocation(formula, &DurableBuildState::default(), "druid")
-                            .map_err(debug)?,
+                        after: druid.clone(),
                         pruned_stance: None,
                     },
                     formula,
@@ -162,6 +163,15 @@ fn attack_earned_level_grants_light_healing_and_serves_its_catalog_and_cooldown(
             );
             let target = {
                 let mut runtime = deps.runtime.lock().await;
+                {
+                    let mut states = owner.states.spell_states.lock().await;
+                    assert!(states.load_owned_build(&runtime, deps.actor, session, &druid));
+                    states
+                        .get_mut(&runtime, deps.actor, session)
+                        .ok_or("caster")?
+                        .enable_owned_training(&druid, formula)
+                        .map_err(debug)?;
+                }
                 native
                     .install_companion_policies(&mut runtime)
                     .map_err(debug)?;
