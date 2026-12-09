@@ -88,7 +88,7 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
     run(async |admin| {
         reset();
         let h =
-            Harness::create_with_admission_seed(admin, "prey_live_vectors", true, false).await?;
+            Harness::create_with_admission_seed(admin, "prey_live_vectors", false, false).await?;
         prepare_current_session(&h).await?;
         let (consumer, clock, activation, _) =
             crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
@@ -443,7 +443,12 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                         (stored_bonus, stored_grade),
                         (expected_bonus, (race == RAT).then_some(i16::from(grade)))
                     );
-                    assert_eq!(awarded, raw * (100 + i64::from(expected_bonus)) * 3 / 200);
+                    let level: i64 = sqlx::query_scalar(
+                        "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+                    ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+                    assert!((1..=2).contains(&level));
+                    // The low-level bonus doubles both grade vectors before green stamina.
+                    assert_eq!(awarded, raw * (100 + i64::from(expected_bonus)) * 3 / 100);
                     let before = reward_counts(&h.pool).await?;
                     {
                         let mut runtime = owner.runtime.lock().await;
