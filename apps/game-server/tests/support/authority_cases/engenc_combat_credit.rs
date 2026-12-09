@@ -8,6 +8,7 @@ mod dispatcher_hit_queue;
 
 use durability::character_progression::ExperienceRewardOccurrence;
 use durability::quest_state::encounter_deaths::EncounterDeathContext;
+use durability::quest_state::native_hits::{NativeQuestHit, NativeQuestHitFixture};
 use durability::quest_state::native_kills::{NativeDeathSource, NativeQuestDeath};
 use durability::quest_state::{QuestCause, QuestTransitionOutcome};
 use oteryn_gameplay_quests::quest::{
@@ -21,6 +22,28 @@ const COUNT: &str = "oteryn:quest-progress/authored-kills/count";
 const PHASE: &str = "oteryn:quest-progress/authored-kills/phase";
 const KILL: &str = "oteryn:quest-transition/native-kills/authored-engine-rat";
 const QUEST: &str = "oteryn:quest.authored.draccoon_herald_outfits_quest";
+
+fn fixture_quest_hit(
+    transition: String,
+    creature: String,
+    item: String,
+    spell: Option<String>,
+    observed_revision: u64,
+    definition_hash: [u8; 32],
+    witness: oteryn_gameplay_entities::runtime_actor_carrier::CommittedNativeHit,
+) -> NativeQuestHit {
+    NativeQuestHit::from_fixture(
+        NativeQuestHitFixture {
+            transition,
+            creature,
+            item,
+            spell,
+            observed_revision,
+            definition_hash,
+        },
+        witness,
+    )
+}
 
 fn catalogue(maximum: i64, advance: Option<i64>) -> fixture::TestResult<Arc<QuestStateCatalogue>> {
     let mut value: serde_json::Value = serde_json::from_slice(include_bytes!(
@@ -539,11 +562,10 @@ fn native_hit_witness(
 }
 
 async fn exercise_native_hit(h: &fixture::Harness) -> fixture::TestResult {
-    use durability::quest_state::native_hits::NativeQuestHit;
     let catalogue = hit_catalogue()?;
     let hash = catalogue.definition_hash(QUEST).ok_or("hash")?;
     let hit = |witness, item: &str| {
-        NativeQuestHit::from_committed(
+        fixture_quest_hit(
             "oteryn:quest-transition/native-hits/training".into(),
             "oteryn:creature.rat".into(),
             item.into(),
@@ -586,7 +608,7 @@ async fn exercise_native_hit(h: &fixture::Harness) -> fixture::TestResult {
         .await
         .map_err(fixture::debug)?;
     assert!(matches!(refused, QuestTransitionOutcome::Refused(_)));
-    let future = NativeQuestHit::from_committed(
+    let future = fixture_quest_hit(
         "oteryn:quest-transition/native-hits/training".into(),
         "oteryn:creature.rat".into(),
         "oteryn:item.spear".into(),
@@ -690,9 +712,8 @@ fn engenc_hit_revision_slot_uses_current_cursor_and_replays_postgres() -> fixtur
 
 async fn exercise_hit_revision_slot(h: &fixture::Harness) -> fixture::TestResult {
     use durability::character_revision_sequencer::CharacterRevisionSequencer;
-    use durability::quest_state::native_hits::NativeQuestHit;
     let catalogue = hit_catalogue()?;
-    let hit = NativeQuestHit::from_committed(
+    let hit = fixture_quest_hit(
         "oteryn:quest-transition/native-hits/training".into(),
         "oteryn:creature.rat".into(),
         "oteryn:item.spear".into(),
@@ -793,7 +814,9 @@ fn engenc_prepared_hit_captures_before_settlement_postgres() -> fixture::TestRes
 
 async fn exercise_prepared_hit(h: &fixture::Harness) -> fixture::TestResult {
     use durability::character_revision_sequencer::CharacterRevisionSequencer;
-    use durability::quest_state::native_hit_capture::PreparedQuestHit;
+    use durability::quest_state::native_hit_capture::{
+        NativeHitTarget, PreparedQuestHit, QuestHitAdmission,
+    };
     let catalogue = hit_catalogue()?;
     let fence = fixture::fence(1)?;
     let (mut runtime, player, target, command) = native_hit_runtime(1)?;
@@ -812,54 +835,31 @@ async fn exercise_prepared_hit(h: &fixture::Harness) -> fixture::TestResult {
         .bound_attacker_lease(player, fence.game_session_id)
         .map_err(fixture::debug)?;
     let transition = "oteryn:quest-transition/native-hits/training";
-    let mut plan = PreparedQuestHit::prepare(
-        &catalogue,
-        transition,
-        &Default::default(),
-        1,
-        player,
-        target,
-        lease,
-        command,
-        0,
-    )
-    .ok_or("prepared hit")?;
+    let tracks = std::collections::BTreeMap::new();
+    let prepare = |tracks, command, sub_ordinal| {
+        PreparedQuestHit::prepare(
+            QuestHitAdmission {
+                catalogue: &catalogue,
+                transition,
+                tracks,
+                observed_revision: 1,
+                attacker: player,
+                lease,
+                command,
+            },
+            vec![NativeHitTarget { actor: target, sub_ordinal, raid: None }],
+        )
+    };
+    let mut plan = prepare(&tracks, command, 0).ok_or("prepared hit")?;
     assert!(plan.pending().is_none());
     let inactive = std::collections::BTreeMap::from([(PHASE.into(), 3)]);
-    assert!(
-        PreparedQuestHit::prepare(
-            &catalogue, transition, &inactive, 1, player, target, lease, command, 0,
-        )
-        .is_none()
-    );
+    assert!(prepare(&inactive, command, 0).is_none());
     let other_command = foundation::CommandRef::new(
         command.game_session_id(),
         foundation::CommandId::new(2).map_err(fixture::debug)?,
     );
-    let mut command_plan = PreparedQuestHit::prepare(
-        &catalogue,
-        transition,
-        &Default::default(),
-        1,
-        player,
-        target,
-        lease,
-        other_command,
-        0,
-    )
-    .ok_or("command plan")?;
-    let mut ordinal_plan = PreparedQuestHit::prepare(
-        &catalogue,
-        transition,
-        &Default::default(),
-        1,
-        player,
-        target,
-        lease,
-        command,
-        1,
-    )
-    .ok_or("ordinal plan")?;
+    let mut command_plan = prepare(&tracks, other_command, 0).ok_or("command plan")?;
+    let mut ordinal_plan = prepare(&tracks, command, 1).ok_or("ordinal plan")?;
     assert_eq!(runtime.live_creature_health(target), Some(100));
     let stale = native_hit_witness(2)?;
     assert!(!plan.capture(stale, "oteryn:creature.rat", "oteryn:item.spear", None));
@@ -988,7 +988,7 @@ fn engenc_dispatch_hit_queue_retains_unknown_outcome_postgres() -> fixture::Test
 }
 
 async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResult {
-    use dispatcher_hit_queue::{HitQueue, Snapshot};
+    use dispatcher_hit_queue::{DamageTarget, HitQueue, Snapshot};
     use durability::character_revision_sequencer::CharacterRevisionSequencer;
     let catalogue = hit_catalogue()?;
     let fence = fixture::fence(1)?;
@@ -996,6 +996,13 @@ async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResul
     let lease = runtime
         .bound_attacker_lease(actor, fence.game_session_id)
         .map_err(fixture::debug)?;
+    let struck = DamageTarget {
+        actor: target,
+        ordinal: 0,
+        creature: "oteryn:creature.rat",
+        item: "oteryn:item.spear",
+        spell: None,
+    };
     let mut queue = HitQueue::default();
     assert!(queue.install(
         &runtime,
@@ -1009,34 +1016,19 @@ async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResul
             &Default::default()
         )
     ));
+    assert!(!queue.wants_raid_damage(actor, fence.game_session_id));
     {
         let abandoned = queue
-            .prepare(
-                &runtime,
-                actor,
-                target,
-                command,
-                0,
-                "oteryn:creature.rat",
-                "oteryn:item.spear",
-                None,
-            )
+            .prepare(&runtime, actor, command, std::slice::from_ref(&struck))
             .map_err(fixture::debug)?;
+        assert!(abandoned.is_armed());
+        assert!(!abandoned.includes_raid());
         drop(abandoned);
     }
     assert!(!queue.has_pending());
     {
         let mut capture = queue
-            .prepare(
-                &runtime,
-                actor,
-                target,
-                command,
-                0,
-                "oteryn:creature.rat",
-                "oteryn:item.spear",
-                None,
-            )
+            .prepare(&runtime, actor, command, std::slice::from_ref(&struck))
             .map_err(fixture::debug)?;
         let mut native = runtime.borrow_exact_actor_commit();
         native
@@ -1058,7 +1050,7 @@ async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResul
             .map_err(fixture::debug)?
             .ok_or("native hit")?;
         assert_eq!(
-            capture.capture(witness, "oteryn:creature.rat", "oteryn:item.spear", None),
+            capture.capture(witness, &struck),
             1
         );
     }
@@ -1094,16 +1086,7 @@ async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResul
             foundation::CommandId::new(2).map_err(fixture::debug)?,
         );
         let mut capture = queue
-            .prepare(
-                &runtime,
-                actor,
-                target,
-                later,
-                0,
-                "oteryn:creature.rat",
-                "oteryn:item.spear",
-                None,
-            )
+            .prepare(&runtime, actor, later, std::slice::from_ref(&struck))
             .map_err(fixture::debug)?;
         let mut native = runtime.borrow_exact_actor_commit();
         native
@@ -1125,14 +1108,14 @@ async fn exercise_dispatch_hit_queue(h: &fixture::Harness) -> fixture::TestResul
             .map_err(fixture::debug)?
             .ok_or("later hit")?;
         assert_eq!(
-            capture.capture(witness, "oteryn:creature.rat", "oteryn:item.spear", None),
+            capture.capture(witness, &struck),
             0
         );
     }
     assert_eq!(queue.pending()[0].hit.occurrence(), occurrence);
     let pending = queue.pending().remove(0);
     let mut stale_ack = pending.clone();
-    stale_ack.hit = durability::quest_state::native_hits::NativeQuestHit::from_committed(
+    stale_ack.hit = fixture_quest_hit(
         pending.transition.clone(),
         "oteryn:creature.rat".into(),
         "oteryn:item.spear".into(),
@@ -1246,7 +1229,7 @@ fn engenc_direct_rune_hit_requires_exact_spell_postgres() -> fixture::TestResult
 }
 
 async fn exercise_direct_rune_hit(h: &fixture::Harness) -> fixture::TestResult {
-    use dispatcher_hit_queue::{HitQueue, Snapshot, direct_damage_target};
+    use dispatcher_hit_queue::{DamageTarget, HitQueue, Snapshot, direct_damage_target};
     use durability::character_revision_sequencer::CharacterRevisionSequencer;
     use foundation::runtime_actor_spell_types::{OwnerCombatChange, OwnerCombatEffect};
     use oteryn_gameplay_quests::quest::authored_bindings::{Trigger, hits::HitSource};
@@ -1301,6 +1284,13 @@ async fn exercise_direct_rune_hit(h: &fixture::Harness) -> fixture::TestResult {
         },
     };
     assert_eq!(direct_damage_target(&[heal]), None);
+    let struck = DamageTarget {
+        actor: target,
+        ordinal: 0,
+        creature: "oteryn:creature.rat",
+        item: "oteryn:item.training_rune",
+        spell: Some("candidate:spell/rune/training"),
+    };
     let mut queue = HitQueue::default();
     assert!(queue.install(
         &runtime,
@@ -1316,16 +1306,7 @@ async fn exercise_direct_rune_hit(h: &fixture::Harness) -> fixture::TestResult {
     ));
     {
         let mut capture = queue
-            .prepare(
-                &runtime,
-                actor,
-                target,
-                command,
-                0,
-                "oteryn:creature.rat",
-                "oteryn:item.training_rune",
-                Some("candidate:spell/rune/training"),
-            )
+            .prepare(&runtime, actor, command, std::slice::from_ref(&struck))
             .map_err(fixture::debug)?;
         let mut native = runtime.borrow_exact_actor_commit();
         native
@@ -1347,30 +1328,15 @@ async fn exercise_direct_rune_hit(h: &fixture::Harness) -> fixture::TestResult {
             .map_err(fixture::debug)?
             .ok_or("rune damage")?;
         assert_eq!(
-            capture.capture(
-                witness,
-                "oteryn:creature.rat",
-                "oteryn:item.training_rune",
-                None
-            ),
+            capture.capture(witness, &DamageTarget { spell: None, ..struck }),
             0
         );
         assert_eq!(
-            capture.capture(
-                witness,
-                "oteryn:creature.rat",
-                "oteryn:item.training_rune",
-                Some("candidate:spell/rune/other")
-            ),
+            capture.capture(witness, &DamageTarget { spell: Some("candidate:spell/rune/other"), ..struck }),
             0
         );
         assert_eq!(
-            capture.capture(
-                witness,
-                "oteryn:creature.rat",
-                "oteryn:item.training_rune",
-                Some("candidate:spell/rune/training")
-            ),
+            capture.capture(witness, &struck),
             1
         );
     }
@@ -1439,7 +1405,6 @@ fn engenc_child_of_destiny_training_hits_postgres() -> fixture::TestResult {
 
 async fn exercise_child_training(h: &fixture::Harness) -> fixture::TestResult {
     use durability::character_revision_sequencer::CharacterRevisionSequencer;
-    use durability::quest_state::native_hits::NativeQuestHit;
     const CHILD: &str = "oteryn:quest.authored.child_of_destiny_quest";
     const CHILD_PHASE: &str = "oteryn:quest-progress/engenc/child/phase";
     let bytes = std::fs::read(
@@ -1501,7 +1466,7 @@ async fn exercise_child_training(h: &fixture::Harness) -> fixture::TestResult {
                 .map_err(fixture::debug)?
                 .ok_or("successful native hit")?
         };
-        let wrong_source = NativeQuestHit::from_committed(
+        let wrong_source = fixture_quest_hit(
             format!(
                 "oteryn:quest-transition/native-hits/engenc-child-s{}",
                 index + 3
@@ -1525,7 +1490,7 @@ async fn exercise_child_training(h: &fixture::Harness) -> fixture::TestResult {
             .await
             .is_err()
         );
-        let hit = NativeQuestHit::from_committed(
+        let hit = fixture_quest_hit(
             format!(
                 "oteryn:quest-transition/native-hits/engenc-child-s{}",
                 index + 3

@@ -1,7 +1,7 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
-    rottin_walls, shards_laboratory, targuna_ram,
-    world_callbacks::{Callback, ItemOnTarget},
+    rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
+    world_callbacks::{Callback, ItemOnTarget, timira_water},
 };
 
 /// Authored Top of the City pick-on-dirt step; the pick is the fenced selected tool.
@@ -20,12 +20,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
-                    || crate::gameplay_transport::quest_callbacks::threatened_dreams::is_light_use(
-                        callback,
-                    )
-                    || crate::gameplay_transport::world_respawns::timira_water::accepts_tool(
-                        callback,
-                    )
+                    || threatened_dreams::is_light_use(callback)
+                    || timira_water::accepts_tool(callback)
                     || oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(callback)
                     || callback
                         .effects

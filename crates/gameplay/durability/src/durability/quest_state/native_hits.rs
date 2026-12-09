@@ -40,7 +40,34 @@ pub(super) struct CapturedQuestHitSource {
     pub(super) definition_hash: [u8; 32],
 }
 
+/// Alternate metadata used to exercise durable refusal with a real committed witness.
+#[cfg(feature = "test-support")]
+pub struct NativeQuestHitFixture {
+    pub transition: String,
+    pub creature: String,
+    pub item: String,
+    pub spell: Option<String>,
+    pub observed_revision: u64,
+    pub definition_hash: [u8; 32],
+}
+
 impl NativeQuestHit {
+    #[cfg(feature = "test-support")]
+    pub fn from_fixture(source: NativeQuestHitFixture, witness: CommittedNativeHit) -> Self {
+        Self::from_committed(
+            CapturedQuestHitSource {
+                transition: source.transition,
+                creature: source.creature,
+                item: source.item,
+                spell: source.spell,
+                observed_revision: source.observed_revision,
+                definition_hash: source.definition_hash,
+            },
+            None,
+            witness,
+        )
+    }
+
     pub(super) fn from_committed(
         source: CapturedQuestHitSource,
         raid: Option<RaidSpawnIdentity>,

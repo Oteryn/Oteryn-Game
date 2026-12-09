@@ -20,7 +20,12 @@ authored.citizen_of_issavi_outfits_quest	Slice	qengine_level_stories::qengine_l1
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
 authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
 authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire	Source exploration, defenders, four claims, exit and journal.
+authored.fire_from_the_earth_mini_world_change	Journey	engworldchg_journals::engworldchg_fire_goal_achievement_atomic_postgres	Staging covers the volcano challenge, 50 credited native deaths and the atomic achievement on the selected route.
+authored.hive_born_world_change	Slice	engworldchg_journals::hive_born_earned_scent_and_western_checkpoint_through_dispatch	Staging covers Orockle’s earned favour, permit, two checkpoints and the native journal. The rest of the World’s initial contributions are prepared.
+authored.hive_outpost_mini_world_change	Slice	engworldchg_journals::engworldchg_outpost_personal_native_journal_postgres	Staging covers the native entry, survey and single completion. Death events are prepared for the survey.
+authored.insectoid_invasion_world_change	Journey	engworldchg_journals::engworldchg_insectoid_counter_completion_postgres	Staging covers the selected personal incursion from entry through native scout waves and one completion.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
+authored.kingsday_mini_world_change	Slice	engworldchg_journals::engworldchg_kingsday_native_npc_journal_postgres	Staging covers the King’s native greeting and refusal to create a personal mission. Crystal supplies no personal Kingsday quest.
 authored.magic_sword_quest	Slice	questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once	Native demon quotas and both caches.
 authored.make_believe_quest	Slice	phosphorus_fight_journey::phosphorus_rivals_and_rematches_open_waylands_fate_forge	Native rivals, rematches and the Fate Forge. Separate cases cover the briefing, voyage, Mimar’s cannons, Maior’s three energy floors, the last forcefield and selected difficulty.
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
@@ -31,6 +36,7 @@ authored.small_ruby_quest	Slice	l6_world_pickups::l6_small_ruby_native_pickup_re
 authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
 authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
 authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary	Selected daily circuit and repeat boundary.
+authored.waterskin_of_mead_quest	Slice	l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag	Staging covers the eastern barrel, once-only bag and filled waterskin after the Ice Islands prerequisites.
 barbarian_arena_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_botany_arena_beggar_children_cults_use_replay_and_refusal	Staging exercises 9 mapped reward claims through dispatch. The entry route has no continuous case.
 barbarian_axe_quest	Slice	qready1_reward_claims::qready1_barbarian_axe_quest_exact_reward_once	Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case.
 barbarian_test	Slice	qm48_mammoth::barbarian_test_fills_horn_and_hugs_only_the_stunned_source_bear	Staging covers the mead horn and the stunned bear. The rest of the initiation has no linked continuous case.
@@ -102,6 +108,7 @@ goblin_temple_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a
 golden_outfits_quest	Journey	questpc7_golden::questpc7_golden_full_commission_charges_exactly_once	Selected commission and each charged milestone.
 grave_danger_quest	Journey	questpc7_grave::questpc7_grave_whole_native_journey_and_reward	Selected route through native world, death and reward owners.
 griffin_shield_quest	Slice	m35_claim_sets::m35_griffin_shield_dispatch_requires_all_three_rewards_in_either_order	Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case.
+grimvale_mini_world_change	Journey	engworldchg_journals::engworldchg_grimvale_personal_native_journal_postgres	Staging covers island admission, two native werewolf waves, the survey and completed journal.
 grimvale_quest	Journey	questpc7_grimvale_story::questpc7_grimvale_whole_native_investigation_and_rewards	Selected personal investigation with native subject state.
 heart_of_destruction_quest	Journey	questpc7_heart_story::questpc7_heart_whole_native_breaches_and_rewards	Selected breaches, boss victories and reward effects.
 heaven_blossom_quest	Slice	qready2_claims::qready2_heaven_blossom_quest_1	Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case.

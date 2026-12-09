@@ -5,25 +5,10 @@ use crate::world_clock::{
     DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, NIGHT_LIGHT_LEVEL, WorldClockSource, light_level,
 };
 
-const LIGHT_PREFIX: &str = "oteryn:quest-callback/authored-threatened-dreams/light-";
+pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::threatened_dreams::is_light_use;
+use oteryn_gameplay_quests::quest::threatened_dreams::light_needs_night;
+
 const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
-
-fn needs_night(callback: &Callback) -> Option<bool> {
-    if callback.quest != QUEST || !callback.requires_world_admission {
-        return None;
-    }
-    let kind = callback.key.strip_prefix(LIGHT_PREFIX)?.split_once('-')?.0;
-    match (kind, callback.item_on_target.as_ref()?.item.as_str()) {
-        ("moon", "oteryn:item.tibia.i25729" | "oteryn:item.tibia.i25730")
-        | ("star", "oteryn:item.tibia.i25731" | "oteryn:item.tibia.i25732") => Some(true),
-        ("sun", "oteryn:item.tibia.i25733" | "oteryn:item.tibia.i25734") => Some(false),
-        _ => None,
-    }
-}
-
-pub(in crate::gameplay_transport) fn is_light_use(callback: &Callback) -> bool {
-    needs_night(callback).is_some()
-}
 
 #[cfg(test)]
 tokio::task_local! {
@@ -34,7 +19,7 @@ pub(super) fn admits_light(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     callback: &Callback,
 ) -> bool {
-    let Some(expect_night) = needs_night(callback) else {
+    let Some(expect_night) = light_needs_night(callback) else {
         return true;
     };
     #[cfg(test)]

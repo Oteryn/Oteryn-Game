@@ -6,9 +6,9 @@ The 305 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 64 selected journeys, 158
+Server evidence covers 67 selected journeys, 162
 slices and 2 quests assigned to other lanes.
-The remaining 128 definitions have no linked server evidence in this census.
+The remaining 121 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -52,15 +52,15 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.draccoon_herald_outfits_quest` | Draccoon Herald Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.dragon_slayer_outfits_quest` | Dragon Slayer Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.elvenbane_quest` | Elvenbane Quest | Journey | [`elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/elvenbane_treasure.rs#L7) | Source exploration, defenders, four claims, exit and journal. |
-| `oteryn:quest.authored.fire_from_the_earth_mini_world_change` | Fire from the Earth Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.hive_born_world_change` | Hive Born World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.hive_outpost_mini_world_change` | Hive Outpost Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.fire_from_the_earth_mini_world_change` | Fire from the Earth Mini World Change | Journey | [`engworldchg_journals::engworldchg_fire_goal_achievement_atomic_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L19) | Staging covers the volcano challenge, 50 credited native deaths and the atomic achievement on the selected route. |
+| `oteryn:quest.authored.hive_born_world_change` | Hive Born World Change | Slice | [`engworldchg_journals::hive_born_earned_scent_and_western_checkpoint_through_dispatch`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L46) | Staging covers Orockle’s earned favour, permit, two checkpoints and the native journal. The rest of the World’s initial contributions are prepared. |
+| `oteryn:quest.authored.hive_outpost_mini_world_change` | Hive Outpost Mini World Change | Slice | [`engworldchg_journals::engworldchg_outpost_personal_native_journal_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L41) | Staging covers the native entry, survey and single completion. Death events are prepared for the survey. |
 | `oteryn:quest.authored.illuminated_warrior_outfits_quest` | Illuminated Warrior Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.insectoid_invasion_world_change` | Insectoid Invasion World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.insectoid_invasion_world_change` | Insectoid Invasion World Change | Journey | [`engworldchg_journals::engworldchg_insectoid_counter_completion_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L31) | Staging covers the selected personal incursion from entry through native scout waves and one completion. |
 | `oteryn:quest.authored.insectoid_outfits_quest` | Insectoid Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.jungle_camp_mini_world_change` | Jungle Camp Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.kingdom_of_kormarak_quest` | Kingdom of Kormarak Quest | Slice | [`questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_kormarak.rs#L6) | Native cache guardian and four outputs. |
-| `oteryn:quest.authored.kingsday_mini_world_change` | Kingsday Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.kingsday_mini_world_change` | Kingsday Mini World Change | Slice | [`engworldchg_journals::engworldchg_kingsday_native_npc_journal_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L27) | Staging covers the King’s native greeting and refusal to create a personal mission. Crystal supplies no personal Kingsday quest. |
 | `oteryn:quest.authored.kissing_a_pig_quest` | Kissing a Pig Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.last_creep_standing` | Last Creep Standing | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.lumberjack_mini_world_change` | Lumberjack Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -101,7 +101,7 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.voodoo_doll_quest` | Voodoo Doll Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.war_against_the_hive_quest` | War Against the Hive Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.warpath_mini_world_change` | Warpath Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.waterskin_of_mead_quest` | Waterskin of Mead Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.waterskin_of_mead_quest` | Waterskin of Mead Quest | Slice | [`l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/l6_mead.rs#L9) | Staging covers the eastern barrel, once-only bag and filled waterskin after the Ice Islands prerequisites. |
 | `oteryn:quest.awash_world_change` | Awash World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.barbarian_arena_quest` | Barbarian Arena Quest | Slice | [`quest_catalogue_chests::quest_catalogue_chests_botany_arena_beggar_children_cults_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L782) | Staging exercises 9 mapped reward claims through dispatch. The entry route has no continuous case. |
 | `oteryn:quest.barbarian_axe_quest` | Barbarian Axe Quest | Slice | [`qready1_reward_claims::qready1_barbarian_axe_quest_exact_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs#L458) | Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case. |
@@ -191,7 +191,7 @@ the indexed Quest definitions.
 | `oteryn:quest.golden_outfits_quest` | Golden Outfits Quest | Journey | [`questpc7_golden::questpc7_golden_full_commission_charges_exactly_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_golden.rs#L20) | Selected commission and each charged milestone. |
 | `oteryn:quest.grave_danger_quest` | Grave Danger Quest | Journey | [`questpc7_grave::questpc7_grave_whole_native_journey_and_reward`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_grave.rs#L6) | Selected route through native world, death and reward owners. |
 | `oteryn:quest.griffin_shield_quest` | Griffin Shield Quest | Slice | [`m35_claim_sets::m35_griffin_shield_dispatch_requires_all_three_rewards_in_either_order`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m35_claim_sets.rs#L143) | Staging exercises native reward use and repeat handling from the claim area. The entry route has no continuous case. |
-| `oteryn:quest.grimvale_mini_world_change` | Grimvale Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.grimvale_mini_world_change` | Grimvale Mini World Change | Journey | [`engworldchg_journals::engworldchg_grimvale_personal_native_journal_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs#L23) | Staging covers island admission, two native werewolf waves, the survey and completed journal. |
 | `oteryn:quest.grimvale_quest` | Grimvale Quest | Journey | [`questpc7_grimvale_story::questpc7_grimvale_whole_native_investigation_and_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_grimvale_story.rs#L8) | Selected personal investigation with native subject state. |
 | `oteryn:quest.hand_of_the_inquisition_outfits_quest` | Hand of the Inquisition Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.heart_of_destruction_quest` | Heart of Destruction Quest | Journey | [`questpc7_heart_story::questpc7_heart_whole_native_breaches_and_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_heart_story.rs#L7) | Selected breaches, boss victories and reward effects. |

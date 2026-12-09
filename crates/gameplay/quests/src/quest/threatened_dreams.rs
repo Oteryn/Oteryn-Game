@@ -2,6 +2,26 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+const LIGHT_PREFIX: &str = "oteryn:quest-callback/authored-threatened-dreams/light-";
+const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
+
+pub fn light_needs_night(callback: &super::world_callbacks::Callback) -> Option<bool> {
+    if callback.quest != QUEST || !callback.requires_world_admission {
+        return None;
+    }
+    let kind = callback.key.strip_prefix(LIGHT_PREFIX)?.split_once('-')?.0;
+    match (kind, callback.item_on_target.as_ref()?.item.as_str()) {
+        ("moon", "oteryn:item.tibia.i25729" | "oteryn:item.tibia.i25730")
+        | ("star", "oteryn:item.tibia.i25731" | "oteryn:item.tibia.i25732") => Some(true),
+        ("sun", "oteryn:item.tibia.i25733" | "oteryn:item.tibia.i25734") => Some(false),
+        _ => None,
+    }
+}
+
+pub fn is_light_use(callback: &super::world_callbacks::Callback) -> bool {
+    light_needs_night(callback).is_some()
+}
+
 pub const ALKESTIOS: &str = "oteryn:npc.alkestios";
 pub const KROAZUR_ENTRY: &str = "oteryn:quest-callback/threatened-dreams-kroazur-entry";
 pub const ANIMALS: &str =
