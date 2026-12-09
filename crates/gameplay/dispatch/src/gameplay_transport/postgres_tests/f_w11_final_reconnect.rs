@@ -1,7 +1,7 @@
 use super::boss_activity_fixtures::{exchange, exchange_command, issue_content_and_reset};
 use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
-use super::soul_war_fixtures::current;
+use super::soul_war_fixtures::{CapturedEndgameDeath, current, settle_captured_endgame_death};
 use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
 use super::{TestResult, reset};
 use crate::content::bosses::activity_template::{
@@ -9,10 +9,16 @@ use crate::content::bosses::activity_template::{
 };
 use crate::durability::activity_handoff::{ActivityRefusal, ActivityReturnReason};
 use crate::foundation::{MovementLocalPosition, RuntimeScopeRefV1};
-use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ControlLossResult, FreshAdmissionAuthority,
+};
 use crate::gameplay_transport::native_activity::NativeActivityOutcome;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 use std::time::Duration;
+
+const BAKRAGORE: &str = "oteryn:creature.bakragore";
+const OUTFIT: &str = "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base";
 
 #[test]
 fn f_w11_final_instances_resume_in_place_and_fence_the_disconnected_generation() -> TestResult {
@@ -25,9 +31,9 @@ fn f_w11_final_instances_resume_in_place_and_fence_the_disconnected_generation()
                 Room::GoshnarsMegalomania,
                 "oteryn:creature.goshnar_s_megalomania_purple",
             ),
-            (Room::Bakragore, "oteryn:creature.bakragore"),
+            (Room::Bakragore, BAKRAGORE),
         ] {
-            disconnect_and_resume(&admin, source, boss).await?;
+            disconnect_and_resume(&admin, source, boss, false).await?;
         }
         eprintln!(
             "POSTGRES_CASE_COMPLETED f_w11_final_instances_resume_in_place_and_fence_the_disconnected_generation"
@@ -36,7 +42,26 @@ fn f_w11_final_instances_resume_in_place_and_fence_the_disconnected_generation()
     })
 }
 
-async fn disconnect_and_resume(admin: &str, source: Room, boss: &str) -> TestResult {
+#[test]
+fn f_w11_bakragore_defeat_replays_after_reconnect_without_granting_another_outfit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        disconnect_and_resume(&admin, Room::Bakragore, BAKRAGORE, true).await?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w11_bakragore_defeat_replays_after_reconnect_without_granting_another_outfit"
+        );
+        Ok(())
+    })
+}
+
+async fn disconnect_and_resume(
+    admin: &str,
+    source: Room,
+    boss: &str,
+    replay_victory: bool,
+) -> TestResult {
     reset();
     let [x, y, z] = captured_boss_levers()
         .map_err(debug)?
@@ -139,6 +164,14 @@ async fn disconnect_and_resume(admin: &str, source: Room, boss: &str) -> TestRes
     let RuntimeScopeRefV1::Instance { instance_id, .. } = instance else {
         return Err("expected the allocated final Instance".into());
     };
+    let death = if replay_victory {
+        assert_eq!(outfit_rows(&h).await?, (0, 0));
+        let death = settle_bakragore_victory(&h, &owner, &admitted, character).await?;
+        assert_eq!(outfit_rows(&h).await?, (1, 1));
+        Some(death)
+    } else {
+        None
+    };
     let before = admitted;
     assert_eq!(
         owner.lose_control(before, Duration::ZERO, None).await,
@@ -161,20 +194,40 @@ async fn disconnect_and_resume(admin: &str, source: Room, boss: &str) -> TestRes
         instance
     );
 
-    let clock = h
-        .root
-        .scoped_test_quest_clock(i64::try_from(deadline.div_ceil(1000))?)?;
     let view = owner
         .resolve_runtime_view(resumed)
         .await
         .map_err(|_| "resolve final Instance runtime")?
         .ok_or("final Instance owner")?;
-    let rejected = view
-        .return_native_activity(
-            before,
-            before.continuity.next_command_id,
-            ActivityReturnReason::Timeout,
+    let (reason, command, deadline) = if let Some(death) = death {
+        let fence = current(&view, resumed.game_session_id).await?;
+        settle_captured_endgame_death(&view, &h.pool, resumed.game_session_id, &death).await?;
+        assert_eq!(current(&view, resumed.game_session_id).await?, fence);
+        assert_eq!(outfit_rows(&h).await?, (1, 1));
+        let due: i64 = sqlx::query_scalar(
+            "SELECT exit_deadline FROM game_boss_room_activities
+             WHERE instance_id=encode($1,'hex')::uuid AND state=2",
         )
+        .bind(instance_id.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        (
+            ActivityReturnReason::Defeated,
+            wire::COMMAND_TYPE_BOSS_DEFEATED,
+            u64::try_from(due)?,
+        )
+    } else {
+        (
+            ActivityReturnReason::Timeout,
+            wire::COMMAND_TYPE_BOSS_TIMEOUT,
+            deadline,
+        )
+    };
+    let clock = h
+        .root
+        .scoped_test_quest_clock(i64::try_from(deadline.div_ceil(1000))?)?;
+    let rejected = view
+        .return_native_activity(before, before.continuity.next_command_id, reason)
         .await;
     assert_eq!(
         rejected,
@@ -193,17 +246,10 @@ async fn disconnect_and_resume(admin: &str, source: Room, boss: &str) -> TestRes
     .await?;
     assert_eq!(
         returned, None,
-        "{boss}: stale timeout left the current participant in the room"
+        "{boss}: stale return left the current participant in the room"
     );
 
-    let (_, reply, barrier) = exchange_command(
-        &owner,
-        &mut resumed,
-        boss,
-        true,
-        wire::COMMAND_TYPE_BOSS_TIMEOUT,
-    )
-    .await?;
+    let (_, reply, barrier) = exchange_command(&owner, &mut resumed, boss, true, command).await?;
     drop(clock);
     assert!(matches!(
         reply,
@@ -223,14 +269,92 @@ async fn disconnect_and_resume(admin: &str, source: Room, boss: &str) -> TestRes
     )
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(
-        writes,
-        (1, 0),
-        "{boss}: one timeout return and no victory reward"
-    );
+    if replay_victory {
+        assert_eq!(writes.0, 1, "one return after victory");
+        assert_eq!(outfit_rows(&h).await?, (1, 1));
+    } else {
+        assert_eq!(
+            writes,
+            (1, 0),
+            "{boss}: one timeout return and no victory reward"
+        );
+    }
     drop(view);
     drop(owner);
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn settle_bakragore_victory(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    character: &[u8],
+) -> TestResult<CapturedEndgameDeath<Vec<u8>>> {
+    let view = owner
+        .resolve_runtime_view(*admitted)
+        .await
+        .map_err(|_| "resolve Bakragore Instance runtime")?
+        .ok_or("Bakragore Instance owner")?;
+    view.refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert!(
+        view.refresh_source_party_presence(
+            admitted.runtime_actor.ok_or("Bakragore Instance player")?,
+            admitted.game_session_id,
+        )
+        .await
+    );
+    super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
+    {
+        let runtime = view.runtime.lock().await;
+        let boss = runtime
+            .current_live_creature_census()
+            .map_err(debug)?
+            .into_iter()
+            .find(|actor| runtime.matches_live_creature_identity(*actor, BAKRAGORE.as_bytes()))
+            .ok_or("admitted Bakragore")?;
+        // Current Tibia Bakragore reports 660,000 HP and 15,000,000 XP.
+        // https://tibia.fandom.com/wiki/Bakragore
+        assert_eq!(
+            runtime.companion_snapshot(boss).map_err(debug)?.health,
+            660_000
+        );
+    }
+    super::srx3_rotten_death_fixtures::exercise(h, owner, admitted, BAKRAGORE, true, 0, false)
+        .await?;
+    let (death_key, raw_xp, ms, us, occurrence): (Vec<u8>, i64, i64, String, Vec<u8>) =
+        sqlx::query_as(
+            "SELECT p.death_key,p.base_xp,p.death_at_ms,p.death_at_us::text,
+                    uuid_send(m.reward_occurrence_id)
+             FROM game_party_kill_xp_receipts p JOIN game_party_kill_xp_members m USING(death_key)
+             WHERE p.creature_key=$1 AND m.character_id=encode($2,'hex')::uuid",
+        )
+        .bind(BAKRAGORE)
+        .bind(character)
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(raw_xp, 15_000_000);
+    Ok(CapturedEndgameDeath {
+        death_key,
+        occurrence: occurrence
+            .try_into()
+            .map_err(|_| "native reward occurrence width")?,
+        creature: BAKRAGORE.into(),
+        raw_xp,
+        death_at_ms: u64::try_from(ms)?,
+        death_at_us: us.parse()?,
+        damaged: true,
+    })
+}
+
+async fn outfit_rows(h: &Harness) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1),
+                (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1)",
+    )
+    .bind(OUTFIT)
+    .fetch_one(&h.pool)
+    .await?)
 }
