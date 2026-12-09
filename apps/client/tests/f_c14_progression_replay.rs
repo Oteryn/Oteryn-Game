@@ -159,11 +159,8 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                 .await?;
 
                 let mut sequence = 2;
-                for (phase, earned, status) in [
-                    (1, false, wire::CommandStatus::Accepted),
-                    (2, true, wire::CommandStatus::Accepted),
-                    (3, true, wire::CommandStatus::DuplicateReplay),
-                ] {
+                let mut earned_command = None;
+                for (phase, earned) in [(1, false), (2, true), (3, true)] {
                     link.skill_progress_request();
                     let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
                     let envelope = wire::decode_wire_envelope(&frame)?;
@@ -187,13 +184,30 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                         sequence += 1;
                     }
                     let payload = skills_wire(earned);
+                    if let Some(previous) = earned_command {
+                        write_frame(
+                            &mut peer,
+                            &wire::encode_command_result(
+                                1,
+                                sequence,
+                                previous,
+                                wire::CommandStatus::DuplicateReplay,
+                                &payload,
+                            )?,
+                        )
+                        .await?;
+                        sequence += 1;
+                    }
+                    if phase == 2 {
+                        earned_command = Some(command.command_id);
+                    }
                     write_frame(
                         &mut peer,
                         &wire::encode_command_result(
                             1,
                             sequence,
                             command.command_id,
-                            status,
+                            wire::CommandStatus::Accepted,
                             &payload,
                         )?,
                     )
@@ -206,7 +220,8 @@ fn earned_xp_and_spell_replay_refresh_client_skills_and_keep_one_catalog_entry()
                             tokio::task::yield_now().await;
                         }
                     })
-                    .await?;
+                    .await
+                    .map_err(|error| format!("phase {phase} panel publication: {error}"))?;
                     let skills: SkillDisplay =
                         link.skill_progress_panel().complete.ok_or("skills")?;
                     let expected = if earned {
