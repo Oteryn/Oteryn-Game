@@ -28,7 +28,7 @@ enum Case {
     Conflict,
     Eligibility,
     Reservation(u8),
-    Prewrite,
+    Prewrite { inbox: bool },
 }
 #[test]
 fn store_paid_item_refusal_new_command_delivers_once_postgres() -> TestResult {
@@ -65,7 +65,12 @@ fn store_reservation_commit_ack_loss_retains_original_owner_postgres() -> TestRe
 
 #[test]
 fn store_disconnect_at_prejournal_lookup_replays_refusal_postgres() -> TestResult {
-    case(Case::Prewrite)
+    case(Case::Prewrite { inbox: false })
+}
+
+#[test]
+fn store_channel_inbox_disconnect_replays_refusal_and_resumes_postgres() -> TestResult {
+    case(Case::Prewrite { inbox: true })
 }
 
 struct Platform {
@@ -178,6 +183,8 @@ fn case(case: Case) -> TestResult {
         let ledger = Arc::new(Mutex::new(Ledger {
             balance: 10_000,
             world: super::store_fixtures::uuid(admitted.world_id.as_bytes()),
+            // Permanent Prey slot recovery validates the exact Platform grant.
+            enforce_active_import: matches!(case, Case::Reservation(7)),
             ..Default::default()
         }));
         owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
@@ -232,6 +239,11 @@ fn case(case: Case) -> TestResult {
                 150,
                 Some(super::hireling_store_fixtures::new_hire("River")),
             )?
+        } else if matches!(case, Case::Prewrite { inbox: true }) {
+            (
+                wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+                wire::encode_inbox_query(None),
+            )
         } else {
             purchase_request(80, "store:exercise-sword", 25)?
         };
@@ -262,11 +274,11 @@ fn case(case: Case) -> TestResult {
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
         match case {
-            Case::Prewrite => {
+            Case::Prewrite { inbox } => {
                 let replies = super::store_fixtures::disconnect_at_store_lookup(
                     &owner,
                     &mut admitted,
-                    command,
+                    command.clone(),
                 )
                 .await?;
                 assert!(replies.is_empty());
@@ -275,6 +287,14 @@ fn case(case: Case) -> TestResult {
                     Vec::<u8>::new()
                 );
                 assert!(ledger.lock().map_err(|_| "ledger")?.debits.is_empty());
+                if inbox {
+                    assert!(owner.states.command_ingress.resumable(&admitted));
+                    let next = serve(&owner, &mut admitted, &[command]).await?;
+                    assert_eq!(next.len(), 1);
+                    assert_eq!(next[0].0, CommandStatus::Accepted);
+                    let page = wire::decode_inbox_page(&next[0].1).map_err(debug)?;
+                    assert!(!page.claims_require_channel);
+                }
             }
             Case::Reservation(family) => {
                 let (replies, injected) = crate::durability::with_store_commit_ack_loss(serve(
@@ -420,7 +440,7 @@ fn case(case: Case) -> TestResult {
                 }
             }
         }
-        if !matches!(case, Case::Eligibility | Case::Prewrite) {
+        if !matches!(case, Case::Eligibility | Case::Prewrite { .. }) {
             assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits.len(), 1);
         }
         eprintln!("STORE_REVIEW_REPAIR_POSTGRES_EXECUTED");

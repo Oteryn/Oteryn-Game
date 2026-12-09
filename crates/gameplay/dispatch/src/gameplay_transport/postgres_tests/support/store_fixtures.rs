@@ -320,6 +320,7 @@ pub(super) async fn disconnect_at_store_lookup(
     ));
     tokio::select! {
         result = &mut serving => return Err(format!("serve ended before lookup: {result:?}").into()),
+        () = probe.actor_ended.notified() => return Err("actor ended before Store lookup".into()),
         result = tokio::time::timeout(Duration::from_secs(10), probe.at_lookup.notified()) => result?,
     }
     let held = tokio::time::timeout(Duration::from_secs(10), async {
@@ -334,9 +335,16 @@ pub(super) async fn disconnect_at_store_lookup(
     })
     .await??;
     probe.continue_lookup.notify_one();
-    let replies = tokio::time::timeout(Duration::from_secs(10), &mut serving).await??;
-    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-    Ok(replies)
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::select! {
+            result = &mut serving => return Err(format!("serve skipped actor end: {result:?}").into()),
+            () = probe.actor_ended.notified() => {}
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        probe.continue_teardown.notify_one();
+        serving.await
+    })
+    .await?
 }
 
 /// Probe the buyer lock taken by the answer writer's history foreign key.
