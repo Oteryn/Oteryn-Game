@@ -218,214 +218,248 @@ fn scenario(case: Case) -> TestResult {
             .states
             .chat
             .admit(session, "Citizen", owner.owner_now());
-        let (town, receipts) = if matches!(case, Case::WireDeath) {
-            wire_step_and_replay(&owner, admitted).await?;
-            let temple = MovementLocalPosition {
-                x: 8,
-                y: 11,
-                floor: 7,
-            };
-            assert_eq!(owner.home_temple(session).await, Some(temple));
-            assert_eq!(
+        admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+        admitted.item_fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .map(|fence| fence.item_fence());
+        assert!(admitted.item_fence.is_some());
+        let check = async {
+            let (town, receipts) = if matches!(case, Case::WireDeath) {
+                wire_step_and_replay(&owner, admitted).await?;
+                let temple = MovementLocalPosition {
+                    x: 8,
+                    y: 11,
+                    floor: 7,
+                };
+                assert_eq!(owner.home_temple(session).await, Some(temple));
+                assert_eq!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(actor)
+                        .map_err(debug)?
+                        .position(),
+                    temple
+                );
                 owner
                     .runtime
                     .lock()
                     .await
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position(),
-                temple
-            );
-            owner
-                .runtime
-                .lock()
-                .await
-                .place_respawned_player(actor, session, MovementLocalPosition { x: 9, ..temple })
-                .map_err(debug)?;
-            let death = kill_player(&owner, actor, session).await?;
-            owner
-                .respawn_after_death(actor, session, death)
-                .await
-                .ok_or("temple respawn")?;
-            let current = owner
-                .current_quest_fence(session)
-                .await
-                .map_err(debug)?
-                .ok_or("live fence")?;
-            let saved = h
-                .root
-                .read_character_last_position(&authority, &h.node, current)
-                .await
-                .map_err(debug)?
-                .ok_or("saved respawn position")?;
-            assert_eq!(
-                (
-                    saved.record.cell.x,
-                    saved.record.cell.y,
-                    saved.record.cell.floor
-                ),
-                (temple.x, temple.y, temple.floor)
-            );
-            let mut stale = current;
-            stale.character_lease_generation = 1;
-            assert!(
-                h.root
-                    .character_home_town(&authority, &h.node, stale, 8, Some(8), None)
-                    .await
-                    .is_err()
-            );
-            let mut fresh =
-                Dependencies::with_content(channel_pin, deps.room.clone(), deps.spells.clone())?;
-            fresh.combat_room = deps.combat_room.clone();
-            let rechecked = h
-                .root
-                .open_character_authority(&seal)
-                .await
-                .map_err(debug)?;
-            let mut login = fresh.owner(&h, &rechecked);
-            login.active_generation = Some(active);
-            login.movement_cells = (&cells).into();
-            let (outcome, _, _) = Box::pin(login.initialize_first_entry(
-                &request,
-                session,
-                crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
-                fresh.actor,
-            ))
-            .await;
-            assert_eq!(
-                outcome,
-                crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
-            );
-            assert_eq!(
-                fresh
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(fresh.actor)
-                    .map_err(debug)?
-                    .position(),
-                temple
-            );
-            (6, 1)
-        } else if matches!(case, Case::PremiumDeath) {
-            use crate::durability::premium_fence::EntitlementState;
-            let edron = MovementLocalPosition {
-                x: 14,
-                y: 11,
-                floor: 7,
-            };
-            let thais = MovementLocalPosition {
-                x: 2,
-                y: 11,
-                floor: 7,
-            };
-            owner.premium_coordinator = Some(&coordinator);
-            consumer.prove_for_test(premium_evidence(EntitlementState::Active, 7));
-            let (outcome, _) = owner
-                .ordinary_paced_step(actor, session, StepDirection::East, None, None)
-                .await;
-            let moved = outcome.moved_to.ok_or("Edron citizen step")?.actor_position;
-            assert_eq!(
-                (moved.x, moved.y, moved.floor),
-                (edron.x, edron.y, edron.floor)
-            );
-            assert_eq!(owner.home_town(session, None).await, Some(11));
-            assert_eq!(owner.premium_ended_temple(id(40), session).await, None);
-            let death = kill_player(&owner, actor, session).await?;
-            let (death_result, ()) =
-                tokio::join!(owner.settle_death(actor, session, death, false), async {
-                    consumer.prove_for_test(premium_evidence(EntitlementState::Expired, 8));
-                },);
-            assert!(matches!(
-                death_result.0,
-                crate::gameplay_transport::SessionDeath::Durable
-            ));
-            assert_eq!(
-                owner.premium_ended_temple(id(40), session).await,
-                Some(thais)
-            );
-            let mut fresh =
-                Dependencies::with_content(channel_pin, deps.room.clone(), deps.spells.clone())?;
-            fresh.combat_room = deps.combat_room.clone();
-            let mut login = fresh.owner(&h, &authority);
-            login.active_generation = Some(active);
-            login.movement_cells = (&cells).into();
-            login.premium_coordinator = Some(&coordinator);
-            let (outcome, _, decided) = Box::pin(login.initialize_first_entry(
-                &request,
-                session,
-                crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
-                fresh.actor,
-            ))
-            .await;
-            assert_eq!(
-                outcome,
-                crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
-            );
-            assert_eq!(
-                fresh
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(fresh.actor)
-                    .map_err(debug)?
-                    .position(),
-                thais
-            );
-            let budget =
-                crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
-            assert!(
-                login
-                    .consume_admitted_newhaven_arrival(
-                        &budget,
+                    .place_respawned_player(
+                        actor,
                         session,
+                        MovementLocalPosition { x: 9, ..temple },
+                    )
+                    .map_err(debug)?;
+                let death = kill_player(&owner, actor, session).await?;
+                owner
+                    .respawn_after_death(actor, session, death)
+                    .await
+                    .ok_or("temple respawn")?;
+                let current = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("live fence")?;
+                let saved = h
+                    .root
+                    .read_character_last_position(&authority, &h.node, current)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("saved respawn position")?;
+                assert_eq!(
+                    (
+                        saved.record.cell.x,
+                        saved.record.cell.y,
+                        saved.record.cell.floor
+                    ),
+                    (temple.x, temple.y, temple.floor)
+                );
+                let mut stale = current;
+                stale.character_lease_generation = 1;
+                assert!(
+                    h.root
+                        .character_home_town(&authority, &h.node, stale, 8, Some(8), None)
+                        .await
+                        .is_err()
+                );
+                let mut fresh = Dependencies::with_content(
+                    channel_pin,
+                    deps.room.clone(),
+                    deps.spells.clone(),
+                )?;
+                fresh.combat_room = deps.combat_room.clone();
+                let rechecked = h
+                    .root
+                    .open_character_authority(&seal)
+                    .await
+                    .map_err(debug)?;
+                let mut login = fresh.owner(&h, &rechecked);
+                login.active_generation = Some(active);
+                login.movement_cells = (&cells).into();
+                let (outcome, _, _) = Box::pin(
+                    login.initialize_first_entry(
+                        &request,
+                        session,
+                        crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16])
+                            .map_err(debug)?,
                         fresh.actor,
-                        decided.as_ref()
+                    ),
+                )
+                .await;
+                assert_eq!(
+                    outcome,
+                    crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
+                );
+                assert_eq!(
+                    fresh
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(fresh.actor)
+                        .map_err(debug)?
+                        .position(),
+                    temple
+                );
+                (6, 1)
+            } else if matches!(case, Case::PremiumDeath) {
+                // Crystal 201189f8 data-global/scripts/creaturescripts/others/login.lua:8-15.
+                use crate::durability::premium_fence::EntitlementState;
+                let edron = MovementLocalPosition {
+                    x: 14,
+                    y: 11,
+                    floor: 7,
+                };
+                let thais = MovementLocalPosition {
+                    x: 2,
+                    y: 11,
+                    floor: 7,
+                };
+                owner.premium_coordinator = Some(&coordinator);
+                consumer.prove_for_test(premium_evidence(EntitlementState::Active, 7));
+                let (outcome, _) = owner
+                    .ordinary_paced_step(actor, session, StepDirection::East, None, None)
+                    .await;
+                let moved = outcome.moved_to.ok_or("Edron citizen step")?.actor_position;
+                assert_eq!(
+                    (moved.x, moved.y, moved.floor),
+                    (edron.x, edron.y, edron.floor)
+                );
+                assert_eq!(owner.home_town(session, None).await, Some(11));
+                assert_eq!(owner.premium_ended_temple(id(40), session).await, None);
+                let death = kill_player(&owner, actor, session).await?;
+                let (death_result, ()) =
+                    tokio::join!(owner.settle_death(actor, session, death, false), async {
+                        consumer.prove_for_test(premium_evidence(EntitlementState::Expired, 8));
+                    },);
+                assert!(matches!(
+                    death_result.0,
+                    crate::gameplay_transport::SessionDeath::Durable
+                ));
+                assert_eq!(
+                    owner.premium_ended_temple(id(40), session).await,
+                    Some(thais)
+                );
+                let mut fresh = Dependencies::with_content(
+                    channel_pin,
+                    deps.room.clone(),
+                    deps.spells.clone(),
+                )?;
+                fresh.combat_room = deps.combat_room.clone();
+                let mut login = fresh.owner(&h, &authority);
+                login.active_generation = Some(active);
+                login.movement_cells = (&cells).into();
+                login.premium_coordinator = Some(&coordinator);
+                let (outcome, _, decided) = Box::pin(
+                    login.initialize_first_entry(
+                        &request,
+                        session,
+                        crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16])
+                            .map_err(debug)?,
+                        fresh.actor,
+                    ),
+                )
+                .await;
+                assert_eq!(
+                    outcome,
+                    crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
+                );
+                assert_eq!(
+                    fresh
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(fresh.actor)
+                        .map_err(debug)?
+                        .position(),
+                    thais
+                );
+                let budget =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
+                assert!(
+                    login
+                        .consume_admitted_newhaven_arrival(
+                            &budget,
+                            session,
+                            fresh.actor,
+                            decided.as_ref()
+                        )
+                        .await
+                );
+                let pending: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_character_pending_respawns")
+                        .fetch_one(&h.pool)
+                        .await?;
+                assert_eq!(pending, 0);
+                let last = h
+                    .root
+                    .read_character_last_position(
+                        &authority,
+                        &h.node,
+                        owner
+                            .current_quest_fence(session)
+                            .await
+                            .map_err(debug)?
+                            .ok_or("login fence")?,
                     )
                     .await
-            );
-            let pending: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM game_character_pending_respawns")
-                    .fetch_one(&h.pool)
-                    .await?;
-            assert_eq!(pending, 0);
-            let last = h
-                .root
-                .read_character_last_position(
-                    &authority,
-                    &h.node,
-                    owner
-                        .current_quest_fence(session)
-                        .await
-                        .map_err(debug)?
-                        .ok_or("login fence")?,
-                )
-                .await
-                .map_err(debug)?
-                .ok_or("settled login position")?;
-            assert_eq!(
-                (
-                    last.record.cell.x,
-                    last.record.cell.y,
-                    last.record.cell.floor
-                ),
-                (thais.x, thais.y, thais.floor)
-            );
-            (8, 2)
-        } else if matches!(case, Case::Matrix) {
-            check_matrix(&h, &owner, admitted).await?
-        } else {
-            refusal(&h, &owner, admitted, case).await?;
-            (8, 0)
-        };
-        let stored: i32 = sqlx::query_scalar(
+                    .map_err(debug)?
+                    .ok_or("settled login position")?;
+                assert_eq!(
+                    (
+                        last.record.cell.x,
+                        last.record.cell.y,
+                        last.record.cell.floor
+                    ),
+                    (thais.x, thais.y, thais.floor)
+                );
+                (8, 2)
+            } else if matches!(case, Case::Matrix) {
+                check_matrix(&h, &owner, admitted).await?
+            } else {
+                refusal(&h, &owner, admitted, case).await?;
+                (8, 0)
+            };
+            let stored: i32 = sqlx::query_scalar(
             "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
         ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(stored, town);
-        let count: i64 = sqlx::query_scalar(
+            assert_eq!(stored, town);
+            let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_home_town_receipts WHERE character_id=encode($1,'hex')::uuid",
         ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(count, receipts);
+            assert_eq!(count, receipts);
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        tokio::select! {
+            result = crate::durability::DurabilityRoot::with_holder_owner(check) => result?,
+            result = super::item_craft_fixtures::maintain_ready(&owner) => {
+                result?;
+                return Err("test node maintenance ended early".into());
+            }
+        }
         drop(owner);
         drop(authority);
         drop(seal);
@@ -579,7 +613,7 @@ async fn wire_step_and_replay(
     )
     .map_err(debug)?;
     let (mut client, mut server) = tokio::io::duplex(1 << 20);
-    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
     let drive = async {
         write_frame(&mut client, &frame).await?;
         let mut confirmation = None;
