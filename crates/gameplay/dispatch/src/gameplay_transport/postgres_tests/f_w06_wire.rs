@@ -189,10 +189,11 @@ async fn lifecycle(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(seeded.item_fence());
+    // Select the spatial item profile so the wire identifies each corpse on the shared tile.
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 17, 18, 31],
+            &[4, 6, 11, 15, 17, 31],
         )
         .ok_or("Echo wire capabilities")?;
     deps.initialize(&owner).await;
