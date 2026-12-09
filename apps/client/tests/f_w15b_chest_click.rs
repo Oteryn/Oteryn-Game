@@ -12,7 +12,7 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const CAPS: &[u32] = &[4, 6, 11, 16, 18, 66, 594];
+const CAPS: &[u32] = &[4, 6, 11, 12, 16, 18, 66, 499, 594];
 const OWN: wire::world_spatial::ActorPosition = wire::world_spatial::ActorPosition {
     x: 100,
     y: 200,
@@ -49,23 +49,21 @@ fn run(room: bool) -> TestResult {
 }
 
 async fn scenario(room: bool) -> TestResult {
+    let replay = Replay::load(room)?;
     let (transport, mut peer) = tokio::io::duplex(64 * 1024);
     let (done, finished) = tokio::sync::oneshot::channel();
     let server = async {
-        admit(&mut peer).await?;
+        admit(&mut peer, &replay).await?;
         expect_use(&mut peer, 1).await?;
         if room {
-            let inventory =
-                item_view::encode_character_inventory(&inventory(true)?).map_err(debug)?;
-            let journal = quest_log::encode_quest_log(&journal(true)).map_err(debug)?;
             write_frame(
                 &mut peer,
-                &wire::encode_state_delta(1, 1, 9, 1, 2, 1, &inventory)?,
+                &wire::encode_state_delta(1, 1, 9, 1, 2, 1, &replay.inventory_after)?,
             )
             .await?;
             write_frame(
                 &mut peer,
-                &wire::encode_state_delta(1, 2, 16, 0, 1, 1, &journal)?,
+                &wire::encode_state_delta(1, 2, 16, 1, 2, 1, &replay.journal_after)?,
             )
             .await?;
             write_frame(
@@ -135,7 +133,10 @@ async fn scenario(room: bool) -> TestResult {
                 tokio::task::yield_now().await;
             };
             let before = link.inventory_panel().rows();
-            assert_eq!(before, inventory_rows(false)?);
+            assert_eq!(before, inventory_rows(&replay.inventory_before)?);
+            let journal_before =
+                quest_log::decode_quest_log(&replay.journal_before).map_err(debug)?;
+            assert_eq!(link.quest_panel().state.log.view, journal_before.view);
             assert!(view.world_context_choose(&link, &menu, Action::Use));
             let first = feedback(&link).await;
             if room {
@@ -145,8 +146,13 @@ async fn scenario(room: bool) -> TestResult {
                     .ok_or("same chest still visible")?;
                 assert!(view.world_context_choose(&link, &menu, Action::Use));
                 assert_eq!(feedback(&link).await, "Use: nothing to use here");
-                assert_eq!(link.inventory_panel().rows(), inventory_rows(true)?);
-                assert_eq!(link.quest_panel().state.log.view, journal(true).view);
+                let after = inventory_rows(&replay.inventory_after)?;
+                assert_ne!(before, after);
+                assert_eq!(link.inventory_panel().rows(), after);
+                let journal_after =
+                    quest_log::decode_quest_log(&replay.journal_after).map_err(debug)?;
+                assert_ne!(journal_before.view, journal_after.view);
+                assert_eq!(link.quest_panel().state.log.view, journal_after.view);
             } else {
                 assert_eq!(first, "There is not enough room.");
                 assert_eq!(link.inventory_panel().rows(), before);
@@ -177,8 +183,9 @@ async fn feedback(link: &PlayLink) -> String {
     }
 }
 
-fn inventory_rows(claimed: bool) -> TestResult<Vec<ItemEntry>> {
-    let snapshot = inventory(claimed)?;
+fn inventory_rows(payload: &[u8]) -> TestResult<Vec<ItemEntry>> {
+    let snapshot = item_view::decode_character_inventory_with_appearances(payload, true, true)
+        .map_err(debug)?;
     Ok(snapshot
         .main_backpack
         .into_iter()
@@ -186,7 +193,7 @@ fn inventory_rows(claimed: bool) -> TestResult<Vec<ItemEntry>> {
         .collect())
 }
 
-async fn admit(peer: &mut DuplexStream) -> TestResult {
+async fn admit(peer: &mut DuplexStream, replay: &Replay) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -253,11 +260,10 @@ async fn admit(peer: &mut DuplexStream) -> TestResult {
         }],
     })
     .map_err(debug)?;
-    let bag = item_view::encode_character_inventory(&inventory(false)?).map_err(debug)?;
     let snapshots = [
         (1, 1, 2, spatial.as_slice()),
-        (9, 1, 1, &bag),
-        (16, 0, 1, &[]),
+        (9, 1, 1, &replay.inventory_before),
+        (16, 1, 1, &replay.journal_before),
         (17, 1, 1, &map),
     ]
     .map(
@@ -290,6 +296,39 @@ async fn expect_use(peer: &mut DuplexStream, id: u64) -> TestResult {
         }
     );
     Ok(())
+}
+
+struct Replay {
+    inventory_before: Vec<u8>,
+    inventory_after: Vec<u8>,
+    journal_before: Vec<u8>,
+    journal_after: Vec<u8>,
+}
+
+impl Replay {
+    fn load(room: bool) -> TestResult<Self> {
+        // The game-server client_row_w15b qualification writes these packet payloads
+        // after a real bundle chest USE. The local fixture uses the same domain codecs.
+        if room && let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+            let path = std::path::PathBuf::from(path);
+            return Ok(Self {
+                inventory_before: std::fs::read(path.join("w15b-inventory-before.bin"))?,
+                inventory_after: std::fs::read(path.join("w15b-inventory-after.bin"))?,
+                journal_before: std::fs::read(path.join("w15b-quest-before.bin"))?,
+                journal_after: std::fs::read(path.join("w15b-quest-after.bin"))?,
+            });
+        }
+        let encode = |claimed| {
+            item_view::encode_character_inventory_with_appearances(&inventory(claimed)?, true, true)
+                .map_err(debug)
+        };
+        Ok(Self {
+            inventory_before: encode(false)?,
+            inventory_after: encode(true)?,
+            journal_before: quest_log::encode_quest_log(&journal(false)).map_err(debug)?,
+            journal_after: quest_log::encode_quest_log(&journal(true)).map_err(debug)?,
+        })
+    }
 }
 
 fn inventory(claimed: bool) -> TestResult<CharacterInventory> {
