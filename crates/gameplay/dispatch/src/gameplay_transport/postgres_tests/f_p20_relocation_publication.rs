@@ -2,7 +2,6 @@
 use super::character_home_town_fixtures::towns;
 use super::f_p20_promotion_wire::{
     Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
-    seed_creation_vocation,
 };
 use super::fixture::{Harness, debug, fence, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};

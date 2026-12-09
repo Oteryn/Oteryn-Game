@@ -22,7 +22,6 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 use super::f_p20_promotion_wire::{
     Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
-    seed_creation_vocation,
 };
 use std::sync::Arc;
 
