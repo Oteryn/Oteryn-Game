@@ -9,8 +9,8 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 6, 12, 14, 499];
 const DEADLINE: Duration = Duration::from_secs(5);
 
-// Domain 14 corpus: view 0 holds a bag and a stack; view 1 opens that same bag
-// and carries the charged amulet and filled vial. Field 5 is the native icon.
+// Domain 14 payloads for opening the corpse in view 0 and then replacing it with
+// the bag view. The bag carries the charged amulet and filled vial. Field 5 is the icon.
 const CORPSE: &[u8] =
     b"\x0a\x1a\x10\x2a\x20\x08\x2a\x09\x08\x2b\x10\x01\x18\x01\x28\xa6\x16\x2a\x09\x08\x2c\x10\x02\x18\x07\x28\xd7\x17";
 const BAG: &[u8] =
