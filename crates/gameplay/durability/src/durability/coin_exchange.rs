@@ -648,20 +648,17 @@ pub mod gold_conversion_fault {
     }
 }
 
-async fn lock(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
-    command: CommandRef,
-) -> Result<(), DurabilityError> {
+async fn lock(tx: &mut sqlx::PgConnection, command: CommandRef) -> Result<(), DurabilityError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:coin-exchange:'||encode($1,'hex')||':'||$2,0))")
-        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut ***tx).await?;
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut *tx).await?;
     Ok(())
 }
 async fn read(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    tx: &mut sqlx::PgConnection,
     command: CommandRef,
 ) -> Result<Option<sqlx::postgres::PgRow>, DurabilityError> {
     Ok(sqlx::query("SELECT transaction_id::text,uuid_send(character_id) AS character,uuid_send(world_id) AS world,content_digest,exchange,amount::text,npc_identity,npc_generation::text,npc_key,catalogue_revision::text,conversation_revision::text,result,uuid_send(item_source) AS item_source,uuid_send(converter_source) AS converter_source,converter_kind FROM game_coin_exchange_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric FOR UPDATE")
-        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut ***tx).await?)
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?)
 }
 
 /// The converter's live charge row, locked for this execution transaction.
