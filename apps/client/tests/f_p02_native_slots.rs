@@ -79,8 +79,8 @@ async fn admit(
                 appearance_items: None,
                 schema_revision: 1,
                 character_id: wire::CharacterId::decode(&id(4))?,
-                admission_material: b"publication",
-                client_build_id: "native-session-publication",
+                admission_material: b"bosstiary-replay",
+                client_build_id: "native-bosstiary-replay",
                 supported_capabilities: caps,
                 deadline: Duration::from_secs(5),
             }
@@ -229,7 +229,7 @@ fn native_bosstiary_replays_mastery_bonus_and_preserves_slot_selection_on_remova
                     Ok::<_, Error>(())
                 })
                 .await?
-            })
+            })?
         })?
         .join()
         .map_err(|_| "native Bosstiary replay panicked")?
