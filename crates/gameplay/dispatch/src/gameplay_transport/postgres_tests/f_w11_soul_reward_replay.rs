@@ -1,26 +1,48 @@
-use super::boss_encounter_fixtures::exchange_kind;
+use super::boss_encounter_fixtures::{exchange_kind, maintain_ready};
 use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::soul_war_fixtures::{command, current, kill};
 use super::{TestResult, reset};
 use crate::durability::quest_state::soul_war::{SOUL_WAR_REWARD_CLAIM, SoulWarCommand};
-use crate::foundation::MovementLocalPosition;
-use crate::gameplay_transport::SeamRooms;
-use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+use crate::foundation::{CommandId, CommandRef, MovementLocalPosition};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS,
+    serve_admitted,
+};
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms};
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts, compose_tile};
-use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
+    COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
+    encode_use_intent,
+};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, MessageType, decode_wire_envelope, encode_client_command,
 };
 use std::time::Duration;
 
 #[test]
 fn f_w11_soul_war_chest_replays_after_reconnect_without_minting_again() -> TestResult {
+    reward_replay(
+        false,
+        "f_w11_soul_war_chest_replays_after_reconnect_without_minting_again",
+    )
+}
+
+#[test]
+fn f_w11_soul_war_chest_recovers_a_lost_commit_ack_without_minting_again() -> TestResult {
+    reward_replay(
+        true,
+        "f_w11_soul_war_chest_recovers_a_lost_commit_ack_without_minting_again",
+    )
+}
+
+fn reward_replay(lose_ack: bool, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         reset();
         // Crystal 201189f8 data-global/scripts/quests/soul_war/action-reward_soul_war.lua:4-28.
         let chest = TilePos {
@@ -129,25 +151,61 @@ fn f_w11_soul_war_chest_replays_after_reconnect_without_minting_again() -> TestR
             .map_err(debug)?
         };
         let id = admitted.continuity.next_command_id;
-        let (status, first) = exchange_kind(&owner, &mut admitted, id, 2, &using).await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(decode_use_result(&first), Ok(UseDisposition::Committed));
-        assert_eq!(
-            owner.lose_control(admitted, Duration::ZERO, None).await,
-            ControlLossResult::Recorded
-        );
-
-        let token = RecoverySource::token(207)?;
-        let mut resumed = resume_same_session(&owner, session, &token, 207, &supported).await?;
+        let mut resumed = if lose_ack {
+            let sequence = admitted.continuity.server_sequence;
+            let lost = lose_reward_ack(&owner, admitted, &using).await?;
+            let receipt: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_reward_claim_mint_receipts
+                 WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2)",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .bind(SOUL_WAR_REWARD_CLAIM)
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(
+                receipt,
+                "the chest mint must already be durable at disconnect"
+            );
+            assert_eq!(
+                owner.lose_control(lost, Duration::ZERO, None).await,
+                ControlLossResult::Recorded
+            );
+            let reference = CommandRef::new(session, CommandId::new(id).map_err(debug)?);
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                COMMAND_TYPE_USE_INTENT,
+                &using,
+                sequence,
+            )
+            .await?;
+            assert_eq!(decode_use_result(&replay), Ok(UseDisposition::Committed));
+            resumed
+        } else {
+            let (status, first) =
+                exchange_kind(&owner, &mut admitted, id, COMMAND_TYPE_USE_INTENT, &using).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(decode_use_result(&first), Ok(UseDisposition::Committed));
+            assert_eq!(
+                owner.lose_control(admitted, Duration::ZERO, None).await,
+                ControlLossResult::Recorded
+            );
+            let token = RecoverySource::token(207)?;
+            let mut resumed = resume_same_session(&owner, session, &token, 207, &supported).await?;
+            let retry =
+                exchange_kind(&owner, &mut resumed, id, COMMAND_TYPE_USE_INTENT, &using).await?;
+            assert_eq!(retry, (CommandStatus::DuplicateReplay, first));
+            resumed
+        };
         assert_eq!(resumed.game_session_id, session);
         assert_eq!(
             resumed.continuity.connection_generation,
             admitted.continuity.connection_generation + 1
         );
-        let retry = exchange_kind(&owner, &mut resumed, id, 2, &using).await?;
-        assert_eq!(retry, (CommandStatus::DuplicateReplay, first));
         let next = resumed.continuity.next_command_id;
-        let (_, extra) = exchange_kind(&owner, &mut resumed, next, 2, &using).await?;
+        let (_, extra) =
+            exchange_kind(&owner, &mut resumed, next, COMMAND_TYPE_USE_INTENT, &using).await?;
         assert_eq!(decode_use_result(&extra), Ok(UseDisposition::Rejected));
 
         let item = format!("oteryn:item.tibia.i{}", pending.item_source_id);
@@ -162,12 +220,89 @@ fn f_w11_soul_war_chest_replays_after_reconnect_without_minting_again() -> TestR
         ).bind(fence.character_id.as_bytes().as_slice()).bind(SOUL_WAR_REWARD_CLAIM).bind(item)
             .fetch_one(&h.pool).await?;
         assert_eq!(rows, (1, 1, 1));
-        eprintln!(
-            "POSTGRES_CASE_COMPLETED f_w11_soul_war_chest_replays_after_reconnect_without_minting_again"
-        );
         drop(owner);
         drop(authority);
         drop(seal);
-        h.cleanup().await
+        h.cleanup().await?;
+        eprintln!("POSTGRES_CASE_COMPLETED {name}");
+        Ok(())
     })
+}
+
+async fn lose_reward_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    payload: &[u8],
+) -> TestResult<AdmittedSession> {
+    maintain_ready(owner).await?;
+    let (mut server, mut client) = tokio::io::duplex(4096);
+    let (snapshot, snapshotted) = tokio::sync::oneshot::channel();
+    let (armed, arm) = tokio::sync::oneshot::channel();
+    let serving = async {
+        let (end, stalled) = {
+            let mut serve =
+                std::pin::pin!(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS));
+            tokio::select! {
+                end = &mut serve => return Err(format!("chest stream ended before snapshot: {end:?}").into()),
+                received = snapshotted => received?,
+            }
+            armed
+                .send(())
+                .map_err(|_| "chest client closed before fault was armed")?;
+            crate::durability::with_stalled_commit_response(serve).await
+        };
+        drop(server);
+        assert!(
+            stalled,
+            "the durability owner reached the lost COMMIT response"
+        );
+        let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+            return Err(format!("lost chest acknowledgement ended with {end:?}").into());
+        };
+        Ok::<_, Box<dyn std::error::Error>>(lost)
+    };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        snapshot
+            .send(())
+            .map_err(|_| "chest stream closed at snapshot")?;
+        arm.await?;
+        let frame = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: admitted.continuity.next_command_id,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &frame).await?;
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => assert_ne!(
+                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                    MessageType::CommandResult,
+                    "the first connection cannot receive a terminal chest result"
+                ),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (lost, client) = tokio::time::timeout(
+        Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    client?;
+    maintain_ready(owner).await?;
+    lost
 }
