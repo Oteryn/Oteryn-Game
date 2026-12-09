@@ -47,7 +47,7 @@ async fn target_matrix(h: &Harness, world_type: i16) -> TestResult {
         world,
         "content-1",
         Some(include_bytes!(
-            "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         )),
     )?;
     let active = controller.active().ok_or("active content")?;
