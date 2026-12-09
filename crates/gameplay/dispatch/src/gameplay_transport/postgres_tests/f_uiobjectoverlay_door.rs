@@ -270,7 +270,7 @@ fn use_frame(
         expected_revision: entry.revision,
     })
     .map_err(debug)?;
-    Ok(encode_client_command(
+    encode_client_command(
         generation,
         &ClientCommandValue {
             command_id,
@@ -278,7 +278,7 @@ fn use_frame(
             payload: &payload,
         },
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
 
 async fn read_snapshot(
