@@ -128,7 +128,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.evidence = &evidence.evidence;
     owner.premium_coordinator = Some(&premium);
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-        &[11, 18],
+        &[11, 18, 30],
         crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
         1, "policy-1", owner.offered_capabilities(),
     ).map_err(debug)?;
@@ -140,12 +140,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     source.continuity.selected_capabilities =
         crate::gameplay_transport::connection::fresh_capability_selection(
             &owner,
-            &[3, 4, 6, 11, 15, 18, 21, 37, 49, 51, 62, 86, 92, 207, 450],
+            &[3, 4, 6, 11, 15, 18, 21, 30, 37, 49, 51, 62, 86, 92, 207, 450],
         )
         .await
         .ok_or("bed modal capability selection")?;
     assert!(
-        [11, 18, 450]
+        [11, 18, 30, 450]
             .into_iter()
             .all(|id| source.continuity.selected_capabilities.contains(id))
     );
