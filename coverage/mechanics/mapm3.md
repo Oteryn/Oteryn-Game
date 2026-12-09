@@ -3,7 +3,7 @@
 | id | happy | refusals | hard | parity | client | gap size |
 |---|---|---|---|---|---|---|
 | M11b | PARTIAL | NONE | PARTIAL | PARTIAL | NONE | M |
-| ADD-0012 | PARTIAL | NONE | NONE | NONE | PARTIAL | L |
+| ADD-0012 | PARTIAL | NONE | PARTIAL | NONE | PARTIAL | L |
 | ADD-0146 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I01 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I03 | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
@@ -22,6 +22,11 @@
 | I16 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I17a | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 | I17b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I17c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I17d | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I18a | FULL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
+| I18b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| I18c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Base `16fe2d513bddc44394352cf46b08283604893f45`. Source inspection only. FULL covers the named aspect, PARTIAL covers an asserted slice, and NONE means no qualifying test was verified. Constructed payloads are called out where server recordings are missing. Gap sizes estimate distinct scenarios, with related refusal inputs grouped where one parameterized test can cover them.
 
@@ -43,7 +48,7 @@ Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tes
 |---|---|---|---|
 | happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/equipment_effects_owner_tests/committed_moves_tests.rs:79 calls move_equipment directly and rereads equipped movement/suppression. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stack_quantity.rs:313 asserts ground custody on a stack drop via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs. | Drag carried item to slot, unequip it, then drop equipped item onto ground → command 9 replies, inventory deltas and one PG placement per move. |
 | refusals (every refusal code/branch of the route) | NONE | — | Wrong slot, level/vocation gate, incompatible hand, occupied slot, inaccessible handle, full backpack and unreachable tile → precise refusal with unchanged custody and effects. |
-| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | NONE | — | Lose equip/drop ack during disconnect → original receipt with one transfer. Stale generation attempts unequip after relog → no write. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_eqp_item_continuity.rs:22 drives command 9 unequip. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/e2e_eqp_cases.rs:342 asserts exact reply on signed successor and unchanged durable custody through item move. | Lose equip/drop ack during disconnect → original receipt with one transfer. Stale generation attempts unequip after relog → no write. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | NONE | — | Reference fixtures for two-handed gear, ammo stack and displaced item → Crystal/Tibia slot and destination behavior. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | crates/client-ui/src/features/0012-item-equip-drop/tests/panel.rs:40 drives drag state and asserts destinations and pending state. | Replay recorded equip, unequip and drop responses → pending clears, slots and map converge. |
 
@@ -161,9 +166,9 @@ Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tes
 
 | aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
 |---|---|---|---|
-| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:46 drives house wrap roundtrip via serve_admitted at :1201 and asserts custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1152 asserts fluid spill and persisted transition through item use owner. | Wire kit use and general destroy/drop-fluid actions → exact placed/retired items, quantity and reply for each route. |
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:46 drives house wrap roundtrip via serve_admitted at :1201 and asserts custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1152 asserts fluid spill and persisted transition through item use owner. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/b1t_house_destroy_wire.rs:132 asserts destroy wire outcome and PG retirement at :183 through map USE. | Wire ordinary kit use, non-house destruction and fluid spill → exact placed/retired items, quantity and reply. |
 | refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:393 asserts NotInHouse. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1168 refuses full-vessel pours preserving both fluids. crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:516 routes map destroy. | Wrong kit position, ACL loss, occupied target, unbreakable target, wrong tool, empty source and unreachable pour → exact refusal with no resource loss. |
-| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1071 and :1115 verify lost ack and real resume with preserved custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1117 checks repeat fluid-use receipt. | Drop ack for kit placement and spill, then reconnect → one placement/spill each. Change generation during destroy → old intent cannot retire target. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1071 and :1115 verify lost ack and real resume with preserved custody. crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1117 checks repeat fluid-use receipt. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/b1t_house_destroy_wire.rs:149 checks House destroy replay on resume and one durable retirement. | Drop ack for kit placement and spill, then reconnect → one placement/spill each. Change generation during destroy → old intent cannot retire target. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/item_use/item_use_postgres_tests.rs:1157 pins accepted full-vessel divergence from Crystal through PG outcome. | Reference kit transforms, destruction residues and ground splash subtype/order → expected definition and timer sequence. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0207-house-furniture-wrap/tests/e2e_i10.rs:50 uses production reducer and :153 checks wrap/unwrap with optional captured refusals. | Replay recorded destroy and fluid-use result/deltas through native targeted use → correct feedback and updated target. |
 
@@ -262,5 +267,65 @@ Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tes
 | hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:568 replays unequip over wire, keeps equipped count zero and leaves one destination entry. | Lose unequip ack, reconnect with changed destination handles → original reply with no retoggle. Change generation while unequip waits → stale write rejected. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:551 pins worn toggle and managed destination in production. | Compare donor toggle with spare copies and blocked main/managed destination → expected selected item and return location. |
 | client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0179-hotkey-equip/tests/play.rs:45 checks toggle sends same command shape and displays typed refusal. | Replay recorded toggle plus destination delta → ring/weapon slot empties and target container gets one item. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I17c Skrót: zamiana broni, tarczy i amunicji
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hotkey_swap.rs:6, :16, :26 and :46 drive swaps. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:333 asserts wire outcomes and :655 asserts both hands/backpack and quiver PG state via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:64. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:333 checks full bag/full quiver NoRoom and absent quiver SlotMismatch. :649 checks no placement/revision/receipt change. | Move selected weapon or quiver between queue and execution, or submit mismatched tier → stale/slot refusal and intact original gear. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:344 replays wire, :625 recovers from restarted owner and checks one receipt with exact displaced edges. | Drop ack after both-hand swap or ammo merge → exact result on reconnect and one transfer. Supersede generation mid-swap → no partial hand or ammo changes. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:655 pins right/left replacement and quiver destination through production. | Reference ammo merge with partial and full stacks and deterministic displaced-slot order → exact placement and quantity. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0179-hotkey-equip/tests/play.rs:14 verifies shared hotkey input/result path. | Replay recorded two-hand and quiver deltas → native equipment clears displaced slots and shows correct ammo count. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I17d Skrót: opóźnienia biżuterii i blokady
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hotkey_equip_coalescing.rs:5 drives ordinary burst. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:457 asserts ordered replies and :491 checks PG receipts via crates/gameplay/dispatch/src/gameplay_transport/connection/serve/hotkey_equip.rs:35. | Send ring and necklace actions at independent deadlines → typed replies and durable equips only at legal times. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:457 verifies coalesced presses rejected and :503 verifies no receipts. :392 checks fear via route. | Press same jewelry inside its timer, then equip while dead or spell commit pending → rejected and no clock or custody advance. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:509 verifies duplicate final command with exactly three receipts. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/a1h_hotkey_equipment_checkpoint_fixtures.rs:131 tests lost ack and bounded clock checkpoint for hotkey equip. | Disconnect with coalesced action pending or replace generation while waiting → only an authorized action can settle and replay never restarts the delay. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/hotkey_equip_fixtures.rs:480 uses 201 ms for real ordinary release. crates/gameplay/dispatch/src/gameplay_transport/hotkey_equip.rs:741 tests exact 199/200 ms boundary and independent clocks at the gate only. | Drive ordinary and both jewelry boundaries via real hotkey at 199/200 ms → exact independent readiness and refusal order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0179-hotkey-equip/tests/play.rs:34 checks pending input suppression and :58 checks typed refusal through the feature. | Replay recorded burst and cooldown refusals → order retained, pending clears and equipped state reflects only committed input. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I18a Browse field: przegląd pola i podejście
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:43 serves real connection and :201 verifies distant open walks and replies with target view. :182 verifies PG-backed 31-entry browse without writes via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/browse_field.rs:43. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:206 checks other floor and no path TooFar. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/fixture.rs:142 checks owner fence at read. | Malformed browse, absent capability/view, exhausted command budget, invalid page and revoked observer → exact rejection with no virtual view mutation. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | NONE | — | Disconnect en route or lose Opened ack → resume yields a single fresh authorized view or clean rejection. Replace generation before read completes → no stale view. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:182 pins 30-row paging and no persistence through production. :201 pins approach behavior. | Reference mixed tile stack → exact browse order and exclusions, and expected one-tile approach boundary. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0230-browse-field/tests/play.rs:81 drives native open/seek commands and typed outcomes. | Replay recorded autowalk/open/seek result and page deltas → exactly the selected tile and page display. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I18b Browse field: przenoszenie przedmiotów
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:91 and :104 send real command 9 drop/pickup, assert PG ground/main/nested custody, receipts and page updates via crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:115 asserts direct move to virtual view NotSupported with unchanged custody and receipt count. | Pick stale or out-of-reach item, exceed capacity or submit unsupported counted move → typed refusal and original tile quantity. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:218 sends original move with stale handles through restarted connection and verifies identical PG custody and receipts. | Drop pickup reply before delivery and perform real resume → original result and one move. Transfer generation while blocked → no stale pickup. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:104 pins pickup to selected carried container and :115 pins virtual destination refusal via production. | Reference partial stack move with identical adjacent entries → proper stack selected, exact remainder and page ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0230-browse-field/tests/play.rs:132 asserts native move uses session item command and typed outcome handling. | Replay recorded partial pickup and page delta → source quantity and target container update together. |
+
+Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
+
+### I18c Browse field: poziom wyżej z kontenera
+
+| aspect | status | evidence (test and production path) | missing tests (scenario → expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent → server route → durable state/PG → reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:133 drives ground container Open then Up through real connection. :156 asserts same view ID returns to field with exact handle and no navigation receipt via crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:468. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/container_view/browse_tests.rs:412 asserts Stale when Up targets the virtual root using production planner. | Closed view, legacy capability, missing parent and moved/out-of-range container → wire Stale or view close as appropriate, with unrelated views preserved. |
+| hard cases (reconnect, duplicate intent, lost ack, once-only effects, generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:173 moves out of range, closes both field views and asserts navigation wrote no receipt. | Lose Up reply or reconnect during observation → no duplicate window or revived stale parent. Relog with reused view ID → no old target leak. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field/wire.rs:157 asserts Crystal parallel view IDs, original view retained, same tile and page zero. | Start with scrolled source field and nested ground container → Up preserves original page and resets the replaced view to first page in pinned order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | apps/client/src/features/0230-browse-field/tests/play.rs:28 verifies the actual client Up request retains view ID, :185 checks native command selection. | Replay recorded Up with both view deltas → the replaced window shows the field and original window retains its page. |
 
 Gap size: M. Owner `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`.
