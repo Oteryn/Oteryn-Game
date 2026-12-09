@@ -7,6 +7,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::{
     ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
@@ -44,7 +45,13 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let deps = Dependencies::new()?;
+    let world = WorldId::decode(&id(42)).map_err(debug)?;
+    let deps = Dependencies::with_content_and_capacity(
+        ChannelContentPin::test(world),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        4,
+    )?;
     let mut owner = deps.owner(h, &authority);
     let admitted = deps.admitted;
     deps.runtime
