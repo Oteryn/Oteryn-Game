@@ -1,9 +1,16 @@
+use super::house_transfer_fixtures::RecoverySource;
 use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::quest_world_callbacks_fixtures::boxed_quest_connection;
 use super::quest_world_callbacks_fixtures::wire;
 use super::*;
-use crate::foundation::{ChannelId, MovementLocalPosition, WorldId};
+use crate::foundation::{
+    AuthenticatedTransportRefV1, ChannelId, FoundationProtocolError, MovementLocalPosition, WorldId,
+};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::connection::{
+    ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, ResumeAttempt,
+};
+use crate::gameplay_transport::tcp_tls::write_frame;
 use crate::map::{boot, overlay::TilePos};
 use crate::native_admission_source::account_characters::{EpochFence, FenceUnusable};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
@@ -14,6 +21,7 @@ use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent, encode_step_result,
 };
+use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
 use oteryn_world_bundle::{bundle, layers::Layer, sector};
 use std::collections::BTreeMap;
 
@@ -297,6 +305,38 @@ async fn rotation(
     fury_active: bool,
     steps: &[(StepDirection, MovementLocalPosition)],
 ) -> TestResult {
+    rotation_with_intent(admin, epoch, variant, fury_active, GateIntent::Steps(steps)).await
+}
+
+enum GateIntent<'a> {
+    Steps(&'a [(StepDirection, MovementLocalPosition)]),
+    LoseReply,
+}
+
+#[test]
+fn f_w05b_lost_gate_reply_resumes_at_the_winning_arrival_and_fences_the_old_transport() -> TestResult
+{
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-gate-recovery", || {
+        run(async |admin| {
+            rotation_with_intent(admin, 1, NIGHTMARE[1].0, false, GateIntent::LoseReply).await
+        })?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_lost_gate_reply_resumes_at_the_winning_arrival_and_fences_the_old_transport"
+        );
+        Ok(())
+    })
+}
+
+async fn rotation_with_intent(
+    admin: String,
+    epoch: u64,
+    variant: &str,
+    fury_active: bool,
+    intent: GateIntent<'_>,
+) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "w05b_reset_wire", true, false).await?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
@@ -455,7 +495,15 @@ async fn rotation(
     deps.actor = actor;
     deps.runtime = Mutex::new(runtime);
 
+    let recovery = if matches!(intent, GateIntent::LoseReply) {
+        Some(RecoverySource::start(&h).await?)
+    } else {
+        None
+    };
     let mut owner = deps.owner(&h, &authority);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.reset_epoch = epoch;
@@ -480,46 +528,51 @@ async fn rotation(
             .await?;
     assert_eq!(saved, announcement);
 
-    for (index, &(direction, expected)) in steps.iter().enumerate() {
-        let id = u64::try_from(index)? + 2;
-        let payload = encode_step_intent(direction);
-        let step = wire(
-            &owner,
-            &mut admitted,
-            id,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            payload.clone(),
-        )
-        .await?;
-        assert_eq!(
-            decode_step_result(&step).map_err(debug)?,
-            StepDisposition::Moved
-        );
-        assert_eq!(step, encode_step_result(StepDisposition::Moved));
-        let arrival = deps
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?;
-        assert_eq!(arrival.position(), expected, "epoch {epoch}, {direction:?}");
-        let replay = wire(
-            &owner,
-            &mut admitted,
-            id,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            payload,
-        )
-        .await?;
-        assert_eq!(replay, step);
-        assert_eq!(
-            deps.runtime
-                .lock()
-                .await
-                .read_actor_position(actor)
-                .map_err(debug)?,
-            arrival
-        );
+    match intent {
+        GateIntent::Steps(steps) => {
+            for (index, &(direction, expected)) in steps.iter().enumerate() {
+                let id = u64::try_from(index)? + 2;
+                let payload = encode_step_intent(direction);
+                let step = wire(
+                    &owner,
+                    &mut admitted,
+                    id,
+                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    payload.clone(),
+                )
+                .await?;
+                assert_eq!(
+                    decode_step_result(&step).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+                assert_eq!(step, encode_step_result(StepDisposition::Moved));
+                let arrival = deps
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?;
+                assert_eq!(arrival.position(), expected, "epoch {epoch}, {direction:?}");
+                let replay = wire(
+                    &owner,
+                    &mut admitted,
+                    id,
+                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    payload,
+                )
+                .await?;
+                assert_eq!(replay, step);
+                assert_eq!(
+                    deps.runtime
+                        .lock()
+                        .await
+                        .read_actor_position(actor)
+                        .map_err(debug)?,
+                    arrival
+                );
+            }
+        }
+        GateIntent::LoseReply => lose_gate_reply(&h, &owner, admitted, actor).await?,
     }
 
     drop(owner);
@@ -540,4 +593,123 @@ impl EpochFence for TestEpochFence {
         self.0 = epoch;
         Ok(())
     }
+}
+
+async fn lose_gate_reply(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> TestResult {
+    let earliest = admitted.continuity.server_sequence;
+    let generation = admitted.continuity.connection_generation;
+    let id = admitted.continuity.next_command_id;
+    let expected = position(33215, 32273, 7);
+    let command = |generation, command_id| {
+        encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                payload: &encode_step_intent(StepDirection::East),
+            },
+        )
+        .map_err(debug)
+    };
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    write_frame(&mut client, &command(generation, id)?).await?;
+    let disconnect_without_reading = async move {
+        let arrival = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let arrived = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?;
+                if arrived.position() == expected {
+                    return Ok::<_, Box<dyn std::error::Error>>(arrived);
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        // The command was committed while the client had read no response bytes.
+        drop(client);
+        Ok::<_, Box<dyn std::error::Error>>(arrival)
+    };
+    let serve = async { Ok(boxed_quest_connection(&mut server, admitted, owner).await) };
+    let (arrival, end) = tokio::try_join!(disconnect_without_reading, serve)?;
+    let old = match end {
+        ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenClosed(current, _) => current,
+        end => return Err(format!("expected the old transport to end, got {end:?}").into()),
+    };
+    assert_eq!(old.continuity.next_command_id, id + 1);
+    assert_eq!(
+        owner.lose_control(old, Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    let token = RecoverySource::token(42)?;
+    let mut resumed = owner
+        .resume(ResumeAttempt {
+            game_session_id: old.game_session_id,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[42; 16]).map_err(debug)?,
+            last_applied_server_sequence: earliest,
+            supported_capabilities: &[6, 11, 53],
+        })
+        .await
+        .map_err(debug)?;
+    assert_eq!(resumed.continuity.connection_generation, generation + 1);
+    assert_eq!(resumed.runtime_actor, Some(actor));
+    let stored = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(resumed.game_session_id)
+        .await?;
+    assert_eq!(stored.current_connection_generation().get(), generation + 1);
+    let observed = owner.observe(actor).await.ok_or("resumed gate position")?;
+    assert_eq!(
+        (
+            observed.actor_position.x,
+            observed.actor_position.y,
+            observed.actor_position.floor
+        ),
+        (expected.x, expected.y, expected.floor),
+    );
+    let replay = wire(
+        &owner,
+        &mut resumed,
+        id,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::East),
+    )
+    .await?;
+    assert_eq!(replay, encode_step_result(StepDisposition::Moved));
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        arrival
+    );
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    write_frame(&mut client, &command(generation, id + 1)?).await?;
+    let end = boxed_quest_connection(&mut server, resumed, owner).await;
+    assert!(matches!(
+        end,
+        ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::StaleConnectionGeneration),
+    ));
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        arrival
+    );
+    Ok(())
 }
