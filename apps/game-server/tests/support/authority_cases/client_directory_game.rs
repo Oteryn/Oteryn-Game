@@ -131,7 +131,30 @@ async fn exercise(
         imported_charms: &charms,
     }
     .build();
-    owner.active_generation = content.active();
+    let active = content.active().ok_or("activated entry content")?;
+    let native = active.native_gameplay().ok_or("native entry content")?;
+    // First entry initializes equipment under the durable activation of this Channel.
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants
+         VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,
+         $3::text::numeric,NULL,$4,$5,$6)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(pin.activation_sequence().to_string())
+    .bind(native.source_digest().as_slice())
+    .bind(pin.identity().client_artifact_digest().as_slice())
+    .bind(pin.frame_binding().digest().as_slice())
+    .execute(&h.pool)
+    .await?;
+    owner.active_generation = Some(active);
 
     let (server, certificate) = tls(b"oteryn-game/1")?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
