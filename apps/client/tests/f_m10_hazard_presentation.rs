@@ -9,12 +9,32 @@ use oteryn_client::play::{
 use oteryn_protocol_oteryn::appearance::Look;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{EntityRef, write_frame};
-use std::time::Duration;
+use std::{path::Path, process::Command, time::Duration};
 
 const DEADLINE: Duration = Duration::from_secs(3);
 
 #[test]
 fn native_play_presents_wet_trap_and_vitals_then_restores_the_dry_look() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let asset_dir = oteryn_client::map::ASSET_DIR_ENV;
+    if std::env::var_os(asset_dir).as_deref() != Some(root.as_os_str()) {
+        // Give this test process the pinned assets without changing the harness environment.
+        let result = Command::new(std::env::current_exe()?)
+            .env(asset_dir, root)
+            .args([
+                "--exact",
+                "native_play_presents_wet_trap_and_vitals_then_restores_the_dry_look",
+                "--nocapture",
+            ])
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return Ok(());
+    }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -43,16 +63,22 @@ async fn present() -> TestResult {
     sent?;
     let session = session?;
     let mut view = PlayView::from_join(session.join_snapshot())?;
+    let marker = own_sprite_pixels(&view)?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
 
     let tile = TileCoord::new(trap.position.x, trap.position.y);
     wait_for_look(&mut view, &link, player.entity, &dry).await?;
+    let dry_pixels = own_sprite_pixels(&view)?;
+    assert_ne!(dry_pixels, marker, "dry appearance must render an outfit");
     assert_eq!(trap_on_scene(&view, tile)?, (2145, 1));
     expect_health(&mut view, &link, initial.health).await?;
 
     write_frame(&mut peer, &swim).await?;
     wait_for_look(&mut view, &link, player.entity, &wet).await?;
+    let wet_pixels = own_sprite_pixels(&view)?;
+    assert_ne!(wet_pixels, marker, "wet appearance must render an outfit");
+    assert_ne!(wet_pixels, dry_pixels, "swimming replaces the dry outfit");
 
     write_frame(&mut peer, &transform).await?;
     wait_for_push(&mut view, &link, |pushed| {
@@ -71,6 +97,7 @@ async fn present() -> TestResult {
 
     write_frame(&mut peer, &exit).await?;
     wait_for_look(&mut view, &link, player.entity, &dry).await?;
+    assert_eq!(own_sprite_pixels(&view)?, dry_pixels, "exit restores the dry sprite");
     assert_eq!(trap_on_scene(&view, tile)?, (2146, 1));
 
     write_frame(&mut peer, &duplicate).await?;
@@ -98,6 +125,7 @@ async fn wait_for_look(
         })
     })
     .await
+    .map_err(|error| format!("waiting for outfit {expected:?}: {error}").into())
 }
 
 async fn wait_for_push(
@@ -148,4 +176,33 @@ fn trap_on_scene(view: &PlayView, tile: TileCoord) -> TestResult<(u32, u32)> {
         .and_then(|target| target.item)
         .ok_or("trap is not selected on the native scene")?;
     Ok((GroundItem::definition(trap), trap.quantity()))
+}
+
+// Compare the sprite pixels, since successive outfits can reuse the same atlas cells.
+fn own_sprite_pixels(view: &PlayView) -> TestResult<Vec<Vec<u8>>> {
+    let scene = view.scene();
+    let atlas = scene.atlas();
+    let width = usize::try_from(atlas.width())?;
+    let cell_size = usize::try_from(atlas.cell_px())?;
+    let columns = width / cell_size;
+    let actor = scene.player_quads().first().ok_or("missing player sprite")?;
+    scene.sprites().instances()[actor.clone()]
+        .iter()
+        .map(|quad| {
+            let cell = (0..atlas.cell_count())
+                .find(|&index| u16::try_from(index).ok().and_then(|cell| atlas.uv_rect(cell).ok()) == Some(quad.uv))
+                .ok_or("player sprite UV did not reference an atlas cell")?;
+            let cell = usize::try_from(cell)?;
+            let left = (cell % columns) * cell_size;
+            let top = (cell / columns) * cell_size;
+            let row_length = cell_size * 4;
+            let pixels = (top..top + cell_size)
+                .flat_map(|row| {
+                    let start = (row * width + left) * 4;
+                    atlas.rgba()[start..start + row_length].iter().copied()
+                })
+                .collect();
+            Ok(pixels)
+        })
+        .collect()
 }
