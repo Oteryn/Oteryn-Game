@@ -26,7 +26,7 @@ use crate::foundation::fnd04_verifier::{
     VerifiedRecoveryDurabilityFactsV2, fresh_grant_signing_key_id,
 };
 use crate::foundation::{
-    AuthenticatedTransportRefV1, CharacterId, GameSessionId, RuntimeScopeRefV1,
+    AuthenticatedTransportRefV1, ChannelId, CharacterId, GameSessionId, RuntimeScopeRefV1,
 };
 use oteryn_gameplay_dispatch::gameplay_transport::{
     FreshEvidenceSource, composed_test_owner::fresh_fixture::fresh::Source,
@@ -355,7 +355,7 @@ fn g1loc_pg_upgrade_tombstones_legacy_house_eviction() -> TestResult {
     })
 }
 
-async fn legacy_house_terminal(h: &Harness, eviction: bool) -> TestResult {
+async fn restore_3701_locator_writer(h: &Harness) -> TestResult {
     // Restore the exact 3701 locator schema and writer before committing
     // placement and terminal transitions. The fixture has no outbox rows yet.
     let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
@@ -369,7 +369,11 @@ async fn legacy_house_terminal(h: &Harness, eviction: bool) -> TestResult {
         .await?;
     sqlx::migrate::Migrate::apply(&mut *tx, "_sqlx_migrations", legacy).await?;
     tx.commit().await?;
+    Ok(())
+}
 
+async fn legacy_house_terminal(h: &Harness, eviction: bool) -> TestResult {
+    restore_3701_locator_writer(h).await?;
     let (_, _, peer) = enter_house(h).await?;
     peer.abort();
     if eviction {
@@ -384,8 +388,150 @@ async fn legacy_house_terminal(h: &Harness, eviction: bool) -> TestResult {
     }
     assert_row(h, Some((true, 1))).await?;
 
-    migrator.run(&h.pool).await?;
+    oteryn_gameplay_durability::GAME_MIGRATOR.run(&h.pool).await?;
     super::recovery_locator_reporter::assert_upgrade_tombstone(h).await
+}
+
+#[test]
+fn recovery_locator_upgrade_tombstones_old_channel_after_fresh_admission() -> TestResult {
+    run("locator_legacy_reentry", async |h| {
+        restore_3701_locator_writer(h).await?;
+        let (_, _, peer) = enter_house(h).await?;
+        peer.abort();
+        let released = FreshAdmissionStore::from_root(h.root.clone())
+            .with_house_lifecycle_owner(&h.node)
+            .release_logout_session(session(61)?, &uuid(40), transport(9)?)
+            .await?;
+        assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
+        assert_row(h, Some((true, 1))).await?;
+
+        // Seed the outdoor position left by an offline relocation. A saved
+        // House position would exercise the independent Channel-switch lock.
+        let relocated = sqlx::query(
+            "UPDATE game_character_last_positions
+             SET tile_x = origin_tile_x, tile_y = origin_tile_y, tile_floor = origin_tile_floor,
+                 write_sequence = write_sequence + 1,
+                 house_key = NULL, origin_channel_id = NULL,
+                 origin_tile_x = NULL, origin_tile_y = NULL, origin_tile_floor = NULL
+             WHERE character_id = $1::uuid AND house_key = $2",
+        )
+        .bind(uuid(fixture::CHARACTER))
+        .bind(HOUSE_KEY)
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(relocated.rows_affected(), 1);
+        fresh_on_unbound_channel(h).await?;
+        assert_row(h, Some((true, 1))).await?;
+
+        oteryn_gameplay_durability::GAME_MIGRATOR
+            .run(&h.pool)
+            .await?;
+        super::recovery_locator_reporter::assert_upgrade_tombstone(h).await
+    })
+}
+
+async fn fresh_on_unbound_channel(h: &Harness) -> TestResult {
+    let node = fixture::register(&h.root, 3).await?;
+    let channel = ChannelId::decode(&id(44)).map_err(debug)?;
+    let world = fixture::scope()?.world_id();
+    let scope = RuntimeScopeRefV1::channel(world, channel);
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
+         VALUES (session_user, $1::uuid, $2::uuid, 1)",
+    )
+    .bind(uuid(fixture::WORLD))
+    .bind(uuid(44))
+    .execute(&h.pool)
+    .await?;
+    let result = h
+        .writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([44; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Assign {
+                scope,
+                target: node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    let AssignmentOutcome::Committed(receipt) = result else {
+        return Err(format!("second Channel assignment: {result:?}").into());
+    };
+    assert_eq!(receipt.assignment.ownership_generation, 1);
+
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&h.pool)
+        .await?;
+    let mut runtime = Source::new(now)?;
+    runtime
+        .rows
+        .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    runtime.rows[0].key = AdmissionAuthorityGuardKeyV1::Runtime(scope);
+    h.root
+        .publish_runtime_readiness(
+            &node,
+            &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+        )
+        .await
+        .map_err(debug)?;
+
+    let mut source = Source::new(now)?;
+    source.current.channel_id = channel;
+    let keys = source
+        .rows
+        .iter()
+        .map(|row| {
+            if matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)) {
+                AdmissionAuthorityGuardKeyV1::Runtime(scope)
+            } else {
+                row.key.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    source.rows = AdmissionGuardStore::from_root(h.root.clone())
+        .load(&keys)
+        .await?
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or("missing second admission guards")?;
+    let AdmissionAuthorityGuardStateV1::Character {
+        lease_generation,
+        holder: None,
+        ..
+    } = &source.rows[1].state
+    else {
+        return Err("House logout did not release the Character guard".into());
+    };
+    source.current.character_lease_generation = *lease_generation;
+    let candidate = session(62)?;
+    let request =
+        source.request_with_nonce(candidate, transport(10)?, None, now, Some([62; 32]))?;
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let result = store.commit(&request).await?;
+    assert!(matches!(result, crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)), "second Channel admission: {result:?}");
+    assert_eq!(
+        store
+            .current_session_at(candidate)
+            .await?
+            .0
+            .current_runtime_scope(),
+        scope
+    );
+    Ok(())
+}
+
+#[test]
+fn recovery_locator_upgrade_keeps_present_for_live_house_origin() -> TestResult {
+    run("locator_legacy_house_present", async |h| {
+        restore_3701_locator_writer(h).await?;
+        let (_, _, peer) = enter_house(h).await?;
+        peer.abort();
+        oteryn_gameplay_durability::GAME_MIGRATOR
+            .run(&h.pool)
+            .await?;
+        assert_row(h, Some((true, 1))).await
+    })
 }
 
 #[test]

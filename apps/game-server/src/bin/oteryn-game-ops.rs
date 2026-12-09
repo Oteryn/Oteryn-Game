@@ -1175,16 +1175,13 @@ fn reporter(
                 .as_ref()
                 .is_some_and(|key| private_key_conflicts(key.clone_key(), peers))
     };
-    // Only the public list can contain copies of the locator itself. A
-    // readable locator key identifies its copies even without a usable leaf.
-    // Keep every copy in the authority comparison below.
-    let other_public = public_leaves.iter().map(Vec::as_slice).filter(|&public| {
-        let peer = &[public];
-        !locator_key.as_ref().map_or_else(
-            || certificate_key_conflicts(locator_chain_ref, peer),
-            |key| private_key_conflicts(key.clone_key(), peer),
-        )
-    });
+    // The public list can contain an exact copy of the locator leaf during
+    // key rotation. Keep every entry in the authority comparison below.
+    let locator_leaf = locator_chain_ref.first();
+    let other_public = public_leaves
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|public| public.first() != locator_leaf);
     let peers = std::iter::once(chain.as_slice())
         .chain(others.iter().map(Vec::as_slice))
         .chain(other_public)
@@ -2205,6 +2202,28 @@ mod tests {
     }
 
     #[test]
+    fn recovery_locator_refuses_public_peer_with_same_key_and_different_subject()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::ForeignPublicPeer,
+            false,
+            LocatorKey::SeparateFile,
+            true,
+        )
+    }
+
+    #[test]
+    fn recovery_locator_public_copy_stays_exempt_during_key_rotation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            false,
+            LocatorKey::Rotated,
+            true,
+        )
+    }
+
+    #[test]
     fn recovery_locator_public_certificate_copy_is_allowed_only_with_separate_assignment_key()
     -> Result<(), Box<dyn std::error::Error>> {
         scope_report_with_locator(
@@ -2265,7 +2284,7 @@ mod tests {
     }
 
     #[test]
-    fn g1loc_ops_accepts_public_copy_without_node_certificate()
+    fn g1loc_ops_refuses_same_key_public_certificate_without_node_certificate()
     -> Result<(), Box<dyn std::error::Error>> {
         scope_report_with_locator(
             LocatorCertificate::Missing,
@@ -2276,7 +2295,7 @@ mod tests {
     }
 
     #[test]
-    fn g1loc_ops_accepts_public_copy_after_certificate_renewal()
+    fn g1loc_ops_refuses_different_der_public_certificate_after_renewal()
     -> Result<(), Box<dyn std::error::Error>> {
         scope_report_with_locator(
             LocatorCertificate::Renewed,
@@ -2301,11 +2320,13 @@ mod tests {
         SharedPath,
         HardLink,
         SeparateFile,
+        Rotated,
         Missing,
     }
 
     enum LocatorCertificate {
         Matching,
+        ForeignPublicPeer,
         Authority,
         AuthorityLink,
         RelativeField,
@@ -2434,6 +2455,7 @@ s2_authorization_file = "{path}/s2.json"
         let locator_cert_path = dir.join("locator.pem");
         match certificate {
             LocatorCertificate::Matching
+            | LocatorCertificate::ForeignPublicPeer
             | LocatorCertificate::Authority
             | LocatorCertificate::RelativeField
             | LocatorCertificate::NoField => {}
@@ -2482,7 +2504,19 @@ s2_authorization_file = "{path}/s2.json"
         };
         if locator_key_file == LocatorKey::SeparateFile {
             write_key("locator.key", &locator_key)?;
+        } else if locator_key_file == LocatorKey::Rotated {
+            write_key("locator.key", &rcgen::KeyPair::generate()?)?;
         }
+        let public_leaf = if matches!(certificate, LocatorCertificate::ForeignPublicPeer) {
+            let mut params = rcgen::CertificateParams::new(vec!["other-producer.test".into()])?;
+            params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, "other-producer.test");
+            params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+            params.self_signed(&locator_key)?
+        } else {
+            locator
+        };
         let report_key = if shared_key {
             locator_key
         } else {
@@ -2504,7 +2538,7 @@ s2_authorization_file = "{path}/s2.json"
         }
         let public_certificates = if public_copy {
             let copy = dir.join("locator-public.pem");
-            std::fs::write(&copy, pem("CERTIFICATE", locator.der().as_ref()))?;
+            std::fs::write(&copy, pem("CERTIFICATE", public_leaf.der().as_ref()))?;
             std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644))?;
             format!(r#"["{}"]"#, copy.display())
         } else {
@@ -2565,7 +2599,15 @@ node_identities = ["status.test"]
                 read_file(field, path, class, fixture_owner, max)
             },
         );
-        if !shared_key {
+        let conflicting_public_peer = public_copy
+            && matches!(
+                certificate,
+                LocatorCertificate::Missing
+                    | LocatorCertificate::Renewed
+                    | LocatorCertificate::ForeignPublicPeer
+            )
+            && locator_key_file == LocatorKey::SeparateFile;
+        if !shared_key && !conflicting_public_peer {
             assert!(
                 matches!(result, Ok(Some(_))),
                 "scope reporting uses its own certificate: {:?}",
