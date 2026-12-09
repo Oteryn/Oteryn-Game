@@ -418,7 +418,7 @@ fn f_p17_privacy_grants_and_war_exception_apply_across_pvp_modes() -> TestResult
                 admitted.game_session_id,
                 CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
             );
-            for world_type in [1_i16, 2, 3] {
+            for world_type in [1_i16, 2, 3, 4, 5] {
                 for (permission, expected) in [
                     ("no permission", ExivaDecision::Denied),
                     ("active war", ExivaDecision::Allowed),
