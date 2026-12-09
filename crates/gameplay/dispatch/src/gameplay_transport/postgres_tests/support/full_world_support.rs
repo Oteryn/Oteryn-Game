@@ -402,7 +402,7 @@ pub(super) async fn refresh_login_security(
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
 // their setup in one macro preserves those lifetimes without copying setup into each case.
 macro_rules! world_scenario {
-    ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
+    ($tag:literal, $(forge_at: $forge_at:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -484,6 +484,13 @@ macro_rules! world_scenario {
         sector.tiles.extend((8..=12).map(|x| grass(x, 0)));
         sector.tiles.extend((6..=12).map(|x| grass(x, 1)));
         sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
+        $(
+            if let Some(forge_at) = $forge_at {
+                $crate::gameplay_transport::monk_save::postgres_tests::item_forge_fixtures::support::place_forge(
+                    &mut bundle, index, forge_at,
+                )?;
+            }
+        )?
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;
@@ -507,7 +514,7 @@ macro_rules! world_scenario {
             |key| {
                 Some(ItemDefinition {
                     reference: index.definition_ref("Item", key, "definition-r1")?,
-                    solid: Some(key == BACKPACK),
+                    solid: Some(key == BACKPACK || key == $crate::gameplay_transport::monk_save::postgres_tests::item_forge_fixtures::support::FORGE_KEY),
                     blocks_projectile: false,
                     pickupable: key == GOLD,
                     door: false,

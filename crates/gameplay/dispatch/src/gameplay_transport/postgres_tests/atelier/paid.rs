@@ -149,7 +149,7 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     assert!(matches!(
         refused,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
     ));
     let refusal_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_atelier_refusal_receipts WHERE operation_id=encode($1,'hex')::uuid",
@@ -207,7 +207,7 @@ pub(super) async fn exercise(
             .execute_gem_atelier(session, GemBuildCommand::Atelier(refused))
             .await
             .map_err(debug)?,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
     ));
     assert_eq!(quantity(h, 229).await?, 100);
     assert_eq!(footprint(h).await?, fp);

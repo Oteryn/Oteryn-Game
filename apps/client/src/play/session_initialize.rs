@@ -26,6 +26,15 @@ fn initialize_scope_state<T: Stepper>(
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
     initialize(session, outbox)?;
+    use oteryn_session::quick_loot::{
+        CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1, STATE_DOMAIN_QUICK_LOOT,
+    };
+    if session.feature_selected(CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1) {
+        let payload = session.feature_snapshot(STATE_DOMAIN_QUICK_LOOT).ok_or(
+            oteryn_session::SessionError::MissingDomain(STATE_DOMAIN_QUICK_LOOT),
+        )?;
+        outbox.quick_loot_restore_filters(&payload)?;
+    }
     outbox.cast_control_initialize(session.server_mechanic_selected(290));
     outbox.cast_consent_initialize(session.server_mechanic_selected(292));
     outbox.cast_chat_initialize(
@@ -290,6 +299,9 @@ pub(super) fn initialize<T: Stepper>(
     let store_selected = session.server_mechanic_selected(154);
     let store_modal_selected = session.feature_selected(450);
     outbox.store_initialize(store_selected, store_modal_selected);
+    outbox.store_hireling_modal_input(session.feature_selected(
+        oteryn_client_runtime::server_modal::input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+    ));
     {
         use oteryn_client_runtime::cui3::store::{
             CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,

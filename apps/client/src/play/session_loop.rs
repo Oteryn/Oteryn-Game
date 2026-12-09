@@ -275,8 +275,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
+                    let detailed = session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                        && session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
                     match command.capability {
-                        502 if !mount_accepted => outbox.mount_result(result.status),
+                        502 if !mount_accepted => outbox.mount_result(&result, detailed),
+                        oteryn_client_runtime::pvp_expert::CAPABILITY_PVP_EXPERT_V1 => {
+                            outbox.pvp_expert_result(&command, &result, detailed);
+                        },
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
                         oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
                             if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
@@ -299,7 +304,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     }
                     // The exchange can drain own-actor motion received before the reply.
                     if mount_accepted {
-                        outbox.mount_result(result.status);
+                        outbox.mount_result(&result, false);
                     }
                     continue;
                 }

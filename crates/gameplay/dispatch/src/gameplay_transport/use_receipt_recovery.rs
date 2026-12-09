@@ -527,6 +527,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return super::store::purchase_recovery::recover(self, reference, recovery).await;
         }
+        if let UseReceipt::PartyHunt { fence, binding } = receipt {
+            if lost.item_fence != Some(fence) {
+                return None;
+            }
+            let Some(bytes) = self
+                .root
+                .recover_party_hunt_receipt(self.character, fence, reference, binding)
+                .await
+                .ok()?
+            else {
+                return ingress.complete_reconciled(reference, true, &[]);
+            };
+            return ingress.complete_reconciled(reference, false, &bytes);
+        }
         if let UseReceipt::Consumable(retained) = &receipt {
             return self
                 .recover_consumable(
@@ -877,8 +891,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if *original != fence {
                 return None;
             }
-            let payload =
-                Box::pin(self.read_house_guild_command_receipt(reference, fence, receipt)).await?;
+            let payload = Box::pin(
+                self.read_house_guild_command_receipt(reference, fence, receipt, loss_epoch),
+            )
+            .await?;
             return match payload {
                 Some(payload) => ingress.complete_reconciled(reference, false, &payload),
                 None => ingress.complete_reconciled(reference, true, &[]),
@@ -1219,6 +1235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
+            | UseReceipt::PartyHunt { .. }
             | UseReceipt::HouseCommand(..)
             | UseReceipt::HouseGuildCommand(..)
             | UseReceipt::TimedItem { .. } => return None,

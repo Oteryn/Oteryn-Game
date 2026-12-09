@@ -22,6 +22,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         },
         command.command_type,
         command.payload,
+        admitted.continuity.selected_capabilities.as_slice(),
     )
     .await;
     let (status, payload) = transport::daily_reward::result(command.command_type, payload);

@@ -1,18 +1,19 @@
 //! HOUSE-WIRE-1: one bounded, session-fenced transaction for remote management.
 mod acl;
 mod acl_read;
-pub use acl_read::HouseAclView;
+pub use acl_read::{HouseAclQuery, HouseAclView};
 mod query;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{assert_item_only_fence, numeric_u64};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::house_hireling::fence::{active_house_session_account, assert_house_loss_fence};
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::CommandRef;
+use crate::foundation::{CommandRef, ControlLossEpochRefV1};
 use oteryn_gameplay_housing::house_management::{HouseManagementAction, valid_move_out_date};
 pub use query::{HouseManagementPage, HouseManagementSummary};
 #[derive(Debug, Clone)]
@@ -61,6 +62,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: HouseManagementRequest,
+        loss_epoch: Option<ControlLossEpochRefV1>,
     ) -> Result<Option<u64>> {
         if request.command.game_session_id() != fence.game_session_id
             || request.house.world_id() != fence.runtime_scope.world_id()
@@ -78,10 +80,25 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if super::character_progression::assert_session_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
+                    let mut current =
+                        super::character_progression::assert_session_fence(&mut tx, &fence, &node)
+                            .await?
+                            .is_ok();
+                    if !current
+                        && matches!(
+                            &request.action,
+                            HouseManagementAction::ReplaceGuildAcl { .. }
+                        )
                     {
+                        current = if let Some(epoch) = loss_epoch {
+                            assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+                        } else {
+                            active_house_session_account(&mut tx, &node, &fence)
+                                .await?
+                                .is_some()
+                        };
+                    }
+                    if !current {
                         return Ok(Err(HouseManagementError::AuthorityChanged));
                     }
                     let result = lock_management_receipt(&mut tx, &fence, &request)
@@ -119,10 +136,16 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     // A historical receipt is observable only under this admitted current session.
                     // Replacing a transport can never let the old generation perform a fresh write.
-                    if assert_item_only_fence(&mut tx, &fence, &node)
+                    let current = assert_item_only_fence(&mut tx, &fence, &node)
                         .await?
-                        .is_err()
-                    {
+                        .is_ok()
+                        || (matches!(
+                            &request.action,
+                            HouseManagementAction::ReplaceGuildAcl { .. }
+                        ) && active_house_session_account(&mut tx, &node, &fence)
+                            .await?
+                            .is_some());
+                    if !current {
                         return Ok(Err(HouseManagementError::AuthorityChanged));
                     }
                     let outcome = apply(&mut tx, &fence, &request).await;

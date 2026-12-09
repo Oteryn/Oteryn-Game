@@ -230,14 +230,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_type: u32,
         request: HuntRequest,
         view: &mut super::party_command::SessionPartyView,
-    ) -> Option<Vec<u8>> {
+    ) -> Result<Vec<u8>, oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
         view.hunt_request = Some(request);
         view.hunt_reply = None;
         let _ = self
             .party_wire_command(admitted, command_id, command_type, &[], view)
             .await;
         view.hunt_request = None;
-        view.hunt_reply.take()
+        view.hunt_reply.take().unwrap_or(Err(
+            oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Unavailable,
+        ))
     }
 }
 macro_rules! authority_methods {
@@ -249,8 +251,10 @@ macro_rules! authority_methods {
             _command_type: u32,
             _request: oteryn_protocol_oteryn::analyser_party::HuntRequest,
             _view: &mut $crate::gameplay_transport::party_command::SessionPartyView,
-        ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
-            async { None }
+        ) -> impl std::future::Future<
+            Output = Result<Vec<u8>, oteryn_protocol_oteryn::refusal_detail::RefusalDetail>,
+        > {
+            async { Err(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Unavailable) }
         }
     };
 }
@@ -264,7 +268,7 @@ macro_rules! composed_methods {
             command_type: u32,
             request: oteryn_protocol_oteryn::analyser_party::HuntRequest,
             view: &mut $crate::gameplay_transport::party_command::SessionPartyView,
-        ) -> Option<Vec<u8>> {
+        ) -> Result<Vec<u8>, oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
             self.analyser_party_page(admitted, command_id, command_type, request, view)
                 .await
         }

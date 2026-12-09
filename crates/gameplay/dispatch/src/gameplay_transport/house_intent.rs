@@ -16,20 +16,8 @@ pub(super) async fn dispatch(
     actor: ExactActorRef,
     command: UseCommand,
     body: &[u8],
-    query: bool,
     selected: &[u32],
 ) -> Option<Vec<u8>> {
-    if query {
-        return super::house_query::dispatch(
-            authority,
-            actor,
-            command,
-            body,
-            selected.contains(&wire::CAPABILITY_GUILDHALL_V1),
-            false,
-        )
-        .await;
-    }
     let Ok(intent) = wire::decode_house_intent_selected(
         body,
         selected.contains(&wire::CAPABILITY_HOUSE_GUILD_ACL_V1),
@@ -66,20 +54,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let content_digest = {
             let runtime = self.runtime.lock().await;
-            let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                return refuse(Reason::AuthorityChanged);
-            };
-            if runtime.owner_fence().is_err()
-                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-            {
-                return refuse(Reason::AuthorityChanged);
-            }
-            let Ok(control) = runtime.player_control_facts(actor, command.game_session_id) else {
-                return refuse(Reason::AuthorityChanged);
-            };
-            if control.control_loss.is_some() {
-                return refuse(Reason::NoPlayerControl);
+            let house_actor = matches!(&intent.action, wire::HouseAction::GuildAcl { .. })
+                && super::house_transfer::current_house_actor(
+                    &runtime, actor, command.game_session_id, fence,
+                );
+            if !house_actor {
+                let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
+                    return refuse(Reason::AuthorityChanged);
+                };
+                if runtime.owner_fence().is_err()
+                    || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                    || lease.generation() != fence.character_lease_generation
+                {
+                    return refuse(Reason::AuthorityChanged);
+                }
+                let Ok(control) = runtime.player_control_facts(actor, command.game_session_id) else {
+                    return refuse(Reason::AuthorityChanged);
+                };
+                if control.control_loss.is_some() {
+                    return refuse(Reason::NoPlayerControl);
+                }
             }
             runtime.content_pin().server_artifact_digest()
         };
@@ -341,6 +335,21 @@ pub(super) fn offer_guild_acl(
     offers
 }
 
+pub(super) fn offer_guild_acl_snapshot(
+    base: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    let mut offers = base.to_vec();
+    if !available
+        || !base
+            .iter()
+            .any(|offer| offer.id == wire::CAPABILITY_HOUSE_GUILD_ACL_V1)
+    {
+        offers.retain(|offer| offer.id != wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1);
+    }
+    offers
+}
+
 macro_rules! authority_methods {
     () => {
         fn house_guild_acl_available(&self) -> bool {
@@ -367,6 +376,7 @@ macro_rules! authority_methods {
             _query: oteryn_protocol_oteryn::house::HouseQuery,
             _include_kind: bool,
             _auction_order: bool,
+            _include_guild_selectors: bool,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async {
                 Some(oteryn_protocol_oteryn::house::encode_house_result(
@@ -399,9 +409,17 @@ macro_rules! composed_methods {
             query: oteryn_protocol_oteryn::house::HouseQuery,
             include_kind: bool,
             auction_order: bool,
+            include_guild_selectors: bool,
         ) -> Option<Vec<u8>> {
-            self.query_houses(actor, command, query, include_kind, auction_order)
-                .await
+            self.query_houses(
+                actor,
+                command,
+                query,
+                include_kind,
+                auction_order,
+                include_guild_selectors,
+            )
+            .await
         }
     };
 }

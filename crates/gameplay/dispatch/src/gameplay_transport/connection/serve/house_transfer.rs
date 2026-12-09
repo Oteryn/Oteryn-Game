@@ -194,6 +194,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await?;
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
+        crate::gameplay_transport::quick_loot::append_filter_snapshot(
+            authority,
+            staged,
+            &mut item_domains,
+        )
+        .await
+        .map_err(|()| ServeEnd::Disconnected)?;
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,

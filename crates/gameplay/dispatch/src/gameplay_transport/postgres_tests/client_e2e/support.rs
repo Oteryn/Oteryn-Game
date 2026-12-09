@@ -24,6 +24,7 @@ pub(super) enum Case {
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
+    ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
     Store,
 }
@@ -112,41 +113,21 @@ fn body(case: Case, admin: String) -> TestResult {
         bundle.sectors.first_mut().ok_or("bundle sector")?
             .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
             .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
-        const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
+        use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
-            Case::ItemForgeCommitFault(..) | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+            Case::ItemForge
+                | Case::ItemForgeCommitFault(..)
+                | Case::ItemForgeTypedRefusal
+                | Case::ItemForgeOutOfReach
+                | Case::ItemForgeLegacyOutOfReach
         ) {
-            use oteryn_world_bundle::{
-                sector::{Attrs, Item},
-                writer::{Family, PaletteEntry},
-            };
-            let palette = u32::try_from(bundle.manifest.palette.len())?;
-            bundle.manifest.palette.push(PaletteEntry {
-                key: FORGE_KEY.into(),
-                family: Family::Item,
-                id: reference(FORGE_KEY).ok_or("Forge definition")?.get() - 1,
-                terrain: None,
-            });
-            let forge_x = if matches!(case, Case::ItemForgeOutOfReach) {
+            let forge_x = if matches!(case, Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach) {
                 2
             } else {
                 6
             };
-            bundle
-                .sectors
-                .first_mut()
-                .ok_or("bundle sector")?
-                .tiles
-                .iter_mut()
-                .find(|tile| tile.x == forge_x)
-                .ok_or("Forge tile")?
-                .items
-                .push(Item {
-                    palette,
-                    depth: 0,
-                    attrs: Attrs::default(),
-                });
+            place_forge(&mut bundle, index, (forge_x, 0))?;
         }
         let bytes = oteryn_world_bundle::writer::write(
             &bundle.manifest, &bundle.sectors, &bundle.spawns,
@@ -291,6 +272,7 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach
+            | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::Store => 154,
         };
@@ -357,6 +339,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach => {
                 super::item_forge::exercise_refusal(&h, &owner, &mut admitted, case).await?;
+            }
+            Case::ItemForgeLegacyOutOfReach => {
+                super::item_forge::exercise_legacy_reach(&h, &owner, &mut admitted).await?;
             }
             Case::ItemForgeCapabilityUnavailable => {
                 owner.active_generation = None;

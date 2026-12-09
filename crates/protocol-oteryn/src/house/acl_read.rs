@@ -15,6 +15,8 @@ pub struct HouseAclRead {
 pub struct HouseAclSnapshot {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
+    /// Absent on legacy replies. A present empty list means there are no active guild selectors.
+    pub guild_selectors: Option<Vec<String>>,
 }
 
 pub fn encode_house_acl_read_query(
@@ -85,24 +87,57 @@ pub fn encode_house_acl_snapshot(snapshot: &HouseAclSnapshot) -> Result<Vec<u8>>
     if snapshot.members.len() > MAX_MEMBERS {
         return Err(Error::LimitExceeded);
     }
-    let mut members = Vec::new();
+    let mut nested = Vec::new();
     for (index, member) in snapshot.members.iter().enumerate() {
         uuid(member)?;
         if snapshot.members[..index].contains(member) {
             return Err(Error::Malformed);
         }
-        bytes(&mut members, 1, member);
+        bytes(&mut nested, 1, member);
+    }
+    if let Some(rules) = &snapshot.guild_selectors {
+        if rules.len() > MAX_GUILD_SELECTORS {
+            return Err(Error::LimitExceeded);
+        }
+        let mut selectors = Vec::new();
+        for rule in rules {
+            if rule.is_empty() || rule.len() > MAX_GUILD_SELECTOR_BYTES {
+                return Err(Error::LimitExceeded);
+            }
+            bytes(&mut selectors, 1, rule.as_bytes());
+        }
+        bytes(&mut nested, 2, &selectors);
     }
     let mut out = encode_house_result(HouseDisposition::Ok, snapshot.revision);
-    bytes(&mut out, 5, &members);
+    bytes(&mut out, 5, &nested);
     Ok(out)
 }
 
 pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
+    decode_acl_result(body)?.ok_or(Error::Malformed)
+}
+
+/// Decode an ACL read's result. A typed refusal carries no snapshot.
+pub fn decode_house_acl_reply(
+    body: &[u8],
+    guild_snapshot_selected: bool,
+) -> Result<Option<HouseAclSnapshot>> {
+    let snapshot = decode_acl_result(body)?;
+    if snapshot
+        .as_ref()
+        .is_some_and(|row| row.guild_selectors.is_some() != guild_snapshot_selected)
+    {
+        return Err(Error::Malformed);
+    }
+    Ok(snapshot)
+}
+
+fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
     if body.len() > MAX_RESULT_BYTES {
         return Err(Error::LimitExceeded);
     }
     let (mut at, mut disposition, mut revision, mut members) = (0, None, None, None);
+    let mut guild_selectors = None;
     while at < body.len() {
         match read_varint(body, &mut at)? {
             8 => set_once(&mut disposition, read_varint(body, &mut at)?)?,
@@ -111,28 +146,44 @@ pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
                 let nested = read_bytes(body, &mut at)?;
                 let (mut at, mut decoded) = (0, Vec::new());
                 while at < nested.len() {
-                    if decoded.len() == MAX_MEMBERS {
-                        return Err(Error::LimitExceeded);
+                    match read_varint(nested, &mut at)? {
+                        10 => {
+                            if decoded.len() == MAX_MEMBERS {
+                                return Err(Error::LimitExceeded);
+                            }
+                            let member = uuid(read_bytes(nested, &mut at)?)?;
+                            if decoded.contains(&member) {
+                                return Err(Error::Malformed);
+                            }
+                            decoded.push(member);
+                        }
+                        18 => set_once(
+                            &mut guild_selectors,
+                            decode_guild_selectors(read_bytes(nested, &mut at)?)?,
+                        )?,
+                        _ => return Err(Error::Malformed),
                     }
-                    if read_varint(nested, &mut at)? != 10 {
-                        return Err(Error::Malformed);
-                    }
-                    let member = uuid(read_bytes(nested, &mut at)?)?;
-                    if decoded.contains(&member) {
-                        return Err(Error::Malformed);
-                    }
-                    decoded.push(member);
                 }
                 set_once(&mut members, decoded)?;
             }
             _ => return Err(Error::Malformed),
         }
     }
-    if disposition != Some(HouseDisposition::Ok as u64) {
-        return Err(Error::Malformed);
+    let revision = revision.ok_or(Error::Malformed)?;
+    match (disposition, members) {
+        (Some(disposition), Some(members)) if disposition == HouseDisposition::Ok as u64 => {
+            Ok(Some(HouseAclSnapshot {
+                revision,
+                members,
+                guild_selectors,
+            }))
+        }
+        (Some(disposition), None)
+            if disposition == HouseDisposition::Rejected as u64
+                || disposition == HouseDisposition::Conflict as u64 =>
+        {
+            Ok(None)
+        }
+        _ => Err(Error::Malformed),
     }
-    Ok(HouseAclSnapshot {
-        revision: revision.ok_or(Error::Malformed)?,
-        members: members.ok_or(Error::Malformed)?,
-    })
 }

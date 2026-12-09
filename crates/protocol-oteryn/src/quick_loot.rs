@@ -1,15 +1,21 @@
 //! QUICKLOOT-1 bounded wire messages for manual loot and durable recipient assignment.
 use crate::charm_wire::{
-    CyclopediaWireError, push_message_field, push_nonzero_varint_field, push_varint_field,
-    read_bytes, read_uint32, read_varint, set_once,
+    CyclopediaWireError, push_message_field, push_nonzero_varint_field, push_varint,
+    push_varint_field, read_bytes, read_uint32, read_varint, set_once,
 };
 use crate::item_view::ItemHandle;
+use std::collections::BTreeSet;
 
 pub const CAPABILITY_QUICK_LOOT_V1: u32 = 98;
 pub const COMMAND_TYPE_QUICK_LOOT: u32 = 114;
 pub const CAPABILITY_QUICK_LOOT_DESTINATIONS_V1: u32 = 607;
 pub const COMMAND_TYPE_QUICK_LOOT_DESTINATIONS: u32 = 6376;
 pub const COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE: u32 = 6377;
+pub const CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1: u32 = 747;
+pub const STATE_DOMAIN_QUICK_LOOT: u32 = 63;
+pub const SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1: u32 = 1;
+pub const MAX_QUICK_LOOT_FILTER_ITEMS: usize = 2_048;
+pub const MAX_QUICK_LOOT_FILTER_SNAPSHOT_BYTES: usize = 20_488;
 pub const MAX_QUICK_LOOT_REQUEST_BYTES: usize = 64;
 pub const MAX_QUICK_LOOT_RESULT_BYTES: usize = 32_768;
 pub const MAX_QUICK_LOOT_RESULTS: usize = 1_280;
@@ -115,6 +121,93 @@ pub enum QuickLootRecipient {
 pub enum QuickLootFilterMode {
     Skip = 1,
     Accept = 2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickLootFilterSnapshot {
+    pub active_mode: QuickLootFilterMode,
+    pub skipped_definition_refs: BTreeSet<u32>,
+    pub accepted_definition_refs: BTreeSet<u32>,
+}
+
+pub fn encode_quick_loot_filter_snapshot(
+    snapshot: &QuickLootFilterSnapshot,
+) -> WireResult<Vec<u8>> {
+    let mut payload = Vec::new();
+    push_varint_field(&mut payload, 1, snapshot.active_mode as u64);
+    for (field, refs) in [
+        (2, &snapshot.skipped_definition_refs),
+        (3, &snapshot.accepted_definition_refs),
+    ] {
+        if refs.len() > MAX_QUICK_LOOT_FILTER_ITEMS {
+            return Err(QuickLootWireError::LimitExceeded);
+        }
+        if refs.contains(&0) {
+            return Err(QuickLootWireError::Malformed);
+        }
+        if !refs.is_empty() {
+            let mut packed = Vec::new();
+            for definition in refs {
+                push_varint(&mut packed, u64::from(*definition));
+            }
+            push_message_field(&mut payload, field, &packed);
+        }
+    }
+    Ok(payload)
+}
+
+pub fn decode_quick_loot_filter_snapshot(payload: &[u8]) -> WireResult<QuickLootFilterSnapshot> {
+    if payload.len() > MAX_QUICK_LOOT_FILTER_SNAPSHOT_BYTES {
+        return Err(QuickLootWireError::LimitExceeded);
+    }
+    let mut cursor = 0;
+    let mut mode = None;
+    let mut skipped = None;
+    let mut accepted = None;
+    while cursor < payload.len() {
+        match read_varint(payload, &mut cursor)? {
+            8 => {
+                let decoded = match read_uint32(payload, &mut cursor)? {
+                    1 => QuickLootFilterMode::Skip,
+                    2 => QuickLootFilterMode::Accept,
+                    _ => return Err(QuickLootWireError::Malformed),
+                };
+                set_once(&mut mode, decoded)?;
+            }
+            18 => set_once(
+                &mut skipped,
+                decode_filter_refs(read_bytes(payload, &mut cursor)?)?,
+            )?,
+            26 => set_once(
+                &mut accepted,
+                decode_filter_refs(read_bytes(payload, &mut cursor)?)?,
+            )?,
+            _ => return Err(QuickLootWireError::Malformed),
+        }
+    }
+    Ok(QuickLootFilterSnapshot {
+        active_mode: mode.ok_or(QuickLootWireError::Malformed)?,
+        skipped_definition_refs: skipped.unwrap_or_default(),
+        accepted_definition_refs: accepted.unwrap_or_default(),
+    })
+}
+
+fn decode_filter_refs(packed: &[u8]) -> WireResult<BTreeSet<u32>> {
+    let mut cursor = 0;
+    let mut refs = BTreeSet::new();
+    let mut last = 0;
+    while cursor < packed.len() {
+        if refs.len() == MAX_QUICK_LOOT_FILTER_ITEMS {
+            return Err(QuickLootWireError::LimitExceeded);
+        }
+        let definition = read_uint32(packed, &mut cursor)?;
+        if definition <= last {
+            return Err(QuickLootWireError::Malformed);
+        }
+        refs.insert(definition);
+        last = definition;
+    }
+    Ok(refs)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -609,6 +702,38 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_loot_filter_snapshot_bounds_and_canonical_refs() -> WireResult<()> {
+        let start = u32::MAX - MAX_QUICK_LOOT_FILTER_ITEMS as u32 + 1;
+        let refs: BTreeSet<_> = (start..=u32::MAX).collect();
+        let mut snapshot = QuickLootFilterSnapshot {
+            active_mode: QuickLootFilterMode::Accept,
+            skipped_definition_refs: refs.clone(),
+            accepted_definition_refs: refs,
+        };
+        let encoded = encode_quick_loot_filter_snapshot(&snapshot)?;
+        assert_eq!(encoded.len(), MAX_QUICK_LOOT_FILTER_SNAPSHOT_BYTES);
+        assert_eq!(decode_quick_loot_filter_snapshot(&encoded)?, snapshot);
+        snapshot.skipped_definition_refs.insert(1);
+        assert_eq!(
+            encode_quick_loot_filter_snapshot(&snapshot),
+            Err(QuickLootWireError::LimitExceeded)
+        );
+        for malformed in [
+            &[0x12, 1, 1][..],
+            &[8, 1, 0x12, 1, 0],
+            &[8, 1, 0x12, 2, 1, 1],
+            &[8, 1, 0x12, 2, 2, 1],
+        ] {
+            assert_eq!(
+                decode_quick_loot_filter_snapshot(malformed),
+                Err(QuickLootWireError::Malformed)
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn requests_round_trip_and_reject_ambiguous_shapes() -> WireResult<()> {
         let r = QuickLootRequest {

@@ -70,8 +70,15 @@ impl Outbox {
         mailbox.store.hireling_modal_selected = hireling_modal_selected;
         mailbox.store.hireling_modal_id = None;
         mailbox.store.hireling_modal_unsubmitted = false;
+        mailbox.store.hireling_modal_input_selected = false;
         mailbox.initialize_store_gift();
     }
+    pub(in crate::play) fn store_hireling_modal_input(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.store.hireling_modal_input_selected =
+            selected && mailbox.store.hireling_modal_selected;
+    }
+
     pub(in crate::play) fn store_extensions_initialize(&self, home: bool, name: bool) {
         let mut mailbox = lock(&self.0);
         let store = &mut mailbox.store;

@@ -1,6 +1,8 @@
 use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority, UseCommand};
 use super::Dispatch;
-use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus};
+use oteryn_protocol_oteryn::{
+    ClientCommandView, CommandStatus, refusal_detail::append_command_refusal_detail,
+};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -8,7 +10,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Dispatch {
-    let accepted = crate::gameplay_transport::appearance_change::dispatch_mount(
+    let result = crate::gameplay_transport::appearance_change::dispatch_mount(
         authority,
         actor,
         UseCommand {
@@ -18,14 +20,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         },
         command.payload,
     )
-    .await
-        == Some(true);
-    Dispatch::Reply(
-        if accepted {
-            CommandStatus::Accepted
-        } else {
+    .await;
+    let mut payload = Vec::new();
+    let status = match result {
+        Ok(()) => CommandStatus::Accepted,
+        Err(detail) => {
+            append_command_refusal_detail(
+                &mut payload,
+                admitted.continuity.selected_capabilities.as_slice(),
+                detail,
+            );
             CommandStatus::Rejected
-        },
-        Vec::new(),
-    )
+        }
+    };
+    Dispatch::Reply(status, payload)
 }

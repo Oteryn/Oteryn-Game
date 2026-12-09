@@ -107,6 +107,44 @@ async fn authorize_retained_command(
             .contains(capability)
             && authority.authorize_command_receipt_replay(admitted).await);
     }
+    // A House query reply is a read under the House permission of its moment and
+    // its binding has no target to reauthorize. Never hand it out again: the client
+    // queries afresh under current permission.
+    if binding.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY {
+        return Ok(false);
+    }
+    use oteryn_protocol_oteryn::server_modal::{
+        COMMAND_TYPE_HIRELING_STORE_SELECTION, COMMAND_TYPE_SERVER_MODAL_QUERY, Reply, input,
+    };
+    if matches!(
+        binding.command_type,
+        COMMAND_TYPE_HIRELING_STORE_SELECTION | COMMAND_TYPE_SERVER_MODAL_QUERY
+    ) {
+        let Ok(result) = decode_wire_envelope(frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+        else {
+            return Ok(false);
+        };
+        if result.payload.is_empty() {
+            return Ok(true);
+        }
+        let reply = if admitted
+            .continuity
+            .selected_capabilities
+            .contains(input::CAPABILITY_SERVER_MODAL_INPUT_V1)
+        {
+            input::decode_reply_with_input(result.payload).map(|(reply, _)| reply)
+        } else {
+            Reply::decode(result.payload)
+        };
+        return Ok(match reply {
+            Ok(Reply::Dialog(dialog)) => {
+                authority.server_modal_dialog_is_pending(admitted, dialog.id)
+            }
+            Ok(Reply::None) => true,
+            _ => false,
+        });
+    }
     if binding.target.is_none() {
         return Ok(true);
     }
@@ -325,6 +363,15 @@ where
             return Err(ServeEnd::Disconnected);
         }
     }
+    // The result encoder moved the reply payload into the frame. Restore the
+    // combat refresh only for refusals reached by evaluating the command.
+    let dispatch = if matches!(dispatch, Dispatch::Reply(CommandStatus::Rejected, _))
+        && evaluated_combat_refusal(command.command_type, &result)
+    {
+        Dispatch::Attack(AttackIntentDisposition::Rejected)
+    } else {
+        dispatch
+    };
     start_emit(
         stream,
         authority,
@@ -831,4 +878,36 @@ mod movement_effect_tests {
         assert_eq!(decoded, vec![event]);
         Ok(())
     }
+}
+
+fn evaluated_combat_refusal(command_type: u32, frame: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+        decode_command_result, decode_wire_envelope,
+        pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        refusal_detail::{RefusalDetail, split_command_refusal_detail},
+    };
+    if !matches!(
+        command_type,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+    ) {
+        return false;
+    }
+    decode_wire_envelope(frame)
+        .and_then(|envelope| decode_command_result(envelope.payload()))
+        .ok()
+        .and_then(|reply| split_command_refusal_detail(reply.payload).ok())
+        .is_some_and(|(legacy, detail)| {
+            !legacy.is_empty()
+                && matches!(
+                    detail,
+                    Some(
+                        RefusalDetail::AuthorityChanged
+                            | RefusalDetail::BlackSkullModeRestricted
+                            | RefusalDetail::NoPlayerControl
+                            | RefusalDetail::Pacified
+                            | RefusalDetail::TargetNotAllowed
+                    )
+                )
+        })
 }

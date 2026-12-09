@@ -247,6 +247,8 @@ use crate::foundation::{
     GameSessionId, MessageType, ServerResumeAcceptedValue, WorldId, decode_wire_envelope,
     encode_protocol_error, encode_protocol_error_with_trace,
 };
+#[cfg(test)]
+pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;

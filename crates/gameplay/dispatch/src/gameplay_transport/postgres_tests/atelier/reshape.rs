@@ -88,7 +88,7 @@ pub(super) async fn exercise(
             .execute_gem_atelier(session, GemBuildCommand::Atelier(third))
             .await
             .map_err(debug)?,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
     ));
     assert_eq!(stored(h).await?, before);
     assert_eq!(footprint(h).await?, fp);
@@ -193,7 +193,7 @@ pub(super) async fn exercise(
                 .execute_gem_atelier(session, GemBuildCommand::Atelier(fresh))
                 .await
                 .map_err(debug)?,
-            GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+            GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
         ));
         assert_eq!(stored(h).await?, after);
         assert_eq!(footprint(h).await?, fp);
@@ -267,7 +267,7 @@ pub(super) async fn exercise(
             .execute_gem_atelier(session, GemBuildCommand::Atelier(away))
             .await
             .map_err(debug)?,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
     ));
     assert_eq!(stored(h).await?, before);
     assert_eq!(footprint(h).await?, fp);
@@ -357,7 +357,7 @@ pub(super) async fn exercise(
             .execute_gem_atelier(session, GemBuildCommand::Atelier(refused))
             .await
             .map_err(debug)?,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused)
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
     ));
     assert_eq!(stored(h).await?, locked);
     assert_eq!(footprint(h).await?, fp);

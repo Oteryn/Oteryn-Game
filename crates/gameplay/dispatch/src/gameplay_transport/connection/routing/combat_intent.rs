@@ -5,7 +5,27 @@ use super::super::{
     decode_fight_modes_intent,
 };
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{
+    ClientCommandView, CommandStatus,
+    attack::{AttackIntentDisposition, encode_attack_intent_result},
+    refusal_detail::{RefusalDetail, append_command_refusal_detail, command_refusal_detail_selected},
+};
+
+fn refusal(capabilities: &[u32], mut payload: Vec<u8>, detail: RefusalDetail) -> Dispatch {
+    append_command_refusal_detail(&mut payload, capabilities, detail);
+    Dispatch::Reply(CommandStatus::Rejected, payload)
+}
+
+fn evaluated_refusal(capabilities: &[u32], detail: RefusalDetail) -> Dispatch {
+    if !command_refusal_detail_selected(capabilities) {
+        return Dispatch::Attack(AttackIntentDisposition::Rejected);
+    }
+    refusal(
+        capabilities,
+        encode_attack_intent_result(AttackIntentDisposition::Rejected),
+        detail,
+    )
+}
 
 pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -15,26 +35,28 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
 ) -> Dispatch {
     // Both fight-mode commands share ATTACK0-RL-02; alternating them cannot bypass the rate.
     let mut rate = admitted.continuity.combat.mode_intents;
-    let admitted_rate = rate.admit(tokio::time::Instant::now());
-    let dispatch = match oteryn_protocol_oteryn::pvp_expert::decode_expert_fight_modes(command.payload) {
-        Ok(modes) if admitted_rate => match authority
-            .expert_fight_modes(actor, admitted.game_session_id, command.command_id, modes)
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let dispatch = if !rate.admit(tokio::time::Instant::now()) {
+        refusal(selected, Vec::new(), RefusalDetail::RateLimited)
+    } else if let Ok(modes) = oteryn_protocol_oteryn::pvp_expert::decode_expert_fight_modes(command.payload) {
+        match authority
+            .expert_fight_modes_with_refusal(actor, admitted.game_session_id, command.command_id, modes)
             .await
         {
-            Ok(disposition) => Dispatch::Attack(disposition),
-            Err(error) if error.is_holder_unavailable() || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded) => {
-                // An unexecuted command has no combat changes to refresh.
-                use oteryn_protocol_oteryn::attack::{
-                    AttackIntentDisposition, encode_attack_intent_result,
+            Ok(Ok(disposition)) => Dispatch::Attack(disposition),
+            Ok(Err(detail)) => evaluated_refusal(selected, detail),
+            Err(error) => {
+                let detail = crate::gameplay_transport::pvp_expert::root_refusal(&error);
+                let payload = if detail == RefusalDetail::Busy {
+                    encode_attack_intent_result(AttackIntentDisposition::Rejected)
+                } else {
+                    Vec::new()
                 };
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    encode_attack_intent_result(AttackIntentDisposition::Rejected),
-                )
+                refusal(selected, payload, detail)
             }
-            Err(_) => Dispatch::Unregistered,
-        },
-        _ => Dispatch::Unregistered,
+        }
+    } else {
+        refusal(selected, Vec::new(), RefusalDetail::InvalidRequest)
     };
     if !super::super::super::pending_holder_busy() {
         admitted.continuity.combat.mode_intents = rate;
@@ -48,17 +70,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Dispatch {
-    // ATTACK-1b: over ATTACK0-RL-01 (25 per second per GameSession, sliding window) it is
-    // REJECTED with an empty payload before decoding, as is a malformed intent.
     let mut rate = admitted.continuity.combat.target_intents;
-    let admitted_rate = rate.admit(tokio::time::Instant::now());
-    let dispatch = match decode_attack_target_intent(command.payload) {
-        Ok(target) if admitted_rate => Dispatch::Attack(
-            authority
-                .attack_target(actor, admitted.game_session_id, command.command_id, target)
-                .await,
-        ),
-        _ => Dispatch::Unregistered,
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let dispatch = if !rate.admit(tokio::time::Instant::now()) {
+        refusal(selected, Vec::new(), RefusalDetail::RateLimited)
+    } else if let Ok(target) = decode_attack_target_intent(command.payload) {
+        match authority
+            .attack_target_with_refusal(actor, admitted.game_session_id, command.command_id, target)
+            .await
+        {
+            Ok(disposition) => Dispatch::Attack(disposition),
+            Err(detail) => evaluated_refusal(selected, detail),
+        }
+    } else {
+        refusal(selected, Vec::new(), RefusalDetail::InvalidRequest)
     };
     if !super::super::super::pending_holder_busy() {
         admitted.continuity.combat.target_intents = rate;

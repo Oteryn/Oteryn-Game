@@ -265,7 +265,6 @@ async fn on_lane(
         index
     };
     if request.operation != Operation::QueryHistory
-        && admitted.continuity.selected_capabilities.contains(CAPABILITY_REFUSAL_DETAIL_V1)
         && let Err(reason) = super::forge_world_open::within_reach(owner, &permit, actor, index).await
     {
         return refused(reason);

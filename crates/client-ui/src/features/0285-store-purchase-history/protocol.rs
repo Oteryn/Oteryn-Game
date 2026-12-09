@@ -41,5 +41,29 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
         panel.feedback = tr!("History received").into();
         return;
     }
+    use oteryn_client_runtime::cui3::refusal_detail::{
+        RefusalDetail, split_command_refusal_detail,
+    };
+    if matches!(
+        response.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && let Ok(([], Some(reason))) = split_command_refusal_detail(&response.payload)
+    {
+        panel.feedback = match reason {
+            RefusalDetail::InvalidCursor => {
+                if let Some(page) = &mut panel.page {
+                    page.next_page_cursor.clear();
+                }
+                "Purchase history changed. Reopen the first page."
+            }
+            RefusalDetail::InvalidRequest => "The purchase history request was invalid",
+            RefusalDetail::AuthorityChanged => {
+                "You no longer have control to view purchase history"
+            }
+            _ => "Purchase history is currently unavailable",
+        }
+        .into();
+        return;
+    }
     panel.feedback = tr!("Purchase history refused or invalid reply; refresh").into();
 }

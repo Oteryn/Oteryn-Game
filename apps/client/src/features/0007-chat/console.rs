@@ -517,6 +517,7 @@ impl Mailbox {
                             NoticeClass::Event,
                             oteryn_client_ui::boss_defeated::defeat_text(creature),
                         ),
+                        oteryn_session::ServerMessage::LeaderMonsterKilled { .. } => continue,
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }

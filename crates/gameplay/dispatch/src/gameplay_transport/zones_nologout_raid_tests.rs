@@ -1,6 +1,12 @@
-use super::*;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::SessionContinuity;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, FirstEntryOutcome, SessionContinuity, emit_test_server_notification,
+};
+use oteryn_protocol_oteryn::zones_nologout::{
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    ServerMessageCategory, ServerNotification, decode_server_notification,
+};
 use oteryn_protocol_oteryn::{decode_state_delta, decode_wire_envelope};
 use tokio::io::AsyncReadExt;
 
@@ -46,11 +52,41 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                     true,
                     true,
                 ),
+                (
+                    &[
+                        CAPABILITY_ZONES_NOLOGOUT_V1,
+                        CAPABILITY_LEADER_MONSTER_KILLED_V1,
+                    ][..],
+                    true,
+                    false,
+                    false,
+                ),
             ] {
-                for message in [
-                    ServerMessage::Warning("A raid is coming!".into()),
-                    ServerMessage::Advance("The army has arrived!".into()),
-                    ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()),
+                let leader_kills = capabilities.contains(&CAPABILITY_LEADER_MONSTER_KILLED_V1);
+                for (message, legacy_payload) in [
+                    (
+                        ServerMessage::StatusText("Status".into()),
+                        &b"\x12\x06Status"[..],
+                    ),
+                    (
+                        ServerMessage::Warning("A raid is coming!".into()),
+                        &b"\x1a\x11A raid is coming!"[..],
+                    ),
+                    (
+                        ServerMessage::Advance("The army has arrived!".into()),
+                        &b"\x22\x15The army has arrived!"[..],
+                    ),
+                    (
+                        ServerMessage::BossDefeated("oteryn:creature.ferumbras".into()),
+                        &b"\x2a\x19oteryn:creature.ferumbras"[..],
+                    ),
+                    (
+                        ServerMessage::LeaderMonsterKilled {
+                            creature: "oteryn:creature.rat".into(),
+                            charm_points: 2,
+                        },
+                        &b"\x3a\x17\x0a\x13oteryn:creature.rat\x10\x02"[..],
+                    ),
                 ] {
                     let mut admitted = AdmittedSession {
                         game_session_id: crate::foundation::GameSessionId::decode(&id(50))?,
@@ -68,7 +104,9 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                     )
                     .ok_or("server-message capability")?;
                     let selected = server_messages
-                        && (boss_defeats || !matches!(message, ServerMessage::BossDefeated(_)));
+                        && (boss_defeats || !matches!(message, ServerMessage::BossDefeated(_)))
+                        && (leader_kills
+                            || !matches!(message, ServerMessage::LeaderMonsterKilled { .. }));
                     admitted.continuity.server_message_revision = 4;
                     admitted.continuity.server_sequence = 7;
                     let mut sequence = 7;
@@ -77,9 +115,14 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                         message: message.clone(),
                         category: ServerMessageCategory::Raid,
                     };
-                    emit_notification(&mut server, &mut admitted, &mut sequence, &notice)
-                        .await
-                        .ok_or("message")?;
+                    emit_test_server_notification(
+                        &mut server,
+                        &mut admitted,
+                        &mut sequence,
+                        &notice,
+                    )
+                    .await
+                    .ok_or("message")?;
                     drop(server);
                     let mut bytes = Vec::new();
                     client.read_to_end(&mut bytes).await?;
@@ -95,6 +138,14 @@ fn server_message_framing_requires_the_domain_and_boss_event_capabilities()
                         assert_eq!(
                             (delta.domain_id, delta.base_revision, delta.new_revision),
                             (57, 4, 5)
+                        );
+                        let mut expected = legacy_payload.to_vec();
+                        if categorized {
+                            expected.extend_from_slice(&[0x30, 2]);
+                        }
+                        assert_eq!(
+                            delta.payload, expected,
+                            "payload for {message:?} with {capabilities:?}"
                         );
                         let decoded = decode_server_notification(delta.payload)
                             .map_err(|error| format!("{error:?}"))?;

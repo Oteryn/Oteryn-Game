@@ -53,9 +53,8 @@ impl Outbox {
         *state = Default::default();
         state.inspection.catalogue_open = catalogue_open;
         state.loot.selected = session.server_mechanic_selected(98);
-        state.loot.destinations_selected = session.feature_selected(
-            oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
-        );
+        state.loot.destinations_selected = session
+            .feature_selected(oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
         state.inspection.invalidate_catalogue();
         state.inspection.selected = session.server_mechanic_selected(132);
         state.leader.selected = session.server_mechanic_selected(200);
@@ -63,6 +62,20 @@ impl Outbox {
         state.history.selected =
             session.server_mechanic_selected(154) && session.server_mechanic_selected(285);
     }
+    pub(in crate::play) fn quick_loot_restore_filters(
+        &self,
+        payload: &[u8],
+    ) -> Result<(), oteryn_session::SessionError> {
+        let snapshot = oteryn_session::quick_loot::decode_quick_loot_filter_snapshot(payload)
+            .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
+        let mut mailbox = lock(&self.0);
+        let loot = &mut mailbox.discovery.loot;
+        loot.active_filter_mode = Some(snapshot.active_mode);
+        loot.skipped = snapshot.skipped_definition_refs;
+        loot.accepted = snapshot.accepted_definition_refs;
+        Ok(())
+    }
+
     pub(in crate::play) fn discovery_result(
         &self,
         capability: u32,

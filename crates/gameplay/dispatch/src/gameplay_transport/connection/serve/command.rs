@@ -58,7 +58,7 @@ pub(super) fn retain_store_read_refusal(
             admitted.continuity.connection_generation,
             admitted.continuity.server_sequence,
             true,
-            &[],
+            &super::wake_exit::store_read_refusal_payload(admitted, command.command_type, write),
         );
     }
 }
@@ -1204,7 +1204,20 @@ where
             .gameplay_idle
             .training(activity_at, result.disposition == 1);
     }
-    if gameplay_activity && input_permit.is_some() && !matches!(dispatch, Dispatch::Unregistered) {
+    if gameplay_activity
+        && input_permit.is_some()
+        && !matches!(
+            &dispatch,
+            Dispatch::Unregistered
+                | Dispatch::Interrupted(_)
+                | Dispatch::Retry(_)
+                | Dispatch::Reply(CommandStatus::Rejected, _)
+        )
+        && !matches!(&dispatch, Dispatch::Attack(disposition)
+            if *disposition != AttackIntentDisposition::Ok)
+        && !matches!(&dispatch, Dispatch::Use(outcome)
+            if outcome.refusal_detail == Some(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::FishingMissingBait))
+    {
         admission.record_activity(&mut session.admitted.continuity);
     }
     authority.observe_gameplay_idle(session.admitted);

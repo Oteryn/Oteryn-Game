@@ -30,6 +30,8 @@ use sha2::{Digest, Sha256};
 #[derive(Default)]
 pub(super) struct Ledger {
     pub(super) balance: u64,
+    pub(super) fail_balance: bool,
+    pub(super) fail_balance_after_receipt: bool,
     pub(super) world: String,
     pub(super) purchases: usize,
     pub(super) debits: Vec<u64>,
@@ -77,6 +79,9 @@ impl StoreTransport for FakePlatform {
         if operation == Operation::PurchaseStoreOfferV1 { assert_eq!(request["world_id"], ledger.world); }
         let answer = match operation {
             Operation::ReadStoreBalanceV1 => {
+                if ledger.fail_balance || (ledger.fail_balance_after_receipt && ledger.receipts > 0) {
+                    return Box::pin(async { Err(TransportFailure::Unavailable) });
+                }
                 platform_balance(&request, ledger.balance)
             }
             Operation::PurchaseStoreOfferV1 => {

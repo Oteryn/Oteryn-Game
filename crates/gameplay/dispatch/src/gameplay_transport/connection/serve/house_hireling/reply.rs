@@ -49,6 +49,9 @@ pub(in super::super) fn result(
                 RefusalDetail::of_step(outcome.disposition),
             ),
         ),
+        Dispatch::Guild(payload) | Dispatch::House(Some(payload)) => {
+            (CommandStatus::Accepted, payload.clone())
+        }
         Dispatch::Reply(status, payload) | Dispatch::NpcShop(status, payload, _, _) => {
             (*status, payload.clone())
         }

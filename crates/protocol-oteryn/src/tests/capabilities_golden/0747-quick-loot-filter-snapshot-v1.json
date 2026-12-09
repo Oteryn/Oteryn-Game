@@ -1,0 +1,17 @@
+{
+  "id": 747,
+  "name": "QUICK_LOOT_FILTER_SNAPSHOT_V1",
+  "constant": "quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1",
+  "requires": [
+    98
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": false
+  }
+}

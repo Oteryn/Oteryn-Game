@@ -5,34 +5,31 @@ use super::{
 
 const HOUSE_KEY: &str = "oteryn:content.house.test";
 
-async fn enter_house(
-    source_message: bool,
-    inspect_publication: bool,
-    ambient: bool,
-) -> Result<
-    (
-        crate::play::PlayLink,
-        DuplexStream,
-        tokio::task::JoinHandle<()>,
-    ),
-    Error,
-> {
-    enter_house_with(source_message, inspect_publication, ambient, &[]).await
+type HouseTransfer = (
+    crate::play::PlayLink,
+    DuplexStream,
+    tokio::task::JoinHandle<()>,
+);
+
+pub(super) fn quick_loot_domain(payload: &[u8]) -> DomainSnapshot<'_> {
+    use oteryn_session::quick_loot::{
+        SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1, STATE_DOMAIN_QUICK_LOOT,
+    };
+    DomainSnapshot {
+        domain_id: STATE_DOMAIN_QUICK_LOOT,
+        revision: 1,
+        snapshot_type: SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1,
+        payload,
+    }
 }
 
-async fn enter_house_with(
+async fn start_house_transfer(
     source_message: bool,
     inspect_publication: bool,
     ambient: bool,
+    quick_loot: Option<&[u8]>,
     capabilities: &[u32],
-) -> Result<
-    (
-        crate::play::PlayLink,
-        DuplexStream,
-        tokio::task::JoinHandle<()>,
-    ),
-    Error,
-> {
+) -> Result<HouseTransfer, Error> {
     use oteryn_session::property_services::house_transfer as house;
     use wire::{presentation, zones_nologout as messages};
     let mut caps = vec![86];
@@ -44,6 +41,15 @@ async fn enter_house_with(
         caps.extend([
             wire::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
             presentation::CAPABILITY_AMBIENT_SOUND_V1,
+        ]);
+    }
+    if quick_loot.is_some() {
+        use oteryn_session::quick_loot::{
+            CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1, CAPABILITY_QUICK_LOOT_V1,
+        };
+        caps.extend([
+            CAPABILITY_QUICK_LOOT_V1,
+            CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
         ]);
     }
     caps.sort_unstable();
@@ -136,6 +142,9 @@ async fn enter_house_with(
             payload: &motd,
         });
     }
+    if let Some(payload) = quick_loot {
+        domains.push(quick_loot_domain(payload));
+    }
     let snapshot_sequence = if ambient {
         let payload = presentation::encode_presentation_batch(&[presentation::PresentationEvent {
             decision_ordinal: 1,
@@ -162,6 +171,31 @@ async fn enter_house_with(
         1
     };
     snapshot(&mut peer, snapshot_sequence, &domains).await?;
+    Ok((link, peer, task))
+}
+
+async fn enter_house(
+    source_message: bool,
+    inspect_publication: bool,
+    ambient: bool,
+) -> Result<HouseTransfer, Error> {
+    enter_house_with(source_message, inspect_publication, ambient, &[]).await
+}
+
+async fn enter_house_with(
+    source_message: bool,
+    inspect_publication: bool,
+    ambient: bool,
+    capabilities: &[u32],
+) -> Result<HouseTransfer, Error> {
+    let (link, peer, task) = start_house_transfer(
+        source_message,
+        inspect_publication,
+        ambient,
+        None,
+        capabilities,
+    )
+    .await?;
     while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
         tokio::task::yield_now().await;
     }
@@ -326,6 +360,55 @@ fn s6nsb_named_move_out_in_house_reaches_routed_query_and_cancel() -> Result<(),
             drop(link);
             task.await?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn house_handoff_restores_destination_quick_loot_filters() -> Result<(), Error> {
+    use oteryn_session::quick_loot::{
+        QuickLootFilterMode, QuickLootFilterSnapshot, encode_quick_loot_filter_snapshot,
+    };
+    scenario(async {
+        let expected = QuickLootFilterSnapshot {
+            active_mode: QuickLootFilterMode::Accept,
+            skipped_definition_refs: [25].into(),
+            accepted_definition_refs: [31, 37].into(),
+        };
+        let payload =
+            encode_quick_loot_filter_snapshot(&expected).map_err(|error| format!("{error:?}"))?;
+        let (link, _peer, task) =
+            start_house_transfer(false, false, false, Some(&payload), &[]).await?;
+        while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(lock(&link.mailbox).pushed.scope_session, Some(id(5)));
+        let mut view = super::super::view()?;
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        while !link.house_transfer_panel().selected && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        let panel = link.quick_loot_panel();
+        assert_eq!(panel.active_filter_mode, Some(expected.active_mode));
+        assert_eq!(panel.skipped, expected.skipped_definition_refs);
+        assert_eq!(panel.accepted, expected.accepted_definition_refs);
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn house_handoff_rejects_malformed_quick_loot_mode_before_publishing() -> Result<(), Error> {
+    scenario(async {
+        let (link, _peer, task) =
+            start_house_transfer(false, false, false, Some(&[8, 3]), &[]).await?;
+        while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_ne!(lock(&link.mailbox).pushed.scope_session, Some(id(5)));
+        assert!(task.is_finished());
+        task.await?;
         Ok(())
     })
 }

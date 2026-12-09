@@ -25,3 +25,16 @@ in field 4 of the existing command 56 door action. It uses the same selector syn
 and limits within the command 56 payload bound. The server replaces the character entries and guild selectors in one
 ACL revision. An omitted message preserves the existing guild selectors. An empty
 message clears them. Only the House owner may edit a door list.
+
+### Reading a list
+
+Capability 752 requires 515. When selected, command 57 includes field 2 of
+`HouseAclSnapshotV1` in a successful guest, subowner, or door ACL reply. It carries
+the active guild selectors for the current ownership generation in lexical order,
+using the current guild and rank names. An empty message means there are no
+active selectors. The reply pairs the selectors with the direct members and ACL
+revision for edits through commands 56 and 6252. The server refuses the extended
+read if an active rule cannot be represented in the editor syntax.
+
+Sessions without 752 receive the legacy snapshot with field 2 absent. Resume
+retains the original capability selection.

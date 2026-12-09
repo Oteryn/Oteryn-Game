@@ -2,7 +2,6 @@
 use super::Totals;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::{
-    DurabilityError,
     spell_item_transaction::SpellItemAuthority,
     world_party::ingress::{self, HuntChange, HuntPrice, HuntSettings},
 };
@@ -11,6 +10,7 @@ use crate::gameplay_transport::analyser::AnalyserStreams;
 use oteryn_protocol_oteryn::{
     analyser_party::{HuntInterval, HuntRequest, Member, Price, ValuationSource},
     party::PartyResult,
+    refusal_detail::RefusalDetail,
 };
 use sqlx::{Postgres, Transaction};
 use std::{
@@ -24,6 +24,12 @@ pub(in crate::gameplay_transport) struct Boundary {
     party: [u8; 16],
     interval: u64,
     membership_order: u64,
+}
+
+impl Boundary {
+    pub(in crate::gameplay_transport) fn same_membership(self, other: Self) -> bool {
+        self.party == other.party && self.membership_order == other.membership_order
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -62,13 +68,12 @@ pub(in crate::gameplay_transport) async fn prepare(
     authority: &SpellItemAuthority,
     party: &PartySnapshot,
     context: Context<'_>,
-) -> Result<Plan, DurabilityError> {
-    let reject = || DurabilityError::Unavailable;
-    let party_id = party.party_id.ok_or_else(reject)?;
+) -> Result<Plan, RefusalDetail> {
+    let party_id = party.party_id.ok_or(RefusalDetail::NotInParty)?;
     let census = context
         .runtime
         .positioned_actor_census()
-        .map_err(|_| reject())?;
+        .map_err(|_| RefusalDetail::Unavailable)?;
     let local_by_character: BTreeMap<_, _> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
@@ -85,7 +90,13 @@ pub(in crate::gameplay_transport) async fn prepare(
             prices
                 .iter()
                 .map(|price| {
-                    let (key, revision) = identity(context.index, price.item).ok_or_else(reject)?;
+                    let (key, revision) = identity(context.index, price.item).ok_or_else(|| {
+                        if party.leader == Some(party.character) {
+                            RefusalDetail::InvalidValuationItem
+                        } else {
+                            RefusalDetail::NotPartyLeader
+                        }
+                    })?;
                     Ok(HuntPrice {
                         key: key.to_owned(),
                         revision: revision.to_owned(),
@@ -93,53 +104,68 @@ pub(in crate::gameplay_transport) async fn prepare(
                         supply: price.supply,
                     })
                 })
-                .collect::<Result<Vec<_>, DurabilityError>>()?,
+                .collect::<Result<Vec<_>, RefusalDetail>>()?,
         )),
         HuntRequest::Interval => None,
-        HuntRequest::Legacy(_) => return Err(reject()),
+        HuntRequest::Legacy(_) => return Err(RefusalDetail::InvalidRequest),
     };
-    let settings = ingress::hunt_settings_in_transaction(tx, authority, party, change)
-        .await
-        .map_err(|_| reject())?;
+    let members: Vec<_> = party
+        .members
+        .iter()
+        .map(|member| {
+            let &(actor, session) = local_by_character.get(&member.character)?;
+            Some(LocalMember {
+                actor,
+                session,
+                boundary: Boundary {
+                    party: party_id,
+                    interval: 0,
+                    membership_order: member.invitation_order,
+                },
+            })
+        })
+        .collect();
+    // Resolve staged boundaries under the World party lock before reading or changing
+    // the interval. Candidates collect facts across holder waits and command retries.
+    let pending = context
+        .streams
+        .pending_hunt_receipts(members.iter().flatten())
+        .ok_or(RefusalDetail::Unavailable)?;
+    for receipt in pending {
+        let committed = ingress::hunt_receipt_committed(tx, authority, receipt).await?;
+        context
+            .streams
+            .settle_hunt_boundary(members.iter().flatten(), receipt, committed)
+            .ok_or(RefusalDetail::Unavailable)?;
+    }
+    let settings = ingress::hunt_settings_in_transaction(tx, authority, party, change).await?;
     let mut local = Vec::new();
-    let mut measurements = Vec::with_capacity(party.members.len());
+    let mut measurements = Vec::with_capacity(members.len());
     let mut needed = BTreeSet::new();
-    for member in &party.members {
-        let measurement =
-            local_by_character
-                .get(&member.character)
-                .and_then(|&(actor, session)| {
-                    let member = LocalMember {
-                        actor,
-                        session,
-                        boundary: Boundary {
-                            party: party_id,
-                            interval: settings.interval,
-                            membership_order: member.invitation_order,
-                        },
-                    };
-                    local.push(member);
-                    let (mut totals, index) =
-                        context.streams.hunt_accounting(member, settings.interval)?;
-                    if reset {
-                        totals = Totals::default();
-                    } else if settings.leader_prices.is_none() {
-                        for id in totals.loot.keys().chain(totals.supplies.keys()) {
-                            if needed.len() >= super::MAX_ITEMS {
-                                break;
-                            }
-                            if let Some(definition) = identity(context.index, *id)
-                                && index.as_deref().and_then(|index| identity(index, *id))
-                                    == Some(definition)
-                                && crate::domain::currency::Coin::from_production_key(definition.0)
-                                    .is_none()
-                            {
-                                needed.insert(definition);
-                            }
-                        }
+    for member in members {
+        let measurement = member.and_then(|mut member| {
+            member.boundary.interval = settings.interval;
+            local.push(member);
+            let (mut totals, index) = context.streams.hunt_accounting(member, settings.interval)?;
+            if reset {
+                totals = Totals::default();
+            } else if settings.leader_prices.is_none() {
+                for id in totals.loot.keys().chain(totals.supplies.keys()) {
+                    if needed.len() >= super::MAX_ITEMS {
+                        break;
                     }
-                    Some((totals, index))
-                });
+                    if let Some(definition) = identity(context.index, *id)
+                        && index.as_deref().and_then(|index| identity(index, *id))
+                            == Some(definition)
+                        && crate::domain::currency::Coin::from_production_key(definition.0)
+                            .is_none()
+                    {
+                        needed.insert(definition);
+                    }
+                }
+            }
+            Some((totals, index))
+        });
         measurements.push(measurement);
     }
     let prices = if let Some(prices) = &settings.leader_prices {
@@ -167,7 +193,7 @@ pub(in crate::gameplay_transport) async fn prepare(
             .collect();
         ingress::hunt_market_prices_in_transaction(tx, authority, &definitions)
             .await
-            .map_err(|_| reject())?
+            .map_err(|_| RefusalDetail::ValuationUnavailable)?
             .into_iter()
             .filter_map(|(key, rev, price)| {
                 let item = context.index.definition_ref("Item", &key, &rev)?.get();
@@ -194,13 +220,32 @@ pub(in crate::gameplay_transport) async fn prepare(
 impl Plan {
     pub(in crate::gameplay_transport) fn apply(&self, streams: &AnalyserStreams) -> Option<()> {
         if self.settings.interval > 0 {
-            streams.set_hunt_boundaries(&self.local, self.reset)?;
+            streams.set_hunt_boundaries(&self.local)?;
         }
         Some(())
     }
 
+    pub(in crate::gameplay_transport) fn stage_boundaries(
+        &self,
+        streams: &AnalyserStreams,
+        receipt: [u8; 16],
+    ) -> Option<()> {
+        if self.settings.interval > 0 {
+            streams.stage_hunt_boundaries(&self.local, receipt, self.reset)?;
+        }
+        Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn apply_committed(
+        &self,
+        streams: &AnalyserStreams,
+        receipt: [u8; 16],
+    ) -> Option<()> {
+        streams.settle_hunt_boundary(self.local.iter(), receipt, true)
+    }
+
     pub(in crate::gameplay_transport) fn finish(
-        self,
+        &mut self,
         projected: &PartyResult,
         index: &ItemDefinitionIndex,
     ) -> Option<Vec<u8>> {
@@ -216,7 +261,7 @@ impl Plan {
         let members = projected
             .members
             .iter()
-            .zip(self.measurements)
+            .zip(std::mem::take(&mut self.measurements))
             .map(|(member, measurement)| match measurement {
                 Some((totals, observed_index)) => totals.member(
                     member.handle,

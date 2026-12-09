@@ -174,6 +174,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                     revision,
                     members: vec![member],
+                    guild_selectors: None,
                 })
                 .map_err(|e| format!("{e:?}"))?,
             },
@@ -263,6 +264,7 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
             payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                 revision: 77,
                 members: vec![world],
+                guild_selectors: None,
             })
             .map_err(|e| format!("{e:?}"))?,
         },
@@ -341,7 +343,7 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
     outbox.properties_result(&readback, &GatedCommandResult {
         command_id: 2, server_sequence: 9, status: CommandStatus::Accepted,
         payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
-            revision: 8, members: vec![new_owner],
+            revision: 8, members: vec![new_owner], guild_selectors: None,
         }).map_err(|e| format!("{e:?}"))?,
     });
     let panel = link.house_panel();
@@ -386,6 +388,74 @@ fn house_catalogue_details_reach_production_panel() -> Result<(), Box<dyn std::e
     assert_eq!(map[0].position, (100, 110, 7));
     assert!(map[0].selected);
     assert_eq!(map[0].label, "1: Home");
+    Ok(())
+}
+
+#[test]
+fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::house::Row;
+    use oteryn_session::property_services::house as wire;
+
+    let (link, mut receiver, outbox) = play_channel();
+    let world_text = "01010101-0101-7101-8101-010101010101";
+    let world = crate::play::feature_0115_mail::protocol::uuid(world_text)?;
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let panel = &mut mailbox.properties.house;
+        panel.initialize(true);
+        panel.model.guild_acl_selected = true;
+        panel.model.guild_acl_snapshot_selected = true;
+        panel.fields[0] = world_text.into();
+        panel.fields[1] = "oteryn:content.area.city.thais".into();
+        panel.fields[2] = "1".into();
+        panel.fields[5] = "6 0 7".into();
+        panel.fields[7] = "@Other Guild".into();
+        panel.model.world = world;
+        panel.model.town = panel.fields[1].clone();
+        panel.model.page.rows.push(Row {
+            house: "oteryn:content.house.test".into(),
+            acl_revision: 1,
+            ..Row::default()
+        });
+    }
+    link.house_request(13);
+    let Some(read) = outbox.fixture_feature_command(receiver.try_recv()?) else {
+        return Err("read missing".into());
+    };
+    let selector = b"Officer@Explorers";
+    let len = u8::try_from(selector.len())?;
+    let mut payload = wire::encode_house_result(wire::HouseDisposition::Ok, 8);
+    payload.extend([42, len + 4, 18, len + 2, 10, len]);
+    payload.extend(selector);
+    outbox.properties_result(
+        &read,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
+    assert_eq!(link.house_panel().fields[7], "Officer@Explorers");
+    link.house_edit(6, "CONFIRM".into());
+    link.house_request(19);
+    let Some(save) = outbox.fixture_feature_command(receiver.try_recv()?) else {
+        return Err("save missing".into());
+    };
+    let intent = wire::decode_house_intent_selected(&save.payload, true)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        intent.action,
+        wire::HouseAction::Door {
+            x: 6,
+            y: 0,
+            floor: 7,
+            revision: 8,
+            members: Vec::new(),
+            guild_selectors: Some(vec!["Officer@Explorers".into()]),
+        }
+    );
     Ok(())
 }
 

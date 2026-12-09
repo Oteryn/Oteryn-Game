@@ -203,6 +203,7 @@ enum Case {
     OldQuote,
     RemovedOffer,
     RemovedOfferAccepted,
+    RemovedOfferBalanceUnavailable,
     LegacyLostAnswer,
     LegacyAnsweredWithoutHistory,
     LegacyCrossCharacter,
@@ -215,6 +216,9 @@ enum Case {
     RestoreMissingClaim,
     SlowClaimDiscovery,
     ClaimReceipt,
+    ClaimWithoutBackpack,
+    ClaimLostCommitAck,
+    ClaimResume,
     LastSlot,
     InterruptedMint,
     LostAnswer,
@@ -348,6 +352,46 @@ fn store_opening_recovers_an_unanswered_purchase_of_a_removed_offer() -> TestRes
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-removed-offer", || {
         scenario_with_answer(Case::RemovedOffer)
+    })
+}
+
+#[test]
+fn store_catalogue_preflights_balance_before_recovering_retained_purchase() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-balance-unavailable", || {
+        scenario_with_answer(Case::RemovedOfferBalanceUnavailable)
+    })
+}
+
+#[test]
+fn store_inbox_claim_without_backpack_rolls_back_discovery_and_retrieval() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-no-backpack", || {
+        scenario_with_answer(Case::ClaimWithoutBackpack)
+    })
+}
+
+#[test]
+fn store_inbox_claim_reconciles_a_lost_commit_ack() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-lost-ack", || {
+        scenario_with_answer(Case::ClaimLostCommitAck)
+    })
+}
+
+#[test]
+fn store_inbox_claim_resumes_after_inline_receipt_read_fails() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-resume", || {
+        scenario_with_answer(Case::ClaimResume)
     })
 }
 
@@ -781,8 +825,10 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt) {
-            let claim = matches!(case, Case::ClaimReceipt);
+        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt | Case::ClaimWithoutBackpack | Case::ClaimLostCommitAck | Case::ClaimResume) {
+            let claim = !matches!(case, Case::RestoreReceiptGeneration);
+            let no_backpack = matches!(case, Case::ClaimWithoutBackpack);
+            let lost_ack = matches!(case, Case::ClaimLostCommitAck);
             {
                 let mut platform = ledger.lock().expect("ledger");
                 platform.advertise_claims = claim;
@@ -802,10 +848,14 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 "oteryn-game/store-consumer".into(),
             );
             if claim {
-                let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                if !no_backpack && !lost_ack && !matches!(case, Case::ClaimResume) {
+                    let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                }
                 assert_eq!(ledger.lock().expect("ledger").claims, 0, "item remains in the Inbox");
-                super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                if !no_backpack {
+                    super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                }
                 sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
                     .bind(admitted.world_id.as_bytes().as_slice())
                     .bind(admitted.channel_id.as_bytes().as_slice())
@@ -820,13 +870,71 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 let request = wire::StoreInboxClaimRequest {
                     fulfilment_unit_id: uuid(&result.operation_id.ok_or("delivery ID")?),
                 };
-                let reply = serve(&owner, &mut admitted, &[(
+                let command = [(
                     wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
                     wire::encode_inbox_claim_request(&request).map_err(debug)?,
-                )]).await?;
+                )];
+                if no_backpack {
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_store_claim_operations").await?, 0);
+                    let refused = serve(&owner, &mut admitted, &command).await?;
+                    assert_eq!(refused, [(CommandStatus::Rejected, Vec::new())]);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 0);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_store_claim_operations").await?, 0);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 1);
+                    super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                }
+                let first = admitted.continuity.next_command_id;
+                if matches!(case, Case::ClaimResume) {
+                    use crate::gameplay_transport::store::{
+                        FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ, LOSE_INBOX_CLAIM_COMMIT_ACK,
+                    };
+                    use super::daily_reward_fixtures::{results, serve_from};
+
+                    let request = [(command[0].0, command[0].1.as_slice())];
+                    let (_, frames) = LOSE_INBOX_CLAIM_COMMIT_ACK.scope((),
+                        FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.scope((),
+                            serve_from(&owner, &mut admitted, first, &request),
+                        ),
+                    ).await?;
+                    assert!(results(&frames)?.is_empty(), "no fabricated refusal");
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                    assert!(!owner.states.command_ingress.resumable(&admitted));
+                    owner.recover_pending_use_receipt(&admitted).await.ok_or("claim recovery")?;
+                    owner.states.command_ingress.recover_trade_continuity(&mut admitted)
+                        .ok_or("recovered command counters")?;
+                    assert!(owner.states.command_ingress.resumable(&admitted), "claim ordinal settled");
+                    let (_, frames) = serve_from(&owner, &mut admitted, first, &request).await?;
+                    let replay = results(&frames)?;
+                    assert_eq!(replay[0].0, first);
+                    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+                    let receipt = wire::decode_claim_receipt(&replay[0].2).map_err(debug)?;
+                    assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return harness.cleanup().await;
+                }
+                let reply = if lost_ack {
+                    crate::gameplay_transport::store::LOSE_INBOX_CLAIM_COMMIT_ACK
+                        .scope((), serve(&owner, &mut admitted, &command))
+                        .await?
+                } else {
+                    serve(&owner, &mut admitted, &command).await?
+                };
                 assert_eq!(reply[0].0, CommandStatus::Accepted);
                 let receipt = wire::decode_claim_receipt(&reply[0].1).map_err(debug)?;
                 assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
+                if lost_ack {
+                    let (_, frames) = super::daily_reward_fixtures::serve_from(
+                        &owner, &mut admitted, first, &[(command[0].0, &command[0].1)],
+                    ).await?;
+                    let replay = super::daily_reward_fixtures::results(&frames)?;
+                    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+                    assert_eq!(replay[0].2, reply[0].1);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                }
                 assert_eq!(ledger.lock().expect("ledger").claims, 1);
                 assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);
                 drop(owner);
@@ -934,7 +1042,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RemovedOffer | Case::RemovedOfferAccepted | Case::RemovedOfferBelowCapacity) {
+        if matches!(case, Case::RemovedOffer | Case::RemovedOfferAccepted | Case::RemovedOfferBelowCapacity | Case::RemovedOfferBalanceUnavailable) {
             let history = matches!(case, Case::RemovedOfferAccepted);
             let below_capacity = matches!(case, Case::RemovedOfferBelowCapacity);
             ledger.lock().expect("ledger").balance = 2_000;
@@ -963,6 +1071,25 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 sort: 0,
                 cursor: String::new(),
             };
+            if matches!(case, Case::RemovedOfferBalanceUnavailable) {
+                ledger.lock().expect("ledger").fail_balance = true;
+                let page = serve(&owner, &mut admitted, &[page_request()?]).await?;
+                assert_eq!(page, [(CommandStatus::Rejected, Vec::new())]);
+                assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 0);
+                {
+                    let mut platform = ledger.lock().expect("ledger");
+                    platform.fail_balance = false;
+                    platform.fail_balance_after_receipt = true;
+                }
+                let page = serve(&owner, &mut admitted, &[page_request()?]).await?;
+                assert_eq!(page[0].0, CommandStatus::Accepted);
+                assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
+                assert_eq!(ledger.lock().expect("ledger").debits, [request.price]);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             // The legacy path isolates journal selection from browser routing.
             let open = if history { page_request()? } else { (wire::browse::COMMAND_TYPE, query.encode().map_err(debug)?) };
             let page = serve(&owner, &mut admitted, &[open]).await?;

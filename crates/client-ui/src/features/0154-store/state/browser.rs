@@ -279,6 +279,28 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
     let pending = panel.browser.pending.take();
+    use oteryn_client_runtime::cui3::refusal_detail::RefusalDetail;
+    if let Some(reason) = super::protocol::store_refusal(result) {
+        panel.feedback = Some(
+            match reason {
+                RefusalDetail::InvalidCursor => {
+                    panel.browser.cursors = vec![String::new()];
+                    if let Some(page) = &mut panel.browser.page {
+                        page.next.clear();
+                    }
+                    "The Store page changed. Reopen the first page."
+                }
+                RefusalDetail::CatalogueUnavailable => {
+                    "The Store catalogue is currently unavailable"
+                }
+                RefusalDetail::AuthorityChanged => "You no longer have control for Store browsing",
+                RefusalDetail::InvalidRequest => "The Store browse request was invalid",
+                _ => "Store browsing is currently unavailable",
+            }
+            .into(),
+        );
+        return;
+    }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

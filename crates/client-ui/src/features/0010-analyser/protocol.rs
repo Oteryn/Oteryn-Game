@@ -350,9 +350,11 @@ pub fn catalogue_result(
         ));
         return true;
     }
-    panel.feedback = Some(tr!(
-        "Item identities unavailable; unresolved values remain excluded"
-    ));
+    panel.feedback = Some(
+        refusal_feedback(result.status, &result.payload).unwrap_or_else(|| {
+            tr!("Item identities unavailable; unresolved values remain excluded")
+        }),
+    );
     false
 }
 
@@ -418,8 +420,33 @@ pub fn npc_prices_result(
         ));
         return true;
     }
-    panel.feedback = Some(tr!("NPC prices unavailable. Previous quotes retained"));
+    panel.feedback = Some(
+        refusal_feedback(result.status, &result.payload)
+            .unwrap_or_else(|| tr!("NPC prices unavailable. Previous quotes retained")),
+    );
     false
+}
+
+pub(super) fn refusal_feedback(
+    status: oteryn_client_runtime::CommandStatus,
+    payload: &[u8],
+) -> Option<&'static str> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        cui3::refusal_detail::{MAX_REFUSAL_DETAIL_BYTES, split_command_refusal_detail},
+    };
+    if payload.len() != MAX_REFUSAL_DETAIL_BYTES
+        || !matches!(
+            status,
+            CommandStatus::Rejected | CommandStatus::DuplicateReplay
+        )
+    {
+        return None;
+    }
+    match split_command_refusal_detail(payload).ok()? {
+        ([], Some(detail)) => Some(crate::localization::tr(detail.reference_message())),
+        _ => None,
+    }
 }
 
 /// Build the bounded confirmed-party query.

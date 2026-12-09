@@ -262,12 +262,22 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        // The server's rate limit answers `Rejected` with an empty payload: a normal refusal.
-        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let (payload, refusal_detail) = if command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            && refusal_detail::command_refusal_detail_selected(self.selected_capabilities())
+        {
+            refusal_detail::split_command_refusal_detail(&result.payload)
+                .map_err(SessionError::Attack)?
+        } else {
+            (result.payload.as_slice(), None)
+        };
+        let disposition = if result.status == CommandStatus::Rejected && payload.is_empty() {
             AttackIntentDisposition::Rejected
         } else {
-            attack::decode_attack_intent_result(&result.payload).map_err(SessionError::Attack)?
+            attack::decode_attack_intent_result(payload).map_err(SessionError::Attack)?
         };
+        if refusal_detail.is_some() && disposition != AttackIntentDisposition::Rejected {
+            return Err(SessionError::Attack(attack::AttackWireError::Malformed));
+        }
         check_status_pairing(
             result.command_id,
             result.status,
@@ -277,6 +287,7 @@ impl<S: SessionStream> Session<S> {
             command_id: result.command_id,
             status: result.status,
             disposition,
+            refusal_detail,
             result_server_sequence: result.server_sequence,
         })
     }

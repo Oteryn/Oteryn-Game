@@ -258,6 +258,13 @@ where
     )
     .await
     .map_err(|end| JoinFailure::Unprepared(end, "cooldowns"))?;
+    crate::gameplay_transport::quick_loot::append_filter_snapshot(
+        authority,
+        *admitted,
+        &mut payloads,
+    )
+    .await
+    .map_err(|()| JoinFailure::Unprepared(ServeEnd::Disconnected, "quick_loot_filters"))?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {

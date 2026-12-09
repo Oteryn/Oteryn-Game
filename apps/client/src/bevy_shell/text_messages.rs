@@ -89,6 +89,7 @@ impl ScreenMessages {
             {
                 continue;
             }
+            self.last_sequence = Some(message.server_sequence);
             use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
                 ServerMessage::StatusText(text) => {
@@ -103,9 +104,9 @@ impl ScreenMessages {
                     Cow::Owned(oteryn_client_ui::boss_defeated::defeat_text(creature)),
                     [255; 3],
                 ),
+                ServerMessage::LeaderMonsterKilled { .. } => continue,
             };
             self.show(area, &text, colour, now);
-            self.last_sequence = Some(message.server_sequence);
         }
     }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {

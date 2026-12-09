@@ -8,6 +8,9 @@ pub mod world_context;
 #[path = "features/0064-target-move/protocol.rs"]
 mod target_move;
 
+#[path = "gated_result.rs"]
+mod gated_result;
+
 impl<S: SessionStream> Session<S> {
     /// Whether a subsequent command exchange may still use this session.
     pub fn is_usable(&self) -> bool {
@@ -91,6 +94,20 @@ impl<S: SessionStream> Session<S> {
         }
         let legacy = progress.is_none() && self.legacy_logout_results;
         let house = command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER;
+        // Raid subscribe and notice ack control the capability 92 server-message stream.
+        if capability == oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1
+            && matches!(
+                command_type,
+                oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+                    | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK
+            )
+            && !self
+                .is_selected(oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1)
+        {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            });
+        }
         let outcome = self
             .send_and_read_result_if(command_type, payload, acquire, progress)
             .await;
@@ -104,6 +121,25 @@ impl<S: SessionStream> Session<S> {
         };
         if legacy && !house {
             self.legacy_result_gate(command_type)?;
+        }
+        // A refusal detail must use the carrier this session negotiated; otherwise the reply is
+        // malformed and no panel may act on it.
+        if result.status == CommandStatus::Rejected {
+            let detail = gated_result::refusal_detail(
+                command_type,
+                &result.payload,
+                self.selected_capabilities(),
+            )
+            .map_err(|_| SessionError::SessionUnusable);
+            self.poison_on_error(detail)?;
+        }
+        if !gated_result::conforms(
+            command_type,
+            result.status,
+            &result.payload,
+            self.selected_capabilities(),
+        ) {
+            return self.poison_on_error(Err(SessionError::SessionUnusable));
         }
         if result.status == CommandStatus::Rejected
             && result.error_code != 0
@@ -125,6 +161,27 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(appearance_state::validate_result(command_type, &result))?;
         let validation = self.validate_native_reply(command_type, &result);
         self.poison_on_error(validation)?;
+        use property_services::house;
+        if command_type == house::COMMAND_TYPE_HOUSE_QUERY
+            && house::decode_house_query(payload).is_ok_and(|query| query.acl.is_some())
+        {
+            let valid = match result.status {
+                CommandStatus::DuplicateReplay if result.payload.is_empty() => true,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    house::decode_house_acl_reply(
+                        &result.payload,
+                        self.is_selected(house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1),
+                    )
+                    .is_ok()
+                }
+                CommandStatus::Rejected | CommandStatus::DuplicateOutcomeExpired => {
+                    result.payload.is_empty()
+                }
+            };
+            if !valid {
+                return self.poison_on_error(Err(SessionError::SessionUnusable));
+            }
+        }
         if house {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;

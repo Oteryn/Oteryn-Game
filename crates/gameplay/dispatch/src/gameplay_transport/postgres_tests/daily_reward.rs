@@ -70,6 +70,109 @@ fn daily_reward_remote_dispatch_spends_one_token_and_replays() -> TestResult {
     extended_daily_scenario(4)
 }
 
+#[test]
+fn daily_claim_route_distinguishes_pending_action_control_loss_and_stale_authority() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
+async fn refusal_case(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::foundation::CommandStatus;
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    let shrine = oteryn_protocol_oteryn::world_object::encode_use_intent(
+        &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement: b"oteryn:placement/daily-reward-shrine".to_vec(),
+            expected_revision: 0,
+        },
+    ).map_err(debug)?;
+    let (_, output) = serve(owner, admitted, &[(2, &shrine)]).await?;
+    assert_eq!(results(&output)?[0].1, CommandStatus::Accepted);
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    owner.states.spell_states.lock().await.enchanting_pending.push((actor, session));
+    let claims = [(354, &[][..]), (6321, &[][..])];
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    for (_, status, payload) in results(&output)? {
+        assert_eq!((status, payload.as_slice()), (CommandStatus::Rejected, &[8, 7][..]));
+    }
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &crate::gameplay_transport::daily_reward::offered(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, true,
+        ),
+        &[1, 66, 182, 580, 744],
+    ).ok_or("daily refusal selection")?;
+    let first = admitted.continuity.next_command_id;
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    let selected = results(&output)?;
+    assert_eq!(selected.len(), 2);
+    for (_, status, payload) in &selected {
+        assert_eq!(*status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::PendingAction)));
+    }
+    owner.states.spell_states.lock().await.enchanting_pending.retain(|entry| *entry != (actor, session));
+    let (_, output) = serve_from(owner, admitted, first + 1, &claims[1..]).await?;
+    let replay = results(&output)?;
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+    assert_eq!(replay[0].2, selected[1].2);
+    sqlx::query("INSERT INTO game_character_daily_reward_access (character_id, tokens) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    let stale_generation = crate::foundation::ConnectionGeneration::new(
+        admitted.continuity.connection_generation + 1,
+    ).map_err(debug)?;
+    let (_, output) = crate::gameplay_transport::daily_reward::DAILY_CLAIM_WRITE_GENERATION
+        .scope(stale_generation, serve(owner, admitted, &claims))
+        .await?;
+    let stale = results(&output)?;
+    assert_eq!(stale.len(), 2);
+    for (_, status, payload) in stale {
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(&payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::AuthorityChanged)));
+    }
+
+    owner.runtime.lock().await.record_control_loss(
+        actor, session, oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX }
+    ).map_err(debug)?;
+    // A connection starting after control loss disconnects before it can route
+    // a claim. Drive the same dispatch and owner with the already-admitted actor.
+    use crate::gameplay_transport::{connection::UseCommand, daily_reward};
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let mut control = Vec::new();
+    for kind in [wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY] {
+        let payload = daily_reward::dispatch(
+            owner, actor, command, kind, &[], admitted.continuity.selected_capabilities.as_slice(),
+        ).await;
+        control.push(daily_reward::result(kind, payload));
+    }
+    owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+    assert_eq!(control[0].0, CommandStatus::Rejected);
+    assert_eq!(split_command_refusal_detail(&control[0].1).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::NoPlayerControl)));
+    assert_eq!(control[1], (CommandStatus::Rejected, vec![]));
+    let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(tokens, 1);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_daily_reward_claims")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(receipts, 0);
+    let (_, output) = serve(owner, admitted, &[(6321, &[])]).await?;
+    let committed = results(&output)?;
+    assert_eq!(committed[0].1, CommandStatus::Accepted);
+    assert_eq!(committed[0].2.get(..4), Some(&[8, 1, 18, 16][..]));
+    assert_eq!(committed[0].2.len(), wire::MAX_DAILY_REWARD_RESULT_BYTES);
+    eprintln!("DAILY-REFUSAL POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 async fn remote_case(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -362,8 +465,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             harness.cleanup().await?;
             return result;
         }
-        if mode == 4 {
-            let result = remote_case(&harness, &owner, &mut admitted).await;
+        if matches!(mode, 4 | 5) {
+            let result = if mode == 4 {
+                remote_case(&harness, &owner, &mut admitted).await
+            } else {
+                refusal_case(&harness, &owner, &mut admitted).await
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -771,6 +878,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             },
             wire::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],
+            stale.continuity.selected_capabilities.as_slice(),
         )
         .await;
         assert_eq!(refused, Some(vec![8, 5]));

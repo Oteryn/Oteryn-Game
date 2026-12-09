@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 pub struct Panel {
     pub selected: bool,
     pub guild_acl_selected: bool,
+    pub guild_acl_snapshot_selected: bool,
     pub auction_order_selected: bool,
     /// The ordering of the currently displayed page and its continuation cursor.
     pub auction_order: bool,
@@ -15,6 +16,8 @@ pub struct Panel {
     pub pending_acl: bool,
     pub pending_acl_read: bool,
     pub acl_snapshot: Option<house::HouseAclSnapshot>,
+    /// The read that supplied the current ACL snapshot, including its exact list and house.
+    pub acl_snapshot_request: Option<FeatureCommand>,
     pub pending_index: usize,
     /// An accepted mutation to reconcile through the existing catalogue.
     pub committed_intent: Option<FeatureCommand>,
@@ -46,14 +49,17 @@ impl Panel {
         if !matches!(
             reply.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) {
+        ) || (acl_read
+            && reply.status == CommandStatus::DuplicateReplay
+            && reply.payload.is_empty())
+        {
             self.collecting = false;
             self.feedback = tr!("The server refused the request").into();
             return;
         }
         let mut success_feedback = tr!("House updated");
         let result = if acl_read {
-            house::decode_house_acl_snapshot(&reply.payload)
+            house::decode_house_acl_reply(&reply.payload, self.guild_acl_snapshot_selected)
                 .map_err(|_| match house::result_with_refusal(&reply.payload) {
                     Ok((_, _, Some(reason))) => crate::localization::tr(reason.reference_message()),
                     Ok((disposition, _, None)) if disposition != 1 => {
@@ -61,11 +67,21 @@ impl Panel {
                     }
                     _ => "Invalid house ACL reply",
                 })
-                .map(|snapshot| {
+                .and_then(|snapshot| {
+                    let Some(snapshot) = snapshot else {
+                        return Err(match house::result_with_refusal(&reply.payload) {
+                            Ok((_, _, Some(reason))) => {
+                                crate::localization::tr(reason.reference_message())
+                            }
+                            _ => tr!("The server refused the request"),
+                        });
+                    };
                     if let Some(row) = self.page.rows.get_mut(self.pending_index) {
                         row.acl_revision = snapshot.revision;
                     }
                     self.acl_snapshot = Some(snapshot);
+                    self.acl_snapshot_request = Some(command.clone());
+                    Ok(())
                 })
         } else if matches!(
             command.kind,
@@ -179,9 +195,16 @@ impl Panel {
         self.selected = capabilities.contains(&49);
         self.guild_acl_selected =
             self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        self.guild_acl_snapshot_selected = self.guild_acl_selected
+            && capabilities.contains(&house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1);
         self.auction_order_selected =
             self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
     }
+    pub fn clear_acl_snapshot(&mut self) {
+        self.acl_snapshot = None;
+        self.acl_snapshot_request = None;
+    }
+
     pub fn ended(&mut self) {
         *self = Self::default();
     }

@@ -388,6 +388,67 @@ pub fn split_command_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option
     })
 }
 
+/// Checks a refused gated command result against the negotiated detail carriers. A varint-only
+/// payload may end in field 15 only with a known detail its selection allows: a command refusal
+/// detail needs capabilities 66 and 744, a legacy detail 66 (and 740 for the House item move
+/// denial). A payload with another wire type is left to the command's own decoder.
+pub fn check_negotiated_refusal_detail(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> WireResult<()> {
+    check_refusal_detail(payload, |detail| {
+        if detail.requires_command_refusal_detail() {
+            command_refusal_detail_selected(selected_capabilities)
+        } else {
+            selected_capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+                && (detail != RefusalDetail::HouseItemMoveDenied
+                    || selected_capabilities.contains(&CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1))
+        }
+    })
+}
+
+/// Checks a command-only result, whose detail field is negotiated by capability 744.
+pub fn check_negotiated_command_refusal_detail(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> WireResult<()> {
+    check_refusal_detail(payload, |detail| {
+        detail != RefusalDetail::HouseItemMoveDenied
+            && command_refusal_detail_selected(selected_capabilities)
+    })
+}
+
+fn check_refusal_detail(
+    payload: &[u8],
+    detail_allowed: impl FnOnce(RefusalDetail) -> bool,
+) -> WireResult<()> {
+    let mut cursor = 0;
+    while cursor < payload.len() {
+        let start = cursor;
+        let Ok(key) = read_varint(payload, &mut cursor) else {
+            return Ok(());
+        };
+        if key >> 3 == REFUSAL_DETAIL_FIELD {
+            if key & 0x07 != 0 {
+                return Err(CyclopediaWireError::Malformed);
+            }
+            let value = read_varint(payload, &mut cursor)?;
+            let allowed = cursor == payload.len()
+                && cursor - start == MAX_REFUSAL_DETAIL_BYTES
+                && RefusalDetail::from_wire(value).is_some_and(detail_allowed);
+            return if allowed {
+                Ok(())
+            } else {
+                Err(CyclopediaWireError::Malformed)
+            };
+        }
+        if key & 0x07 != 0 || read_varint(payload, &mut cursor).is_err() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 fn split_detail(
     payload: &[u8],
     allowed: impl Fn(RefusalDetail) -> bool,

@@ -57,6 +57,10 @@ impl Outbox {
         house.initialize(session.feature_selected(49));
         house.model.guild_acl_selected = house.model.selected
             && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        house.model.guild_acl_snapshot_selected = house.model.guild_acl_selected
+            && session.feature_selected(
+                oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+            );
         house.model.auction_order_selected = house.model.selected
             && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
