@@ -86,21 +86,7 @@ async fn seed_retired_slot_receipt(
     Ok(())
 }
 
-/// Starts with the Regular initial gem socketed by the legacy route at Wheel revision 1.
-pub(super) async fn replace_vessel(
-    h: &Harness,
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    socketed: [u8; 16],
-) -> TestResult {
-    let legacy = admitted.continuity.selected_capabilities;
-    assert_eq!(
-        send_kind(owner, admitted, atelier::COMMAND_TYPE_ATELIER_V2_QUERY, &[])
-            .await?
-            .0,
-        CommandStatus::Rejected,
-        "a capability 148 client cannot use the v2 commands"
-    );
+fn select_v2(admitted: &mut AdmittedSession) -> TestResult {
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         &[
             OfferedCapability {
@@ -118,6 +104,75 @@ pub(super) async fn replace_vessel(
         ],
     )
     .ok_or("Atelier v2 selection")?;
+    Ok(())
+}
+
+pub(super) async fn refusal_replay<'a>(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'a, '_, '_>,
+    admitted: &mut AdmittedSession,
+    gate: &'a SpellPremiumCoordinator,
+    free: &'a SpellPremiumCoordinator,
+    socketed: [u8; 16],
+    mismatch: bool,
+) -> TestResult {
+    select_v2(admitted)?;
+    let character = admitted.item_fence.ok_or("item fence")?.character_id;
+    let revision = character_revision(h, character.as_bytes()).await?;
+    let kind = atelier::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL;
+    let request = replace(183, 1, 1, None)?;
+
+    owner.premium_coordinator = Some(free);
+    next_fresh_wheel_action(owner)?;
+    let first = send_kind(owner, admitted, kind, &request).await?;
+    assert_eq!(first.0, CommandStatus::Accepted);
+    let refused = atelier::decode_reply(&first.1).map_err(debug)?;
+    assert!(refused.refused && !refused.premium);
+    assert_eq!(refused.vessels[1].gem, Some(socketed));
+    assert_eq!(character_revision(h, character.as_bytes()).await?, revision);
+
+    owner.premium_coordinator = Some(gate);
+    next_fresh_wheel_action(owner)?;
+    if mismatch {
+        assert_eq!(
+            send_kind(owner, admitted, kind, &replace(183, 1, 1, Some(socketed))?).await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
+        assert_eq!(
+            send(owner, admitted, &[8, 0]).await?.0,
+            CommandStatus::Accepted,
+            "the conflicting occurrence must leave the Wheel query available"
+        );
+    } else {
+        assert_eq!(send_kind(owner, admitted, kind, &request).await?, first,
+            "restoring Premium must not change the refused reply");
+    }
+    assert_eq!(character_revision(h, character.as_bytes()).await?, revision);
+
+    next_fresh_wheel_action(owner)?;
+    let fresh = send_v2(owner, admitted, kind, &replace(184, 1, 1, None)?).await?;
+    assert!(!fresh.refused);
+    assert_eq!(fresh.wheel_revision, refused.wheel_revision + 1);
+    assert_eq!(fresh.vessels[1].gem, None);
+    Ok(())
+}
+
+/// Starts with the Regular initial gem socketed by the legacy route at Wheel revision 1.
+pub(super) async fn replace_vessel(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    socketed: [u8; 16],
+) -> TestResult {
+    let legacy = admitted.continuity.selected_capabilities;
+    assert_eq!(
+        send_kind(owner, admitted, atelier::COMMAND_TYPE_ATELIER_V2_QUERY, &[])
+            .await?
+            .0,
+        CommandStatus::Rejected,
+        "a capability 148 client cannot use the v2 commands"
+    );
+    select_v2(admitted)?;
     let character = admitted
         .item_fence
         .ok_or("item fence")?

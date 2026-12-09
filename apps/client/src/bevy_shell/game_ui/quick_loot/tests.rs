@@ -955,3 +955,5 @@ fn audit_lane02_free_account_cannot_assign_a_loot_category() -> TestResult {
     );
     Ok(())
 }
+
+mod premium_expiry;

@@ -51,6 +51,8 @@ impl Panel {
         self.ownership.model.admitted(if self.model.selected {&[49]} else {&[]});
         self.ownership.navigation=None;self.ownership.fields=Default::default();
         self.model.pending = None;
+        self.model.bid_refresh = None;
+        self.model.bid_refresh_next = None;
         self.model.pending_acl_read = false;
         self.model.pending_acl = false;
         self.model.acl_snapshot = None;

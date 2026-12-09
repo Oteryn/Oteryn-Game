@@ -13,7 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 mod activity_scope;
 mod diagonal;
 mod events;
-mod logout;
+pub(super) mod logout;
 mod own_identity;
 
 /// What the session task reports to the shell.
@@ -47,6 +47,8 @@ pub(super) struct ConnectionInputs {
         Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
     // Captured when the admitted play channel is created.
     pub(super) proficiency_character: Option<Character>,
+    pub(super) proficiency_receipts_selected: bool,
+    pub(super) personal_map_marks_next: Option<std::time::Instant>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -99,7 +101,8 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
-    pub(super) deferred_support: std::collections::VecDeque<crate::combat_input::PlayCommand>,
+    pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
+    pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
@@ -125,8 +128,6 @@ pub(super) struct Mailbox {
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
     #[cfg(any(bevy_shell, test))]
     pub(super) multi_training_offered: bool,
-    #[cfg(bevy_shell)]
-    training_logout_batch: Vec<crate::character_selection::TrainingSelection>,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
@@ -233,7 +234,9 @@ pub(super) struct Mailbox {
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
-    pub(super) stash_stow_source: Option<oteryn_session::ItemEntry>,
+    pub(super) stash_receipt_feedback: Option<String>,
+    #[cfg(test)]
+    pub(super) stash_fixture_response: Option<oteryn_client_runtime::stash::StashResponse>,
     #[cfg(any(test, bevy_shell))]
     /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
     pub(super) stash_price: Option<([u8; 16], Option<String>)>,
@@ -252,9 +255,7 @@ pub(super) struct Mailbox {
     pub(super) pushed: Pushed,
     /// Combat answers not yet polled; the oldest is dropped past [`MAX_COMBAT_REPORTS`].
     combat: VecDeque<CombatReport>,
-    pub(super) logout: oteryn_session::LogoutGate,
-    #[cfg(bevy_shell)]
-    logout_generation: u64,
+    exchanges: logout::ExchangeRegistry,
     /// The latest refused logout not yet polled.
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
@@ -277,6 +278,7 @@ pub(super) struct Mailbox {
     >,
     pub(super) party: oteryn_client_ui::party::PartyPanel,
     pub(super) party_initialized: bool,
+    pub(super) party_icon_enrichment: bool,
     /// A Party join or leave notice (capability 576) owes a successful Party query.
     pub(super) party_notice_refresh: oteryn_client_ui::party_membership_notices::Refresh,
     pub(super) hireling: oteryn_client_ui::hireling::HirelingPanel,
@@ -320,16 +322,23 @@ pub(super) type SharedMailbox = Arc<Mutex<Mailbox>>;
 
 impl Mailbox {
     pub(super) fn reset_scope_state(&mut self) {
-        self.server_modal.clear();
+        if !self.owns_exchange_slot(logout::ExchangeSlot::Modal) {
+            self.server_modal.clear();
+        }
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
-            logout: self.logout.clone(),
-            #[cfg(bevy_shell)]
-            logout_generation: self.logout_generation,
             player_typing_shutdown: self.player_typing_shutdown,
-            deferred_support: std::mem::take(&mut self.deferred_support),
-            server_modal: std::mem::take(&mut self.server_modal),
-            party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
+            support_settlements: std::mem::take(&mut self.support_settlements),
+            server_modal: if self.owns_exchange_slot(logout::ExchangeSlot::Modal) {
+                Default::default()
+            } else {
+                std::mem::take(&mut self.server_modal)
+            },
+            party_notice_refresh: if self.owns_exchange_slot(logout::ExchangeSlot::Party) {
+                Default::default()
+            } else {
+                std::mem::take(&mut self.party_notice_refresh)
+            },
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
@@ -349,6 +358,7 @@ impl Mailbox {
         destination.properties.appearance.open = self.properties.appearance.open;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        self.carry_exchanges_to(&mut destination);
         *self = destination;
         #[cfg(bevy_shell)]
         self.bind_analyser_dismissals();

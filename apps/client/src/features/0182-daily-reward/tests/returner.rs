@@ -1,5 +1,5 @@
 use super::*;
-use crate::{combat_input::PlayCommand, play::mailbox::lock};
+use crate::play::mailbox::lock;
 #[test]
 fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(), Error> {
     use daily_reward::returner::{CLAIM, QUERY, Reply};
@@ -16,7 +16,7 @@ fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(),
     assert!(incoming.try_recv().is_err());
     link.returner_reward_request(false);
     assert!(
-        matches!(incoming.try_recv(),Ok(PlayCommand::Feature(c)) if c.capability==182 && c.kind==QUERY && c.payload.is_empty())
+        matches!(outbox.fixture_feature_command(incoming.try_recv()?),Some(c) if c.capability==182 && c.kind==QUERY && c.payload.is_empty())
     );
     let id = [0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1];
     outbox.daily_reward_returner_result(
@@ -40,7 +40,7 @@ fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(),
     );
     link.returner_reward_request(true);
     assert!(
-        matches!(incoming.try_recv(),Ok(PlayCommand::Feature(c)) if c.kind==CLAIM && c.payload==id)
+        matches!(outbox.fixture_feature_command(incoming.try_recv()?),Some(c) if c.kind==CLAIM && c.payload==id)
     );
     assert!(
         !link

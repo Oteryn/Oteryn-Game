@@ -35,7 +35,7 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
             press(&mut app, KeyCode::ArrowRight);
             click(&mut app, Kind::Confirm)?;
         }
-        let PlayCommand::Stash(command) = commands.try_recv()? else {
+        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
             return Err("expected a command 79 stash request".into());
         };
         assert_eq!(command.intent.action, expected);
@@ -108,7 +108,7 @@ fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResu
         },
     );
     app.update();
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("expected to refresh the stash after commit".into());
     };
     assert_eq!(command.intent.action, stash::StashAction::Browse);

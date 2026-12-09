@@ -30,6 +30,8 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(native.source_digest().as_slice())
         .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
     let room = pin.qualified_room().clone();
+    let map = crate::map::spell_tiles::tests::movement_arena::rectangle((96, 96), (104, 104), -7);
+    let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
     let food_key = "oteryn:item.tibia.i3456";
     let potion_key = "oteryn:item.tibia.i10310";
     let bag_key = "oteryn:item.tibia.i2854";
@@ -56,6 +58,10 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,encode($5,'hex')::uuid)")
             .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(parent).as_slice()).bind(ordinal).bind(id(seed + 2).as_slice()).execute(&mut *tx).await?;
     }
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     let channel_pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
         world,
@@ -64,7 +70,7 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         pin.identity().client_artifact_digest(),
         pin.frame_binding().digest(),
         room.map_revision_digest(),
-        (0, 0, 0),
+        (100, 100, 7),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -145,8 +151,8 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
     }
     .build();
     owner.active_generation = Some(active);
-    // Carried-item refining uses active content and inventory, so the shared owner's
-    // default empty rooms suffice without opening any source-World or combat gate.
+    // The full WORLD_INTERACTION offer also selects the bundle map domain.
+    owner.movement_cells = (&cells).into();
     // In the past, so the owner clock already stands well after the swing clock's origin.
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))

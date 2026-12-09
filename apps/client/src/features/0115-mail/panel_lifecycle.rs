@@ -78,11 +78,6 @@ impl Panels {
                 &mut self.house_podium.feedback,
             ),
             (
-                &mut self.training.open,
-                &mut self.training.pending,
-                &mut self.training.feedback,
-            ),
-            (
                 &mut self.guild_bank.open,
                 &mut self.guild_bank.pending,
                 &mut self.guild_bank.feedback,
@@ -91,6 +86,11 @@ impl Panels {
             *open = false;
             *pending = false;
             *feedback = tr!("The session has ended").into();
+        }
+        self.training.open = false;
+        self.training.pending = false;
+        if !self.training.offline_confirmed {
+            self.training.feedback = tr!("The session has ended").into();
         }
         self.appearance = oteryn_client_ui::appearance::Panel {
             feedback: tr!("The session has ended").into(),

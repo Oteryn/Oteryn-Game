@@ -27,6 +27,23 @@ struct SelectOnCatalogue {
 }
 
 impl Stepper for SelectOnCatalogue {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        Stepper::set_logout_gate(&mut self.session, gate);
+    }
+
+    async fn feature_exchange(
+        &mut self,
+        command: &FeatureCommand,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.session
+            .feature_exchange(command, stamp, progress)
+            .await
+    }
+
     fn entities_changed(&self, held: &[WorldSpatialEntity]) -> Option<Vec<WorldSpatialEntity>> {
         if let (Some(row), Some(link)) = (self.row, self.link.upgrade()) {
             let panel = link.weapon_proficiency_panel();
@@ -53,13 +70,6 @@ impl Stepper for SelectOnCatalogue {
         command: &FeatureCommand,
     ) -> Result<GatedCommandResult, SessionError> {
         self.session.feature(command).await
-    }
-    async fn proficiency_mutation(
-        &mut self,
-        command: &FeatureCommand,
-        stamp: crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
-    ) -> Result<GatedCommandResult, SessionError> {
-        self.session.proficiency_mutation(command, stamp).await
     }
     async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
         self.session.step(direction).await

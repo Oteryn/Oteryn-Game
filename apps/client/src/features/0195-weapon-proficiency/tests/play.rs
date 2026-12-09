@@ -117,7 +117,7 @@ fn native_proficiency_browse_decodes_experience_and_pages_the_complete_list()
     let (link, mut commands, outbox) = play_channel();
     outbox.weapon_proficiency_initialize(true);
     link.weapon_proficiency_request(Intent::Browse);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("missing catalogue query".into());
     };
     assert_eq!(
@@ -168,7 +168,7 @@ fn native_proficiency_browse_decodes_experience_and_pages_the_complete_list()
         (641, vec![0; 4])
     );
     link.weapon_proficiency_request(Intent::NextPage);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("missing next page".into());
     };
     assert_eq!(command.payload, 1u32.to_be_bytes());

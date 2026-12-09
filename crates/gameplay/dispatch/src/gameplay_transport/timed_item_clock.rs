@@ -49,6 +49,11 @@ impl ClockCheckpointError {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn terminal_holder_busy(&self) -> bool {
+        matches!(self.durability(), Some(DurabilityError::HolderBusy(_)))
+    }
+
     pub(super) fn commit_unknown(&self) -> bool {
         matches!(
             self.durability(),

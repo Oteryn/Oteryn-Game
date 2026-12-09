@@ -248,9 +248,10 @@ where
                 },
             ))??;
             let (link, commands, outbox) = play_channel();
-            let task = runtime.spawn(run_session(session, commands, outbox))?;
+            let task = runtime.spawn(run_session(session, commands, outbox.clone()))?;
             let deadline = std::time::Instant::now() + DEADLINE;
-            while !link.highscores_panel().selected
+            while !outbox.fixture_admission_open()
+                || !link.highscores_panel().selected
                 || (matches!(initial_request, Request::Catalogue)
                     && !link.highscores_panel().catalogue_selected)
             {

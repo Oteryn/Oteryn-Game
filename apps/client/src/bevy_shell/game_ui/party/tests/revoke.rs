@@ -105,13 +105,16 @@ async fn test() -> Result {
 
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
     outbox
-        .bevy_party_run(&mut session, &command(&mut commands)?)
+        .bevy_party_run(&mut session, commands.try_recv()?)
         .await?;
     app.update();
     let revoke = revoke_button(&mut app)
         .ok_or("missing Revoke button for the server-projected outgoing invitation")?;
     app.world_mut().trigger(Activate { entity: revoke });
-    let request = command(&mut commands)?;
+    let marker = commands.try_recv()?;
+    let request = outbox
+        .fixture_party_command(marker.clone())
+        .ok_or("Party revoke marker")?;
     assert_eq!(request.kind, party::COMMAND_TYPE_PARTY_INTENT);
     assert_eq!(
         party::decode_party_intent(&request.payload).map_err(|_| "revoke intent")?,
@@ -122,7 +125,7 @@ async fn test() -> Result {
         revoke_button(&mut app).is_some(),
         "keep the invitation until the server replies"
     );
-    outbox.bevy_party_run(&mut session, &request).await?;
+    outbox.bevy_party_run(&mut session, marker).await?;
     app.update();
     assert!(revoke_button(&mut app).is_none());
     let panel = app

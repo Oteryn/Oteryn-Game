@@ -114,7 +114,8 @@ impl Outbox {
 
 macro_rules! session_trait {
     ($($methods:tt)*) => {
-        super::feature_local_account_achievements::protocol::session_trait! {
+        /// The session calls the task needs, implemented by `Session`.
+        pub trait Stepper: Send {
             $($methods)*
             fn depot_open_container(&mut self, _handle: oteryn_session::ItemHandle) -> impl std::future::Future<Output = Result<Option<oteryn_client_runtime::depot::ContainerViewOutcome>, oteryn_session::SessionError>> + Send {
                 async { Ok(None) }
@@ -134,8 +135,7 @@ macro_rules! session_trait {
 pub(in crate::play) use session_trait;
 macro_rules! dispatch {
     ($command:expr, $session:ident, $outbox:ident, $held:ident, $publish:ident; $($arms:tt)*) => {
-        super::feature_local_account_achievements::protocol::dispatch! {
-            $command, $session, $outbox, $held, $publish;
+        match $command {
             Ok(crate::combat_input::PlayCommand::DepotContainer(handle)) => {
                 match $outbox.depot_container_run(&mut $session, handle).await {
                     Ok(()) => { $publish(&mut $session, &$outbox, &mut $held); continue; }

@@ -510,6 +510,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
     match arguments.words.get(1).map(String::as_str) {
         Some("admin") => {
             use oteryn_admin_contracts::{NodeAdminReply, NodeAdminRequest};
+            use oteryn_game_server::node::OfflineCharacterAdminReply::{NoEffect, Node};
 
             let name = arguments.take("request")?;
             let receipt_name = arguments.take("receipt")?;
@@ -554,23 +555,33 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 &seal,
             )
             .await;
-            match reply {
-                NodeAdminReply::Completed { receipt } => {
-                    let encoded = serde_json::to_vec(&receipt)
-                        .map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
-                    match operator.read_state_optional(&receipt_name)? {
-                        Some(existing) if existing == encoded => Ok(()),
-                        Some(_) => Err(Failure::Input(
-                            "receipt file contains a different response".into(),
-                        )),
-                        None => operator.create_state(&receipt_name, None, &encoded),
-                    }
+            let (encoded, refusal) = match reply {
+                Node(NodeAdminReply::Completed { receipt }) => (serde_json::to_vec(&receipt), None),
+                NoEffect(receipt) => (serde_json::to_vec(&receipt), Some(receipt.reason)),
+                Node(NodeAdminReply::NotIssued { code }) => {
+                    return Err(Failure::Rejected(format!("{code:?}")));
                 }
-                NodeAdminReply::NotIssued { code } => Err(Failure::Rejected(format!("{code:?}"))),
-                _ => Err(Failure::Ambiguous(
-                    "re-run with the original registered delivery".into(),
-                )),
+                _ => {
+                    return Err(Failure::Ambiguous(
+                        "re-run with the original registered delivery".into(),
+                    ));
+                }
+            };
+            let encoded =
+                encoded.map_err(|_| Failure::Ambiguous("admin receipt encoding".into()))?;
+            match operator.read_state_optional(&receipt_name)? {
+                Some(existing) if existing == encoded => {}
+                Some(_) => {
+                    return Err(Failure::Input(
+                        "receipt file contains a different response".into(),
+                    ));
+                }
+                None => operator.create_state(&receipt_name, None, &encoded)?,
             }
+            if let Some(code) = refusal {
+                return Err(Failure::Rejected(format!("{code:?}")));
+            }
+            Ok(())
         }
         Some("fresh-store") => {
             let name = arguments.take("request")?;
@@ -1854,7 +1865,10 @@ async fn dispatch(
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
     if arguments.words.first().map(String::as_str) == Some("offline") {
-        return offline::dispatch(&config, invoking, arguments, connect).await;
+        return offline::dispatch(&config, invoking, arguments).await;
+    }
+    if arguments.words.first().map(String::as_str) == Some("offline-executor") {
+        return offline::worker::serve(&config, invoking, arguments).await;
     }
     if arguments.words.first().map(String::as_str) == Some("projection") {
         return projection(&config, arguments, connect).await;
@@ -1922,14 +1936,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command = raw
-        .iter()
-        .find_map(|word| match word.as_str() {
-            "assignment" | "authorization" | "character" | "content" | "offline" | "projection"
-            | "public-projection" | "registration" | "s2" => Some(word.as_str()),
-            _ => None,
-        })
-        .unwrap_or("unknown");
+    let command =
+        raw.iter()
+            .find_map(|word| match word.as_str() {
+                "assignment" | "authorization" | "character" | "content" | "offline"
+                | "offline-executor" | "projection" | "public-projection" | "registration"
+                | "s2" => Some(word.as_str()),
+                _ => None,
+            })
+            .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",

@@ -51,7 +51,7 @@ pub fn review_survey_at(path: &Path, mut ask: impl FnMut(&str) -> bool) -> io::R
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::crash_report::save(&preview, path, true)
+    crate::support_delivery::approved_file(|| crate::crash_report::save(&preview, path, true))
 }
 #[cfg(windows)]
 pub(crate) fn run_survey() {

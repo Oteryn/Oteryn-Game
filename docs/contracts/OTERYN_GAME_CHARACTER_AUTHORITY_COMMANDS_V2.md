@@ -207,6 +207,11 @@ World-bound item custody and unresolved source obligations defer eligibility
 until their owners provide a safe disposition. Payment and express transfer
 remain Platform concerns.
 
+A pending Store character-service reservation requires its original World for
+recovery. The shared eligibility check also covers forced admin World
+placement. Game returns `ADM_PRECONDITION_FAILED` if a pending reservation
+exists at preview or commit, preserving the reservation and source World.
+
 ## Commands outside this activation slice
 
 `ChangeCharacterSex` remains unsupported and flag-off. Its presence in the
@@ -216,12 +221,17 @@ or enabling sex changes.
 The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
 `platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
 execution is always limited by the durability allowlist to
-`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`.
-`ChangeCharacterSex` and `TransferCharacterWorld` receive
+`ScheduleCharacterDeletion` and `CancelCharacterDeletion`.
+`RenameCharacter`, `ChangeCharacterSex` and `TransferCharacterWorld` receive
 `CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
 readable command or operation-id contradiction or an operation id occupied by
 another command profile. An existing receipt replays only when its command and
 intent bytes match exactly and no applicable durable publication stop exists.
+
+Fresh portal rename requires a trusted ADM5 purchase binding and qualified
+commerce integration. The current v2 rename intent carries no purchase
+binding or paid/free distinction. The in-game Store continues fulfilling
+its bound purchases through the existing Store delivery flow.
 
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by

@@ -209,6 +209,7 @@ impl<S: SessionStream> Session<S> {
             join_snapshot: snapshot,
             unusable: false,
             logout_gate: LogoutGate::default(),
+            legacy_logout_results: false,
             last_refusal_detail: None,
             duplicates: Vec::new(),
             last_probe_id: 0,

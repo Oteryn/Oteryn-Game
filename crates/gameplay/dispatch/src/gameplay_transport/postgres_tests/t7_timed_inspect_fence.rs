@@ -17,13 +17,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 
-struct TimedWire<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+struct TimedWire<'a, 'b, 'f, 's> {
+    owner: &'a ComposedFreshAdmission<'b, 'f, 's>,
+    inventory: InventoryItems,
+}
 
 impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
-        self.0.session_commands()
+        self.owner.session_commands()
     }
 
     async fn admit(
@@ -37,7 +40,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         &self,
         actor: ExactActorRef,
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
-        self.0.observe(actor).await
+        self.owner.observe(actor).await
     }
 
     async fn observe_character_inventory(
@@ -45,7 +48,8 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<InventoryItems> {
-        self.0.observe_character_inventory(actor, session).await
+        let _ = (actor, session);
+        Some(self.inventory.clone())
     }
 
     async fn observe_character_equipment(
@@ -58,7 +62,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
             crate::gameplay_transport::item_view::ViewItem,
         )>,
     > {
-        self.0.observe_character_equipment(actor, session).await
+        self.owner.observe_character_equipment(actor, session).await
     }
 
     async fn timed_item(
@@ -68,7 +72,7 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         payload: &[u8],
         _: Option<ItemKey>,
     ) -> Option<Vec<u8>> {
-        self.0
+        self.owner
             .timed_item(actor, command, payload, Some(ItemKey::Instance(id(70))))
             .await
     }
@@ -141,6 +145,11 @@ async fn case(admin: String) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = selected;
 
+        let inventory = owner
+            .observe_character_inventory(dependencies.actor, session)
+            .await
+            .ok_or("published inventory before terminal fence removal")?;
+
         dependencies.loss(&harness, -1).await?;
         assert!(matches!(
             FreshAdmissionStore::from_root(harness.root.clone())
@@ -181,7 +190,11 @@ async fn case(admin: String) -> TestResult {
             .await?;
         client.write_all(&command).await?;
         client.shutdown().await?;
-        let end = serve_admitted(&mut server, admitted, &TimedWire(&owner), IDLE_LIVENESS).await;
+        let wire = TimedWire {
+            owner: &owner,
+            inventory,
+        };
+        let end = serve_admitted(&mut server, admitted, &wire, IDLE_LIVENESS).await;
         assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
         drop(server);
         let mut bytes = Vec::new();

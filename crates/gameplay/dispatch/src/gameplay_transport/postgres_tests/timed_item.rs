@@ -353,7 +353,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
-        for (seed, ordinal) in [(80, 1_i64), (90, 2), (110, 4)] {
+        for (seed, ordinal) in [(80, 1_i64), (90, 2), (100, 3), (110, 4)] {
             if equipped_checkpoint && seed == 90 {
                 continue;
             }
@@ -363,9 +363,6 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
         if equipped_checkpoint {
             sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,4,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(90).as_slice()).bind(id(42).as_slice()).bind(id(92).as_slice()).execute(&mut *tx).await?;
-        } else {
-            sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,3,encode($5,'hex')::uuid)")
-                .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(100).as_slice()).bind(id(42).as_slice()).bind(id(102).as_slice()).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -386,14 +383,14 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             ..deps.admitted
         };
         authority::exercise(&owner, &h, admitted, !equipped_checkpoint).await?;
+        if equipped_checkpoint {
+            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+            assert!(owner.checkpoint_timed_equipment(deps.actor, session, false).await);
+            drop(permit);
+        }
         let intent = TimedItemIntent {
             action: TimedAction::Use,
-            target: live_item_handle(
-                &owner,
-                &admitted,
-                if equipped_checkpoint { id(90) } else { id(100) },
-            )
-            .await?,
+            target: live_item_handle(&owner, &admitted, id(100)).await?,
             expected_revision: 0,
             npc: None,
         };
@@ -441,12 +438,8 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                 1,
             );
             let binding: [u8; 32] = Sha256::digest(&payload).into();
-            let timed_key = if equipped_checkpoint {
-                "oteryn:item.tibia.i6529"
-            } else {
-                "oteryn:item.tibia.i3081"
-            };
-            let timed_item = if equipped_checkpoint { id(90) } else { id(100) };
+            let timed_key = "oteryn:item.tibia.i3081";
+            let timed_item = id(100);
             let definition = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
                 production_key: timed_key.into(),
@@ -501,25 +494,41 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                     .await,
                 ControlLossResult::Recorded
             );
-            let ((), replayed) = tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                async {
-                    tokio::join!(
-                        owner.tick_timed_items(),
-                        super::item_mutation_receipt::resume_replay_command(
-                            &owner,
-                            lost,
-                            reference,
-                            COMMAND_TYPE_TIMED_ITEM_INTENT,
-                            &payload,
-                            last_sequence,
-                        )
-                    )
-                },
-            )
-            .await
-            .map_err(|_| "custody checkpoint/authenticated recovery interleaving timed out")?;
-            let (resumed, replay) = replayed?;
+            if equipped_checkpoint {
+                owner.clock_origin -= std::time::Duration::from_millis(60_001);
+            }
+            use crate::gameplay_transport::resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier};
+            let barrier = std::sync::Arc::new(PrepareTestBarrier {
+                pause_before_house_placement: true,
+                ..PrepareTestBarrier::default()
+            });
+            // Let the valid replacement authenticate before the fixture starts the owner
+            // tick. The checkpoint then runs inside the recovery window, ahead of the
+            // receipt read, without racing the fixture peer's initial evidence publication.
+            let checkpoint = async {
+                barrier.ready.notified().await;
+                owner.tick_timed_items().await;
+                owner.root.await_ready().await?;
+                barrier.release.notify_one();
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let resume = PREPARE_TEST_BARRIER.scope(
+                barrier.clone(),
+                super::item_mutation_receipt::resume_replay_command(
+                    &owner,
+                    lost,
+                    reference,
+                    COMMAND_TYPE_TIMED_ITEM_INTENT,
+                    &payload,
+                    last_sequence,
+                ),
+            );
+            let ((), (resumed, replay)) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::try_join!(checkpoint, resume)
+                })
+                .await
+                .map_err(|_| "timed checkpoint/authenticated recovery interleaving timed out")??;
             assert_eq!(resumed.continuity.next_command_id, 2);
             assert!(!ingress.pending_reconciliation(reference));
             assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
@@ -539,14 +548,18 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             let (charges, remaining, revision) = sqlx::query_as::<_, (Option<i32>, Option<i64>, String)>(
                 "SELECT charges,remaining_ms,state_revision::text FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid"
             ).bind(timed_item.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!((charges, remaining), (Some(4), None));
+            assert_eq!(revision, "1");
             if equipped_checkpoint {
+                let (charges, remaining, revision, writes): (Option<i32>, Option<i64>, String, i64) =
+                    sqlx::query_as("SELECT charges, remaining_ms, state_revision::text, (SELECT count(*) FROM game_item_timed_state_writes w WHERE w.item_instance_id=s.item_instance_id) FROM game_item_timed_states s WHERE item_instance_id=encode($1,'hex')::uuid")
+                        .bind(id(90).as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(charges, None);
                 assert!(remaining.is_some_and(|remaining| remaining < 14_400_000));
-            } else {
-                assert_eq!((charges, remaining), (Some(4), None));
+                assert_eq!(revision, "1");
+                assert_eq!(writes, 1, "the equipped item is checkpointed exactly once");
             }
-            assert_eq!(revision, "1");
-            eprintln!("TIMED_ITEM_LOST_ACK_OK");
+            eprintln!("TIMED_ITEM_LOST_ACK_OK equipped_checkpoint={equipped_checkpoint} transaction_count=1 write_count=1 charges=4");
             return Ok(());
         }
         let (results, admitted) = exchange(&owner, admitted, &[(1, payload.clone())]).await?;

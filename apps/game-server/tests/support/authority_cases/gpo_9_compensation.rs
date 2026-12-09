@@ -1,5 +1,5 @@
 use super::gpo_9_confiscation::{
-    AGENT, REQUEST, assert_exact_replay, item_grant, record_item_preview, record_item_receipt,
+    AGENT, ItemCommitRole, REQUEST, assert_exact_replay, commit_item_receipt, item_grant, record_item_preview,
     refresh_window, register_item_execution, replace_item_grants,
 };
 use crate::item_transfer_postgres_cases as native;
@@ -18,6 +18,7 @@ use sqlx::{PgPool, types::Uuid};
 pub(super) async fn compensation_debits_one_native_loss_across_cases(
     pool: &PgPool,
     retired: [u8; 16],
+    role: ItemCommitRole,
 ) -> TestResult {
     let mut request: Request = serde_json::from_str(REQUEST)?;
     let account = Uuid::parse_str(request.target.account_ref.as_deref().ok_or("account")?)?;
@@ -96,9 +97,12 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     });
     refresh_window(pool, &mut request).await?;
     request.params["preview_digest"] = Value::Null;
-    let preview = preview_compensation(pool, &policy, &request)
-        .await
-        .map_err(native::debug)?;
+    let mut reader = pool.acquire().await?;
+    sqlx::query(role.set_role()).execute(&mut *reader).await?;
+    let preview = preview_compensation(&mut *reader, &policy, &request).await;
+    sqlx::query("RESET ROLE").execute(&mut *reader).await?;
+    drop(reader);
+    let preview = preview.map_err(native::debug)?;
     assert_eq!(preview.remaining_quantity, 0);
 
     replace_item_grants(
@@ -167,14 +171,17 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     assert_eq!(after_rollback, 1);
 
     let mut tx = pool.begin().await?;
+    sqlx::query(role.set_local_role())
+        .execute(&mut *tx)
+        .await?;
     let granted = dispatch_compensation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
-    let receipt = record_item_receipt(
+    let receipt = commit_item_receipt(
         &mut tx,
         &request,
         NodeResult::CharacterItemCompensate(CompensationResult::Committed(granted.clone())),
-        None,
+        role,
     )
     .await?;
     tx.commit().await?;
