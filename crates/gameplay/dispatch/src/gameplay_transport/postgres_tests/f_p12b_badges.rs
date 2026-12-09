@@ -461,7 +461,7 @@ fn qualification_boundaries() -> TestResult {
             (64, "exalted_monk"),
         ];
         for (character, vocation) in players {
-            super::fixture::pvp_source_death_fixture::seed_root(&h.pool, 41, character, 42).await?;
+            seed_progression(&h.pool, character, 1).await?;
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica")
                 .execute(&mut *tx)
