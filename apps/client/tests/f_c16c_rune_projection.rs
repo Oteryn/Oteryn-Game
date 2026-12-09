@@ -92,7 +92,7 @@ async fn scenario(animate: bool) -> Result<(), Error> {
             tokio::task::yield_now().await;
         }
         let mut view = PlayView::new(TileCoord::new(CASTER.x, CASTER.y), CASTER.floor, &[])?;
-        view.tick(&link)?;
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(view.own(), TileCoord::new(CASTER.x, CASTER.y));
         assert!(link.inventory_select(RUNE));
         assert!(link.inventory_use_rune());
@@ -178,7 +178,12 @@ async fn scenario(animate: bool) -> Result<(), Error> {
         task.await?;
         Ok::<(), Error>(())
     };
-    let server = async { replay(peer, animate).await?.await_release(released).await };
+    let server = async {
+        let peer = replay(peer, animate).await?;
+        released.await?;
+        drop(peer);
+        Ok::<(), Error>(())
+    };
     tokio::try_join!(client, server)?;
     Ok(())
 }
@@ -194,12 +199,18 @@ fn rune(count: NonZeroU32) -> ItemEntry {
 }
 
 fn inventory(count: u32) -> Result<Vec<u8>, Error> {
-    Ok(wire::item_view::encode_character_inventory(
-        &CharacterInventory {
-            entries: vec![rune(NonZeroU32::new(count).ok_or("positive rune count")?)],
-            ..Default::default()
-        },
-    )?)
+    let item = rune(NonZeroU32::new(count).ok_or("positive rune count")?);
+    let backpack = ItemEntry {
+        handle: NonZeroU64::new(2).ok_or("backpack handle")?,
+        count: NonZeroU32::MIN,
+        ..item
+    };
+    wire::item_view::encode_character_inventory(&CharacterInventory {
+        main_backpack: Some(backpack),
+        entries: vec![item],
+        ..Default::default()
+    })
+    .map_err(|error| format!("{error:?}").into())
 }
 
 fn actor(
@@ -248,7 +259,7 @@ fn tile(corpse: bool) -> MapTile {
     }
 }
 
-async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
+async fn replay(mut peer: DuplexStream, animate: bool) -> Result<DuplexStream, Error> {
     use wire::CommandStatus::{Accepted, DuplicateReplay};
     use wire::DomainSnapshot;
     let header = MapViewHeader {
@@ -264,7 +275,7 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
         world_id: wire::WorldId::decode(&identity(42))?,
         channel_id: wire::ChannelId::decode(&identity(43))?,
         connection_generation: 1,
-        current_server_sequence: 1,
+        current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: 1,
         selected_capabilities: CAPS,
@@ -285,7 +296,13 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
     .map_err(|error| format!("{error:?}"))?;
     let map = world_map::encode_world_map_snapshot(&world_map::WorldMapViewSnapshot {
         header,
-        tiles: vec![tile(animate)],
+        tiles: vec![
+            MapTile {
+                position: CASTER,
+                ..tile(false)
+            },
+            tile(animate),
+        ],
     })
     .map_err(|error| format!("{error:?}"))?;
     let cooldowns = presentation::encode_actor_cooldowns(&presentation::ActorCooldowns {
@@ -305,7 +322,12 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
         1,
         1,
         &[
-            snapshot(STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, &spatial),
+            DomainSnapshot {
+                domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 1,
+                snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &spatial,
+            },
             snapshot(STATE_DOMAIN_CHARACTER_INVENTORY, &inventory(3)?),
             snapshot(world_map::STATE_DOMAIN_WORLD_MAP_VIEW, &map),
             snapshot(presentation::STATE_DOMAIN_WORLD_PRESENTATION, &[]),
@@ -360,7 +382,7 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
         ));
         updates.push((
             STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V1,
+            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
             entities::encode_world_spatial_entities_delta_with_item_handles(
                 &entities::WorldSpatialEntitiesDelta {
                     content_generation: header.content_generation,
@@ -440,24 +462,12 @@ async fn replay(mut peer: DuplexStream, animate: bool) -> Result<Peer, Error> {
                 },
             ],
         }],
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     write_frame(
         &mut peer,
         &wire::encode_command_result(1, sequence + 1, 2, Accepted, &party)?,
     )
     .await?;
-    Ok(Peer(peer))
-}
-
-struct Peer(DuplexStream);
-
-impl Peer {
-    async fn await_release(
-        self,
-        released: tokio::sync::oneshot::Receiver<()>,
-    ) -> Result<(), Error> {
-        released.await?;
-        drop(self.0);
-        Ok(())
-    }
+    Ok(peer)
 }
