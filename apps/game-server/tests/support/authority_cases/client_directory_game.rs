@@ -165,7 +165,11 @@ async fn exercise(
         )?;
         let mut child = ClientProcess(
             Command::new(executable)
-                .args(["--exact", "client_directory_enters_selected_game_channel"])
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "client_directory_enters_selected_game_channel",
+                ])
                 .env_remove("OTERYN_TEST_POSTGRES_ADMIN_URL")
                 .env("CLIDIR_HANDOFF", scratch.path())
                 .spawn()?,

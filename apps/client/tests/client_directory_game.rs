@@ -192,10 +192,9 @@ fn enter(scratch: &Path) -> TestResult {
 }
 
 #[test]
+#[ignore = "launched by client_directory_live_session_in_selected_channel with its Game listener"]
 fn client_directory_enters_selected_game_channel() -> TestResult {
-    let Some(scratch) = std::env::var_os("CLIDIR_HANDOFF") else {
-        return Ok(());
-    };
+    let scratch = std::env::var_os("CLIDIR_HANDOFF").ok_or("CLIDIR_HANDOFF missing")?;
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || enter(Path::new(&scratch)))?
