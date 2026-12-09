@@ -169,7 +169,10 @@ async fn play_recovered_party(
     wait_for("party capability", || link.party_panel().selected).await?;
     link.party_request(Intent::Refresh);
     party_reply(peer, 2, 4, PartyCommand::query(), PASSED).await?;
-    wait_for("recovered roster", || link.party_panel().state.as_ref() == Some(&roster)).await?;
+    wait_for("recovered roster", || {
+        link.party_panel().state.as_ref() == Some(&roster)
+    })
+    .await?;
     let panel = link.party_panel();
     assert!(panel.is_leader());
     assert!(panel.state.ok_or("recovered roster")?.shared_xp_enabled);
@@ -189,7 +192,10 @@ async fn play_recovered_party(
     )
     .map_err(debug)?;
     write_frame(peer, &wire::encode_state_delta(2, 5, 1, 1, 2, 2, &delta)?).await?;
-    wait_for("recovered shields", || !link.party_skull_panel().icons.is_empty()).await?;
+    wait_for("recovered shields", || {
+        !link.party_skull_panel().icons.is_empty()
+    })
+    .await?;
     assert_eq!(link.party_skull_panel().icons, expected);
     assert_eq!(
         link.party_skull_panel()
@@ -240,18 +246,21 @@ async fn scenario() -> TestResult {
         snapshot(&mut peer, 1, 0, &icons).await
     };
     let admission = async {
-        Ok::<_, TestError>(Session::admit(
-            client,
-            Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: CharacterId::decode(&id(4))?,
-                admission_material: b"fixture grant",
-                client_build_id: "s01-recorded",
-                supported_capabilities: CAPS,
-                deadline: DEADLINE,
-            }
-        ).await?)
+        Ok::<_, TestError>(
+            Session::admit(
+                client,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: CharacterId::decode(&id(4))?,
+                    admission_material: b"fixture grant",
+                    client_build_id: "s01-recorded",
+                    supported_capabilities: CAPS,
+                    deadline: DEADLINE,
+                },
+            )
+            .await?,
+        )
     };
     let (mut session, ()) = tokio::try_join!(admission, initial_peer)?;
     let query = PartyCommand::query();
@@ -318,17 +327,20 @@ async fn scenario() -> TestResult {
         snapshot(&mut peer, 2, 3, &icons).await
     };
     let recovery = async {
-        Ok::<_, TestError>(Session::resume(
-            client,
-            previous,
-            Recovery {
-                reconnect_material: b"fixture reconnect grant",
-                schema_revision: 1,
-                client_build_id: "s01-recorded",
-                deadline: DEADLINE,
-                appearance_items: None,
-            }
-        ).await?)
+        Ok::<_, TestError>(
+            Session::resume(
+                client,
+                previous,
+                Recovery {
+                    reconnect_material: b"fixture reconnect grant",
+                    schema_revision: 1,
+                    client_build_id: "s01-recorded",
+                    deadline: DEADLINE,
+                    appearance_items: None,
+                },
+            )
+            .await?,
+        )
     };
     let (resumed, ()) = tokio::try_join!(recovery, resume_peer)?;
     play_recovered_party(resumed, &mut peer, icons, &own.name).await
@@ -340,12 +352,11 @@ fn recorded_invite_accept_and_leadership_pass_recover_party_controls_and_shared_
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            oteryn_client_runtime::ClientRuntime::new()?
-                .block_on(async {
-                    tokio::time::timeout(DEADLINE * 2, scenario())
-                        .await
-                        .map_err(|_| "timed out replaying the recorded party session")?
-                })
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                tokio::time::timeout(DEADLINE * 2, scenario())
+                    .await
+                    .map_err(|_| "timed out replaying the recorded party session")?
+            })
         })?
         .join()
         .map_err(|_| "S01 client connection thread panicked")??
