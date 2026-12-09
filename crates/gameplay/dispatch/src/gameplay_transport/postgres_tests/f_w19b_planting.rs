@@ -27,7 +27,7 @@ enum Case {
     GardenExit,
 }
 
-macro_rules! planting_case {
+macro_rules! native_case {
     ($name:ident, $case:ident) => {
         #[test]
         fn $name() -> TestResult {
@@ -43,43 +43,43 @@ macro_rules! planting_case {
     };
 }
 
-planting_case!(distant_pot_refuses_planting_and_retains_seed, Distant);
-planting_case!(
+native_case!(distant_pot_refuses_planting_and_retains_seed, Distant);
+native_case!(
     stale_ground_target_refuses_planting_and_retains_seed,
     StaleTarget
 );
-planting_case!(
+native_case!(
     wrong_substrate_refuses_planting_and_retains_seed,
     WrongSubstrate
 );
-planting_case!(
+native_case!(
     unqualified_ground_refuses_planting_and_retains_seed,
     BlockedGround
 );
-planting_case!(stale_connection_generation_cannot_plant, StaleGeneration);
-planting_case!(
+native_case!(stale_connection_generation_cannot_plant, StaleGeneration);
+native_case!(
     ice_seeds_plant_in_empty_pot_with_two_twenty_hour_stages,
     IceGrowth
 );
 
-planting_case!(
+native_case!(
     ground_planting_reconnect_replays_original_plant_and_debits_once,
     LostPlant
 );
-planting_case!(
+native_case!(
     ground_preservation_reconnect_replays_one_grant,
     LostPreservation
 );
-planting_case!(
+native_case!(
     native_client_replays_planting_map_and_selected_seed_updates,
     NativeClient
 );
 
-planting_case!(
+native_case!(
     garden_entry_commits_donor_destination_before_watersplash,
     GardenEntry
 );
-planting_case!(
+native_case!(
     garden_exit_commits_donor_destination_before_watersplash,
     GardenExit
 );
@@ -460,6 +460,9 @@ fn scenario(case: Case) -> TestResult {
             drop(permit);
             drop(stream);
             let before = committed_plant(&harness, preserve).await?;
+            if preserve {
+                assert_eq!(before, minted.item_instance_id);
+            }
             assert_eq!(seed_quantity(&harness).await?, 1);
             owner.root.await_ready().await?;
             assert_eq!(
@@ -614,7 +617,7 @@ async fn committed_plant(harness: &Harness, preserve: bool) -> TestResult<Vec<u8
     } else {
         "oteryn:item.tibia.i14031"
     };
-    let (plant, receipts, grants): (Vec<u8>, i64, i64) = sqlx::query_as(
+    let rows: Vec<(Vec<u8>, i64, i64)> = sqlx::query_as(
         "SELECT uuid_send(i.item_instance_id),
                 (SELECT count(*) FROM game_item_consume_transform_records),
                 (SELECT count(*) FROM game_account_achievements
@@ -622,10 +625,13 @@ async fn committed_plant(harness: &Harness, preserve: bool) -> TestResult<Vec<u8
          FROM game_item_instances i WHERE i.lifecycle=1 AND i.definition_production_key=$1",
     )
     .bind(key)
-    .fetch_one(&harness.pool)
+    .fetch_all(&harness.pool)
     .await?;
-    assert_eq!((receipts, grants), (1, i64::from(preserve)));
-    Ok(plant)
+    let [(plant, receipts, grants)] = rows.as_slice() else {
+        return Err(format!("expected one live plant, found {}", rows.len()).into());
+    };
+    assert_eq!((*receipts, *grants), (1, i64::from(preserve)));
+    Ok(plant.clone())
 }
 
 async fn client_updates(
