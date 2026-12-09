@@ -150,6 +150,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(ResultCode::Stale.into());
                 }
+                let mut lifecycle = current.lifecycle.clone();
+                lifecycle.observe(self.owner_now().get() / 1000)?;
+                if !matches!(lifecycle.phase(), Phase::Offered | Phase::Ready) {
+                    return Err(ResultCode::Stale.into());
+                }
                 let selected = if counter { 1 - side } else { side };
                 if counter && current.projections[side].is_none() {
                     return Err(ResultCode::Rejected.into());
