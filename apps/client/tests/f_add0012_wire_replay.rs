@@ -3,19 +3,11 @@ use oteryn_client_ui::inventory::movement::DragItem;
 use oteryn_protocol_oteryn::{
     self as wire, DomainSnapshot,
     item_view::{
-        CharacterInventory, EquipmentSlot, EquippedItem, ItemEntry, ItemMoveDestination,
-        ItemMoveIntent, STATE_DOMAIN_CHARACTER_INVENTORY, WorldTilePosition,
-        decode_item_move_intent_with_equip_drop, encode_character_inventory_with_equip_drop,
+        EquipmentSlot, ItemMoveDestination, ItemMoveIntent, STATE_DOMAIN_CHARACTER_INVENTORY,
+        WorldTilePosition, decode_character_inventory_with_equip_drop,
+        decode_item_move_intent_with_equip_drop,
     },
-    world_map::{
-        MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, STATE_DOMAIN_WORLD_MAP_VIEW,
-        WorldMapViewDelta, WorldMapViewSnapshot, encode_world_map_delta, encode_world_map_snapshot,
-    },
-    world_spatial::{ActorPosition, StepDirection},
-    world_spatial_entities::{
-        EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
-        encode_world_spatial_entities_snapshot,
-    },
+    world_map::{STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot},
 };
 use oteryn_renderer::TileCoord;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
@@ -24,20 +16,62 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const CAPABILITIES: &[u32] = &[4, 6, 12, 18];
-const POSITION: ActorPosition = ActorPosition {
-    x: 100,
-    y: 200,
-    floor: 7,
-};
-const MAP: MapViewHeader = MapViewHeader {
-    content_generation: [0x11; 32],
-    bundle_digest: [0x22; 32],
-    reset_epoch: 1,
-    origin: POSITION,
-    first_visible_floor: 0,
-};
-const MOVED_REPLY: &[u8] = &[0x08, 0x01];
+const CAPABILITIES: &[u32] = &[4, 6, 12, 14, 18];
+
+// Captured from the live dispatch test dragging_a_sword_equips_unequips_and_places_it_on_the_ground.
+// The replay supplies the connection generation, sequence numbers and domain revisions.
+const SNAPSHOT: &[u8] = &[
+    0x0a, 0x64, 0x08, 0x01, 0x10, 0x01, 0x18, 0x02, 0x22, 0x5c, 0x0a, 0x20, 0x51, 0x22, 0xeb, 0xb7,
+    0x9f, 0x74, 0x45, 0xcd, 0xfc, 0xf0, 0xab, 0xc3, 0xd4, 0x3a, 0xa2, 0x9b, 0xef, 0x08, 0xfb, 0xc0,
+    0x0b, 0x45, 0x46, 0x91, 0x6b, 0xd3, 0xa3, 0x93, 0x8d, 0xcf, 0x32, 0xbf, 0x12, 0x04, 0x08, 0x0c,
+    0x18, 0x0e, 0x1a, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b, 0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2,
+    0xf3, 0xe1, 0x25, 0xd6, 0x22, 0x20, 0x08, 0x01, 0x12, 0x10, 0x34, 0x3a, 0xde, 0x02, 0x83, 0x5b,
+    0x9c, 0x63, 0x1d, 0x3f, 0xff, 0xc2, 0xf3, 0xe1, 0x25, 0xd6, 0x18, 0x01, 0x22, 0x04, 0x08, 0x0c,
+    0x18, 0x0e, 0x28, 0x03, 0x38, 0x64, 0x0a, 0x18, 0x08, 0x03, 0x10, 0x01, 0x18, 0x01, 0x22, 0x10,
+    0x08, 0xb9, 0x01, 0x10, 0xb9, 0x01, 0x18, 0x5a, 0x20, 0x5a, 0x28, 0x64, 0x30, 0x03, 0x38, 0x01,
+    0x0a, 0x1c, 0x08, 0x09, 0x10, 0x01, 0x18, 0x01, 0x22, 0x14, 0x0a, 0x08, 0x08, 0x01, 0x10, 0xef,
+    0x80, 0x01, 0x18, 0x01, 0x12, 0x08, 0x08, 0x02, 0x10, 0x8f, 0x9b, 0x01, 0x18, 0x01, 0x0a, 0x08,
+    0x08, 0x0b, 0x10, 0x01, 0x18, 0x01, 0x22, 0x00, 0x0a, 0x08, 0x08, 0x0e, 0x10, 0x01, 0x18, 0x01,
+    0x22, 0x00, 0x0a, 0xfc, 0x01, 0x08, 0x11, 0x10, 0x01, 0x18, 0x01, 0x22, 0xf3, 0x01, 0x0a, 0x4a,
+    0x0a, 0x20, 0x51, 0x22, 0xeb, 0xb7, 0x9f, 0x74, 0x45, 0xcd, 0xfc, 0xf0, 0xab, 0xc3, 0xd4, 0x3a,
+    0xa2, 0x9b, 0xef, 0x08, 0xfb, 0xc0, 0x0b, 0x45, 0x46, 0x91, 0x6b, 0xd3, 0xa3, 0x93, 0x8d, 0xcf,
+    0x32, 0xbf, 0x12, 0x20, 0x4c, 0x27, 0x0d, 0x12, 0x75, 0x49, 0xf0, 0x41, 0xce, 0x25, 0xc7, 0x58,
+    0x7b, 0xc4, 0xc5, 0xc3, 0x73, 0xb2, 0x01, 0x0e, 0x38, 0xd3, 0x9e, 0xfd, 0x12, 0x63, 0x9a, 0x41,
+    0x03, 0xdc, 0x2a, 0x04, 0x22, 0x04, 0x08, 0x0c, 0x18, 0x0e, 0x12, 0x11, 0x0a, 0x04, 0x08, 0x02,
+    0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40, 0x01, 0x20, 0x96, 0x01, 0x12, 0x11, 0x0a,
+    0x04, 0x08, 0x04, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40, 0x01, 0x20, 0x96, 0x01,
+    0x12, 0x11, 0x0a, 0x04, 0x08, 0x06, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40, 0x01,
+    0x20, 0x96, 0x01, 0x12, 0x11, 0x0a, 0x04, 0x08, 0x08, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20,
+    0x00, 0x40, 0x02, 0x20, 0x96, 0x01, 0x12, 0x19, 0x0a, 0x04, 0x08, 0x0a, 0x18, 0x0e, 0x12, 0x06,
+    0x10, 0x01, 0x20, 0x00, 0x40, 0x01, 0x12, 0x06, 0x10, 0x01, 0x20, 0x01, 0x40, 0x03, 0x20, 0x96,
+    0x01, 0x12, 0x1e, 0x0a, 0x04, 0x08, 0x0c, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40,
+    0x01, 0x12, 0x0b, 0x08, 0xef, 0x80, 0x01, 0x10, 0x01, 0x28, 0x03, 0x38, 0xa6, 0x16, 0x20, 0x96,
+    0x01, 0x12, 0x1e, 0x0a, 0x04, 0x08, 0x0e, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40,
+    0x01, 0x12, 0x0b, 0x08, 0x8f, 0x9b, 0x01, 0x10, 0x01, 0x28, 0x04, 0x38, 0xc0, 0x19, 0x20, 0x96,
+    0x01,
+];
+const EQUIP_REPLY: &[u8] = &[0x08, 0x01];
+const EQUIP_DELTA: &[u8] = &[
+    0x0a, 0x08, 0x08, 0x01, 0x10, 0xef, 0x80, 0x01, 0x18, 0x01, 0x1a, 0x0c, 0x08, 0x04, 0x12, 0x08,
+    0x08, 0x02, 0x10, 0x8f, 0x9b, 0x01, 0x18, 0x01,
+];
+const UNEQUIP_REPLY: &[u8] = &[0x08, 0x01];
+const UNEQUIP_DELTA: &[u8] = &[
+    0x0a, 0x08, 0x08, 0x01, 0x10, 0xef, 0x80, 0x01, 0x18, 0x01, 0x12, 0x08, 0x08, 0x02, 0x10, 0x8f,
+    0x9b, 0x01, 0x18, 0x01,
+];
+const DROP_REPLY: &[u8] = &[0x08, 0x01];
+const DROP_DELTA: &[u8] = &[0x0a, 0x08, 0x08, 0x01, 0x10, 0xef, 0x80, 0x01, 0x18, 0x01];
+const GROUND_DELTA: &[u8] = &[
+    0x0a, 0x4a, 0x0a, 0x20, 0x51, 0x22, 0xeb, 0xb7, 0x9f, 0x74, 0x45, 0xcd, 0xfc, 0xf0, 0xab, 0xc3,
+    0xd4, 0x3a, 0xa2, 0x9b, 0xef, 0x08, 0xfb, 0xc0, 0x0b, 0x45, 0x46, 0x91, 0x6b, 0xd3, 0xa3, 0x93,
+    0x8d, 0xcf, 0x32, 0xbf, 0x12, 0x20, 0x4c, 0x27, 0x0d, 0x12, 0x75, 0x49, 0xf0, 0x41, 0xce, 0x25,
+    0xc7, 0x58, 0x7b, 0xc4, 0xc5, 0xc3, 0x73, 0xb2, 0x01, 0x0e, 0x38, 0xd3, 0x9e, 0xfd, 0x12, 0x63,
+    0x9a, 0x41, 0x03, 0xdc, 0x2a, 0x04, 0x22, 0x04, 0x08, 0x0c, 0x18, 0x0e, 0x12, 0x2b, 0x0a, 0x04,
+    0x08, 0x0c, 0x18, 0x0e, 0x12, 0x06, 0x10, 0x01, 0x20, 0x00, 0x40, 0x01, 0x12, 0x0b, 0x08, 0xef,
+    0x80, 0x01, 0x10, 0x01, 0x28, 0x03, 0x38, 0xa6, 0x16, 0x12, 0x0b, 0x08, 0x8f, 0x9b, 0x01, 0x10,
+    0x01, 0x28, 0x05, 0x38, 0xc0, 0x19, 0x20, 0x96, 0x01,
+];
 
 fn id(marker: u8) -> [u8; 16] {
     let mut id = [marker; 16];
@@ -46,7 +80,7 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn admit_peer(peer: &mut DuplexStream, backpack: ItemEntry, sword: ItemEntry) -> TestResult {
+async fn admit_peer(peer: &mut DuplexStream) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -63,70 +97,7 @@ async fn admit_peer(peer: &mut DuplexStream, backpack: ItemEntry, sword: ItemEnt
     )
     .await?;
 
-    let identity = id(4);
-    let spatial = encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
-        content_generation: MAP.content_generation,
-        actor_position: POSITION,
-        own_identity: identity,
-        entities: vec![WorldSpatialEntity {
-            entity: EntityRef {
-                identity,
-                generation: 1,
-            },
-            kind: EntityKind::Player,
-            position: POSITION,
-            detail: EntityDetail::Actor {
-                direction: StepDirection::South,
-                appearance_ref: 1,
-                health_percent: 100,
-            },
-            motion: None,
-            display_name: None,
-        }],
-    })
-    .map_err(|error| format!("{error:?}"))?;
-    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
-        .map_err(|error| format!("{error:?}"))?;
-    let inventory = encode_character_inventory_with_equip_drop(
-        &CharacterInventory {
-            main_backpack: Some(backpack),
-            entries: vec![sword],
-            equipment: vec![],
-        },
-        true,
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
-        header: MAP,
-        tiles: vec![],
-    })
-    .map_err(|error| format!("{error:?}"))?;
-    let domains = [
-        DomainSnapshot {
-            domain_id: 1,
-            revision: 1,
-            snapshot_type: 2,
-            payload: &spatial,
-        },
-        DomainSnapshot {
-            domain_id: 2,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &overlay,
-        },
-        DomainSnapshot {
-            domain_id: STATE_DOMAIN_CHARACTER_INVENTORY,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &inventory,
-        },
-        DomainSnapshot {
-            domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &map,
-        },
-    ];
+    let domains = wire::decode_snapshot_body(SNAPSHOT)?;
     for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
         write_frame(peer, &frame).await?;
     }
@@ -134,7 +105,7 @@ async fn admit_peer(peer: &mut DuplexStream, backpack: ItemEntry, sword: ItemEnt
 }
 
 #[test]
-fn item_move_replies_clear_pending_and_converge_equipment_and_ground() -> TestResult {
+fn recorded_item_move_replies_clear_pending_and_converge_equipment_and_ground() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -148,21 +119,31 @@ fn item_move_replies_clear_pending_and_converge_equipment_and_ground() -> TestRe
 }
 
 async fn replay() -> TestResult {
-    let sword = ItemEntry {
-        appearance_id: 0,
-        handle: 7.try_into()?,
-        item_definition_ref: 42.try_into()?,
-        count: 1.try_into()?,
-        sub_type: 0,
+    let domains = wire::decode_snapshot_body(SNAPSHOT)?;
+    let inventory = domains
+        .iter()
+        .find(|domain| domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY)
+        .ok_or("recorded inventory domain")?;
+    let inventory_revision = inventory.revision;
+    let inventory = decode_character_inventory_with_equip_drop(inventory.payload, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let [sword] = inventory.entries.as_slice() else {
+        return Err("expected one sword in the recording".into());
     };
-    let backpack = ItemEntry {
-        handle: 8.try_into()?,
-        item_definition_ref: 2854.try_into()?,
-        ..sword
-    };
+    let sword = *sword;
+    let backpack = inventory.main_backpack.ok_or("recorded backpack")?;
+    let map = domains
+        .iter()
+        .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW)
+        .ok_or("recorded map domain")?;
+    let map_revision = map.revision;
+    let position = decode_world_map_snapshot(map.payload)
+        .map_err(|error| format!("{error:?}"))?
+        .header
+        .origin;
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (server, session) = tokio::join!(
-        admit_peer(&mut peer, backpack, sword),
+        admit_peer(&mut peer),
         Session::admit(
             client,
             Admission {
@@ -187,18 +168,32 @@ async fn replay() -> TestResult {
     }
 
     let hand = ItemMoveDestination::Equipment(EquipmentSlot::RightHand);
-    let tile = TileCoord::new(POSITION.x, POSITION.y);
+    let tile = TileCoord::new(position.x, position.y);
     let ground = ItemMoveDestination::Ground(WorldTilePosition {
-        x: POSITION.x,
-        y: POSITION.y,
-        floor: POSITION.floor,
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
     });
     let mut sequence = 1;
     let mut equipped = false;
-    for (ordinal, destination, expected_hand, expected_carried) in [
-        (1, hand, Some(sword), vec![]),
-        (2, ItemMoveDestination::MainBackpack, None, vec![sword]),
-        (3, ground, None, vec![]),
+    for (ordinal, destination, reply, delta, expected_hand, expected_carried) in [
+        (
+            1,
+            hand,
+            EQUIP_REPLY,
+            EQUIP_DELTA,
+            Some(sword),
+            vec![backpack],
+        ),
+        (
+            2,
+            ItemMoveDestination::MainBackpack,
+            UNEQUIP_REPLY,
+            UNEQUIP_DELTA,
+            None,
+            vec![backpack, sword],
+        ),
+        (3, ground, DROP_REPLY, DROP_DELTA, None, vec![backpack]),
     ] {
         assert!(link.item_drag_begin(DragItem {
             equipped,
@@ -227,26 +222,11 @@ async fn replay() -> TestResult {
                 sequence,
                 ordinal,
                 wire::CommandStatus::Accepted,
-                MOVED_REPLY,
+                reply,
             )?,
         )
         .await?;
 
-        let inventory = encode_character_inventory_with_equip_drop(
-            &CharacterInventory {
-                main_backpack: Some(backpack),
-                entries: expected_carried.clone(),
-                equipment: expected_hand
-                    .into_iter()
-                    .map(|item| EquippedItem {
-                        slot: EquipmentSlot::RightHand,
-                        item,
-                    })
-                    .collect(),
-            },
-            true,
-        )
-        .map_err(|error| format!("{error:?}"))?;
         sequence += 1;
         write_frame(
             &mut peer,
@@ -254,41 +234,28 @@ async fn replay() -> TestResult {
                 1,
                 sequence,
                 STATE_DOMAIN_CHARACTER_INVENTORY,
-                ordinal,
-                ordinal + 1,
+                inventory_revision + ordinal - 1,
+                inventory_revision + ordinal,
                 1,
-                &inventory,
+                delta,
             )?,
         )
         .await?;
 
         let dropped = destination == ground;
         if dropped {
-            let dropped_tile = MapTile {
-                position: POSITION,
-                items: vec![MapItem {
-                    definition: MapDefinition::Item(sword.item_definition_ref),
-                    count: 1,
-                    sub_type: 0,
-                    origin: MapOrigin::Handle(sword.handle),
-                    appearance_id: 0,
-                }],
-                more: false,
-                ground_speed: 0,
-            };
-            let map = encode_world_map_delta(
-                &MAP,
-                &WorldMapViewDelta {
-                    header: MAP,
-                    tiles: vec![dropped_tile],
-                    cleared: vec![],
-                },
-            )
-            .map_err(|error| format!("{error:?}"))?;
             sequence += 1;
             write_frame(
                 &mut peer,
-                &wire::encode_state_delta(1, sequence, STATE_DOMAIN_WORLD_MAP_VIEW, 1, 2, 1, &map)?,
+                &wire::encode_state_delta(
+                    1,
+                    sequence,
+                    STATE_DOMAIN_WORLD_MAP_VIEW,
+                    map_revision,
+                    map_revision + 1,
+                    1,
+                    GROUND_DELTA,
+                )?,
             )
             .await?;
         }
@@ -303,16 +270,11 @@ async fn replay() -> TestResult {
                 .ok_or("available right hand")?;
             let expected_ground = dropped.then_some(DragItem {
                 equipped: false,
-                handle: sword.handle,
+                handle: 5.try_into()?,
                 count: 1,
             });
             if right_hand.item == expected_hand
-                && link
-                    .inventory_panel()
-                    .rows()
-                    .iter()
-                    .copied()
-                    .eq(std::iter::once(backpack).chain(expected_carried.iter().copied()))
+                && link.inventory_panel().rows() == expected_carried
                 && view.item_drag_source(tile) == expected_ground
             {
                 assert!(
