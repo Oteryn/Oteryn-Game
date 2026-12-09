@@ -139,3 +139,71 @@ fn valindara_keeps_the_crystal_voice_assignment_at_live_npc_cadence() -> TestRes
     );
     Ok(())
 }
+
+// The qualification clock is process-wide. Each child gets its own monotonic clock anchor.
+#[cfg(feature = "qualification-clock")]
+#[test]
+fn rashid_services_the_authored_bandana_offer_at_every_weekday_location() -> TestResult {
+    use std::io::Write;
+
+    const NAME: &str = "rashid_services_the_authored_bandana_offer_at_every_weekday_location";
+    const CHILD_DAY: &str = "OTERYN_F_S10_RASHID_CHILD_DAY";
+    const DAY_MS: i64 = 86_400_000;
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    if let Ok(day) = std::env::var(CHILD_DAY) {
+        let day: usize = day.parse()?;
+        let now = i64::try_from(crate::world_clock::now_utc_ms().ok_or("world clock")?)?;
+        let placement = oteryn_gameplay_entities::rashid_schedule::destination_at(now).placement;
+        // Crystal 201189f8 data-global/scripts/globalevents/spawn/rashid.lua:2-8.
+        let (x, y, floor) = WEEK[day];
+        assert_eq!((placement.x, placement.y, placement.floor), (x, y, -floor));
+        return std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                super::npc_shop_fixtures::run_shop_scenario(true).map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "Rashid weekday shop thread panicked")?
+            .map_err(Into::into);
+    }
+
+    let wall = crate::gameplay_transport::npc_trade_command::unix_ms_now();
+    let weekday = (wall.div_euclid(DAY_MS) + 3).rem_euclid(7);
+    let monday_noon_offset = (7 - weekday) * DAY_MS + DAY_MS / 2 - wall.rem_euclid(DAY_MS);
+    let (_, module) = module_path!().split_once("::").ok_or("test module")?;
+    let test = format!("{module}::{NAME}");
+    let clock = std::env::temp_dir().join(format!("f-s10-rashid-{}-{wall}", std::process::id()));
+    let mut offset = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&clock)?;
+    let result = (|| -> TestResult {
+        for (day, _) in WEEK.iter().enumerate() {
+            offset.set_len(0)?;
+            use std::io::Seek;
+            offset.rewind()?;
+            write!(
+                offset,
+                "{}",
+                monday_noon_offset + i64::try_from(day)? * DAY_MS
+            )?;
+            let status = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", &test, "--nocapture"])
+                .env(CHILD_DAY, day.to_string())
+                .env("OTERYN_QUALIFICATION_CLOCK_FILE", &clock)
+                .status()?;
+            assert!(
+                status.success(),
+                "Rashid shop failed on weekday {day}: {status}"
+            );
+        }
+        Ok(())
+    })();
+    drop(offset);
+    let cleanup = std::fs::remove_file(clock).map_err(Into::into);
+    result.and(cleanup)?;
+    eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+    Ok(())
+}
