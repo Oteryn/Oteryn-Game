@@ -23,6 +23,7 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use super::e2e_eqp_wire::{assert_no_result, read_result, send_command};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::parameter_spell_fixtures::exchange;
+use super::source_boss_handoff_fixtures::with_step_peer;
 use crate::foundation::AuthenticatedTransportRefV1;
 use actor_spell::SpellCastDisposition;
 use oteryn_protocol_oteryn::{
@@ -483,25 +484,26 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .map(|(actor, _)| runtime.live_creature_health(*actor).ok_or("rat survives"))
             .collect::<Result<Vec<_>, _>>()
     };
-    let command = |dx, dy, off_floor| -> TestResult<_> {
+    let position = |dx, dy, off_floor| actor_spell::SpellTargetPosition {
+        x: caster.x + dx,
+        y: caster.y + dy,
+        floor: caster.floor.abs() + i16::from(off_floor),
+    };
+    let command = |dx, dy, off_floor| {
         let intent = actor_spell::SpellCastIntent {
             spell,
-            target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
-                x: caster.x + dx,
-                y: caster.y + dy,
-                floor: caster.floor.abs() + i16::from(off_floor),
-            }),
+            target: actor_spell::SpellTarget::Position(position(dx, dy, off_floor)),
             // The pinned source room takes the legacy cursor encoding. Bundle rooms can
             // negotiate the dedicated aim-mode field.
             aim_at_target: aimed,
         };
         let payload = actor_spell::encode_spell_cast_intent(&intent);
-        Ok((
+        (
             actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
             payload,
-        ))
+        )
     };
-    let original = command(dx, dy, matches!(case, Case::OffFloor))?;
+    let original = command(dx, dy, matches!(case, Case::OffFloor));
     let encoded = actor_spell::encode_spell_cast_result(disposition);
     if matches!(case, Case::Resume) {
         let ordinal = admitted.continuity.next_command_id;
@@ -545,7 +547,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         assert_eq!(generation, predecessor + 1);
         assert_eq!(next, ordinal + 1);
 
-        let (kind, payload) = command(0, 2, false)?;
+        let (kind, payload) = command(0, 2, false);
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         send_command(&mut client, generation, ordinal, kind, &payload).await?;
         send_command(&mut client, predecessor, next, kind, &payload).await?;
@@ -580,6 +582,21 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             committed_health,
             "resume and stale input preserve the original impact"
         );
+    } else if matches!(case, Case::Area) {
+        // Use the same client session call as the native click handler.
+        with_step_peer(&owner, admitted, async |mut peer| {
+            let target = actor_spell::SpellTarget::Position(position(dx, dy, false));
+            let reply = peer.cast_spell(spell, target, false).await?;
+            assert_eq!(reply.command_id, admitted.continuity.next_command_id);
+            assert_eq!(
+                (reply.status, reply.disposition),
+                (CommandStatus::Accepted, Cast)
+            );
+            let vitals = reply.actor_vitals_delta.ok_or("cast vitals delta")?;
+            assert_eq!(i64::from(before) - i64::from(vitals.value.mana), mana);
+            Ok(())
+        })
+        .await?;
     } else {
         let duplicate = matches!(case, Case::Duplicate);
         let mut commands = vec![original];
@@ -590,7 +607,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         };
         let mut expected = vec![(status, encoded.clone())];
         if duplicate {
-            commands.push(command(0, 2, false)?);
+            commands.push(command(0, 2, false));
             expected.push((CommandStatus::DuplicateReplay, encoded));
         }
         let (results, _) = exchange(&owner, &mut admitted, &commands, duplicate, false).await?;
