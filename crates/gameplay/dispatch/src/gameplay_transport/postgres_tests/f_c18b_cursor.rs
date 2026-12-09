@@ -2,6 +2,7 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::content::{ContentActivationController, NativeEntryContentPin};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -9,6 +10,7 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
+use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
@@ -29,6 +31,7 @@ use actor_spell::SpellCastDisposition;
 use oteryn_protocol_oteryn::{
     CommandStatus, actor_spell, attack, world_spatial_entities::EntityRef,
 };
+use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
@@ -36,6 +39,10 @@ use tokio::io::AsyncWriteExt;
 const SCORCH_MANA: i64 = 8;
 const RAT_HEALTH: u64 = 10_000;
 const CAPABILITIES: &[u32] = &[6, 7];
+
+// All cases qualify the same immutable world. Each still creates its own runtime and database.
+type QualifiedWorld = (ContentActivationController, NativeEntryContentPin);
+static WORLD: OnceLock<Result<QualifiedWorld, String>> = OnceLock::new();
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -208,8 +215,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         // Crystal 201189f8 src/creatures/combat/spells.cpp:1158-1206 resolves the
         // held creature before placing the spell's area.
         Case::Held => &[(1, 0, true), (6, 4, false)],
-        // Crystal 201189f8 data/scripts/spells/attack/thousand_fist_blows.lua:3-15
-        // places the circle at the selected tile. Probe the authored edge and cut corner.
+        // Crystal 201189f8 data/scripts/spells/attack/thousand_fist_blows.lua:3-15 centers the area
+        // on the selected tile. The current 5×5 shape is shown in the preview at
+        // https://www.tibiawiki.com.br/wiki/Thousand_Fist_Blows.
         Case::Area => &[(1, 1, true), (-1, 1, true), (-1, 3, false)],
     };
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
@@ -228,14 +236,18 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = production_generation_with_source(
-        world,
-        "content-1",
-        Some(include_bytes!(
-            "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
-        )),
-    )
-    .map_err(debug)?;
+    let (controller, pin) = WORLD
+        .get_or_init(|| {
+            production_generation_with_source(
+            world,
+            "content-1",
+            Some(include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            )),
+        ).map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(String::as_str)?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
     let room = pin.qualified_room().clone();
@@ -524,6 +536,10 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         drop(client); // Leave the committed result unread.
         drop(server);
         assert_eq!(ended.continuity.next_command_id, ordinal + 1);
+        assert_eq!(
+            owner.save_spell_training(actor, session, true).await,
+            TrainingSave::Saved
+        );
         assert_eq!(training().await? - training_before, mana);
         let committed_health = health().await?;
 
@@ -622,6 +638,17 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .mana;
     let debit = if disposition == Cast { mana } else { 0 };
     assert_eq!(i64::from(before) - i64::from(after), debit);
+    // Below a level boundary the cast installs live training. Checkpoint it through the
+    // Character owner, then check the durable total even on paths that must leave it unchanged.
+    let expected_save = if disposition == Cast && !matches!(case, Case::Resume) {
+        TrainingSave::Saved
+    } else {
+        TrainingSave::NotApplicable
+    };
+    assert_eq!(
+        owner.save_spell_training(actor, session, true).await,
+        expected_save
+    );
     assert_eq!(training().await? - training_before, debit);
     if matches!(case, Case::Diagonal) {
         h.root.await_ready().await?;
