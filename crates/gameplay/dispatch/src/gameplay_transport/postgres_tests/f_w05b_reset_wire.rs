@@ -354,6 +354,48 @@ fn f_w05b_each_nightmare_ladder_lands_on_its_donor_coordinates_and_floor() -> Te
     })
 }
 
+#[test]
+fn f_w05b_every_fury_city_return_uses_the_committed_daily_destination() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("f-w05b-fury-returns", || {
+        // Ordered as the donor city table. The pinned World selects one city
+        // on each listed real reset, including days its entrance is closed.
+        let choices = [
+            (1, 1, false),
+            (4, 2, true),
+            (6, 0, true),
+            (21, 1, true),
+            (31, 2, true),
+            (7, 0, false),
+            (11, 0, false),
+            (8, 2, true),
+            (2, 1, false),
+            (3, 2, false),
+        ];
+        for ((epoch, nightmare, fury_active), (x, y)) in choices.into_iter().zip(FURY_RETURNS) {
+            run(async |admin| {
+                rotation(
+                    admin,
+                    epoch,
+                    NIGHTMARE[nightmare].0,
+                    fury_active,
+                    &[(
+                        StepDirection::South,
+                        position(i32::from(x), i32::from(y), 7),
+                    )],
+                )
+                .await
+            })?;
+        }
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w05b_every_fury_city_return_uses_the_committed_daily_destination"
+        );
+        Ok(())
+    })
+}
+
 async fn rotation(
     admin: String,
     epoch: u64,
@@ -466,7 +508,7 @@ async fn rotation_with_intent(
          BEGIN
              NEW.activated_at = TIMESTAMPTZ '2026-06-13 06:00 Europe/Berlin'
                  + (NEW.reset_epoch::integer - 1) * interval '1 day';
-             NEW.reset_month = '2026-06';
+             NEW.reset_month = to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours', 'YYYY-MM');
              RETURN NEW;
          END $$",
         )
@@ -483,11 +525,17 @@ async fn rotation_with_intent(
             .map_err(|error| format!("world reset to epoch {epoch}: {error:?}"))?;
         assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
         let changes = h.root.world_change_snapshot(world, epoch).await?;
+        let offset = u8::try_from(epoch)?;
+        let expected_day = if offset <= 18 {
+            (6, 12 + offset)
+        } else {
+            (7, offset - 18)
+        };
         assert_eq!(
             h.root.world_change_calendar(world, epoch).await?,
-            (6, 12 + u8::try_from(epoch)?)
+            expected_day
         );
-        assert_eq!(changes.grimvale_full_moon, epoch == 1);
+        assert_eq!(changes.grimvale_full_moon, expected_day.1 == 13);
         assert_eq!(changes.nightmare_isles, variant);
         assert_eq!(changes.fury_gates.is_some(), fury_active);
         if epoch > 1 {
