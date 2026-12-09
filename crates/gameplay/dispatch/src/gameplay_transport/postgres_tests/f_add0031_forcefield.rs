@@ -157,6 +157,22 @@ fn scenario(lost_ack: bool, name: &'static str) -> TestResult {
                 }
             );
             assert!(kit_receipts(&h).await?.is_empty());
+            if !lost_ack {
+                // Crystal 201189f8 movement_init_newhaven.lua:9-16.
+                assert_eq!(
+                    wire_step(&owner, &mut admitted, StepDirection::West).await?,
+                    (
+                        StepDisposition::Blocked,
+                        vec![TutorialNotice::StatusText(
+                            "I should not climb down again but rather venture forth.".into()
+                        )]
+                    )
+                );
+                assert_eq!(
+                    owner.tutorial_progress(fence).await.map_err(debug)?,
+                    Some(initial)
+                );
+            }
             for direction in [
                 StepDirection::South,
                 StepDirection::East,
