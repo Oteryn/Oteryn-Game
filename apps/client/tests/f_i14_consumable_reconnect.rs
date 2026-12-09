@@ -205,8 +205,9 @@ async fn scenario() -> TestResult {
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(session.disconnect())
     };
     let (served, recovery) = tokio::join!(serve_potion, drink);
+    let recovery =
+        recovery.map_err(|error| format!("potion transport: client={error:?}, peer={served:?}"))?;
     served?;
-    let recovery = recovery?;
 
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let resume_peer = async {
@@ -243,8 +244,9 @@ async fn scenario() -> TestResult {
             }
         )
     );
+    let resumed = resumed
+        .map_err(|error| format!("replacement transport: client={error:?}, peer={served:?}"))?;
     served?;
-    let resumed = resumed?;
     let (link, commands, outbox) = play_channel();
     let session_task = tokio::spawn(run_session(resumed, commands, outbox));
     tokio::time::timeout(DEADLINE, async {
