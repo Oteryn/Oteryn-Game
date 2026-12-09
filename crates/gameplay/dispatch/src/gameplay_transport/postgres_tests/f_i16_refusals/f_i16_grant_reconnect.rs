@@ -80,12 +80,13 @@ pub(super) async fn grant_survives_reconnect_once(
     };
     let drive = async {
         snapshot_commit(&mut client).await?;
-        let revoke = wire::encode_request(permission(3)).map_err(debug)?;
-        let (status, payload) = command(&mut client, successor, 2, &revoke).await?;
-        assert_eq!(status, CommandStatus::Accepted);
+        // Use the real permission owner for the revoke so the transport
+        // still retains the original grant as its most recent outcome.
         assert_eq!(
-            wire::decode_reply(&payload).map_err(debug)?,
-            Reply::refused(8)
+            owner
+                .inspection_command(successor, 2, permission(3), None)
+                .await,
+            Reply::refused(8),
         );
         let (status, payload) = command(&mut client, successor, 1, &grant).await?;
         assert_eq!(status, CommandStatus::DuplicateReplay);

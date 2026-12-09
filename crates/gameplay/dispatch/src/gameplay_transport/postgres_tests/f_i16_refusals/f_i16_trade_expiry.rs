@@ -23,7 +23,7 @@ pub(super) async fn inspect_expired_offer(
         let _ = server_b.shutdown().await;
         end
     };
-    let drive = async {
+    let open_offer = async {
         let stack = backpack_entry(&mut client_a)
             .await?
             .ok_or("offerer's fish handle")?;
@@ -55,25 +55,29 @@ pub(super) async fn inspect_expired_offer(
         assert_eq!(before.items.len(), 1);
         assert_eq!(before.items[0].count, 3);
 
+        Ok::<_, Box<dyn std::error::Error>>(inspect)
+    };
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let mut serving = std::pin::pin!(super::super::fixture::join_two(serve_a, serve_b));
+        let inspect = tokio::select! {
+            opened = open_offer => opened?,
+            _ = &mut serving => return Err("trade connection closed before the offer opened".into()),
+        };
+        // While both sockets are parked, advance the owner's clock without
+        // letting the periodic trade refresh cancel the offer for inspection.
         owner.states.test_owner_time.store(
             owner.owner_now().get() + IDLE_TIMEOUT_MS * 1_000 + 1,
             Ordering::Relaxed,
         );
-        // Read through the inspection owner before the next scheduled trade refresh.
         assert_eq!(
             owner.inspection_command(offerer, 3, inspect, None).await,
             Reply::refused(2),
         );
         client_a.shutdown().await?;
         client_b.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let (_, result) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::super::fixture::join_two(super::super::fixture::join_two(serve_a, serve_b), drive),
-    )
-    .await?;
-    result
+        serving.await;
+        Ok(())
+    }).await?
 }
 
 async fn backpack_entry(
