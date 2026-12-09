@@ -302,6 +302,14 @@ fn chase(reconnect: bool) -> TestResult {
                     .await
                     .ok_or("pursuit step")?;
                 let position = step.moved_to.ok_or("pursuit moved")?.actor_position;
+                assert_eq!((position.x, position.y, position.floor), (x, 11, 7));
+                let position = deps
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position();
                 assert_eq!((position.x, position.y, position.floor), (x, 11, -7));
                 // Crystal 201189f8 src/creatures/creature.cpp:1497-1504 and
                 // creature.hpp:84-86. Speed 129 gives step speed 321. The two
