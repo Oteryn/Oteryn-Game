@@ -102,10 +102,10 @@ fn f_w19c_equipped_party_hat_emits_gift_wraps_without_spending_the_hat() -> Test
 }
 
 #[test]
-fn f_w19c_voodoo_refuses_a_stale_target_without_emitting_a_cue() -> TestResult {
+fn f_w19c_voodoo_refuses_a_creature_target_without_emitting_a_cue() -> TestResult {
     run_case(
         Use::IllegalTarget,
-        "f_w19c_voodoo_refuses_a_stale_target_without_emitting_a_cue",
+        "f_w19c_voodoo_refuses_a_creature_target_without_emitting_a_cue",
     )
 }
 
@@ -257,14 +257,15 @@ fn scenario(case: Use) -> TestResult {
             bundle_room.map_revision_digest(),
             (origin.x, origin.y, origin.floor),
         );
-        let deps = Dependencies::with_content(
+        let deps = Dependencies::with_content_and_capacity(
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
+            3,
         )?;
         let session = deps.admitted.game_session_id;
         let observer_session = GameSessionId::decode(&id(67)).map_err(debug)?;
-        let (observer, observer_target) = {
+        let observer = {
             let mut runtime = deps.runtime.lock().await;
             runtime
                 .initialize_pinned_test_position(deps.actor, origin)
@@ -293,23 +294,7 @@ fn scenario(case: Use) -> TestResult {
                     },
                 )
                 .map_err(debug)?;
-            let visible = runtime.visible_entities();
-            let player = visible
-                .players
-                .iter()
-                .find(|player| player.actor == observer)
-                .ok_or("nearby observer")?;
-            // Use the observer identity with a generation that was never published.
-            (
-                observer,
-                EntityRef {
-                    identity: observer.placement_identity(),
-                    generation: player
-                        .generation
-                        .checked_add(1)
-                        .ok_or("target generation")?,
-                },
-            )
+            observer
         };
         let recovery = if matches!(case, Use::RocketReconnect | Use::PresentReconnect) {
             Some(RecoverySource::start(&harness).await?)
@@ -437,7 +422,25 @@ fn scenario(case: Use) -> TestResult {
             tx.commit().await?;
         }
         let use_with = match case {
-            Use::IllegalTarget => Some(observer_target),
+            Use::IllegalTarget => {
+                // A current, nearby creature is a valid wire target but cannot receive
+                // the player-only effect (Crystal voodoo_doll.lua:3-6).
+                let mut runtime = owner.runtime.lock().await;
+                let rat = runtime
+                    .admit_pinned_monster_lab_creature(
+                        MovementLocalPosition {
+                            x: origin.x + 1,
+                            ..origin
+                        },
+                        "oteryn:creature.rat",
+                        20,
+                    )
+                    .map_err(debug)?;
+                Some(EntityRef {
+                    identity: rat.placement_identity(),
+                    generation: rat.actor_local_generation(),
+                })
+            }
             Use::VoodooRoll(_) => {
                 let runtime = owner.runtime.lock().await;
                 let visible = runtime.visible_entities();
