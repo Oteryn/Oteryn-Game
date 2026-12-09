@@ -19,6 +19,7 @@ enum Scenario {
     FullLandings,
     StackedItems,
     StackedActors,
+    DirectionalLanding(usize),
     ClimbLostReply,
     ObsoletePullGeneration,
     ClientClimb,
@@ -33,6 +34,7 @@ impl Scenario {
             Self::FullLandings
                 | Self::StackedItems
                 | Self::StackedActors
+                | Self::DirectionalLanding(_)
                 | Self::ObsoletePullGeneration
                 | Self::ClientPull
         )
@@ -52,6 +54,7 @@ impl Scenario {
             Self::TerrainFallback
             | Self::StackedItems
             | Self::StackedActors
+            | Self::DirectionalLanding(_)
             | Self::ClimbLostReply
             | Self::ObsoletePullGeneration
             | Self::ClientClimb
@@ -92,6 +95,39 @@ fn rope_pulls_top_visible_actor_and_skips_occupied_south_landing() -> TestResult
     // Crystal 201189f8 src/items/tile.cpp:269–290,1049 selects the latest
     // visible creature ahead of ground items (see :353–365).
     exercise("m07_top_actor", Scenario::StackedActors)
+}
+
+// Crystal 201189f8 data/libs/functions/position.lua:22–49. Each fixture leaves
+// the displayed suffix of the donor's fallback order walkable.
+const LANDINGS: [(u16, u16); 8] = [
+    (11, 11),
+    (11, 9),
+    (12, 10),
+    (10, 10),
+    (10, 11),
+    (12, 11),
+    (10, 9),
+    (12, 9),
+];
+
+#[test]
+fn rope_uses_each_donor_landing_in_directional_order() -> TestResult {
+    for (index, name) in [
+        "m07_landing_south",
+        "m07_landing_north",
+        "m07_landing_east",
+        "m07_landing_west",
+        "m07_landing_southwest",
+        "m07_landing_southeast",
+        "m07_landing_northwest",
+        "m07_landing_northeast",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        exercise(name, Scenario::DirectionalLanding(index))?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -155,20 +191,20 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     use crate::map::spell_tiles::tests::vertical_movement;
-    let bundle = if scenario == Scenario::ObsoletePullGeneration {
-        vertical_movement::world_with_gated_rope_hole(world, channel)
-    } else if scenario.pulls() {
-        vertical_movement::world_with_rope_hole(world, channel, false)
-    } else {
-        let appearance = if scenario == Scenario::TerrainFallback {
-            593
-        } else {
-            386
-        };
-        vertical_movement::world_with_rope_spot(world, channel, appearance, false, false, false)
+    let index = native.item_index().ok_or("qualified item index")?;
+    let bundle = match scenario {
+        Scenario::TerrainFallback | Scenario::DirectionalLanding(_) => {
+            qualified_rope_bundle(world, channel, index, scenario)?
+        }
+        Scenario::ObsoletePullGeneration => {
+            vertical_movement::world_with_gated_rope_hole(world, channel)
+        }
+        _ if scenario.pulls() => vertical_movement::world_with_rope_hole(world, channel, false),
+        _ => vertical_movement::world_with_rope_spot(world, channel, 386, false, false, false),
     };
     let start = match scenario {
         Scenario::StackedActors => (11, 11, 7),
+        Scenario::DirectionalLanding(_) => (11, 10, 7),
         Scenario::FullLandings
         | Scenario::StackedItems
         | Scenario::ObsoletePullGeneration
@@ -288,7 +324,11 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
         .and_then(|index| index.definition_ref("Item", rope, "definition-r1"))
         .ok_or("rope definition")?;
     let spot = if scenario.pulls() { (-7, 11) } else { (-8, 10) };
-    let spot = oteryn_world_bundle::bundle::placement_key(spot.0, spot.1, 10, 0)
+    let ordinal = u8::from(matches!(
+        scenario,
+        Scenario::TerrainFallback | Scenario::DirectionalLanding(_)
+    ));
+    let spot = oteryn_world_bundle::bundle::placement_key(spot.0, spot.1, 10, ordinal)
         .ok_or("selected placement")?;
     let actors = if scenario == Scenario::StackedActors {
         use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -425,9 +465,16 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
             receipt_counts(&h).await?,
             (receipts_before.0 + 1, receipts_before.1, receipts_before.2)
         );
-    } else if scenario == Scenario::ClientPull {
+    } else if let Some((x, y)) = match scenario {
+        Scenario::DirectionalLanding(first) => Some(LANDINGS[first]),
+        Scenario::ClientPull => Some((11, 11)),
+        _ => None,
+    } {
         assert_eq!(ground_before, vec![(3031, 7, (11, 10, -8))]);
-        assert_eq!(ground_after, vec![(3031, 7, (11, 11, -7))]);
+        assert_eq!(
+            ground_after,
+            vec![(3031, 7, (i32::from(x), i32::from(y), -7))]
+        );
         assert_eq!(
             receipt_counts(&h).await?,
             (receipts_before.0 + 1, receipts_before.1, receipts_before.2)
@@ -460,7 +507,10 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
             .base()
             .tile(target.0.x, target.0.y, target.0.floor)
             .ok_or("stone pile tile")?;
-        let base = *tile.ids().first().ok_or("stone pile item")?;
+        let base = *tile
+            .ids()
+            .get(usize::from(ordinal))
+            .ok_or("stone pile item")?;
         let opened = bundle
             .facts()
             .pinned()
@@ -478,6 +528,121 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+fn qualified_rope_bundle(
+    world: WorldId,
+    channel: ChannelId,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    scenario: Scenario,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use crate::map::{
+        boot::{BootPins, boot, tests::floor_bundle},
+        facts::ItemDefinition,
+        overlay::TilePos,
+    };
+    use oteryn_world_bundle::{
+        bundle::{Family, PaletteEntry},
+        sector::{Attrs, Item, Tile},
+        writer::{Sector, write},
+    };
+
+    let (bytes, mut pins) = floor_bundle();
+    let mut bundle = oteryn_world_bundle::bundle::read(&bytes)?;
+    bundle.manifest.palette.truncate(1);
+    let reference = |key| index.definition_ref("Item", key, "definition-r1");
+    let keys = match scenario {
+        Scenario::TerrainFallback => &["oteryn:item.tibia.i593", "oteryn:item.tibia.i594"][..],
+        _ => &["oteryn:item.tibia.i385"][..],
+    };
+    for &key in keys {
+        bundle.manifest.palette.push(PaletteEntry {
+            key: key.into(),
+            family: Family::Item,
+            id: reference(key).ok_or("qualified bundle item")?.get() - 1,
+            terrain: None,
+        });
+    }
+    let tile = |x, y, with_tool_target| {
+        let mut items = vec![Item {
+            palette: 0,
+            depth: 0,
+            attrs: Attrs::default(),
+        }];
+        if with_tool_target {
+            items.push(Item {
+                palette: 1,
+                depth: 0,
+                attrs: Attrs::default(),
+            });
+        }
+        Tile {
+            x,
+            y,
+            flags: 0,
+            house: 0,
+            zones: Vec::new(),
+            items,
+        }
+    };
+    let (lower, mut upper) = match scenario {
+        Scenario::DirectionalLanding(first) => (
+            vec![tile(11, 10, false)],
+            std::iter::once(tile(11, 10, true))
+                .chain(LANDINGS[first..].iter().map(|&(x, y)| tile(x, y, false)))
+                .collect::<Vec<_>>(),
+        ),
+        _ => (vec![tile(10, 10, true)], vec![tile(10, 11, false)]),
+    };
+    upper.sort_by_key(|tile| (tile.y, tile.x));
+    bundle.manifest.world.floors.push(-6);
+    let sectors = [
+        Sector {
+            floor: -8,
+            sx: 0,
+            sy: 0,
+            tiles: lower,
+        },
+        Sector {
+            floor: -7,
+            sx: 0,
+            sy: 0,
+            tiles: upper,
+        },
+        Sector {
+            floor: -6,
+            sx: 0,
+            sy: 0,
+            tiles: vec![tile(10, 10, false)],
+        },
+    ];
+    let bytes = write(&bundle.manifest, &sectors, &bundle.spawns)?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    Ok(boot(
+        &bytes,
+        &BootPins {
+            bundle: pins,
+            map_revision: crate::map::overlay::map_revision(&base),
+            start: TilePos {
+                x: 10,
+                y: 10,
+                floor: -6,
+            },
+        },
+        world,
+        channel,
+        |key| {
+            Some(ItemDefinition {
+                reference: reference(key)?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)?)
 }
 
 fn position(x: i32, y: i32, floor: i16) -> crate::foundation::MovementLocalPosition {
