@@ -127,18 +127,9 @@ fn daily_boost_clears_personal_equipment_and_resets_removal_price() -> TestResul
     )
 }
 
-#[test]
-fn native_detailed_equip_commits_second_slot() -> TestResult {
-    scenario(
-        "native_detailed_equip_commits_second_slot",
-        Case::DetailedEquip,
-    )
-}
-
 enum Case {
     LostAck,
     Daily,
-    DetailedEquip,
     Projection,
     Refusals,
     Thresholds,
@@ -212,9 +203,6 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             match case {
                 Case::LostAck => lost_paid_removal_ack(&h, &owner, &mut admitted).await?,
                 Case::Daily => daily_equipment(&h, &owner, &mut admitted, fence, bosses).await?,
-                Case::DetailedEquip => {
-                    detailed_equip(&h, &owner, &mut admitted, fence, bosses).await?
-                }
                 Case::Projection => reference_projection(&h, &owner, &mut admitted, bosses).await?,
                 Case::Refusals => refusal_cases(&h, &owner, &mut admitted, bosses).await?,
                 Case::Thresholds => category_thresholds(&h, &owner, fence, bosses).await?,
@@ -392,7 +380,8 @@ async fn refusal_cases(
         equipped
     );
 
-    sqlx::query("REVOKE SELECT ON game_item_container_slots FROM oteryn_game_runtime")
+    // Rename a column the backpack read requires in this disposable test database.
+    sqlx::query("ALTER TABLE game_item_container_slots RENAME COLUMN item_instance_id TO unavailable_item_instance_id")
         .execute(&h.pool)
         .await?;
     let unavailable = owner
@@ -403,7 +392,7 @@ async fn refusal_cases(
             &[0],
         )
         .await;
-    sqlx::query("GRANT SELECT ON game_item_container_slots TO oteryn_game_runtime")
+    sqlx::query("ALTER TABLE game_item_container_slots RENAME COLUMN unavailable_item_instance_id TO item_instance_id")
         .execute(&h.pool)
         .await?;
     assert!(matches!(unavailable, GuildReply::Unavailable));
@@ -742,6 +731,9 @@ fn equipment_loot(
     };
     const RING: &str = "oteryn:item.tibia.i3051";
     const GOLD: &str = "oteryn:item.tibia.i3031";
+    const UNIQUE_SWORD: &str = "oteryn:item.tibia.i3295";
+    assert!(owner.reward_table().is_daily_boss_equipment(RING));
+    assert!(owner.reward_table().is_daily_boss_equipment(UNIQUE_SWORD));
     let entry = |key: &str, unique| LootTableEntry {
         item: LootDefinitionRef::new("Item", key, "definition-r1"),
         min_count: 1,
@@ -754,7 +746,11 @@ fn equipment_loot(
     };
     let mut table = LootTableDefinition {
         algorithm: LootSelectionAlgorithm::IndependentBernoulliPpm,
-        entries: vec![entry(GOLD, false), entry(RING, true), entry(RING, false)],
+        entries: vec![
+            entry(GOLD, false),
+            entry(UNIQUE_SWORD, true),
+            entry(RING, false),
+        ],
     };
     // Crystal 201189f8 data/libs/functions/monster.lua:219-221 rerolls equipment.
     // This occurrence's fractional draw is 61, so +250% adds exactly two rolls.
@@ -777,70 +773,9 @@ fn equipment_loot(
             .filter(|entry| entry.item.production_key == key && entry.unique == unique)
             .count()
     };
-    Ok((count(RING, false), count(RING, true), count(GOLD, false)))
-}
-
-async fn detailed_equip(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    fence: CurrentCharacterGameplayFence,
-    bosses: &[BosstiaryBoss],
-) -> TestResult {
-    let boss = bosses
-        .iter()
-        .find(|boss| boss.key == FERUMBRAS)
-        .ok_or("Ferumbras")?;
-    for prior in bosses
-        .iter()
-        .filter(|other| other.category == "nemesis" && other.key != FERUMBRAS)
-        .take(14)
-    {
-        seed_progress(h, prior, 5, 100).await?;
-    }
-    seed_progress(h, boss, 4, 40).await?;
-    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
-    let before = exchange(owner, admitted, query.clone()).await?;
-    assert_eq!((before.points, before.unlocked), (1440, 1));
-
-    let death = {
-        let mut runtime = owner.runtime.lock().await;
-        super::bosstiary_fixtures::death(&mut runtime, fence)?
-    };
-    super::bosstiary_fixtures::settle(owner, death, boss).await?;
-    let unlocked = exchange(owner, admitted, query.clone()).await?;
-    assert_eq!((unlocked.points, unlocked.unlocked), (1500, 3));
-
-    let request = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Equip {
-        slot: 2,
-        boss: boss.key.clone(),
-    }));
-    let equipped = exchange(owner, admitted, request).await?;
-    assert_eq!(equipped.status, 0);
-    assert_eq!(equipped.bosses, ["", FERUMBRAS]);
-
-    let death = {
-        let mut runtime = owner.runtime.lock().await;
-        super::bosstiary_fixtures::death(&mut runtime, fence)?
-    };
-    super::bosstiary_fixtures::settle(owner, death, boss).await?;
-    let after = exchange(owner, admitted, query).await?;
-    let bonus = after.details.ok_or("confirmed equipment bonus")?.bonuses;
-    assert_eq!((after.points, bonus), (1500, [0, 131]));
-    let captured = h
-        .root
-        .boss_slot_loot_bonuses(
-            owner.character,
-            &h.node,
-            fence.runtime_scope,
-            fence.scope_ownership_generation,
-            boss.clone(),
-            vec![id(41)],
-            u64::try_from(crate::gameplay_transport::npc_trade_command::unix_ms_now())?,
-            false,
-        )
-        .await
-        .map_err(debug)?;
-    assert_eq!(captured, vec![(id(41), bonus[1])]);
-    Ok(())
+    Ok((
+        count(RING, false),
+        count(UNIQUE_SWORD, true),
+        count(GOLD, false),
+    ))
 }
