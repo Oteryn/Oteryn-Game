@@ -246,6 +246,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
+            if !self.settle_taming_before_release(&admitted).await {
+                pending("mount_taming");
+                deferred(DeferReason::ItemEffects, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             match self.fence_transition(actor, hold, false).await {
                 FenceStep::Fenced => {}
                 FenceStep::Wait => {

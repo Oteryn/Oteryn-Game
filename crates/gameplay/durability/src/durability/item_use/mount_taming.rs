@@ -38,6 +38,31 @@ impl DurabilityRoot {
         command: CommandRef,
         binding: [u8; 32],
     ) -> Result<Option<MountTamingReceipt>> {
+        self.mount_taming_receipt(authority, fence, command, binding, true)
+            .await
+    }
+
+    /// A fresh command's probe can miss an in-flight attempt. The writer
+    /// rechecks the receipt under the admission lock before attempting taming.
+    pub async fn probe_mount_taming_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) -> Result<Option<MountTamingReceipt>> {
+        self.mount_taming_receipt(authority, fence, command, binding, false)
+            .await
+    }
+
+    async fn mount_taming_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+        confirm_absence: bool,
+    ) -> Result<Option<MountTamingReceipt>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
@@ -48,7 +73,9 @@ impl DurabilityRoot {
                         super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     // Serialize a confirmed miss with the original durable attempt.
-                    lock_admission_relations(&mut tx).await?;
+                    if confirm_absence {
+                        lock_admission_relations(&mut tx).await?;
+                    }
                     let result = receipt(&mut tx, &fence, command, binding).await;
                     super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(result)

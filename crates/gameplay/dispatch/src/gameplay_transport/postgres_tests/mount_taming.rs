@@ -279,6 +279,8 @@ enum Cases {
     Construction,
     Outcomes,
     CreatureRecovery,
+    CreatureGrace,
+    CreatureReadFailed,
     Items,
     MusicBox,
 }
@@ -302,6 +304,16 @@ fn mount_taming_postgres_construction_hotkeys_use_production_catalogue() -> Test
 #[test]
 fn creature_taming_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
     run_pairs(Cases::CreatureRecovery)
+}
+
+#[test]
+fn creature_taming_settles_the_reserved_bear_on_grace_expiry_postgres() -> TestResult {
+    run_pairs(Cases::CreatureGrace)
+}
+
+#[test]
+fn creature_taming_sequences_an_initial_receipt_error_postgres() -> TestResult {
+    run_pairs(Cases::CreatureReadFailed)
 }
 
 #[test]

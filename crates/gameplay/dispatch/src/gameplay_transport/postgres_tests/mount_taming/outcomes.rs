@@ -363,6 +363,7 @@ pub(super) async fn recover_taming(
     actor: ExactActorRef,
     session: GameSessionId,
     index: &ItemDefinitionIndex,
+    case: Cases,
 ) -> TestResult {
     use crate::foundation::AuthenticatedTransportRefV1;
     use crate::gameplay_transport::connection::{ControlLossResult, ControllerBinding};
@@ -405,6 +406,20 @@ pub(super) async fn recover_taming(
         use_with_map_item: None,
         use_with_position: None,
     }).map_err(debug)?;
+    if matches!(case, Cases::CreatureReadFailed) {
+        sqlx::query("ALTER TABLE game_mount_taming_attempts RENAME TO unreadable_mount_taming_attempts")
+            .execute(&h.pool).await?;
+        let (replies, ended) = tokio::time::timeout(Duration::from_secs(30), wire::exchange_with(
+            owner, retained, retained.continuity.next_command_id, std::slice::from_ref(&payload),
+        )).await??;
+        sqlx::query("ALTER TABLE unreadable_mount_taming_attempts RENAME TO game_mount_taming_attempts")
+            .execute(&h.pool).await?;
+        assert_eq!(replies, [UseDisposition::Rejected]);
+        assert!(owner.states.command_ingress.resumable(&ended));
+        assert!(!owner.runtime.lock().await.actor_spell_reserved(bear));
+        assert_eq!(h.count("game_mount_taming_attempts").await?, 0);
+        return Ok(());
+    }
     test_draw::set(0);
     let (replies, lost) = STALL_MOUNT_TAMING_COMMIT
         .scope(Cell::new(false), async {
@@ -430,6 +445,19 @@ pub(super) async fn recover_taming(
         .execute(&h.pool).await?;
     assert_eq!(unreadable, None);
     assert!(ingress.pending_reconciliation(original));
+    if matches!(case, Cases::CreatureGrace) {
+        use crate::gameplay_transport::connection::GraceExpiryResult;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
+            GraceExpiryResult::Released,
+        );
+        let runtime = owner.runtime.lock().await;
+        assert!(!runtime.actor_spell_reserved(bear), "retired session left the bear reserved");
+        assert!(runtime.current_live_creature_identity(bear).is_err());
+        drop(runtime);
+        assert_eq!(h.count("game_mount_taming_attempts").await?, 1);
+        return Ok(());
+    }
     let (_, reply) = super::super::item_mutation_receipt::resume_replay_command(
         owner, lost, original, uses::COMMAND_TYPE_USE_INTENT, &payload, lost.continuity.server_sequence,
     ).await?;

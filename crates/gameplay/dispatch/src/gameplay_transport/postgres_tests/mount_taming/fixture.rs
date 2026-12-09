@@ -5,11 +5,12 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     let tag = match cases {
         Cases::Construction => "mount_taming_construction",
         Cases::Outcomes => "mount_taming_wire",
-        Cases::CreatureRecovery => "mount_taming_recovery",
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => "mount_taming_recovery",
         Cases::Items => "mount_taming_items",
         Cases::MusicBox => "mount_taming_music",
     };
-    let owned_session = matches!(cases, Cases::Construction | Cases::CreatureRecovery);
+    let recovery_case = matches!(cases, Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed);
+    let owned_session = recovery_case || matches!(cases, Cases::Construction);
     let harness = Harness::create_with_admission_seed(admin, tag, true, !owned_session).await?;
     let recovery = if owned_session {
         use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
@@ -19,7 +20,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     } else {
         None
     };
-    if matches!(cases, Cases::CreatureRecovery) {
+    if recovery_case {
         eprintln!("mount taming recovery fixture database created");
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -206,7 +207,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     match cases {
         Cases::Construction => construction::run(&owner, &harness, actor, session, index).await?,
         Cases::Outcomes => outcomes::run(&owner, &harness, actor, session, index).await?,
-        Cases::CreatureRecovery => outcomes::recover_taming(&owner, &harness, actor, session, index).await?,
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => outcomes::recover_taming(&owner, &harness, actor, session, index, cases).await?,
         Cases::Items => pairs::run(&owner, &harness, actor, session, index, false).await?,
         Cases::MusicBox => pairs::run(&owner, &harness, actor, session, index, true).await?,
     }

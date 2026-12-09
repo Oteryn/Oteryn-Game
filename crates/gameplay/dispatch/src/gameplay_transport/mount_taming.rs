@@ -236,6 +236,29 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn settle_taming_before_release(
+        &self,
+        admitted: &super::connection::AdmittedSession,
+    ) -> bool {
+        use super::session_ingress::UseReceipt;
+
+        let ingress = &self.states.command_ingress;
+        let Some(Some((command, _, UseReceipt::MountTaming(taming)))) =
+            ingress.pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        else {
+            return true;
+        };
+        if taming.subject.is_none() || !ingress.pending_reconciliation(command) {
+            return true;
+        }
+        let Some(fence) = admitted.item_fence else {
+            return false;
+        };
+        self.recover_mount_taming(command, fence, &taming)
+            .await
+            .is_some()
+    }
+
     pub(super) async fn recover_mount_taming(
         &self,
         command: CommandRef,
@@ -566,12 +589,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if probe_receipt {
                 match self
                     .root
-                    .read_mount_taming_receipt(self.character, fence, command_ref, binding)
+                    .probe_mount_taming_receipt(self.character, fence, command_ref, binding)
                     .await
                 {
                     Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
                     Ok(None) => {}
-                    Err(ItemUseError::Unavailable(_)) => return Err(None),
+                    Err(ItemUseError::Unavailable(error)) => {
+                        if let Some(busy) = super::checkout_outcome(&error) {
+                            super::park_command(busy);
+                        } else {
+                            super::command_write::record_read_failed();
+                        }
+                        return Err(reject);
+                    }
                     Err(_) => return Err(reject),
                 }
             }
@@ -580,7 +610,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A prior machine attempt can commit while this replay waits for
             // the lane. Check again before interpreting its missing tool.
-            permit = Some(self.optional_spell_lane_permit().await.ok_or(None)?);
+            permit = Some(self.optional_spell_lane_permit().await.ok_or(reject)?);
         };
         let inventory = match self
             .root
