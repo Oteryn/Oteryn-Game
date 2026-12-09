@@ -192,8 +192,9 @@ async fn exercise(h: &Harness, promoted: bool) -> TestResult {
             (14_999_999, (198, true)),
             (15_000_000, (199, true)),
             (29_999_999, (199, true)),
-            (30_000_000, (200, true)),
-            (45_000_000, (200, true)),
+            (30_000_000, (199, true)),
+            (30_000_001, (200, true)),
+            (45_000_001, (200, true)),
             (240_000_000, (200, false)),
         ]
     } else {
@@ -204,6 +205,21 @@ async fn exercise(h: &Harness, promoted: bool) -> TestResult {
         ]
     };
     for &(offset, expected) in schedule {
+        use crate::foundation::MovementLocalPosition;
+        // Hold the second promoted hunting tick in the protection zone until exit.
+        let y = match offset {
+            30_000_000 => Some(1),
+            30_000_001 => Some(0),
+            _ => None,
+        };
+        if let Some(y) = y {
+            super::qengine_kill_stories_fixtures::move_actor(
+                &owner,
+                actor,
+                MovementLocalPosition { x: 5, y, floor: 8 },
+            )
+            .await?;
+        }
         owner
             .states
             .test_owner_time
