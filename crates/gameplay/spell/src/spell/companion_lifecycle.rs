@@ -25,6 +25,7 @@ pub enum CompanionExecutionError {
     PlacementUnavailable,
     SnapshotMismatch,
     ArithmeticBounds,
+    InsufficientMana,
     Refused(String),
 }
 impl From<CarrierError> for CompanionExecutionError {
@@ -537,20 +538,18 @@ fn prepare_acquisition_excluding(
         has_infinite_mana: current.has_infinite_mana,
         spawn_room: position.is_some(),
     };
-    let plan = match spell
-        .plan(
-            Facts::Companion(&CompanionFacts::Acquisition(facts)),
-            &mut |min, _| min,
-        )
-        .map_err(|e| CompanionExecutionError::Refused(e.0))?
-    {
-        Plan::Companion(plan) => match *plan {
-            oteryn_gameplay_spell_rules::native_companions::CompanionPlan::Acquisition(plan) => {
-                plan
-            }
-            _ => return Err(CompanionExecutionError::UnqualifiedProfile),
-        },
-        _ => return Err(CompanionExecutionError::UnqualifiedProfile),
+    use oteryn_gameplay_spell_rules::native_companions::{CompanionError, CompanionPlan, plan};
+    let result = plan(p, &CompanionFacts::Acquisition(facts)).map_err(|error| match &error {
+        CompanionError::Refused { message, .. }
+            if kind == AcquisitionKind::TargetCreature
+                && p["failure_messages"]["mana"].as_str() == Some(message.as_str()) =>
+        {
+            CompanionExecutionError::InsufficientMana
+        }
+        _ => CompanionExecutionError::Refused(format!("{error:?}")),
+    })?;
+    let CompanionPlan::Acquisition(plan) = result else {
+        return Err(CompanionExecutionError::UnqualifiedProfile);
     };
     Ok(PreparedAcquisition {
         owner,

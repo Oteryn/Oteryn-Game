@@ -353,7 +353,12 @@ pub(super) async fn prepare_direct(
         &restrictions,
         &excluded,
     )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    .map_err(|error| match error {
+        crate::spell::companion_lifecycle::CompanionExecutionError::InsufficientMana => {
+            SpellCastDisposition::NotEnoughMana
+        }
+        _ => SpellCastDisposition::TargetIllegal,
+    })?;
     if reservation.consume_rune_charge() == named {
         return reject();
     }
