@@ -73,7 +73,8 @@ async fn replay() -> TestResult {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let response = async {
         let frame = read_frame(&mut peer).await?;
-        let request = wire::decode_wire_envelope(&frame)?.client_resume()?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let request = envelope.client_resume()?;
         assert_eq!(request.last_applied_server_sequence, 0);
         write_frame(
             &mut peer,
