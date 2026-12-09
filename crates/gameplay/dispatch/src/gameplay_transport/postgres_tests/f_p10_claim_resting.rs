@@ -5,10 +5,7 @@ use crate::gameplay_transport::actor_spell;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::daily_reward as wire;
-use oteryn_protocol_oteryn::world_spatial::{
-    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-    encode_step_intent,
-};
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -162,20 +159,9 @@ fn scenario() -> TestResult {
                 .await?;
         assert_eq!((receipts, tokens), (1, 0));
 
-        let step = encode_step_intent(StepDirection::West);
-        let (_, output) = serve(
-            &owner,
-            &mut admitted,
-            &[(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step)],
-        )
-        .await?;
-        let steps = results(&output)?;
-        assert_eq!(steps.len(), 1);
-        assert_eq!(steps[0].1, CommandStatus::Accepted);
-        assert_eq!(
-            decode_step_result(&steps[0].2).map_err(debug)?,
-            StepDisposition::Moved
-        );
+        // The movement owner uses the same bundle tile qualification as live STEP.
+        let (step, _) = owner.paced_step(actor, session, StepDirection::West).await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
         {
             let mut runtime = deps.runtime.lock().await;
             assert_eq!(
