@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::npc_service::{
 use oteryn_protocol_oteryn::world_spatial::{self, ActorPosition, WorldSpatialObservation};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
-use std::{num::NonZeroU64, time::Duration};
+use std::{num::NonZeroU64, path::Path, time::Duration};
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -149,6 +149,34 @@ async fn until(mut condition: impl FnMut() -> Result<bool, Error>) -> Result<(),
     .await?
 }
 
+fn petros_fixture() -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
+    let quote = npc_service::encode_npc_conversation(&NpcConversation {
+        open: Some((PETROS, NpcConversationState::Confirming)),
+        lines: vec!["Do you seek a passage to Venore for 60 gold?".into()],
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    let arrived = npc_service::encode_npc_conversation(&NpcConversation {
+        open: None,
+        lines: vec!["Set the sails!".into()],
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    Ok((quote, arrived, ARRIVAL))
+}
+
+/// The dispatch Petros case records native payloads in E2E_ALL_CAPTURE_DIR. Its
+/// spatial delta uses entity visibility, while this replay negotiates basic spatial
+/// visibility. Preserve the recorded destination when re-framing that observation.
+fn petros_recording(directory: &Path) -> Result<(Vec<u8>, Vec<u8>, ActorPosition), Error> {
+    let quote = std::fs::read(directory.join("s10-petros-1-dialogue.bin"))?;
+    let reply = std::fs::read(directory.join("s10-petros-2-dialogue.bin"))?;
+    let delta = std::fs::read(directory.join("s10-petros-arrival.bin"))?;
+    let arrival =
+        wire::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(&delta)
+            .map_err(|error| format!("{error:?}"))?
+            .actor_position;
+    Ok((quote, reply, arrival))
+}
+
 #[test]
 fn npc_voice_travel_and_rashid_service_reach_the_native_view_across_connections()
 -> Result<(), Error> {
@@ -192,20 +220,21 @@ async fn replay() -> Result<(), Error> {
     })
     .await?;
 
-    let quote = npc_service::encode_npc_conversation(&NpcConversation {
-        open: Some((PETROS, NpcConversationState::Confirming)),
-        lines: vec!["Do you seek a passage to Venore for 60 gold?".into()],
-    })
-    .map_err(|e| format!("{e:?}"))?;
-    let arrived = npc_service::encode_npc_conversation(&NpcConversation {
-        open: None,
-        lines: vec!["Set the sails!".into()],
-    })
-    .map_err(|e| format!("{e:?}"))?;
+    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
+    let (quote, arrived, destination) = if let Some(directory) = &capture {
+        let directory = Path::new(directory);
+        if directory.join("s10-petros-arrival.bin").try_exists()? {
+            petros_recording(directory)?
+        } else {
+            petros_fixture()?
+        }
+    } else {
+        petros_fixture()?
+    };
     for (sequence, domain, revision, payload) in [
         (3, 7, 1, quote),
         (4, 7, 2, arrived),
-        (5, 1, 1, spatial(ARRIVAL)),
+        (5, 1, 1, spatial(destination)),
     ] {
         write_frame(
             &mut peer,
