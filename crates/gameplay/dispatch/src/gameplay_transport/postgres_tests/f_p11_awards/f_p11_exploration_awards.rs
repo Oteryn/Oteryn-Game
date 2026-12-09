@@ -39,18 +39,18 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
         let generation = controller.active().ok_or("active generation")?;
         let world = super::super::source_world_crop::compiled_region(
             TilePos {
-                x: 32342,
-                y: 30989,
+                x: 32346,
+                y: 31038,
                 floor: -7,
             },
             TilePos {
-                x: 32382,
-                y: 31029,
+                x: 32386,
+                y: 31078,
                 floor: -7,
             },
             TilePos {
-                x: 32362,
-                y: 31009,
+                x: 32366,
+                y: 31058,
                 floor: -7,
             },
             generation
@@ -62,7 +62,7 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             .map_err(debug)?;
         let table = &world.base().subareas;
         let (area, subarea) = table
-            .resolve(32362, 31009, -7)
+            .resolve(32366, 31058, -7)
             .ok_or("canonical entry subarea")?;
         assert_eq!((area, subarea), (23, 109), "Hrodmir, Nibelor");
         support::seed(&h, world.base().digest()).await?;
@@ -73,7 +73,7 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             .filter(|entry| entry.parent == Some(area))
         {
             let progress = if entry.id == subarea {
-                let mut points = vec![serde_json::json!({"x":32362,"y":31009,"floor":-7})];
+                let mut points = vec![serde_json::json!({"x":32366,"y":31058,"floor":-7})];
                 for run in table.runs.iter().filter(|run| run.subarea == subarea) {
                     for x in run.begin..run.end {
                         let point = serde_json::json!({"x":x,"y":run.y,"floor":run.floor});
@@ -109,7 +109,7 @@ fn f_p11_last_hrodmir_discovery_awards_race_to_the_pole() -> TestResult {
             generation.identity().client_artifact_digest(),
             activation_pin.frame_binding().digest(),
             world.map_revision_digest(),
-            (32362, 31009, 7),
+            (32366, 31058, 7),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
