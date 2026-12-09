@@ -387,6 +387,13 @@ async fn lifecycle(h: &Harness) -> TestResult {
             (peer_fence.character_id.as_bytes().to_vec(), 2),
         ]
     );
+    let credits: Vec<(Vec<u8>, i16)> = sqlx::query_as(
+        "SELECT uuid_send(character_id), charm_points FROM game_character_echo_warden_rewards
+         ORDER BY character_id LIMIT 3",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(credits, receipts);
     open_reward(&owner, admitted, warden).await
 }
 

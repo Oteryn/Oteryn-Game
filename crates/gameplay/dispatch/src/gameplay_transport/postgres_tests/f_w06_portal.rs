@@ -336,6 +336,8 @@ fn recovered_session_cannot_replay_its_portal_entry_or_duplicate_the_formation()
 
 #[test]
 fn ordinary_portal_roll_builds_the_donor_raid_families_at_their_exact_boundaries() -> TestResult {
+    use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
+
     on_owner_stack(|| {
         // TibiaWiki Echo Raid (oldid 1211164), Warden at 10% or 20% for completed
         // Bestiary, otherwise eight regular or four influenced creatures.
@@ -391,13 +393,13 @@ fn ordinary_portal_roll_builds_the_donor_raid_families_at_their_exact_boundaries
                 );
                 actual_wardens +=
                     usize::from(runtime.echo_variant(child.actor) == Some(EchoVariant::Warden));
-                actual_influenced += usize::from(
+                actual_influenced += usize::from(matches!(
                     runtime
                         .companion_snapshot(child.actor)
                         .map_err(debug)?
-                        .forge
-                        .is_some(),
-                );
+                        .forge,
+                    Some(ForgeCreature::Influenced(_))
+                ));
             }
             assert_eq!(actual_wardens, wardens, "roll {roll}");
             assert_eq!(actual_influenced, influenced_total, "roll {roll}");
@@ -515,6 +517,11 @@ fn lost_warden_credit_reply_replays_the_receipt_without_crediting_a_stale_sessio
                      WHERE character_id=encode($1,'hex')::uuid LIMIT 2",
                 ).bind(current.character_id.as_bytes().as_slice()).fetch_all(&harness.pool).await?;
                 assert_eq!(receipts, [(true, 2)]);
+                let credits: Vec<i16> = sqlx::query_scalar(
+                    "SELECT charm_points FROM game_character_echo_warden_rewards
+                     WHERE character_id=encode($1,'hex')::uuid LIMIT 2",
+                ).bind(current.character_id.as_bytes().as_slice()).fetch_all(&harness.pool).await?;
+                assert_eq!(credits, [2]);
                 let mut connection = harness.pool.acquire().await?;
                 assert_eq!(
                     read_forge_dust(&mut connection, current.character_id)
