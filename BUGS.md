@@ -1,3 +1,3 @@
 # C20b findings
 
--  — Expected an equipped item absent from the death receipt’s selection to be refused, with custody intact and respawn pending. Actual: the writer accepted the helmet drop because the selection only filtered the optional custody join. Fixed in .
+- `crates/gameplay/durability/src/durability/player_death_items.rs:359` — Expected the writer to refuse an equipped item absent from the death receipt’s selection, preserve custody, and keep respawn pending. The writer accepted the helmet drop because the selection only filtered the optional custody join. Fix commit `7179ef3f9d5735cad48b1d3e07dffa36475b2290`.
