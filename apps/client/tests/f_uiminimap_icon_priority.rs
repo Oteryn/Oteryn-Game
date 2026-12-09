@@ -2,7 +2,9 @@ use oteryn_client::play::{MinimapNavigation, PlayView, play_channel, run_session
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{ActorPosition, Admission, Session, read_frame, write_frame};
 use std::time::Duration;
-use wire::world_map::{MapTile, MapViewHeader, WorldMapViewSnapshot};
+use wire::world_map::{
+    MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
@@ -84,7 +86,16 @@ async fn check_projection() -> TestResult {
             .into_iter()
             .map(|position| MapTile {
                 position,
-                items: vec![],
+                items: vec![MapItem {
+                    definition: MapDefinition::Terrain(std::num::NonZeroU32::MIN),
+                    count: 1,
+                    sub_type: 0,
+                    origin: MapOrigin::BaseOrdinal {
+                        ordinal: 0,
+                        object_revision: 0,
+                    },
+                    appearance_id: 0,
+                }],
                 more: false,
                 ground_speed: 100,
             })
