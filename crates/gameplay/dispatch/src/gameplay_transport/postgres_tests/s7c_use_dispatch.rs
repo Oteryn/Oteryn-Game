@@ -5,6 +5,7 @@ use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+use crate::durability::consume_transform::CRYSTAL_PACKAGE;
 use crate::durability::item_mint::{
     CORPSE_MATERIALIZATION_PURPOSE_KEY, GroundPlacement, ItemMintCause, ItemMintOutcome,
     ItemMintRequest, TypedDefinitionRef,
@@ -66,6 +67,7 @@ enum Case {
     CubeCommitted,
     CoinCommitted,
     CoinFinalizationReadFailure,
+    CrystalPackageRecovery,
     CoinNotApplied,
     ScrollDefinitionCommitted,
     ScrollHandleCommitted,
@@ -173,6 +175,14 @@ fn s7c_resume_rejects_unapplied_coin_exchange_without_converting() -> TestResult
 }
 
 #[test]
+fn crystal_package_sequences_rollback_then_recovers_after_commit_and_read_failure_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::CrystalPackageRecovery)
+}
+
+#[test]
 fn wheel_promotion_scroll_definition_lost_ack_replays_committed() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -261,6 +271,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
         Case::CoinFinalizationReadFailure => ("coin_finalization_recovery", &[(GOLD, 100)]),
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
+        Case::CrystalPackageRecovery => ("crystal_package_recovery", &[(CRYSTAL_PACKAGE, 1)]),
         Case::ScrollDefinitionCommitted => ("wheel_scroll_def_ack", &[(SCROLL, 1)]),
         Case::ScrollHandleCommitted => ("wheel_scroll_handle_ack", &[(SCROLL, 1)]),
         Case::ScrollRuneCommitted => ("wheel_scroll_rune_ack", &[(SCROLL, 1)]),
@@ -270,6 +281,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, label, true, false).await?;
     if matches!(case, Case::CoinFinalizationReadFailure) {
         eprintln!("coin finalization recovery fixture database created");
+    }
+    if matches!(case, Case::CrystalPackageRecovery) {
+        eprintln!("crystal package recovery fixture database created");
     }
     let result = exercise(&h, case, entries).await;
     let cleanup = h.cleanup().await;
@@ -295,6 +309,13 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         prepare_owned_session(h).await?;
         Some(recovery)
     };
+    if matches!(case, Case::CrystalPackageRecovery) {
+        sqlx::raw_sql("CREATE FUNCTION reject_crystal_package() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'test crystal package rollback' USING ERRCODE='25P04'; END $$;
+            CREATE CONSTRAINT TRIGGER reject_crystal_package AFTER INSERT ON game_item_consume_transform_records
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_crystal_package()")
+            .execute(&h.pool).await?;
+    }
     if matches!(case, Case::CoinNotApplied) {
         // Allow the accepted request to persist, then roll back its finalization.
         sqlx::raw_sql(
@@ -553,6 +574,17 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 client.shutdown().await?;
                 Ok(None)
             }
+            Case::CrystalPackageRecovery => {
+                let target = UseTarget::ItemByDefinition(definition(CRYSTAL_PACKAGE)?);
+                send_use(&mut client, 1, 1, target.clone()).await?;
+                assert_eq!(read_use(&mut client, 1).await?, (CommandStatus::Rejected, UseDisposition::Rejected));
+                assert_eq!(count(h, "SELECT count(*) FROM game_item_consume_transform_records").await?, 0);
+                sqlx::query("DROP TRIGGER reject_crystal_package ON game_item_consume_transform_records").execute(&h.pool).await?;
+                super::maintain_ready(owner.root).await?;
+                send_use(&mut client, 1, 2, target.clone()).await?;
+                assert_no_use_result(&mut client).await?;
+                Ok(Some(target))
+            }
             Case::ScrollWithoutCapability => {
                 let scroll = definition(SCROLL)?;
                 let handle = inventory
@@ -677,6 +709,9 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .await?,
             1
         ),
+        Case::CrystalPackageRecovery => assert_eq!(
+            count(h, "SELECT count(*) FROM game_item_consume_transform_records").await?, 1,
+        ),
         Case::CoinNotApplied => assert_eq!(
             count(
                 h,
@@ -721,6 +756,26 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 .execute(&h.pool).await?;
             assert_eq!(unavailable, None);
             assert!(ingress.pending_reconciliation(original));
+        }
+        if matches!(case, Case::CrystalPackageRecovery) {
+            super::maintain_ready(owner.root).await?;
+            let ingress = &owner.states.command_ingress;
+            let (original, payload, _) = ingress.pending_use_receipt(retained.game_session_id, retained.item_fence)
+                .flatten().ok_or("crystal package USE binding survived")?;
+            assert_eq!(original.command_id().get(), 2);
+            sqlx::query("ALTER TABLE game_item_consume_transform_records RENAME TO unreadable_crystal_package")
+                .execute(&h.pool).await?;
+            let unavailable = owner.recover_pending_use_receipt(&retained).await;
+            sqlx::query("ALTER TABLE unreadable_crystal_package RENAME TO game_item_consume_transform_records")
+                .execute(&h.pool).await?;
+            assert_eq!(unavailable, None);
+            assert!(ingress.pending_reconciliation(original));
+            let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+                &owner, retained, original, COMMAND_TYPE_USE_INTENT, &payload, retained.continuity.server_sequence,
+            ).await?;
+            assert_eq!(decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
+            assert!(!ingress.pending_reconciliation(original));
+            return Ok(());
         }
         let token = RecoverySource::token(2)?;
         let resumed = owner
@@ -936,9 +991,11 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if matches!(self.case, Case::ScrollDefinitionCommitted) {
             crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
         }
-        self.owner
-            .use_item_by_definition(actor, command, definition)
-            .await
+        let write = self.owner.use_item_by_definition(actor, command, definition);
+        if matches!(self.case, Case::CrystalPackageRecovery) && command.command_id == 2 {
+            return crate::gameplay_transport::command_write::with_lost_use_ack(write).await;
+        }
+        write.await
     }
 
     async fn use_item_completion(
@@ -1044,6 +1101,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             | Case::SpellLaneBusy
             | Case::CoinCommitted
             | Case::CoinFinalizationReadFailure
+            | Case::CrystalPackageRecovery
             | Case::CoinNotApplied
             | Case::ScrollDefinitionCommitted
             | Case::ScrollHandleCommitted
