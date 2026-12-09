@@ -275,7 +275,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     admitted.item_fence = Some(fence.item_fence());
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
-        &[6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2],
+        &[4, 6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2],
     )
     .ok_or("player summon capabilities")?;
 
@@ -414,7 +414,7 @@ async fn exercise_summon(
     )
     .await?;
     assert_eq!(outcomes.len(), 2);
-    assert_eq!(outcomes[0].0, CommandStatus::Accepted);
+    assert_eq!(outcomes[0].0, CommandStatus::Accepted, "{outcomes:?}");
     assert_eq!(outcomes[1].0, CommandStatus::DuplicateReplay);
     assert_eq!(outcomes[0].1, outcomes[1].1);
     assert_eq!(
@@ -795,6 +795,8 @@ async fn exercise_familiar_refusal(
     let actor = admitted.runtime_actor.ok_or("refused familiar owner")?;
     let session = admitted.game_session_id;
     let character = current_fence(owner, session).await?.character_id;
+    // Install the entitlement projection before measuring changes caused by the cast.
+    let _access = owner.refresh_and_apply_spell_access(actor, session).await;
     let before = owner
         .observe_vitals(actor, session)
         .await
