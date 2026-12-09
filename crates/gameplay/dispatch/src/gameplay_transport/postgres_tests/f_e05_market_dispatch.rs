@@ -818,8 +818,27 @@ fn partial_fills() -> TestResult {
             lost.assert_receipt_code(&h.pool, 1, offer).await?;
             assert_eq!(offer_state(&h, offer).await?, (1, 2, 2));
 
-            let (replayed, second_fill) = tokio::join!(
-                lost.replay_code(&owner, 1, offer, 74),
+            tokio::try_join!(lost.replay_code(&owner, 1, offer, 74), async {
+                // Observe takeover through PostgreSQL without taking the gameplay
+                // holder used by the recovery verifier. The replay reply can race
+                // the second fill only after the replacement owns the generation.
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    loop {
+                        let generation: i64 = sqlx::query_scalar(
+                            "SELECT current_generation::bigint
+                                 FROM game_durability_reconnect_sessions
+                                 WHERE game_session_id=encode($1,'hex')::uuid",
+                        )
+                        .bind(first.game_session_id.as_bytes().as_slice())
+                        .fetch_one(&h.pool)
+                        .await?;
+                        if generation == 2 {
+                            return Ok::<(), sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await??;
                 with_step_peer(&owner, second, async |mut client| {
                     let filled = market(
                         &mut client,
@@ -831,10 +850,9 @@ fn partial_fills() -> TestResult {
                     .await?;
                     assert_eq!((filled.action, filled.code, filled.offer), (8, 1, offer));
                     Ok(())
-                }),
-            );
-            replayed?;
-            second_fill?;
+                })
+                .await
+            },)?;
             let before_stale = super::e2e_mkt_rows::durable_effects(&h).await?;
             let stale = owner
                 .market_command(
