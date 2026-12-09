@@ -106,10 +106,10 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                     let mute = signing.request(2, &signing.config.newest_activation_sha256, 120, now,
                         Action::Mute { character_id: hex(fence.character_id.as_bytes()), duration_ms: "60000".into() });
                     let signed = signing.sign(&canonical(&mute)?, false)?;
-                    let accepted = owner.root.submit_staff(owner.character, owner.holder, fence, signed, false, || Some((now, now)))
+                    test_clock::set(Some((now, now)));
+                    let accepted = owner.root.submit_staff(owner.character, owner.holder, fence, signed, false, || test_clock::get().flatten())
                         .await?.ok_or("staff mute reply")?;
                     assert_eq!(oteryn_protocol_oteryn::staff::decode_result(&accepted)?.disposition, 1);
-                    test_clock::set(Some((now, now)));
                     let muted = ChatIntentResult { disposition: ChatDisposition::Muted, wait_seconds: 60 };
                     assert_eq!(dispatch(&owner, sender.admitted, 107, &tell).await?, muted);
                     assert_eq!(dispatch(&owner, sender.admitted, 108, &channel_speech).await?, muted);
