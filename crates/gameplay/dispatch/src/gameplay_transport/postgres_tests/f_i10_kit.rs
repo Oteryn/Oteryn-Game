@@ -318,16 +318,16 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
               definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($4,'hex')::uuid)",
         ).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(definition)
-            .bind(id(76).as_slice()).execute(&mut *tx).await?;
+            .bind(id(item + 1).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
             .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(position)
-            .bind(id(76).as_slice()).execute(&mut *tx).await?;
+            .bind(id(item + 1).as_slice()).execute(&mut *tx).await?;
         sqlx::query(
             "INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,
                 reclaim_subject_character_id,placement_transaction_id,provenance_revision)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)",
         ).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(HOUSE)
-            .bind(owner_id.as_slice()).bind(id(76).as_slice()).execute(&mut *tx).await?;
+            .bind(owner_id.as_slice()).bind(id(item + 1).as_slice()).execute(&mut *tx).await?;
     }
     if case == Case::AclLoss {
         let revoked = sqlx::query(
