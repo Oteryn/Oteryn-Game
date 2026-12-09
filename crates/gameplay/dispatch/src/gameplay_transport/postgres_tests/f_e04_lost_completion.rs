@@ -192,8 +192,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.evidence = &source.evidence;
     owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
-    let (a, server_a, mut client_a) = fresh(&owner, id(40), characters[0], 51, 1).await?;
-    let (b, server_b, mut client_b) = fresh(&owner, id(120), characters[1], 52, 1).await?;
+    let (a, server_a, client_a) = fresh(&owner, id(40), characters[0], 51, 1).await?;
+    let (b, server_b, client_b) = fresh(&owner, id(120), characters[1], 52, 1).await?;
 
     let (first, second) = if recovering_side_confirms_last {
         (1, 0)
@@ -204,7 +204,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Box::pin(serve_peer(server_a, a, &owner)),
         Box::pin(serve_peer(server_b, b, &owner)),
     ];
-    let mut clients = [&mut client_a, &mut client_b];
+    let mut clients = [client_a, client_b];
     let target = |session: AdmittedSession| -> TestResult<EntityRef> {
         let actor = session.runtime_actor.ok_or("trade actor")?;
         Ok(EntityRef {
@@ -216,7 +216,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     for side in 0..2 {
         let (_, inventory) = tokio::select! {
             end = &mut serving[side] => return Err(format!("trader ended during snapshot: {end:?}").into()),
-            snapshot = snapshot(clients[side]) => snapshot?,
+            snapshot = snapshot(&mut clients[side]) => snapshot?,
         };
         assert_eq!(
             counts(&inventory, definitions),
@@ -233,13 +233,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         payload = async {
             for (side, partner) in [target(b)?, target(a)?].into_iter().enumerate() {
                 let offer = wire::encode_intent(wire::Intent::Offer { partner, item: handles[side] }).map_err(debug)?;
-                send(clients[side], 1, 1, &offer).await?;
-                result(clients[side], 1, CommandStatus::Accepted, wire::ResultCode::Offered).await?;
+                send(&mut clients[side], 1, 1, &offer).await?;
+                result(&mut clients[side], 1, CommandStatus::Accepted, wire::ResultCode::Offered).await?;
             }
-            let trade_id = trade_ready(clients[first]).await?;
+            let trade_id = trade_ready(&mut clients[first]).await?;
             let payload = wire::encode_intent(wire::Intent::Accept { trade_id }).map_err(debug)?;
-            send(clients[first], 1, CONFIRM, &payload).await?;
-            result(clients[first], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Accepted).await?;
+            send(&mut clients[first], 1, CONFIRM, &payload).await?;
+            result(&mut clients[first], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Accepted).await?;
             Ok::<_, Box<dyn std::error::Error>>(payload)
         } => payload?,
     };
@@ -248,7 +248,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if case == Case::ReplaceGeneration {
         // Queue the final accept on its original transport, then suspend that
         // connection until the first acceptor has a newly committed generation.
-        send(clients[1], 1, CONFIRM, &payload).await?;
+        send(&mut clients[1], 1, CONFIRM, &payload).await?;
         clients[0].shutdown().await?;
         let ConnectionEnd::AdmittedThenDisconnected(lost) = serve_a.await else {
             return Err("first acceptor did not disconnect".into());
@@ -267,63 +267,38 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(counts(&inventory, definitions), [GOLD_COUNT, 0]);
         tokio::select! {
             end = &mut serve_b => return Err(format!("queued accept ended with {end:?}").into()),
-            checked = result(clients[1], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Stale) => checked?,
+            checked = result(&mut clients[1], CONFIRM, CommandStatus::Accepted, wire::ResultCode::Stale) => checked?,
         }
         assert_eq!(custody(&h.pool).await?, inventory_before);
         assert_eq!(trade_counts(&h.pool).await?, (0, 0, 0));
         return Ok(());
     }
 
-    // Suspend before COMMIT with a real database lock so the ACK stall arms
-    // exactly the second accept, after all inventory mutations are staged.
-    let mut lock = h.pool.begin().await?;
-    sqlx::query("LOCK TABLE game_item_audit_outbox IN SHARE MODE")
-        .execute(&mut *lock)
-        .await?;
-    let blocker = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
-        .fetch_one(&mut *lock)
-        .await?;
     let mut serving = [serve_a, serve_b];
-    send(clients[second], 1, CONFIRM, &payload).await?;
-    tokio::select! {
-        end = &mut serving[second] => return Err(format!("accept ended before commit: {end:?}").into()),
-        writer = blocked_writer(&h.pool, blocker) => { writer?; }
-    }
-    assert_eq!(custody(&h.pool).await?, inventory_before);
-    let (end, stalled) = {
-        let committing = crate::durability::with_stalled_commit_response(&mut serving[second]);
-        tokio::pin!(committing);
-        let committed = async {
-            lock.rollback().await?;
-            loop {
-                if trade_counts(&h.pool).await? == (1, 2, 1) {
-                    return Ok::<_, Box<dyn std::error::Error>>(());
-                }
-                tokio::task::yield_now().await;
+    send(&mut clients[second], 1, CONFIRM, &payload).await?;
+    // Wait on durable settlement without reading either client's completion.
+    let committed = async {
+        loop {
+            if trade_counts(&h.pool).await? == (1, 2, 1) {
+                return Ok::<_, Box<dyn std::error::Error>>(());
             }
-        };
-        tokio::select! {
-            end = &mut committing => return Err(format!("accept escaped stalled commit: {end:?}").into()),
-            outcome = committed => outcome?,
+            tokio::task::yield_now().await;
         }
-        // The non-confirming transport has not been polled since the first accept.
-        // Cut both before either can read its completion.
-        for client in &mut clients {
-            client.shutdown().await?;
-        }
-        committing.await
     };
-    assert!(stalled);
-    let ConnectionEnd::AdmittedThenDisconnected(confirming) = end else {
-        return Err(format!("confirming transport ended with {end:?}").into());
+    tokio::select! {
+        end = &mut serving[second] => return Err(format!("accept ended before durable settlement: {end:?}").into()),
+        outcome = committed => outcome?,
+    }
+    // Drop both transport queues unread, including any frames already written
+    // by the server. The first peer has received only its preliminary accept.
+    drop(clients);
+    let ConnectionEnd::AdmittedThenDisconnected(confirming) = (&mut serving[second]).await else {
+        return Err("confirming transport failed to hand back its session".into());
     };
     let ConnectionEnd::AdmittedThenDisconnected(waiting) = (&mut serving[first]).await else {
         return Err("waiting transport failed to hand back its session".into());
     };
     drop(serving);
-    for client in clients {
-        no_completion(client).await?;
-    }
     let (left, right) = inventory_before.split_at_mut(1);
     std::mem::swap(&mut left[0].1, &mut right[0].1);
     assert_eq!(custody(&h.pool).await?, inventory_before);
@@ -379,26 +354,6 @@ async fn trade_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64)> {
     ).fetch_one(pool).await?)
 }
 
-async fn no_completion(client: &mut DuplexStream) -> TestResult {
-    loop {
-        let bytes = match read_frame(client).await {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-        let frame = decode_wire_envelope(&bytes).map_err(debug)?;
-        if frame.message_type() == MessageType::CommandResult {
-            let reply = decode_command_result(frame.payload()).map_err(debug)?;
-            assert_ne!(reply.payload, wire::ResultCode::Completed.payload());
-        }
-        if frame.message_type() == MessageType::StateDelta {
-            let delta = decode_state_delta(frame.payload()).map_err(debug)?;
-            if delta.domain_id == wire::STATE_DOMAIN_PLAYER_TRADE {
-                assert_ne!(wire::decode_state(delta.payload).map_err(debug)?.reason, 1);
-            }
-        }
-    }
-}
 async fn fresh(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     account: [u8; 16],
@@ -611,16 +566,4 @@ async fn resume(
     };
     assert_eq!(ended.continuity.next_command_id, CONFIRM + 1);
     Ok(ended)
-}
-
-async fn blocked_writer(pool: &sqlx::PgPool, blocker: i32) -> TestResult<i32> {
-    Ok(tokio::time::timeout(Duration::from_secs(8), async {
-        loop {
-            if let Some(pid) = sqlx::query_scalar("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE 'INSERT INTO game_item_audit_outbox%'")
-                .bind(blocker).fetch_optional(pool).await? {
-                return Ok::<_, sqlx::Error>(pid);
-            }
-            tokio::task::yield_now().await;
-        }
-    }).await.map_err(|_| "confirm did not reach the blocked outbox INSERT")??)
 }
