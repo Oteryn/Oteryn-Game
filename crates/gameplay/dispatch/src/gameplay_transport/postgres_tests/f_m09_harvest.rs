@@ -10,33 +10,54 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[test]
 fn marble_harvest_at_each_exact_tier_boundary_spends_one_block() -> TestResult {
-    const NAME: &str = "marble_harvest_at_each_exact_tier_boundary_spends_one_block";
+    run_cases(
+        false,
+        "marble_harvest_at_each_exact_tier_boundary_spends_one_block",
+    )
+}
+
+#[test]
+fn marble_gathering_frames_replay_one_figurine_and_remove_the_block() -> TestResult {
+    run_cases(
+        true,
+        "marble_gathering_frames_replay_one_figurine_and_remove_the_block",
+    )
+}
+
+fn run_cases(client_replay: bool, name: &str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             // Crystal 201189f8, data-global/scripts/actions/tools/skinning.lua:10-14,176-195.
-            for (draw, output) in [
+            let boundaries = [
                 (10_000, Some(10429)),
                 (10_001, Some(10428)),
                 (26_764, Some(10428)),
                 (26_765, Some(10427)),
                 (60_000, Some(10427)),
                 (60_001, None),
-            ] {
-                scenario(draw, output).map_err(|error| format!("marble draw {draw}: {error}"))?;
+            ];
+            let cases = if client_replay {
+                &boundaries[..1]
+            } else {
+                &boundaries[..]
+            };
+            for &(draw, output) in cases {
+                scenario(draw, output, client_replay)
+                    .map_err(|error| format!("marble draw {draw}: {error}"))?;
             }
             Ok::<_, String>(())
         })?
         .join()
-        .map_err(|_| format!("{NAME} panicked"))??;
-    eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+        .map_err(|_| format!("{name} panicked"))??;
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-fn scenario(draw: u32, output: Option<u16>) -> TestResult {
+fn scenario(draw: u32, output: Option<u16>, client_replay: bool) -> TestResult {
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "marble_harvest", true, false).await?;
@@ -158,7 +179,7 @@ fn scenario(draw: u32, output: Option<u16>) -> TestResult {
         let key = crate::map::view::placement_key(target_pos, 1).ok_or("marble placement")?;
         let mut placement = map.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
-        let intent = UseIntent {
+        let mut intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
@@ -167,32 +188,76 @@ fn scenario(draw: u32, output: Option<u16>) -> TestResult {
             })),
             use_with_position: None,
         };
-        let wire = encode_item_use_intent(&intent).map_err(debug)?;
-        let command_id = (1..=2_000_000)
-            .find(|command| {
-                crate::gameplay_transport::item_craft::gathering_roll(
-                    native.source_digest(),
-                    session,
-                    *command,
-                    &wire,
-                ) == Some(draw)
-            })
-            .ok_or("no bounded exact marble draw")?;
-        let reply = owner
-            .use_craft(
-                deps.actor,
-                UseCommand {
-                    game_session_id: session,
-                    command_id,
-                    item_fence: Some(fence),
-                },
-                intent,
-                Some(ItemKey::Instance(id(71))),
-                None,
+        if client_replay {
+            let mut admitted = deps.admitted;
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry =
+                crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence);
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    owner.offered_capabilities(),
+                    &[4, 6, 11, 15, 18],
+                )
+                .ok_or("marble wire capabilities")?;
+            // The main bag is first and the knife is its only entry.
+            let counter = (0..1024)
+                .find(|counter| {
+                    let Some(tool) = std::num::NonZeroU64::new(counter + 2) else {
+                        return false;
+                    };
+                    intent.target = UseTarget::Item(tool);
+                    encode_item_use_intent(&intent)
+                        .ok()
+                        .and_then(|wire| {
+                            crate::gameplay_transport::item_craft::gathering_roll(
+                                native.source_digest(),
+                                session,
+                                admitted.continuity.next_command_id,
+                                &wire,
+                            )
+                        })
+                        .is_some_and(|roll| roll <= draw)
+                })
+                .ok_or("no masterwork marble draw")?;
+            admitted.continuity.item_view.handle_counter = counter;
+            let figurine = format!("oteryn:item.tibia.i{}", output.ok_or("marble yield item")?);
+            observe_marble_frames(
+                &owner,
+                admitted,
+                &intent,
+                reference(knife).ok_or("knife reference")?,
+                reference(&figurine).ok_or("figurine reference")?,
             )
-            .await
-            .ok_or("no marble USE result")?;
-        assert_eq!(reply.disposition, UseDisposition::Committed, "draw {draw}");
+            .await?;
+        } else {
+            let wire = encode_item_use_intent(&intent).map_err(debug)?;
+            let command_id = (1..=2_000_000)
+                .find(|command| {
+                    crate::gameplay_transport::item_craft::gathering_roll(
+                        native.source_digest(),
+                        session,
+                        *command,
+                        &wire,
+                    ) == Some(draw)
+                })
+                .ok_or("no bounded exact marble draw")?;
+            let reply = owner
+                .use_craft(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: session,
+                        command_id,
+                        item_fence: Some(fence),
+                    },
+                    intent,
+                    Some(ItemKey::Instance(id(71))),
+                    None,
+                )
+                .await
+                .ok_or("no marble USE result")?;
+            assert_eq!(reply.disposition, UseDisposition::Committed, "draw {draw}");
+        }
         let state: (i64, i64) = sqlx::query_as(
             "SELECT state_item_id, object_revision FROM game_terrain_tool_transforms WHERE placement=$1",
         ).bind(&placement).fetch_one(&harness.pool).await?;
@@ -237,4 +302,83 @@ fn scenario(draw: u32, output: Option<u16>) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn observe_marble_frames(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    intent: &UseIntent,
+    knife: std::num::NonZeroU32,
+    figurine: std::num::NonZeroU32,
+) -> TestResult {
+    use oteryn_client_ui::inventory::InventoryPanel;
+    use oteryn_protocol_oteryn::world_object::decode_use_result;
+
+    let payload = encode_item_use_intent(intent).map_err(debug)?;
+    super::f_m09_client_replay::record_and_replay(owner, admitted, async |mut client| {
+        let mut panel = InventoryPanel::default();
+        panel.apply(client.inventory().cloned());
+        let original = panel.rows();
+        let tool = original
+            .iter()
+            .find(|entry| entry.item_definition_ref == knife)
+            .ok_or("marble tool in inventory")?
+            .handle;
+        assert_eq!(intent.target, UseTarget::Item(tool));
+        assert!(
+            !original
+                .iter()
+                .any(|entry| entry.item_definition_ref == figurine)
+        );
+        let visible_block = |client: &oteryn_session::Session<
+            super::f_m09_client_replay::RecordingPeer,
+        >|
+         -> TestResult<bool> {
+            let map = client.world_map_snapshot().ok_or("marble map snapshot")?;
+            let tile = map
+                .tiles
+                .iter()
+                .find(|tile| (tile.position.x, tile.position.y, tile.position.floor) == (7, 0, 7))
+                .ok_or("marble tile in snapshot")?;
+            Ok(tile.items.iter().any(|item| item.appearance_id == 10426))
+        };
+        assert!(visible_block(&client)?);
+        let reply = client.world_context_use(&payload).await?;
+        assert_eq!(
+            decode_use_result(&reply.payload).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        loop {
+            panel.apply(client.inventory().cloned());
+            if !visible_block(&client)?
+                && panel
+                    .rows()
+                    .iter()
+                    .any(|entry| entry.item_definition_ref == figurine)
+            {
+                break;
+            }
+            client
+                .service_liveness(std::time::Duration::from_millis(100))
+                .await?;
+        }
+        let after = panel.rows();
+        assert_eq!(after.len(), original.len() + 1);
+        let figurines: Vec<_> = after
+            .iter()
+            .filter(|entry| entry.item_definition_ref == figurine)
+            .map(|entry| entry.count.get())
+            .collect();
+        assert_eq!(figurines, [1]);
+        let refused = client.world_context_use(&payload).await?;
+        assert_eq!(
+            decode_use_result(&refused.payload).map_err(debug)?,
+            UseDisposition::StaleState
+        );
+        panel.apply(client.inventory().cloned());
+        assert_eq!(panel.rows(), after);
+        assert!(!visible_block(&client)?);
+        Ok(())
+    })
+    .await
 }
