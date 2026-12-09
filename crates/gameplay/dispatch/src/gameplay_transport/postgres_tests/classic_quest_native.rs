@@ -61,3 +61,8 @@ fn classic_quest_native_dragon_corpse_scythe_rolls_back_with_quest_credit() -> T
 fn numbered_key_door_recovers_committed_quest_credit_after_receipt_read_failure_postgres() -> TestResult {
     super::classic_quest_native_fixtures::run("key-door-recovery")
 }
+
+#[test]
+fn numbered_key_door_closes_on_a_confirmed_quest_receipt_miss_postgres() -> TestResult {
+    super::classic_quest_native_fixtures::run("key-door-rollback")
+}

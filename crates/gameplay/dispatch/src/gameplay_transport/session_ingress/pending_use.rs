@@ -69,7 +69,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     },
     QuestDoor(
         CurrentCharacterItemFence,
-        std::sync::Arc<crate::durability::quest_state::native_doors::NativeQuestDoorOpening>,
+        std::sync::Arc<super::super::quest_door_uses::Receipt>,
     ),
     RewardBag([u8; 16]),
     RewardMint,

@@ -556,15 +556,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let committed = self
                 .root
-                .reconcile_native_quest_door(self.character, fence.character_id, reference, opening)
+                .reconcile_native_quest_door(
+                    self.character,
+                    fence.character_id,
+                    reference,
+                    &opening.durable,
+                )
                 .await
                 .ok()?;
-            if committed.is_some() {
+            let disposition = if committed.is_some() {
                 self.schedule_quest_refresh(reference.game_session_id());
-            }
-            // The world opening was already observed. Even a confirmed quest receipt
-            // miss leaves the keyed door open, with no quest progress to project.
-            return ingress.complete_item_use(reference, UseDisposition::Committed);
+                UseDisposition::Committed
+            } else {
+                opening.rollback(self)?;
+                UseDisposition::Rejected
+            };
+            return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::RewardMint = receipt {
             let committed = self

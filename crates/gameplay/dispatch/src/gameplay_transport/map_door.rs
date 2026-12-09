@@ -362,6 +362,7 @@ fn door_result(result: Option<DoorUse>) -> UseOutcome {
 }
 
 /// Uses a source-authored key action id on a door target.
+#[cfg(test)]
 pub(super) fn use_key_observed(
     overlay: &ChannelOverlay,
     facts: &BundleFacts,
@@ -370,6 +371,26 @@ pub(super) fn use_key_observed(
     key_action: u16,
     target: &WorldObjectTarget,
     admit: impl FnOnce() -> bool,
+) -> (UseOutcome, Option<KeyDoorOpening>) {
+    use_key_checked(
+        overlay,
+        facts,
+        content_generation,
+        actor,
+        key_action,
+        target,
+        (admit, |_| true),
+    )
+}
+
+pub(super) fn use_key_checked(
+    overlay: &ChannelOverlay,
+    facts: &BundleFacts,
+    content_generation: [u8; 32],
+    actor: TilePos,
+    key_action: u16,
+    target: &WorldObjectTarget,
+    (admit, before_open): (impl FnOnce() -> bool, impl FnOnce(KeyDoorOpening) -> bool),
 ) -> (UseOutcome, Option<KeyDoorOpening>) {
     let mut opening = None;
     let result = use_resolved_door(
@@ -382,10 +403,12 @@ pub(super) fn use_key_observed(
             if !admit() {
                 return outcome(UseDisposition::Exhausted);
             }
-            let (used, observed) =
-                facts
-                    .doors()
-                    .use_key_observed(key, target.expected_revision, key_action);
+            let (used, observed) = facts.doors().use_key_with_opening(
+                key,
+                target.expected_revision,
+                key_action,
+                before_open,
+            );
             opening = observed;
             match used {
                 Some(DoorUse::Locked) => outcome(UseDisposition::KeyMismatch),

@@ -69,7 +69,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .checkout_outcome()
             {
                 CheckoutOutcome::Acquired(captured) => {
-                    captured.filter(|captured| captured.item_fence() == fence)
+                    let Some(captured) = captured.filter(|captured| captured.item_fence() == fence)
+                    else {
+                        return Some(UseOutcome::rejected());
+                    };
+                    Some(captured)
                 }
                 CheckoutOutcome::Busy(busy) => {
                     crate::gameplay_transport::park_command(busy);
@@ -77,12 +81,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 CheckoutOutcome::Failed(error) => {
                     crate::gameplay_transport::report_checkout_failure(&error);
-                    None
+                    crate::gameplay_transport::command_write::record_read_failed();
+                    return Some(UseOutcome::rejected());
                 }
             }
         } else {
             None
         };
+        let mut prepared = Ok(None);
         let (outcome, opening) = {
             let mut runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -102,34 +108,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y: u16::try_from(position.y).ok()?,
                 floor: i8::try_from(position.floor).ok()?.checked_neg()?,
             };
-            map_door::use_key_observed(
+            map_door::use_key_checked(
                 &map.overlay,
                 &map.facts,
                 runtime.content_pin().client_artifact_digest(),
                 actor_tile,
                 action,
                 target,
-                || {
-                    self.states.world_gate.lock().is_ok_and(|mut gate| {
-                        gate.admit_use_with(actor, self.clock_origin.elapsed())
-                    })
-                },
+                (
+                    || {
+                        self.states.world_gate.lock().is_ok_and(|mut gate| {
+                            gate.admit_use_with(actor, self.clock_origin.elapsed())
+                        })
+                    },
+                    |opening| {
+                        if let Some(fence) = quest_fence {
+                            prepared = quest_door_uses::prepare(
+                                self,
+                                fence,
+                                command,
+                                instance,
+                                &target.placement,
+                                opening,
+                            );
+                        }
+                        prepared.is_ok()
+                    },
+                ),
             )
         };
-        drop(permit);
-        if let (Some(captured), Some(opening)) = (quest_fence, opening)
-            && quest_door_uses::after_opening(
-                self,
-                captured,
-                command,
-                instance,
-                &target.placement,
-                opening,
-            )
-            .await
-            .is_err()
-        {
-            return Some(UseOutcome::rejected());
+        match (quest_fence, opening, prepared) {
+            (Some(fence), Some(_), Ok(Some(receipt))) => {
+                let disposition =
+                    quest_door_uses::after_opening(self, fence, command, &receipt).await;
+                drop(permit);
+                return Some(UseOutcome {
+                    disposition,
+                    ..outcome
+                });
+            }
+            (_, None, Ok(Some(_))) => self.mark_use_receipt(command, None),
+            (_, _, Err(())) => return Some(UseOutcome::rejected()),
+            _ => {}
         }
         Some(outcome)
     }
