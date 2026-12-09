@@ -78,14 +78,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(map) = self.bundle_map() else {
                 return Ok(UseOutcome::rejected());
             };
-            let Some(changes) = self
-                .house_base_decoration_facts(&context, map.overlay.base().digest())
-                .await
-            else {
-                // A missing current view refuses the intent before the sleep write is issued.
-                return Ok(UseOutcome::rejected());
-            };
-            Some(changes)
+            Some(
+                self.house_base_decoration_facts(&context, map.overlay.base().digest())
+                    .await
+                    .ok_or(crate::durability::DurabilityError::InvalidStoredState)?,
+            )
         } else {
             None
         };
