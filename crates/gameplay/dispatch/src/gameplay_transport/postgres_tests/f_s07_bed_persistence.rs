@@ -235,12 +235,13 @@ mod replay {
                     "INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,
                        character_revision,profile_revision,ruleset_revision,content_revision,
                        starter_template_revision,name)
-                     SELECT encode($1,'hex')::uuid,account_id,world_id,1,1,profile_revision,
+                     SELECT encode($1,'hex')::uuid,encode($3,'hex')::uuid,world_id,1,1,profile_revision,
                        ruleset_revision,content_revision,starter_template_revision,'Waking Sleeper'
                      FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid",
                 )
                 .bind(other.as_slice())
                 .bind(request.fence.character_id.as_bytes().as_slice())
+                .bind(id(83).as_slice())
                 .execute(&h.pool)
                 .await?;
                 sqlx::query(
