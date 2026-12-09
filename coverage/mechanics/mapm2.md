@@ -10,6 +10,11 @@
 | S13a | FULL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
 | S13b | PARTIAL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
 | S13c | FULL | PARTIAL | NONE | PARTIAL | FULL | M |
+| S15a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| S15b | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | M |
+| W01c | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| W20b | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| M01 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | FULL | M |
 
 Statuses describe coverage verified by source inspection at base 16fe2d513bddc44394352cf46b08283604893f45. PARTIAL indicates an asserted slice of the aspect. NONE indicates no qualifying evidence identified for that aspect. PG cases were inspected without execution. For cadence-driven events, the happy path starts at the triggering event and ends at client publication. In-memory features are assessed against their authoritative owner state. Synthetic client replies establish feature coverage, with recorded server traffic tracked as a separate requirement within the client aspect.
 
@@ -130,5 +135,65 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | NONE | — | Drop ack and replay -> original durations/one debit; restart or reconnect a recipient mid-cast -> no ghost effect; new generation ignores stale install; legal recast replaces rather than stacks. |
 | parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/party_buffs_fixtures.rs:499 exercises two-minute effects and pins shielding, skill and regen values in the production cast. | Compare tick timing, expiry and replacement/order with pinned current-reference samples under overlapping conditions. |
 | client side (feature test, wire-recorded fixture) | FULL | crates/client-ui/src/features/0280-party-effects/tests/e2e_s13c.rs:57 feeds both live captures to PartyEffectsPanel::finish and asserts exact label, only the proper spell slot and invalid/refused preservation. apps/game-server/src/qualification/client_phases/client_row_s13c.rs:303 records both. | — |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S15a Ochrona po zalogowaniu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s15a_login_protection.rs:42 commits via composed admission, then asserts the real target protection owner crates/gameplay/dispatch/src/gameplay_transport/attack.rs:903 reads the clocked login window. | Fresh wire admission beside a live monster -> no monster target or damage through the deadline, then damage delta after expiry. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s15a_login_protection.rs:50 checks protected and eligible outcomes and verifies no outbound reentry gate. | Wrong actor or session, unpositioned actor and control loss without fight hold -> excluded from real monster acquisition; outside the window -> normal selection. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:703 asserts production target eligibility still respects the original login deadline while control is lost in fight. | Disconnect and resume before login expiry -> login clock neither resets nor vanishes; rejected old-generation admission cannot recreate protection. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:674 pins exact inclusive 10 seconds and next-microsecond expiry through crates/gameplay/dispatch/src/gameplay_transport/attack.rs:903. | Run the real AI acquisition tick on either side of the donor boundary, and verify the player's own attack remains available while protected. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Record real login followed by protected and expired ticks -> session stays undamaged until eligibility and applies the first valid HP delta. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### S15b Ochrona po ponownym połączeniu
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:638 loses/restores actual runtime control, then :654 drives crates/gameplay/dispatch/src/gameplay_transport/attack.rs:659 and observes ReentryProtected followed by Ok. | Start with a real admitted peer, disconnect and resume -> resumed attack reply is protected before four seconds and succeeds at expiry. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:654 asserts gated intent does not install a target. | During actual resume, inbound monster hit and outbound melee/spell/condition routes respect their protection gates; stale control epoch cannot open the window. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:638 covers control-loss/restore predecessor and retry with a fresh attack intent at expiry. | Lose resume ack and replay the same claim -> one protection interval; superseded generation cannot install another or issue attacks. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/channel_owner_auto_attack_tests.rs:654 pins Oteryn's four-second boundary through the attack owner. | Compare the recorded reconnect policy with pinned Crystal/current reference behavior and assert any intentional differences through real admission. |
+| client side (feature test, wire-recorded fixture) | NONE | — | Capture resumed connection and ReentryProtected followed by successful attack -> client clears pending attack, then accepts retry. Existing S15b client capture asserts logout InFight instead. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W01c Ataki potworów
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | apps/game-server/src/qualification/client_phases/client_row_w01c.rs:30 drives a real spider encounter and asserts decreased HP from the wire. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/srx3_soul_war_attacks_fixtures.rs:251 checks source-callback HP settlement via crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/physical_spell/composed.rs:45. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/srx3_soul_war_attacks_fixtures.rs:230 runs the actual callback drain just before due time and asserts unchanged HP and cues. | Drive real callbacks with protected target, blocked LOS/range, despawned source, immunity, stale generation and unavailable write -> per-branch no harm or eligible retry with no early cue. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/srx3_soul_war_attacks_fixtures.rs:251 interrupts after canonical HP commit; :281 resumes and verifies no second application. | Disconnect after monster hit commit, resume on successor -> one health change and correct cue order; stale actor cannot receive retained damage. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/srx3_soul_war_attacks_fixtures.rs:230 checks due ordering and :272 pins a source roll bound through the callback owner. | Pinned ordered native slots, intervals/chances, signed damage and healing, range/area, effects and legacy-vs-native callbacks -> exact sequence through the runtime cadence. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_w01c.rs:54 applies real client ActorVitals decode and rejects malformed data atomically; qualification re-encodes the observed health at apps/game-server/src/qualification/client_phases/client_row_w01c.rs:61. | Replay original melee, spell and field combat frames -> exact HP and presentation order, no repeated effect. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### W20b Czary światła
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | apps/game-server/src/qualification/client_phases/full_e2ef7.rs:2493 drives real supported light casts and checks exact charged mana and light deltas from crates/gameplay/dispatch/src/gameplay_transport/composed_admission/world_map.rs:276; :2534 verifies fresh admission retains the condition and paid resources. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | apps/game-server/src/qualification/client_phases/full_e2ef7.rs:2515 asserts CoolingDown with unchanged vitals after a wire barrier. crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit_tests.rs:720 shows condition predecessor substitution cannot mutate HP or conditions. | Underlevel, non-premium strong light, insufficient mana and invalid active condition predecessor -> refusal, unchanged vitals and no light delta. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | apps/game-server/src/qualification/client_phases/full_e2ef7.rs:2531 reconnects with same state and paid mana; crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit_tests.rs:691 replays real joined commit without reinstalling light condition. | Drop cast reply during commit and resend on resumed transport -> one debit and unextended expiry; superseded generation cannot publish light. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | apps/game-server/src/qualification/client_phases/full_e2ef7.rs:2493 and :2576 drive exact level/color, mana and timed decay expectations for supported lights through real transport. | Overlap strong light with weaker light and let strong expire -> strongest current condition then fallback, with pinned per-tier timing/duration. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_w20b.rs:148 drives production entity delta reducer and checks visible level/color and malformed atomicity. apps/game-server/src/qualification/client_phases/client_row_w20b.rs:107 re-encodes observed appearance. | Feed original entity updates for overlapping light, decay and expiry into native renderer -> correct tint, level and eventual disappearance. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M01 Ruch, autowalk, obrót i podążanie
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/autowalk.rs:457 drives real session route; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/target_move.rs:140 asserts paced detour steps, :166 checks facing, :203 stop and :240 follow through crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:68. | Disconnect after a settled step -> check PG last position and join snapshot agree with the last committed cell. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/target_move.rs:272 checks lost target, no route and malformed payload; :406 rejects unselected capability. | Exceed rate or stale actor on turn/stop -> refusal without new motion; force path timeout -> disconnect and no orphan route; malformed follow-state query -> rejected. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/target_move.rs:92 resends intent and asserts DuplicateReplay and exact payload; :281 checks manual movement cancels queued walk. | Drop walk reply, reconnect mid-path -> only committed movement retained, old-generation turns/follows cannot move actor, accept fresh input. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/target_move.rs:140 asserts route avoids wall and steps are cardinal; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:115 clears attack for successful follow. | Pinned donor obstacle ties, diagonal pace, turn without step and target floor exit -> exact path, facing, attack-clear and stop ordering. |
+| client side (feature test, wire-recorded fixture) | FULL | crates/client-runtime/src/features/0064-target-move/tests/e2e_m01.rs:9 feeds actual reply payloads into target-move decoding and compares visible results, with capture producer apps/game-server/src/qualification/client_phases/client_row_m01.rs:45. | — |
 
 Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
