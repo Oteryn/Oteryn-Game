@@ -15,11 +15,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 #[test]
 fn protection_zone_exit_holds_due_melee_swing_and_refuses_rune_without_spending() -> TestResult {
-    super::item_look_fixtures::large_stack(scenario)
-}
-
-fn scenario() -> TestResult {
-    run(async move |admin| {
+    run_async(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "m03_combat", false, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
