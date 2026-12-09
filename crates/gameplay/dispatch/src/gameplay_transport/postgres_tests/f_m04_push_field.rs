@@ -84,7 +84,21 @@ fn pushed_player_field_effect_and_position_are_saved_and_published() -> TestResu
                     },
                     world_id,
                     channel,
-                    |_| None,
+                    |key| {
+                        Some(crate::map::facts::ItemDefinition {
+                            reference: std::num::NonZeroU32::new(match key {
+                                "oteryn:item.tibia.i3944" => 4,
+                                "oteryn:item.tibia.i3945" => 5,
+                                "oteryn:item.tibia.i12368" => 6,
+                                "oteryn:item.tibia.i12369" => 7,
+                                _ => return None,
+                            })?,
+                            solid: Some(false),
+                            blocks_projectile: false,
+                            pickupable: false,
+                            door: false,
+                        })
+                    },
                 ).map_err(debug)?;
                 let cells = world.movement_cells(entry.movement_cells()).map_err(debug)?;
                 let room = entry.bundle_view(

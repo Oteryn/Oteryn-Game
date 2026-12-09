@@ -71,6 +71,8 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                             reference: std::num::NonZeroU32::new(match key {
                                 "oteryn:item.tibia.i3944" => 4,
                                 "oteryn:item.tibia.i3945" => 5,
+                                "oteryn:item.tibia.i12368" => 6,
+                                "oteryn:item.tibia.i12369" => 7,
                                 _ => return None,
                             })?,
                             solid: Some(false),
