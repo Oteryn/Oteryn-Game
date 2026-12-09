@@ -578,7 +578,7 @@ fn qualified_rope_bundle(
     let bytes = write(&bundle.manifest, &sectors, &bundle.spawns)?;
     pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    Ok(boot(
+    boot(
         &bytes,
         &BootPins {
             bundle: pins,
@@ -601,7 +601,7 @@ fn qualified_rope_bundle(
             })
         },
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
 
 fn position(x: i32, y: i32, floor: i16) -> crate::foundation::MovementLocalPosition {
