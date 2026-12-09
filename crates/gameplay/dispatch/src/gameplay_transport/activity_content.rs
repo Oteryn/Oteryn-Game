@@ -10,6 +10,7 @@ mod capacity;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static ASSIGNMENT_READ_FAILURES: (AssignmentReadFault, std::cell::Cell<usize>);
+    pub(super) static ASSIGNMENT_READ_PAUSE: std::sync::Arc<tokio::sync::Barrier>;
 }
 
 #[cfg(test)]
@@ -87,7 +88,15 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }) {
             return Err(AssignmentError::Unavailable(error));
         }
-        self.root.read_runtime_scope_assignment(scope).await
+        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
+        #[cfg(test)]
+        if assignment.is_some()
+            && let Ok(pause) = ASSIGNMENT_READ_PAUSE.try_with(std::sync::Arc::clone)
+        {
+            pause.wait().await;
+            pause.wait().await;
+        }
+        Ok(assignment)
     }
 
     /// A pinned source map uses its own frame. Allocation and readiness still
@@ -346,8 +355,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     source_callbacks,
                     owned_room,
                 )
-                .await
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .await?;
                 return self
                     .activity_runtimes
                     .get(allocation.scope, allocation.generation.get())
@@ -615,8 +623,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 } else {
                     self.register_activity_runtime(key, &assignment, runtime, door, assets)
                         .await
-                }
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                }?;
                 return Ok(());
             }
             if candidates.len() < 15 {

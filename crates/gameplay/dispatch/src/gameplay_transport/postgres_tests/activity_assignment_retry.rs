@@ -3,9 +3,15 @@ use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_pl
 use super::{TestResult, reset};
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, captured_boss_levers};
 use crate::durability::quest_state::soul_war::SoulWarCommand;
+use crate::durability::runtime_scope_assignment::{
+    AssignmentCommand, AssignmentOutcome, AssignmentRequest, AssignmentState, ControlActor,
+    OperationKey, RuntimeScopeAssignmentWriter,
+};
 use crate::foundation::{CommandStatus, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-use crate::gameplay_transport::activity_content::{ASSIGNMENT_READ_FAILURES, AssignmentReadFault};
+use crate::gameplay_transport::activity_content::{
+    ASSIGNMENT_READ_FAILURES, ASSIGNMENT_READ_PAUSE, AssignmentReadFault,
+};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
@@ -13,14 +19,14 @@ use oteryn_gameplay_quests::quest::soul_war::MINIMUM_LEVEL;
 use oteryn_protocol_oteryn::boss_encounter::{
     self as wire, BossActivityRefusal, BossActivityReply,
 };
-use std::cell::Cell;
+use std::{cell::Cell, sync::Arc};
 
 #[test]
 fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::UnavailableOnce, false)
+    boss_lever(Some(AssignmentReadFault::UnavailableOnce), false)
 }
 
 #[test]
@@ -29,7 +35,7 @@ fn activity_assignment_retry_refuses_persistent_unavailability_without_writes_po
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::Unavailable, false)
+    boss_lever(Some(AssignmentReadFault::Unavailable), false)
 }
 
 #[test]
@@ -37,7 +43,7 @@ fn activity_assignment_retry_rejects_invalid_stored_state_without_retry_postgres
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::InvalidStoredState, false)
+    boss_lever(Some(AssignmentReadFault::InvalidStoredState), false)
 }
 
 #[test]
@@ -45,10 +51,18 @@ fn activity_assignment_retry_releases_transition_during_backoff_postgres() -> Te
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    boss_lever(AssignmentReadFault::UnavailableOnce, true)
+    boss_lever(Some(AssignmentReadFault::UnavailableOnce), true)
 }
 
-fn boss_lever(fault: AssignmentReadFault, check_transition: bool) -> TestResult {
+#[test]
+fn activity_assignment_retry_rejects_revocation_before_registration_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(None, false)
+}
+
+fn boss_lever(fault: Option<AssignmentReadFault>, check_transition: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("activity-assignment-retry", move || {
         run(async move |admin| {
             reset();
@@ -132,15 +146,29 @@ fn boss_lever(fault: AssignmentReadFault, check_transition: bool) -> TestResult 
                 .map_err(|_| "publish Spite catalogue")?;
 
             let payload = wire::encode_boss_key(creature).map_err(debug)?;
-            let (reply, failures) = tokio::time::timeout(
-                COMMAND_HOLDER_WINDOW * 5,
-                ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
-                    let command = owner.boss_activity_wire(
-                        admitted,
-                        admitted.continuity.next_command_id,
-                        wire::COMMAND_TYPE_BOSS_LEVER,
-                        &payload,
+            let (reply, failures) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 5, async {
+                let command = owner.boss_activity_wire(
+                    admitted,
+                    admitted.continuity.next_command_id,
+                    wire::COMMAND_TYPE_BOSS_LEVER,
+                    &payload,
+                );
+                let Some(fault) = fault else {
+                    let pause = Arc::new(tokio::sync::Barrier::new(2));
+                    let revoke = async {
+                        pause.wait().await;
+                        let result = revoke_assignment(&h, destination).await;
+                        pause.wait().await;
+                        result
+                    };
+                    let (reply, revoked) = tokio::join!(
+                        ASSIGNMENT_READ_PAUSE.scope(Arc::clone(&pause), command),
+                        revoke
                     );
+                    revoked?;
+                    return Ok::<_, Box<dyn std::error::Error>>((reply, 0));
+                };
+                ASSIGNMENT_READ_FAILURES.scope((fault, Cell::new(0)), async {
                     tokio::pin!(command);
                     if check_transition {
                         use std::{future::Future, task::Poll};
@@ -164,29 +192,33 @@ fn boss_lever(fault: AssignmentReadFault, check_transition: bool) -> TestResult 
                         command.await,
                         ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get()),
                     ))
-                }),
-            )
+                })
+                .await
+                .map_err(Into::into)
+            })
             .await
             .map_err(|_| "boss lever exceeded its assignment retry deadline")??;
             assert!(
-                failures > 0,
+                fault.is_none() || failures > 0,
                 "the boss lever must reach the injected assignment read"
             );
             let (status, bytes) = reply.ok_or("boss lever command result")?;
             let reply = wire::decode_boss_activity_reply(&bytes).map_err(debug)?;
-            if fault != AssignmentReadFault::UnavailableOnce {
+            if fault != Some(AssignmentReadFault::UnavailableOnce) {
                 let expected = match fault {
-                    AssignmentReadFault::InvalidStoredState => BossActivityRefusal::AuthorityRejected,
+                    None | Some(AssignmentReadFault::InvalidStoredState) => {
+                        BossActivityRefusal::AuthorityRejected
+                    }
                     _ => BossActivityRefusal::ContentUnavailable,
                 };
                 assert_eq!(reply, BossActivityReply::Refused(expected));
                 assert_eq!(status, CommandStatus::Rejected);
-                if fault == AssignmentReadFault::Unavailable {
+                if fault == Some(AssignmentReadFault::Unavailable) {
                     assert!(
                         failures > 1,
                         "persistent unavailability must exhaust retries"
                     );
-                } else {
+                } else if fault.is_some() {
                     assert_eq!(failures, 1, "integrity failures are terminal");
                 }
                 assert!(owner.activity_runtimes.get(destination, 1).is_none());
@@ -234,13 +266,45 @@ fn boss_lever(fault: AssignmentReadFault, check_transition: bool) -> TestResult 
                     "accepted boss entry must commit the allocated handoff"
                 );
             }
-            eprintln!(
-                "ACTRETRY POSTGRES_CASE_COMPLETED failures={failures}"
-            );
+            eprintln!("ACTRETRY POSTGRES_CASE_COMPLETED failures={failures}");
             drop(owner);
             drop(authority);
             drop(seal);
             h.cleanup().await
         })
     })
+}
+
+async fn revoke_assignment(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult {
+    let RuntimeScopeRefV1::Instance {
+        world_id,
+        instance_id,
+    } = scope
+    else {
+        return Err("boss allocation must be an instance".into());
+    };
+    sqlx::query("INSERT INTO game_control_activity_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,3)")
+        .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).execute(&h.pool).await?;
+    let predecessor = h
+        .root
+        .read_runtime_scope_predecessor(scope)
+        .await
+        .map_err(debug)?
+        .ok_or("control predecessor")?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let outcome = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([219; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Revoke { scope, predecessor },
+        })
+        .await
+        .map_err(debug)?;
+    let AssignmentOutcome::Committed(receipt) = outcome else {
+        return Err(format!("control revoke: {outcome:?}").into());
+    };
+    assert_eq!(receipt.assignment.state, AssignmentState::Revoked);
+    Ok(())
 }
