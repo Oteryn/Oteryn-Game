@@ -625,6 +625,80 @@ fn matching() -> TestResult {
     )
 }
 
+async fn recovery_buyer(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<AdmittedSession> {
+    use super::{e2e_mkt_wire::Transport, house_transfer_fixtures::RecoverySource};
+    use crate::durability::guild_chat_fixture::historical_character;
+    use crate::foundation::{CharacterId, GameSessionId};
+    use crate::gameplay_transport::{connection::admit_frame, tcp_tls::read_frame};
+    use oteryn_protocol_oteryn::{
+        ClientBootstrapValue, MessageType, decode_wire_envelope, encode_client_bootstrap,
+    };
+
+    const NONCE: u8 = 71;
+    let account = sid(90, 2);
+    let character = sid(90, 1);
+    historical_character(
+        &h.pool,
+        90,
+        crate::domain::CharacterId::from_bytes(character).map_err(debug)?,
+        account,
+        id(42),
+        "First Market Buyer",
+    )
+    .await?;
+    let token = RecoverySource::fresh_token_for(NONCE, account, character)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "e05-market-recovery",
+        supported_capabilities: &[
+            4,
+            6,
+            12,
+            18,
+            37,
+            62,
+            63,
+            148,
+            oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+            oteryn_protocol_oteryn::atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
+        ],
+    })
+    .map_err(debug)?;
+    let session = GameSessionId::decode(&id(NONCE)).map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let admitted = admit_frame(
+        &mut server,
+        &frame,
+        owner,
+        &Transport {
+            session: Some(session),
+            nonce: NONCE,
+        },
+    )
+    .await
+    .map_err(|end| format!("recovery buyer admission: {end:?}"))?;
+    assert_eq!(
+        decode_wire_envelope(&read_frame(&mut client).await?)
+            .map_err(debug)?
+            .message_type(),
+        MessageType::ServerAccepted,
+    );
+    assert_eq!(
+        admitted
+            .item_fence
+            .ok_or("recovery buyer item fence")?
+            .character_id
+            .as_bytes(),
+        &character,
+    );
+    Ok(admitted)
+}
+
 #[test]
 fn partial_fills_across_signed_takeover_charge_once_per_receipt() -> TestResult {
     run_case(
@@ -662,7 +736,8 @@ fn partial_fills() -> TestResult {
             owner.admit_premium(id(40), session);
             select_market(&owner, &mut admitted)?;
             move_to_locker(&mut owner, admitted).await?;
-            let first = buyer(&h, &deps, &owner, admitted, 90, "First Market Buyer").await?;
+            let first = recovery_buyer(&h, &owner).await?;
+            move_to_locker(&mut owner, first).await?;
             let second = buyer(&h, &deps, &owner, admitted, 91, "Second Market Buyer").await?;
             seed_stock(&h, 3).await?;
             seed_gold(&h, id(40), id(41), 210).await?;
