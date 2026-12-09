@@ -1,27 +1,24 @@
-//! Replays the spatial deltas of a rat entering, chasing, fleeing and leaving.
+//! Replays the server owner’s Rat snapshot, chase, flee and vanish payloads.
 use oteryn_client::play::{PlayEvent, PlayLink, PlayView, play_channel, run_session};
 use oteryn_protocol_oteryn::{
     self as wire, world_object, world_spatial, world_spatial_entities as spatial,
 };
 use oteryn_renderer::TileCoord;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
-use spatial::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntitiesDelta, WorldSpatialEntity};
+use spatial::{EntityKind, EntityRef, WorldSpatialEntity};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const CAPABILITIES: &[u32] = &[spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES];
-const CONTENT: [u8; 32] = [7; 32];
-const OWN: world_spatial::ActorPosition = world_spatial::ActorPosition {
-    x: 100,
-    y: 200,
-    floor: 0,
-};
-const RAT: EntityRef = EntityRef {
-    identity: id(6),
-    generation: 1,
-};
+// Domain 1 payloads from the PostgreSQL owner test's W01A_SPATIAL_CAPTURE.
+const RECORDING: &str = r#"[
+    [10, 32, 0, 132, 196, 80, 122, 120, 50, 129, 47, 54, 14, 108, 147, 92, 19, 98, 204, 199, 29, 87, 183, 64, 93, 129, 157, 6, 217, 166, 86, 114, 243, 76, 18, 6, 8, 8, 16, 24, 24, 14, 26, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 34, 34, 8, 1, 18, 16, 52, 58, 222, 2, 131, 91, 156, 99, 29, 63, 255, 194, 243, 225, 37, 214, 24, 1, 34, 6, 8, 8, 16, 24, 24, 14, 40, 3, 56, 100, 34, 34, 8, 2, 18, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 24, 1, 34, 6, 8, 4, 16, 24, 24, 14, 40, 3, 56, 100],
+    [10, 32, 0, 132, 196, 80, 122, 120, 50, 129, 47, 54, 14, 108, 147, 92, 19, 98, 204, 199, 29, 87, 183, 64, 93, 129, 157, 6, 217, 166, 86, 114, 243, 76, 18, 6, 8, 8, 16, 24, 24, 14, 34, 34, 8, 2, 18, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 24, 1, 34, 6, 8, 6, 16, 24, 24, 14, 40, 2, 56, 100],
+    [10, 32, 0, 132, 196, 80, 122, 120, 50, 129, 47, 54, 14, 108, 147, 92, 19, 98, 204, 199, 29, 87, 183, 64, 93, 129, 157, 6, 217, 166, 86, 114, 243, 76, 18, 6, 8, 8, 16, 24, 24, 14, 34, 34, 8, 2, 18, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 24, 1, 34, 6, 8, 1, 16, 24, 24, 14, 40, 2, 56, 6],
+    [10, 32, 0, 132, 196, 80, 122, 120, 50, 129, 47, 54, 14, 108, 147, 92, 19, 98, 204, 199, 29, 87, 183, 64, 93, 129, 157, 6, 217, 166, 86, 114, 243, 76, 18, 6, 8, 8, 16, 24, 24, 14, 42, 20, 10, 16, 151, 173, 203, 168, 172, 93, 131, 75, 36, 24, 97, 103, 235, 25, 168, 209, 16, 1]
+]"#;
 const DEADLINE: Duration = Duration::from_secs(5);
 
 const fn id(marker: u8) -> [u8; 16] {
@@ -46,6 +43,27 @@ fn f_w01a_rat_frames_move_the_visible_target_then_remove_it_on_vanish() -> TestR
 }
 
 async fn replay() -> TestResult {
+    let [snapshot, chase, flee, vanish]: [Vec<u8>; 4] = serde_json::from_str(RECORDING)?;
+    let join = spatial::decode_world_spatial_entities_snapshot(&snapshot)
+        .map_err(|error| format!("recorded snapshot: {error:?}"))?;
+    let rat = *join
+        .entities
+        .iter()
+        .find(|row| row.kind == EntityKind::Creature)
+        .ok_or("recorded Rat")?;
+    let moved = |payload: &[u8]| -> TestResult<WorldSpatialEntity> {
+        let delta = spatial::decode_world_spatial_entities_delta(payload)
+            .map_err(|error| format!("recorded delta: {error:?}"))?;
+        delta
+            .update
+            .into_iter()
+            .find(|row| row.entity == rat.entity)
+            .ok_or_else(|| "recorded movement".into())
+    };
+    let chasing = moved(&chase)?;
+    let fleeing = moved(&flee)?;
+    let tile = |position: world_spatial::ActorPosition| TileCoord::new(position.x, position.y);
+    let own = join.actor_position;
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (session, ()) = tokio::try_join!(
         async {
@@ -65,42 +83,44 @@ async fn replay() -> TestResult {
                 .await?,
             )
         },
-        admit(&mut peer),
+        admit(&mut peer, &snapshot),
     )?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
-    let mut view = PlayView::new(TileCoord::new(OWN.x, OWN.y), OWN.floor, &[])?;
-    let initial = TileCoord::new(103, 200);
-    let near = TileCoord::new(102, 200);
-    send(&mut peer, 2, vec![rat(initial.x, false)], vec![], vec![]).await?;
-    observe_rat(&mut view, &link, Some(rat(initial.x, false))).await?;
-    select_rat(&mut view, initial)?;
+    let mut view = PlayView::new(tile(own), own.floor, &[])?;
+    let initial = tile(rat.position);
+    let near = tile(chasing.position);
+    let away = tile(fleeing.position);
+    assert_ne!(initial, near);
+    assert_ne!(near, away);
+    observe_rat(&mut view, &link, rat.entity, Some(rat)).await?;
+    select_rat(&mut view, rat.entity, initial)?;
 
-    send(&mut peer, 3, vec![], vec![rat(near.x, false)], vec![]).await?;
-    observe_rat(&mut view, &link, Some(rat(near.x, false))).await?;
+    send(&mut peer, 2, &chase).await?;
+    observe_rat(&mut view, &link, rat.entity, Some(chasing)).await?;
     assert!(!drawn_at(&view, initial));
-    select_rat(&mut view, near)?;
+    select_rat(&mut view, rat.entity, near)?;
 
-    send(&mut peer, 4, vec![], vec![rat(initial.x, true)], vec![]).await?;
-    observe_rat(&mut view, &link, Some(rat(initial.x, true))).await?;
+    send(&mut peer, 3, &flee).await?;
+    observe_rat(&mut view, &link, rat.entity, Some(fleeing)).await?;
     assert!(!drawn_at(&view, near));
-    select_rat(&mut view, initial)?;
+    select_rat(&mut view, rat.entity, away)?;
 
-    send(&mut peer, 5, vec![], vec![], vec![RAT]).await?;
-    observe_rat(&mut view, &link, None).await?;
+    send(&mut peer, 4, &vanish).await?;
+    observe_rat(&mut view, &link, rat.entity, None).await?;
     assert_eq!(view.scene().target(), None);
-    assert!(!drawn_at(&view, initial));
+    assert!(!drawn_at(&view, away));
 
     drop(link);
     tokio::time::timeout(DEADLINE, task).await??;
     Ok(())
 }
 
-fn select_rat(view: &mut PlayView, tile: TileCoord) -> TestResult {
+fn select_rat(view: &mut PlayView, rat: EntityRef, tile: TileCoord) -> TestResult {
     assert!(drawn_at(view, tile));
     view.click(tile)?;
     let selected = view.scene().target().ok_or("visible rat is selectable")?;
-    assert_eq!((selected.entity, selected.tile), (Some(RAT), tile));
+    assert_eq!((selected.entity, selected.tile), (Some(rat), tile));
     Ok(())
 }
 
@@ -116,6 +136,7 @@ fn drawn_at(view: &PlayView, tile: TileCoord) -> bool {
 async fn observe_rat(
     view: &mut PlayView,
     link: &PlayLink,
+    rat: EntityRef,
     expected: Option<WorldSpatialEntity>,
 ) -> TestResult {
     tokio::time::timeout(DEADLINE, async {
@@ -124,7 +145,7 @@ async fn observe_rat(
                 Some(PlayEvent::Pushed(pushed)) => {
                     view.apply_pushed(&pushed)?;
                     if let Some(entities) = pushed.entities {
-                        let observed = entities.into_iter().find(|entity| entity.entity == RAT);
+                        let observed = entities.into_iter().find(|entity| entity.entity == rat);
                         if observed.is_some() || expected.is_none() {
                             assert_eq!(observed, expected);
                             return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(());
@@ -141,26 +162,7 @@ async fn observe_rat(
     .await?
 }
 
-fn rat(x: i32, fleeing: bool) -> WorldSpatialEntity {
-    WorldSpatialEntity {
-        entity: RAT,
-        kind: EntityKind::Creature,
-        position: world_spatial::ActorPosition { x, ..OWN },
-        detail: EntityDetail::Actor {
-            direction: if fleeing {
-                world_spatial::StepDirection::East
-            } else {
-                world_spatial::StepDirection::West
-            },
-            appearance_ref: 1,
-            health_percent: if fleeing { 25 } else { 100 },
-        },
-        motion: None,
-        display_name: None,
-    }
-}
-
-async fn admit(peer: &mut DuplexStream) -> TestResult {
+async fn admit(peer: &mut DuplexStream, snapshot: &[u8]) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -176,22 +178,6 @@ async fn admit(peer: &mut DuplexStream) -> TestResult {
         })?,
     )
     .await?;
-    let own = WorldSpatialEntity {
-        entity: EntityRef {
-            identity: id(5),
-            generation: 1,
-        },
-        kind: EntityKind::Player,
-        ..rat(OWN.x, false)
-    };
-    let snapshot =
-        spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
-            content_generation: CONTENT,
-            actor_position: OWN,
-            own_identity: own.entity.identity,
-            entities: vec![own],
-        })
-        .map_err(|error| format!("spatial snapshot: {error:?}"))?;
     let overlay = world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("overlay snapshot: {error:?}"))?;
     for frame in wire::encode_single_chunk_snapshot(
@@ -203,7 +189,7 @@ async fn admit(peer: &mut DuplexStream) -> TestResult {
                 domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
                 revision: 1,
                 snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                payload: &snapshot,
+                payload: snapshot,
             },
             wire::DomainSnapshot {
                 domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
@@ -218,21 +204,7 @@ async fn admit(peer: &mut DuplexStream) -> TestResult {
     Ok(())
 }
 
-async fn send(
-    peer: &mut DuplexStream,
-    sequence: u64,
-    enter: Vec<WorldSpatialEntity>,
-    update: Vec<WorldSpatialEntity>,
-    leave: Vec<EntityRef>,
-) -> TestResult {
-    let payload = spatial::encode_world_spatial_entities_delta(&WorldSpatialEntitiesDelta {
-        content_generation: CONTENT,
-        actor_position: OWN,
-        enter,
-        update,
-        leave,
-    })
-    .map_err(|error| format!("spatial delta: {error:?}"))?;
+async fn send(peer: &mut DuplexStream, sequence: u64, payload: &[u8]) -> TestResult {
     write_frame(
         peer,
         &wire::encode_state_delta(
@@ -242,7 +214,7 @@ async fn send(
             sequence - 1,
             sequence,
             spatial::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            &payload,
+            payload,
         )?,
     )
     .await?;
