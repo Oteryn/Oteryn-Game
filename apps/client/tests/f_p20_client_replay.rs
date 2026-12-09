@@ -223,7 +223,7 @@ fn promotion_confirmation_and_expired_reentry_project_vocation_and_spawn() -> Re
                 .map_err(|e| format!("{e:?}"))?;
                 for (x, vocation, title, promotion) in [
                     (14, 7, "Elite Knight", Some(conversation.as_slice())),
-                    (2, 3, "Knight", None),
+                    (2, 6, "Knight", None),
                 ] {
                     let spawn =
                         wire::world_spatial::encode_world_spatial(&WorldSpatialObservation {
