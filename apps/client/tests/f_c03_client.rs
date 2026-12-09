@@ -156,7 +156,8 @@ async fn replay() -> TestResult {
             1,
             2,
             presentation::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
-            &presentation::encode_presentation_batch(&events)?,
+            &presentation::encode_presentation_batch(&events)
+                .map_err(|error| format!("{error:?}"))?,
         )?,
     )
     .await?;

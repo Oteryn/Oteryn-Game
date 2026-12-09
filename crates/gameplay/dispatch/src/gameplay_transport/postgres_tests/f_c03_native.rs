@@ -130,8 +130,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     use crate::durability::fresh_admission::FreshAdmissionStore;
 
     let source = if matches!(case, Case::LostAck) {
-        let source = RecoverySource::start(h).await?;
-        super::house_transfer_fixtures::prepare_owned_session(h).await?;
+        let source = RecoverySource::start_on(&h.root, &h.node, None).await?;
+        super::house_transfer_fixtures::prepare_owned_session_on(&h.root, &h.node, &h.pool).await?;
         Some(source)
     } else {
         None
@@ -1187,7 +1187,7 @@ async fn record_client_swing(
     };
     let start = actor_spell::encode_actor_vitals(before).map_err(debug)?;
     let recovered = actor_spell::encode_actor_vitals(after).map_err(debug)?;
-    let presentation = presentation::encode_presentation_batch(&[swing])?;
+    let presentation = presentation::encode_presentation_batch(&[swing]).map_err(debug)?;
     let result = wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, &offence)?;
     let vitals = wire::encode_state_delta(
         1,
