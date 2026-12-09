@@ -20,10 +20,10 @@ use crate::gameplay_transport::npc_talk::NpcTalkBook;
 
 use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
 
-use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 use super::f_p20_promotion_wire::{
-    assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+    Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
 };
 use std::sync::Arc;
 
@@ -238,8 +238,16 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         &owner,
         admitted,
         npc,
-        matches!(case, Case::ExpiredQuote),
-        matches!(case, Case::RecoveredPurchase),
+        if npc_stem == "king_tibianus" {
+            "Hail King!"
+        } else {
+            "hi"
+        },
+        match case {
+            Case::ExpiredQuote => Confirmation::Expired,
+            Case::RecoveredPurchase => Confirmation::DropReply,
+            _ => Confirmation::Current,
+        },
         expected,
     )
     .await?;

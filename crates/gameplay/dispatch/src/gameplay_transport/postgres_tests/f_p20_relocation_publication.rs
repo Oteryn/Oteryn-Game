@@ -1,7 +1,7 @@
 //! First-entry relocation and the snapshot served after the placement commits.
 use super::character_home_town_fixtures::towns;
 use super::f_p20_promotion_wire::{
-    assert_old_generation_is_refused, assert_promotion_dialogue, purse,
+    Confirmation, assert_old_generation_is_refused, assert_promotion_dialogue, purse,
 };
 use super::fixture::{Harness, debug, fence, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
@@ -237,8 +237,8 @@ async fn relocate(h: &Harness, buy_promotion: bool, renew_after_placement: bool)
             &owner,
             current,
             npc,
-            false,
-            false,
+            "Hail King!",
+            Confirmation::Current,
             "You are now promoted.",
         )
         .await?;

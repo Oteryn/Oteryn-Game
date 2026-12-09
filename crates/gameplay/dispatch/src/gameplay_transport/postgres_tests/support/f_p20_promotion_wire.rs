@@ -19,13 +19,19 @@ pub(super) async fn purse(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     ).bind(id(71).as_slice()).fetch_one(&h.pool).await?)
 }
 
+pub(super) enum Confirmation {
+    Current,
+    Expired,
+    DropReply,
+}
+
 pub(super) async fn assert_promotion_dialogue(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     npc: EntityRef,
-    expire_quote: bool,
-    lose_reply: bool,
+    greeting: &str,
+    confirmation: Confirmation,
     expected: &str,
 ) -> TestResult<AdmittedSession> {
     use oteryn_protocol_oteryn::npc_service::{
@@ -55,9 +61,13 @@ pub(super) async fn assert_promotion_dialogue(
                 break;
             }
         }
-        let confirm_at = if expire_quote { 32_000_000 } else { 3_000_000 };
+        let confirm_at = if matches!(confirmation, Confirmation::Expired) {
+            32_000_000
+        } else {
+            3_000_000
+        };
         for (command_id, now, text, line) in [
-            (1, 1_000_000, "hi", None),
+            (1, 1_000_000, greeting, None),
             (
                 2,
                 2_000_000,
@@ -82,7 +92,7 @@ pub(super) async fn assert_promotion_dialogue(
             )
             .map_err(debug)?;
             write_frame(&mut peer, &frame).await?;
-            if command_id == 3 && lose_reply {
+            if command_id == 3 && matches!(confirmation, Confirmation::DropReply) {
                 // Keep the transport live until PostgreSQL records the purchase, then
                 // close it without reading the confirmation or acknowledging its sequence.
                 while purse(h).await? == (0, 0, 0, 5) {
@@ -103,7 +113,8 @@ pub(super) async fn assert_promotion_dialogue(
                         assert_eq!(result.status, CommandStatus::Accepted);
                         assert_eq!(
                             decode_npc_intent_result(result.payload).map_err(debug)?,
-                            NpcIntentDisposition::Ok
+                            NpcIntentDisposition::Ok,
+                            "NPC talk command {command_id}, {text:?}",
                         );
                         acknowledged = true;
                     }
