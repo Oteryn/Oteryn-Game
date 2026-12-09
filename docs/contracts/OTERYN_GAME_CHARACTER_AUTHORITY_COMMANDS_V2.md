@@ -321,13 +321,16 @@ The activation rule and replay conditions are defined under *Commands outside
 this activation slice* above and apply in every environment.
 
 From recovery generation 2 onward, the Character Services consumer replays
-surviving receipts under their existing publication fences. A command without
-a retained receipt defers before mutation or receipt creation, including an
-expired intent.
-The v2 intent cannot prove freshness after restore, so keep issuance off
-in a restored scope until the peers qualify such proof. This command fence
-leaves automatic finalization of retained schedules and projection drain
-available.
+surviving receipts under their existing publication fences. A
+`CancelCharacterDeletion` without a retained receipt can commit against the
+exact pending deletion operation and character revision before the grace
+deadline, under the existing decision fences. The transaction consumes the
+schedule and stores the committed receipt in the current recovery generation.
+The generation gate defers other first decisions and cancels that fail eligibility
+without mutation or receipt creation, including expired intents. The v2 intent
+cannot prove freshness after restore, so keep fresh issuance for other commands
+off in a restored scope until the peers qualify such proof. Automatic
+finalization of due schedules and projection drain remain available.
 
 The proposal says, verbatim:
 

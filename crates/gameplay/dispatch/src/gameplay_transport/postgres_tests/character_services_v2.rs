@@ -96,6 +96,11 @@ fn character_services_v2_pg_restore_does_not_replace_lost_receipt() -> TestResul
 }
 
 #[test]
+fn character_services_v2_pg_restore_allows_cancel_of_retained_schedule() -> TestResult {
+    scenario(false, "g56_restore_cancel", false)
+}
+
+#[test]
 fn character_services_v2_pg_paid_item_blocks_schedule() -> TestResult {
     scenario(false, "g56_paid_item_schedule", false)
 }
@@ -153,6 +158,10 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if tag == "g56_restore_lost_receipt" {
                 stage.set(tag);
                 return review_restored_schedule(&h, now, &account, &character, revision).await;
+            }
+            if tag == "g56_restore_cancel" {
+                stage.set(tag);
+                return review_restored_cancel(&h, now, &account, &character, revision).await;
             }
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
@@ -698,6 +707,139 @@ async fn review_restored_schedule(
         .bind(character).fetch_one(&h.pool).await?;
     assert_eq!(restored, (1, revision.to_string()));
     eprintln!("PG_ASSERT g56_restore_lost_receipt ok");
+    Ok(())
+}
+
+async fn review_restored_cancel(
+    h: &Harness,
+    now: i64,
+    account: &str,
+    character: &str,
+    revision: u64,
+) -> TestResult {
+    let source = "oteryn:character-authority:primary";
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    assert_eq!(seal.record().recovery_generation, 1);
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    super::journal_inventory::runtime_role(&h.root).await?;
+    let schedule = intent("schedule", 1, revision, now, account, character, None)?;
+    committed(
+        h.root
+            .decide_character_service(
+                &authority,
+                &h.node,
+                source,
+                ("ScheduleCharacterDeletion", &operation(1), 1),
+                Input::Intent(&schedule),
+            )
+            .await,
+    )?;
+    let due: i64 = sqlx::query_scalar(
+        "SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid",
+    )
+    .bind(character)
+    .fetch_one(&h.pool)
+    .await?;
+
+    // Restore a cut that retained the schedule, before any cancel was decided.
+    let issued_at = seal.record().issued_at + 1;
+    drop(authority);
+    drop(seal);
+    let transition = h
+        .recovery
+        .begin_recovery(1, id(181), issued_at)
+        .map_err(debug)?;
+    let recovery_writer = h.independent_root()?;
+    assert!(recovery_writer.maintain_ready_once().await?);
+    recovery_writer
+        .reconcile_character_recovery(&transition)
+        .await
+        .map_err(debug)?;
+    drop(recovery_writer);
+    drop(transition);
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    assert_eq!(seal.record().recovery_generation, 2);
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    assert!(
+        !h.root
+            .finalize_character_service_deletion(&authority, &h.node)
+            .await
+            .map_err(debug)?
+    );
+    for (n, expected_revision, issued_at, schedule_id) in [
+        (2, revision + 1, now, 9),
+        (3, revision, now, 1),
+        (4, revision + 1, now - 300, 1),
+    ] {
+        let raw = intent(
+            "cancel",
+            n,
+            expected_revision,
+            issued_at,
+            account,
+            character,
+            Some(schedule_id),
+        )?;
+        assert_eq!(
+            h.root
+                .decide_character_service(
+                    &authority,
+                    &h.node,
+                    source,
+                    ("CancelCharacterDeletion", &operation(n), u64::from(n)),
+                    Input::Intent(&raw),
+                )
+                .await,
+            Decision::Transient
+        );
+    }
+
+    let operation_id = operation(5);
+    let entry = ("CancelCharacterDeletion", operation_id.as_str(), 5);
+    let raw = intent("cancel", 5, revision + 1, now, account, character, Some(1))?;
+    let decision = h
+        .root
+        .decide_character_service(&authority, &h.node, source, entry, Input::Intent(&raw))
+        .await;
+    sqlx::query("UPDATE service_test_clock SET value=$1")
+        .bind(due + 1)
+        .execute(&h.pool)
+        .await?;
+    let finalized = h
+        .root
+        .finalize_character_service_deletion(&authority, &h.node)
+        .await
+        .map_err(debug)?;
+    let state: (i16, String) = sqlx::query_as("SELECT lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid")
+        .bind(character).fetch_one(&h.pool).await?;
+    assert_eq!(
+        state,
+        (1, (revision + 2).to_string()),
+        "cancel must leave the character active past the deadline, decision={decision:?}, finalized={finalized}"
+    );
+    assert!(!finalized);
+    let body: Value = serde_json::from_slice(&committed(decision.clone())?)?;
+    assert_eq!(body["deletion_operation_id"], operation(1));
+    assert_eq!(body["recovery_generation"], "2");
+    assert_eq!(
+        h.root
+            .decide_character_service(&authority, &h.node, source, entry, Input::Intent(&raw))
+            .await,
+        decision
+    );
+    let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_service_receipts WHERE command='CancelCharacterDeletion'")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(receipt_count, 1);
+    eprintln!("PG_ASSERT g56_restore_cancel ok");
     Ok(())
 }
 

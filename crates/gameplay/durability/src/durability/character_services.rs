@@ -331,9 +331,10 @@ async fn decide(
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
-    // Recovery can erase a previous outcome. The v2 intent cannot prove it was
-    // issued in the current generation, so only surviving receipts can replay.
-    if recovery > 1 {
+    // V2 cannot prove freshness after restore. A cancel can still consume the
+    // exact pending schedule if it passes the normal locked eligibility checks.
+    let restored = recovery > 1;
+    if restored && command != "CancelCharacterDeletion" {
         return Ok(Decision::Transient);
     }
     let enabled = character_service_command_enabled(command);
@@ -407,6 +408,11 @@ async fn decide(
                 }
             }
         };
+    }
+    // A failed cancel did not consume the schedule. Leave its outcome pending
+    // after restore so it cannot replace a lost decision with a new refusal.
+    if restored && code != "CHAR_CMD_OK" {
+        return Ok(Decision::Transient);
     }
     let mut fields = vec![
         ("contract_version".into(), json!(2)),
