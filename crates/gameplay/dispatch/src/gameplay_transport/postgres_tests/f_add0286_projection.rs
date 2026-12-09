@@ -128,6 +128,21 @@ fn scenario(case: Case) -> TestResult {
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
+        if matches!(case, Case::Walk | Case::Replacement) {
+            owner.rooms =
+                crate::gameplay_transport::SeamRooms::new(Some(&deps.room), Some(&deps.room));
+            super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &deps.admitted.game_session_id,
+                &h.root,
+            );
+            assert!(
+                budget
+                    .retry_until(async || owner.ensure_source_map_initialized().await)
+                    .await,
+                "source map custody is ready before opening the movement connection",
+            );
+        }
         deps.initialize(&owner).await;
         let legacy = SelectedCapabilities::select(owner.offered_capabilities(), &[6])
             .ok_or("legacy spatial projection")?;
