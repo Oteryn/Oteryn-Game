@@ -137,7 +137,8 @@ async fn cast_and_relogin(
         room.map_revision_digest(),
         (2, 11, -7),
     );
-    let mut deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
+    let mut deps =
+        Dependencies::with_content(cp.clone(), room.clone(), native.spell_book().clone())?;
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
     {
         let mut runtime = deps.runtime.lock().await;
@@ -410,9 +411,12 @@ async fn cast_and_relogin(
     let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
     assert_eq!(ends_in, duration - ELAPSED);
 
-    let fresh_deps = Dependencies::new()?;
+    // Start a separate runtime with the activation still recorded in PostgreSQL.
+    let mut fresh_deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
+    fresh_deps.combat_room = Some(room.clone());
     let mut fresh_owner = fresh_deps.owner(h, &authority);
     fresh_owner.evidence = &recovery.evidence;
+    fresh_owner.active_generation = Some(active);
     let fresh_clock = NativeOwnerClock::new(&fresh_owner);
     fresh_clock.set(NEW_START);
     let token = RecoverySource::fresh_token(91)?;
@@ -435,7 +439,7 @@ async fn cast_and_relogin(
         &RecoveryIdentifiers(91),
     )
     .await
-    .map_err(debug)?;
+    .map_err(|error| format!("{name} fresh admission: {error:?}"))?;
     assert_ne!(fresh.game_session_id, session);
     assert!(
         matches!(
