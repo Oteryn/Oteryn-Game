@@ -244,11 +244,13 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse) {
-            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(source)
         } else {
+            prepare_current_session(&h).await?;
             None
         };
-        prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -670,16 +672,35 @@ async fn lost_move_reply(
         for _ in 0..3 {
             wait_for_step(&mut client).await?;
         }
-        let error = read(&mut client)
-            .await
-            .err()
-            .ok_or("the original MOVE reply reached the client")?;
-        assert_eq!(
-            error
-                .downcast_ref::<std::io::Error>()
-                .map(std::io::Error::kind),
-            Some(ErrorKind::UnexpectedEof)
-        );
+        loop {
+            match read(&mut client).await {
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let reply = decode_command_result(envelope.payload())?;
+                        return Err(format!(
+                            "the original MOVE result reached the client: {reply:?}"
+                        )
+                        .into());
+                    }
+                    if envelope.message_type() == MessageType::StateDelta {
+                        assert_ne!(
+                            decode_state_delta(envelope.payload())?.domain_id,
+                            1,
+                            "MOVE walked past its source"
+                        );
+                    }
+                }
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|io| io.kind() == ErrorKind::UnexpectedEof) =>
+                {
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
+        }
         Ok::<_, Box<dyn std::error::Error>>(payload)
     };
     let (end, payload) = join_two(serve, drive).await;
@@ -770,9 +791,9 @@ async fn assert_use_unavailable(client: &mut DuplexStream) -> TestResult {
                 let reply = decode_command_result(envelope.payload())?;
                 assert_eq!(reply.command_id, 1);
                 assert_eq!(reply.status, CommandStatus::Rejected);
-                assert!(
-                    reply.payload.is_empty(),
-                    "USE returns the Foundation refusal"
+                assert_eq!(
+                    decode_use_result(reply.payload).map_err(debug)?,
+                    UseDisposition::Rejected,
                 );
                 return Ok(());
             }
@@ -895,8 +916,9 @@ async fn superseded_use(
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (server, mut client) = tokio::io::duplex(1 << 20);
     let serve = DurabilityRoot::with_holder_owner(async {
+        let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
         let end = STEP_PREFLIGHT_BARRIER
             .scope(
                 Arc::clone(&barrier),
