@@ -125,6 +125,15 @@ fn scenario() -> TestResult {
             .bind([0xA9_u8; 32].as_slice())
             .execute(&h.pool)
             .await?;
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut spells = owner.states.spell_states.lock().await;
+            spells
+                .get_mut(&runtime, deps.actor, admitted.game_session_id)
+                .ok_or("live spell state")?
+                .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+                .map_err(debug)?;
+        }
         assert!(owner.admit_prey(admitted).await);
         let query = wire::encode_request(&wire::Request::Query).map_err(debug)?;
         let list = wire::encode_request(&wire::Request::ListReroll { slot: 1 }).map_err(debug)?;

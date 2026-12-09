@@ -251,6 +251,15 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
             )
             .await
             .map_err(|error| format!("prey loot vocation commit: {error:?}"))?;
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut spells = owner.states.spell_states.lock().await;
+            spells
+                .get_mut(&runtime, actor, session)
+                .ok_or("live spell state")?
+                .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+                .map_err(debug)?;
+        }
         assert!(owner.admit_prey(admitted).await);
         sqlx::query("UPDATE game_character_prey_slots SET creature_list=ARRAY[$1] WHERE slot=1")
             .bind(RAT)
