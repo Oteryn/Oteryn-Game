@@ -59,6 +59,11 @@ async fn replay_transfer(result: player_trade::ResultCode) -> TestResult {
             player.link.player_trade_panel().items.inventory.entries,
             [own]
         );
+        assert!(player.link.player_trade_choose_item(1));
+        assert_eq!(
+            player.link.player_trade_panel().offer,
+            Some((partner, own.handle.get()))
+        );
         let completed = result == player_trade::ResultCode::Completed;
         let cancelled = result == player_trade::ResultCode::Cancelled;
         let disposition = match (side, result) {
@@ -141,7 +146,13 @@ async fn replay_transfer(result: player_trade::ResultCode) -> TestResult {
                 assert_eq!(panel.partner, None);
                 assert_eq!(panel.offer, None);
                 assert!(!panel.open);
-                assert!(panel_text(&panel).contains("Trade: closed"));
+                let text = panel_text(&panel);
+                assert!(text.contains("Trade: closed"));
+                let backpack_row = format!(
+                    "Backpack: item {} x{} (subtype 0)",
+                    received.item_definition_ref, received.count
+                );
+                assert_eq!(text.lines().filter(|line| *line == backpack_row).count(), 1);
                 break;
             }
             tokio::task::yield_now().await;
