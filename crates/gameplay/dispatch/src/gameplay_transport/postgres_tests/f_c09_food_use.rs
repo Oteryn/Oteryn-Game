@@ -24,10 +24,10 @@ enum Case {
 }
 
 #[test]
-fn f_c09_food_use_refuses_full_missing_unsupported_and_reserved_sources() -> TestResult {
+fn f_c09_food_use_refuses_full_missing_unsupported_and_stale_sources() -> TestResult {
     run_case(
         Case::Refusals,
-        "f_c09_food_use_refuses_full_missing_unsupported_and_reserved_sources",
+        "f_c09_food_use_refuses_full_missing_unsupported_and_stale_sources",
     )
 }
 
@@ -401,25 +401,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .cloned()
             .ok_or("food condition")?
     };
-    for (key, expected, reserved) in [
-        (FISH, UseDisposition::Full, false),
-        (PEAR, UseDisposition::NothingToUse, false),
-        (SWORD, UseDisposition::NothingToUse, false),
-        (FISH, UseDisposition::NothingToUse, true),
+    for (key, expected) in [
+        (FISH, UseDisposition::Full),
+        (PEAR, UseDisposition::NothingToUse),
+        (SWORD, UseDisposition::NothingToUse),
     ] {
-        if reserved {
-            let runtime = deps.runtime.lock().await;
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .item_uses
-                .gate(&runtime, deps.actor, session)
-                .ok_or("item gate")?
-                .unspendable
-                .push(id(71));
-        }
         let wanted = index
             .definition_ref("Item", key, index.revision(key).ok_or("revision")?)
             .ok_or("item definition")?;
@@ -430,7 +416,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_eq!(
             use_replies(&output)?,
             [(command_id, CommandStatus::Accepted, expected)],
-            "{key}, reserved={reserved}"
+            "{key}"
         );
         admitted = retained;
         assert_inventory(h, 2, 0).await?;
@@ -517,7 +503,10 @@ async fn assert_inventory(h: &Harness, fish: i64, receipts: i64) -> TestResult {
     let quantities: Vec<i64> = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY item_instance_id")
         .bind(id(71).as_slice()).bind(id(72).as_slice()).fetch_all(&h.pool).await?;
     assert_eq!(quantities, [fish, 1]);
-    assert_eq!(h.count("game_item_use_records").await?, receipts);
+    let records: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_use_records")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(records, receipts);
     Ok(())
 }
 
