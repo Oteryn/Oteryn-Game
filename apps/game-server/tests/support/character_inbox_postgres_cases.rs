@@ -759,6 +759,8 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
                 // for quarantine/restoration. Neither function changes Inbox rows.
                 "game_account_closure_custody_guard",
                 "game_account_closure_custody_hash",
+                "game_admin_item_compensation_complete",
+                "game_admin_world_placement_blocked",
                 // Retires expired Bank Robbery bags from their current custody.
                 "game_bank_robbery_close",
                 // Bazaar: read-only recovery and same-transaction final-custody
@@ -795,6 +797,7 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
                 // W18: verify final Inbox custody before removing only private
                 // House reclaim metadata; no Inbox row or delivery changes.
                 "game_house_nested_reclaim_reconcile",
+                "game_house_rent_repair_reattached_warnings",
                 "game_item_location_exclusive",
                 // QUICKLOOT-1: read-only Gold Pouch custody proofs. The pouch stays
                 // in Inbox; only nested coin entries change, never Inbox rows.
@@ -831,11 +834,14 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
         // closed inventory above. A direct/dynamic Inbox DML path in any
         // helper fails even if its name remains in the registered reader set.
         for reader in [
+            "game_admin_item_compensation_complete",
+            "game_admin_world_placement_blocked",
             "game_daily_reward_pick_guard",
             "game_house_container_coin_pouch_destination",
             "game_house_disposition_native_removal_proven",
             "game_house_disposition_native_removal_proven_before_t135",
             "game_house_nested_reclaim_reconcile",
+            "game_house_rent_repair_reattached_warnings",
             "game_returner_claim_guard",
             "game_temple_scroll_custody",
             "game_temple_scroll_receipt_proven",
@@ -857,6 +863,7 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
         let kept = read_character_inbox(connection, &bytes(&character)?).await?;
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].item_instance_id, bytes(item)?);
+        eprintln!("POSTGRES_CASE_COMPLETED inbox_custody_inventory");
         Ok(())
     })
 }
