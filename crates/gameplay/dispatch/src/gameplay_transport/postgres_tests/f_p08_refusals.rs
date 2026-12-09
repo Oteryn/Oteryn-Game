@@ -399,7 +399,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         let revision = || async {
             sqlx::query_scalar::<_, String>(
                 "SELECT committed_character_revision::text FROM game_character_proficiency WHERE item_key=$1",
-            ).bind(SWORD).fetch_one(&harness.pool).await?.parse::<u64>().map_err(Into::into)
+            ).bind(SWORD).fetch_one(&harness.pool).await.map_err(debug)?.parse::<u64>().map_err(debug)
         };
         let snapshot =
             || {
