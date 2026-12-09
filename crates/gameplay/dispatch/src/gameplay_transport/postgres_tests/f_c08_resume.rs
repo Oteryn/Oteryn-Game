@@ -2,18 +2,17 @@ use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult};
+use crate::domain::condition::{ConditionValues, DotElement};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    ConnectionEnd, ControlLossResult, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::item_fence_of;
 use oteryn_gameplay_foundation::foundation::condition::{
-    ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues, DotElement,
-    TickFacts,
+    ApplicationFacts, ConditionDefinition, ConditionSourceKind, TickFacts,
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
