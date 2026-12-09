@@ -263,7 +263,8 @@ async fn finish_fight(
     let fence = h
         .root
         .read_current_gameplay_fence(owner.character, admitted.game_session_id)
-        .await?
+        .await
+        .map_err(debug)?
         .ok_or("current destination gameplay fence")?;
     let initial = h
         .root

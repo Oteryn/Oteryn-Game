@@ -83,11 +83,13 @@ fn f_w07_soulpit_unacknowledged_entry_recovers_same_instance_and_fences_mastery_
                     .await.map_err(debug)?.map_err(debug)?;
                 let transport = AuthenticatedTransportRefV1::decode(&[91; 16]).map_err(debug)?;
                 let recovered = owner.recover_transfer(
-                    &authority, &h.node, candidate, facts, transport, Arc::new(|_, _, _| true),
+                    &authority, &h.node, candidate, facts, transport, Arc::new(move |scope, generation, _| {
+                        scope == old.runtime_scope && generation == old.scope_ownership_generation.get()
+                    }),
                 ).await?;
                 assert_eq!(recovered.current_session, old.game_session_id);
                 let current = h.root.read_current_gameplay_fence(&authority, recovered.current_session)
-                    .await?.ok_or("recovered current gameplay fence")?;
+                    .await.map_err(debug)?.ok_or("recovered current gameplay fence")?;
                 assert_eq!(current.connection_generation.get(), old.connection_generation.get() + 1);
                 assert_eq!(current.runtime_scope, old.runtime_scope);
                 assert_eq!(current.scope_ownership_generation, old.scope_ownership_generation);
