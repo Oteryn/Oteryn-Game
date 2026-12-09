@@ -107,6 +107,17 @@ fn tiger_clash_at_zero_harmony_uses_the_exact_base_roll_and_refunds_once() -> Te
     )
 }
 
+#[test]
+fn tiger_clash_with_stale_equipment_policy_publishes_no_outcome_and_spends_nothing() -> TestResult {
+    scenario(
+        "tiger_clash_with_stale_equipment_policy_publishes_no_outcome_and_spends_nothing",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::StaleEquipment,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FollowUp {
     None,
@@ -115,6 +126,7 @@ enum FollowUp {
     Serene,
     LostSpenderReply,
     EmptyHarmony,
+    StaleEquipment,
 }
 
 fn scenario(
@@ -164,7 +176,11 @@ async fn exercise(
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (generation, pin) = if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
+        FollowUp::Spender
+            | FollowUp::Serene
+            | FollowUp::LostSpenderReply
+            | FollowUp::EmptyHarmony
+            | FollowUp::StaleEquipment
     ) {
         production_generation_with_source(
             world,
@@ -183,7 +199,11 @@ async fn exercise(
     let room = pin.qualified_room().clone();
     let mut deps = if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
+        FollowUp::Spender
+            | FollowUp::Serene
+            | FollowUp::LostSpenderReply
+            | FollowUp::EmptyHarmony
+            | FollowUp::StaleEquipment
     ) {
         let content_pin = ChannelContentPin::from_activation(
             world,
@@ -200,7 +220,11 @@ async fn exercise(
     };
     if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
+        FollowUp::Spender
+            | FollowUp::Serene
+            | FollowUp::LostSpenderReply
+            | FollowUp::EmptyHarmony
+            | FollowUp::StaleEquipment
     ) {
         deps.combat_room = Some(deps.room.clone());
     }
@@ -366,7 +390,11 @@ async fn exercise(
     assert_eq!(count, i64::from(committed));
     if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
+        FollowUp::Spender
+            | FollowUp::Serene
+            | FollowUp::LostSpenderReply
+            | FollowUp::EmptyHarmony
+            | FollowUp::StaleEquipment
     ) {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
@@ -378,6 +406,7 @@ async fn exercise(
             None
         };
         Box::pin(spend_harmony(
+            &h,
             &owner,
             &mut admitted,
             party_member,
@@ -406,6 +435,7 @@ fn spell_slot(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResu
 }
 
 async fn spend_harmony(
+    h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     party_member: Option<crate::foundation::ExactActorRef>,
@@ -513,6 +543,12 @@ async fn spend_harmony(
         .health;
     let spender = [cast("candidate:spell/tiger_clash")?];
     let occurrence = admitted.continuity.next_command_id;
+    if follow_up == FollowUp::StaleEquipment {
+        Box::pin(check_stale_equipment(
+            h, owner, *admitted, foe, before, before_hp,
+        ))
+        .await?;
+    }
     if follow_up == FollowUp::LostSpenderReply {
         drop_spender_reply(owner, admitted, &spender[0], before.harmony).await?;
     } else {
@@ -912,5 +948,72 @@ async fn check_empty_harmony(
         expected,
         "zero Harmony uses the base damage roll"
     );
+    Ok(())
+}
+
+async fn check_stale_equipment(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    foe: crate::foundation::ExactActorRef,
+    before: ActorVitals,
+    before_hp: i64,
+) -> TestResult {
+    use crate::durability::item_fee_burn::test_support::item;
+    let actor = admitted.runtime_actor.ok_or("Monk's actor")?;
+    let session = admitted.game_session_id;
+    let character = current_fence(owner, session).await?.character_id;
+    let mut tx = h.pool.begin().await?;
+    // Fixture custody of an item from a retired definition revision. The cast
+    // still reads and qualifies this row in its actual fenced equipment transaction.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(item(
+        112,
+        "oteryn:item.tibia.i50157",
+        "definition-retired-r1",
+        1,
+    )))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,5,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        .bind(character.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice())
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let result = owner
+        .cast_core_spell_completion(
+            actor,
+            &admitted,
+            admitted.continuity.next_command_id,
+            SpellCastIntent {
+                spell: spell_slot(owner, "candidate:spell/tiger_clash")?,
+                target: SpellTarget::AttackTarget,
+                aim_at_target: false,
+            },
+        )
+        .await;
+    assert!(
+        result.is_none(),
+        "unqualified equipment must withhold a terminal result: {result:?}"
+    );
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, actor, session)
+            .ok_or("Monk state after refusal")?;
+        assert_eq!(state.vitals(), before);
+        assert_eq!(
+            runtime.companion_snapshot(foe).map_err(debug)?.health,
+            before_hp
+        );
+    }
+
+    let removed = sqlx::query("DELETE FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid AND slot=5 AND item_instance_id=encode($2,'hex')::uuid")
+        .bind(character.as_bytes().as_slice()).bind(id(112).as_slice()).execute(&h.pool).await?;
+    assert_eq!(removed.rows_affected(), 1);
+    // The exact same command now goes through normal framed dispatch in the caller.
     Ok(())
 }
