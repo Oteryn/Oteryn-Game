@@ -202,6 +202,14 @@ pub fn request(
     Some(command)
 }
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    apply_result_with_modal_input(panel, result, false);
+}
+
+pub fn apply_result_with_modal_input(
+    panel: &mut StorePanel,
+    result: &ServerMechanicResponse,
+    modal_input: bool,
+) {
     if super::extensions::apply(panel, result) {
         return;
     }
@@ -277,8 +285,8 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
     {
         panel.feedback = Some(
-            match oteryn_client_runtime::server_modal::Reply::decode(&result.payload) {
-                Ok(oteryn_client_runtime::server_modal::Reply::Dialog(dialog)) => {
+            match crate::server_modal_input::decode_reply(modal_input, &result.payload) {
+                Ok((oteryn_client_runtime::server_modal::Reply::Dialog(dialog), None)) => {
                     panel.hireling_modal_id = Some(dialog.id);
                     dialog.message
                 }

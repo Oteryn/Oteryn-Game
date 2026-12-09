@@ -6,7 +6,12 @@ impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn apply_store_modal_answer(&mut self, answer: oteryn_client_runtime::server_modal::Answer) {
         if self.store.hireling_modal_id == Some(answer.dialog_id) {
             self.store.hireling_modal_id = None;
-            self.store.confirmed_purchase = None;
+            if let (Some(record), Some(confirmation)) = (
+                &self.connection.store_receipt,
+                self.store.confirmed_purchase.take(),
+            ) {
+                record.clear_completed(&confirmation);
+            }
             self.store.feedback = None;
         }
     }
@@ -109,6 +114,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let confirmation = mailbox.store.confirmed_purchase.clone();
         let action = mailbox.store.pending_action;
+        let modal_input = mailbox.server_modal.input_selected();
         let coin_history = mailbox.store.coin_history.pending;
         let inbox_claim =
             action == COMMAND_TYPE_STORE_INBOX_CLAIM && mailbox.store.inbox_query_pending.is_none();
@@ -133,7 +139,7 @@ impl Outbox {
             };
             &mut retired_claim
         };
-        oteryn_client_ui::store::apply_result(panel, response);
+        oteryn_client_ui::store::apply_result_with_modal_input(panel, response, modal_input);
         let terminal_purchase = matches!(action, 185 | 6188) && panel.confirmed_purchase.is_none();
         let quantity_changed = inbox_claim
             && panel.feedback.is_none()
