@@ -252,9 +252,10 @@ async fn scenario() -> TestResult {
     );
     peer_result?;
     let mut session = session?;
+    let query = PartyCommand::query();
     let (invited, peer_result) = tokio::join!(
-        send(&mut session, &PartyCommand::query()),
-        party_reply(&mut peer, 1, 1, PartyCommand::query(), INVITED),
+        send(&mut session, &query),
+        party_reply(&mut peer, 1, 1, query.clone(), INVITED),
     );
     peer_result?;
     let invited = party::decode_party_result(&invited?.operation).map_err(debug)?;
@@ -342,5 +343,5 @@ fn recorded_invite_accept_and_leadership_pass_recover_party_controls_and_shared_
                 .block_on(async { tokio::time::timeout(DEADLINE, scenario()).await? })
         })?
         .join()
-        .map_err(|_| "S01 client connection thread panicked")?
+        .map_err(|_| "S01 client connection thread panicked")??
 }
