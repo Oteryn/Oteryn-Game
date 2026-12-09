@@ -245,6 +245,22 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .map_err(debug)?;
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = controller.active();
+        // Rebuild the live projection inputs from the already admitted successor.
+        // The PostgreSQL reload below still has to supply the saved selection.
+        deps.initialize(&owner).await;
+        let observer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+        deps.initialize_player(&owner, observer, observer_session)
+            .await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_cooldown_transport(
+                deps.actor,
+                resumed.game_session_id,
+                current.connection_generation.get(),
+            );
         let retained = owner
             .root
             .read_current_character_appearance(owner.character, owner.holder, current)
@@ -257,9 +273,15 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
         assert_eq!(retained.selection.addons, 1);
         assert_eq!(retained.selection.mount_key.as_deref(), Some(MOUNT));
         let own = owner
-            .appearance_observation(deps.actor, resumed.game_session_id, vec![entity])
+            .appearance_observation_projected_result(
+                deps.actor,
+                resumed.game_session_id,
+                false,
+                vec![entity],
+                false,
+            )
             .await
-            .ok_or("reloaded catalogue")?
+            .map_err(|error| format!("reloaded catalogue: {error:?}"))?
             .catalogue;
         assert_eq!(
             own.selected.ok_or("reloaded selection")?.selection,
@@ -296,7 +318,6 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
             .actor_motion(deps.actor)
             .ok_or("riding after reload")?;
         assert_eq!((mount_look, speed_bonus), (MOUNT_LOOK, 10));
-        let observer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         for view in [
             resumed,
             AdmittedSession {
