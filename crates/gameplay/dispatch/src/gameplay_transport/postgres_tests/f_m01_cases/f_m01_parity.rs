@@ -102,6 +102,8 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                     bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?
                 };
                 let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+                // The fixture's item palette carries the references expected by Map boot.
+                let manifest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.manifest;
                 let map = boot(
                     &bytes,
                     &BootPins {
@@ -112,8 +114,9 @@ fn run_case(name: &'static str, case: Parity) -> TestResult {
                     world,
                     channel,
                     |key| {
+                        let entry = manifest.palette.iter().find(|entry| entry.key == key)?;
                         Some(ItemDefinition {
-                            reference: reference(key).ok()?,
+                            reference: entry.id.checked_add(1).and_then(std::num::NonZeroU32::new)?,
                             solid: Some(key == DOOR),
                             blocks_projectile: key == DOOR,
                             pickupable: key == COIN,
