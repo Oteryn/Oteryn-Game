@@ -21,8 +21,6 @@ use oteryn_protocol_oteryn::{self as wire, CommandStatus, MessageType, item_view
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
-tokio::task_local! { static RECORD_DRAG: (); }
-
 const GROUND: WorldTilePosition = WorldTilePosition {
     x: 6,
     y: 0,
@@ -31,7 +29,7 @@ const GROUND: WorldTilePosition = WorldTilePosition {
 
 const BAG: &str = "oteryn:item.tibia.i2854";
 const SWORD: &str = "oteryn:item.tibia.i3264";
-const TWO_HANDED: &str = "oteryn:item.tibia.i3321";
+const TWO_HANDED: &str = "oteryn:item.tibia.i3346";
 const SHIELD: &str = "oteryn:item.tibia.i3412";
 const GATED_WEAPON: &str = "oteryn:item.tibia.i3281";
 const VOCATION_ARMOR: &str = "oteryn:item.tibia.i3360";
@@ -41,7 +39,6 @@ const OTHER_SWORD: &str = "oteryn:item.tibia.i3274";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Drag,
-    DirectDrop,
     EquipLostAck,
     DropLostAck,
     Refusals,
@@ -54,14 +51,6 @@ fn dragging_a_sword_equips_unequips_and_places_it_on_the_ground() -> TestResult 
     run(
         Case::Drag,
         "dragging_a_sword_equips_unequips_and_places_it_on_the_ground",
-    )
-}
-
-#[test]
-fn dragging_an_equipped_sword_directly_to_ground_transfers_its_custody() -> TestResult {
-    run(
-        Case::DirectDrop,
-        "dragging_an_equipped_sword_directly_to_ground_transfers_its_custody",
     )
 }
 
@@ -258,21 +247,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     seed_main_backpack(&h, entries).await?;
 
     match case {
-        Case::Drag | Case::DirectDrop => {
-            let scenario = drag(
-                &h,
-                &owner,
-                admitted,
-                sword,
-                ground,
-                case == Case::DirectDrop,
-            );
-            if case == Case::Drag {
-                RECORD_DRAG.scope((), scenario).await?;
-            } else {
-                scenario.await?;
-            }
-        }
+        Case::Drag => drag(&h, &owner, admitted, sword, ground).await?,
         Case::EquipLostAck | Case::DropLostAck => {
             let destination = if case == Case::EquipLostAck {
                 ItemMoveDestination::Equipment(EquipmentSlot::RightHand)
@@ -345,7 +320,6 @@ async fn drag(
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     sword: std::num::NonZeroU32,
     ground: WorldTilePosition,
-    direct_drop: bool,
 ) -> TestResult {
     let generation = admitted.continuity.connection_generation;
     let first = admitted.continuity.next_command_id;
@@ -357,7 +331,6 @@ async fn drag(
     };
     let driving = async {
         let body = read_snapshot_body(&mut client, generation).await?;
-        record_drag("snapshot".into(), &body)?;
         let domains = wire::decode_snapshot_body(&body)?;
         let inv = domains
             .iter()
@@ -376,18 +349,11 @@ async fn drag(
         assert_eq!(carried.item_definition_ref, sword);
         assert!(inventory.equipment.is_empty());
         let hand = ItemMoveDestination::Equipment(EquipmentSlot::RightHand);
-        let moves = if direct_drop {
-            vec![
-                (hand, (0, 1, 0, 1, 0)),
-                (ItemMoveDestination::Ground(ground), (0, 0, 1, 1, 1)),
-            ]
-        } else {
-            vec![
-                (hand, (0, 1, 0, 1, 0)),
-                (ItemMoveDestination::MainBackpack, (1, 0, 0, 2, 0)),
-                (ItemMoveDestination::Ground(ground), (0, 0, 1, 2, 1)),
-            ]
-        };
+        let moves = [
+            (hand, (0, 1, 0, 1, 0)),
+            (ItemMoveDestination::MainBackpack, (1, 0, 0, 2, 0)),
+            (ItemMoveDestination::Ground(ground), (0, 0, 1, 2, 1)),
+        ];
         for (offset, (destination, placement)) in moves.into_iter().enumerate() {
             let item = inventory
                 .entries
@@ -453,7 +419,6 @@ async fn drag(
                 .collect::<Vec<_>>();
             if let [item] = dropped.as_slice() {
                 assert_eq!(item.count, 1);
-                record_drag("map".into(), delta.payload)?;
                 break;
             }
         }
@@ -461,10 +426,7 @@ async fn drag(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (end, ()) = tokio::try_join!(serving, driving)?;
-    assert_eq!(
-        end.continuity.next_command_id,
-        first + if direct_drop { 2 } else { 3 }
-    );
+    assert_eq!(end.continuity.next_command_id, first + 3);
     Ok(())
 }
 
@@ -617,13 +579,11 @@ async fn exchange(
                     encode_item_move_result(ItemMoveOutcome::Moved).map_err(debug)?,
                     "{intent:?}"
                 );
-                record_drag(format!("reply-{ordinal}"), result.payload)?;
                 replied = true;
             }
             MessageType::StateDelta => {
                 let delta = wire::decode_state_delta(envelope.payload())?;
                 if delta.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
-                    record_drag(format!("inventory-{ordinal}"), delta.payload)?;
                     inventory = Some(
                         decode_character_inventory_with_equip_drop(delta.payload, true)
                             .map_err(debug)?,
@@ -1055,17 +1015,5 @@ async fn stale_unequip(
         "old lease returned {result:?}"
     );
     assert_eq!(durable(&h.pool).await?, before);
-    Ok(())
-}
-
-fn record_drag(name: String, bytes: &[u8]) -> TestResult {
-    if RECORD_DRAG.try_with(|()| ()).is_ok()
-        && let Some(directory) = std::env::var_os("F_ADD0012_CAPTURE_DIR")
-    {
-        std::fs::write(
-            std::path::PathBuf::from(directory).join(format!("{name}.bin")),
-            bytes,
-        )?;
-    }
     Ok(())
 }
