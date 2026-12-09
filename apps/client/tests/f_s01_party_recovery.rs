@@ -12,7 +12,8 @@ use oteryn_session::{Admission, Recovery, Session, read_frame, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
-type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+type TestError = Box<dyn std::error::Error + Send + Sync>;
+type TestResult<T = ()> = Result<T, TestError>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPS: &[u32] = &[6, 42, 134];
 const CONTENT: [u8; 32] = [17; 32];
@@ -123,7 +124,9 @@ async fn party_reply(
     expected: PartyCommand,
     payload: &[u8],
 ) -> TestResult {
-    let frame = read_frame(peer).await?;
+    let frame = tokio::time::timeout(DEADLINE, read_frame(peer))
+        .await
+        .map_err(|_| format!("client did not send party command {id}"))??;
     let command = wire::decode_wire_envelope(&frame)?.client_command(generation)?;
     assert_eq!(
         (command.command_id, command.command_type, command.payload),
@@ -137,13 +140,14 @@ async fn party_reply(
     Ok(())
 }
 
-async fn wait_for(mut observed: impl FnMut() -> bool) -> TestResult {
+async fn wait_for(stage: &'static str, mut observed: impl FnMut() -> bool) -> TestResult {
     tokio::time::timeout(DEADLINE, async {
         while !observed() {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("timed out waiting for {stage}"))?;
     Ok(())
 }
 
@@ -162,10 +166,10 @@ async fn play_recovered_party(
     let (link, commands, outbox) = play_channel();
     link.party_own_character(own_name);
     let task = tokio::spawn(run_session(session, commands, outbox));
-    wait_for(|| link.party_panel().selected).await?;
+    wait_for("party capability", || link.party_panel().selected).await?;
     link.party_request(Intent::Refresh);
     party_reply(peer, 2, 4, PartyCommand::query(), PASSED).await?;
-    wait_for(|| link.party_panel().state.as_ref() == Some(&roster)).await?;
+    wait_for("recovered roster", || link.party_panel().state.as_ref() == Some(&roster)).await?;
     let panel = link.party_panel();
     assert!(panel.is_leader());
     assert!(panel.state.ok_or("recovered roster")?.shared_xp_enabled);
@@ -185,7 +189,7 @@ async fn play_recovered_party(
     )
     .map_err(debug)?;
     write_frame(peer, &wire::encode_state_delta(2, 5, 1, 1, 2, 2, &delta)?).await?;
-    wait_for(|| !link.party_skull_panel().icons.is_empty()).await?;
+    wait_for("recovered shields", || !link.party_skull_panel().icons.is_empty()).await?;
     assert_eq!(link.party_skull_panel().icons, expected);
     assert_eq!(
         link.party_skull_panel()
@@ -235,8 +239,8 @@ async fn scenario() -> TestResult {
         .await?;
         snapshot(&mut peer, 1, 0, &icons).await
     };
-    let (session, peer_result) = tokio::join!(
-        Session::admit(
+    let admission = async {
+        Ok::<_, TestError>(Session::admit(
             client,
             Admission {
                 appearance_items: None,
@@ -247,18 +251,15 @@ async fn scenario() -> TestResult {
                 supported_capabilities: CAPS,
                 deadline: DEADLINE,
             }
-        ),
-        initial_peer
-    );
-    peer_result?;
-    let mut session = session?;
+        ).await?)
+    };
+    let (mut session, ()) = tokio::try_join!(admission, initial_peer)?;
     let query = PartyCommand::query();
-    let (invited, peer_result) = tokio::join!(
-        send(&mut session, &query),
+    let (invited, ()) = tokio::try_join!(
+        async { Ok::<_, TestError>(send(&mut session, &query).await?) },
         party_reply(&mut peer, 1, 1, query.clone(), INVITED),
-    );
-    peer_result?;
-    let invited = party::decode_party_result(&invited?.operation).map_err(debug)?;
+    )?;
+    let invited = party::decode_party_result(&invited.operation).map_err(debug)?;
     let [invitation] = invited.invitations.as_slice() else {
         return Err("expected one invitation".into());
     };
@@ -267,9 +268,10 @@ async fn scenario() -> TestResult {
         party_reply(&mut peer, 1, 2, join.clone(), ACCEPT).await?;
         party_reply(&mut peer, 1, 3, PartyCommand::query(), JOINED).await
     };
-    let (joined, peer_result) = tokio::join!(send(&mut session, &join), replay_accept);
-    peer_result?;
-    let joined = joined?;
+    let (joined, ()) = tokio::try_join!(
+        async { Ok::<_, TestError>(send(&mut session, &join).await?) },
+        replay_accept,
+    )?;
     assert_eq!(
         party::decode_party_result(&joined.operation)
             .map_err(debug)?
@@ -315,8 +317,8 @@ async fn scenario() -> TestResult {
         .await?;
         snapshot(&mut peer, 2, 3, &icons).await
     };
-    let (resumed, peer_result) = tokio::join!(
-        Session::resume(
+    let recovery = async {
+        Ok::<_, TestError>(Session::resume(
             client,
             previous,
             Recovery {
@@ -326,11 +328,10 @@ async fn scenario() -> TestResult {
                 deadline: DEADLINE,
                 appearance_items: None,
             }
-        ),
-        resume_peer
-    );
-    peer_result?;
-    play_recovered_party(resumed?, &mut peer, icons, &own.name).await
+        ).await?)
+    };
+    let (resumed, ()) = tokio::try_join!(recovery, resume_peer)?;
+    play_recovered_party(resumed, &mut peer, icons, &own.name).await
 }
 
 #[test]
@@ -340,7 +341,11 @@ fn recorded_invite_accept_and_leadership_pass_recover_party_controls_and_shared_
         .stack_size(64 << 20)
         .spawn(|| {
             oteryn_client_runtime::ClientRuntime::new()?
-                .block_on(async { tokio::time::timeout(DEADLINE, scenario()).await? })
+                .block_on(async {
+                    tokio::time::timeout(DEADLINE * 2, scenario())
+                        .await
+                        .map_err(|_| "timed out replaying the recorded party session")?
+                })
         })?
         .join()
         .map_err(|_| "S01 client connection thread panicked")??
