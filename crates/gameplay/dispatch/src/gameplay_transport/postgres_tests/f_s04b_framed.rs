@@ -145,6 +145,7 @@ fn framed_private_room_lifecycle_and_tell_reach_their_cross_node_recipients() ->
 
                             sender_wire.room(Room::Exclude { name: world::RECIPIENT_NAME.into() }, ChatDisposition::Ok).await?;
                             recipient_wire.list_where(|list| list.invited.is_empty()).await?;
+                            replay_recipient_chat_frames(&recipient_wire.chat_frames)?;
                             recipient_wire.room(Room::Join { channel_id: channel }, ChatDisposition::NotInvited).await?;
                             sender_wire.room(Room::Invite { name: world::RECIPIENT_NAME.into() }, ChatDisposition::Ok).await?;
                             recipient_wire.list_where(|list| !list.invited.is_empty()).await?;
@@ -192,6 +193,7 @@ struct Wire {
     next_id: u64,
     lines: VecDeque<ChatLine>,
     lists: VecDeque<ChatChannelList>,
+    chat_frames: Vec<Vec<u8>>,
 }
 
 impl Wire {
@@ -205,6 +207,7 @@ impl Wire {
                 next_id: admitted.continuity.next_command_id,
                 lines: VecDeque::new(),
                 lists: VecDeque::new(),
+                chat_frames: Vec::new(),
             },
         )
     }
@@ -274,9 +277,7 @@ impl Wire {
         if envelope.message_type() == MessageType::StateDelta {
             let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
             if delta.domain_id == chat::STATE_DOMAIN_CHAT {
-                if self.admitted.game_session_id.as_bytes() == &id(world::RECIPIENT_SESSION) {
-                    eprintln!("S04B_CAPTURE {} {frame:?}", delta.delta_type);
-                }
+                self.chat_frames.push(frame.clone());
                 match delta.delta_type {
                     chat::DELTA_TYPE_CHAT_LINE_V1 => self
                         .lines
@@ -533,4 +534,69 @@ async fn lose_ack_and_resume(
         return Err("expected resumed room controller".into());
     };
     Ok(replayed)
+}
+
+fn replay_recipient_chat_frames(frames: &[Vec<u8>]) -> TestResult {
+    use oteryn_client_ui::chat::{
+        ChannelTab, ChatPanel, ConsoleTab, open_conversation, panel_text,
+    };
+
+    let mut panel = ChatPanel {
+        selected: true,
+        ..ChatPanel::default()
+    };
+    let room = ChannelTab::Private(100);
+    let tell = ChannelTab::Conversation("Fixture Hero".into());
+    let mut saw_exclusion = false;
+
+    for frame in frames {
+        let envelope = decode_wire_envelope(frame).map_err(debug)?;
+        assert_eq!(envelope.message_type(), MessageType::StateDelta);
+        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+        assert_eq!(delta.domain_id, chat::STATE_DOMAIN_CHAT);
+        match delta.delta_type {
+            private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1 => {
+                let list = private_channel::decode_channel_list(delta.payload).map_err(debug)?;
+                if list.invited.is_empty() && panel.console.channels.contains(&room) {
+                    assert!(panel.console.tab_unread(Some(&room)));
+                    assert!(panel.console.tab_unread(Some(&tell)));
+                    assert!(!panel.console.tab_unread(None));
+                    panel.console.open_channel(room.clone());
+                    let text = panel_text(&panel);
+                    assert!(text.contains("Fixture Hero: in the room"));
+                    assert!(!text.contains("only for you"));
+                    assert!(!panel.console.tab_unread(Some(&room)));
+                    assert!(panel.console.tab_unread(Some(&tell)));
+                    saw_exclusion = true;
+                }
+                panel.console.sync_private(Some(&list));
+                if !list.invited.is_empty() && !panel.console.channels.contains(&room) {
+                    assert!(open_conversation(&mut panel, "Fixture Hero"));
+                    panel.console.open_channel(room.clone());
+                    panel.console.select(ConsoleTab::All);
+                }
+            }
+            chat::DELTA_TYPE_CHAT_LINE_V1 => {
+                let line = chat::decode_chat_line(delta.payload).map_err(debug)?;
+                panel.console.receive_line(&line, world::RECIPIENT_NAME);
+                panel.lines.push(line);
+            }
+            _ => {}
+        }
+    }
+
+    assert!(saw_exclusion);
+    assert_eq!(
+        panel.console.channels.as_slice(),
+        std::slice::from_ref(&tell)
+    );
+    assert_eq!(panel.console.current, None);
+    assert!(!panel.console.tab_unread(Some(&room)));
+    assert!(panel.console.tab_unread(Some(&tell)));
+    panel.console.open_channel(tell.clone());
+    assert!(!panel.console.tab_unread(Some(&tell)));
+    let text = panel_text(&panel);
+    assert!(text.contains("Fixture Hero: only for you"));
+    assert!(!text.contains("in the room"));
+    Ok(())
 }
