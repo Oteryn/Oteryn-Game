@@ -195,7 +195,7 @@ fn npc_voice_travel_and_rashid_service_reach_the_native_view_across_connections(
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(replay)
+                .block_on(replay())
         })?
         .join()
         .map_err(|_| "S10 client thread panicked")?
