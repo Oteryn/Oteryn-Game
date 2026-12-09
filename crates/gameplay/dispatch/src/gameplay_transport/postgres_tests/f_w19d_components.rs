@@ -114,11 +114,13 @@ fn scenario(case: Case) -> TestResult {
         };
         let unsupported = case == Case::UnsupportedAppearance;
         let (generation, pin) = if unsupported {
+            let mut packet = crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet();
+            packet["authoring"]["document"]["content_revision"] = "content-1".into();
             production_generation_with_cosmetics(
                 world,
                 "content-1",
                 None,
-                super::item_cosmetics_fixtures::packet::cosmetics_packet()?,
+                serde_json::to_vec(&packet)?,
             )?
         } else {
             production_generation_with_pin(world, "content-1")?
@@ -128,14 +130,7 @@ fn scenario(case: Case) -> TestResult {
             Case::Doll { .. } => ADDON_DOLL,
             _ => HORSESHOE,
         };
-        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
-            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-            .bind(id(42).as_slice()).bind(id(43).as_slice())
-            .bind(pin.identity().server_artifact_digest().as_slice())
-            .bind(pin.identity().client_artifact_digest().as_slice())
-            .bind(pin.frame_binding().digest().as_slice())
-            .execute(&h.pool).await?;
+        super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
         let room = pin.qualified_room().clone();
         let (channel_pin, _, _, _) = pin.into_channel_parts();
         let deps = Dependencies::with_content(
@@ -204,7 +199,7 @@ fn scenario(case: Case) -> TestResult {
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(&offered, &[3, 4, 6, 11, 15, 18, 25])
                 .ok_or("USE and appearance capabilities")?;
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
 
         if let Case::Doll { owned } = case {
@@ -623,8 +618,14 @@ async fn recover_components(
     let placeholder = encode_use(NonZeroU64::MIN)?;
     for command in 1..=3 {
         let (current, disposition, _) = exchange(
-            owner, admitted, command, &placeholder, Some(definition), None,
-        ).await?;
+            owner,
+            admitted,
+            command,
+            &placeholder,
+            Some(definition),
+            None,
+        )
+        .await?;
         assert_eq!(disposition, UseDisposition::Committed);
         admitted = current;
     }
@@ -651,8 +652,11 @@ async fn recover_components(
                     let (_, domains) = wire::decode_snapshot_chunk(envelope.payload())?;
                     for domain in domains {
                         if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                            let inventory = item_view::decode_character_inventory(domain.payload).map_err(debug)?;
-                            source = inventory.entries.iter()
+                            let inventory = item_view::decode_character_inventory(domain.payload)
+                                .map_err(debug)?;
+                            source = inventory
+                                .entries
+                                .iter()
                                 .find(|entry| entry.item_definition_ref == definition)
                                 .map(|entry| entry.handle);
                         }
@@ -663,7 +667,13 @@ async fn recover_components(
                 }
             }
             let handle = source.ok_or("last component handle")?;
-            send_use(&mut client, admitted.continuity.connection_generation, 4, handle).await?;
+            send_use(
+                &mut client,
+                admitted.continuity.connection_generation,
+                4,
+                handle,
+            )
+            .await?;
             // The client stops reading after USE. The independent durable read
             // confirms the grant committed before the abandoned reply is discarded.
             while grant_count(h).await? == 0 {
@@ -680,7 +690,8 @@ async fn recover_components(
                     Err("maintenance exited unexpectedly".into())
                 },
             }
-        }).await??;
+        })
+        .await??;
         admitted = current;
         assert_eq!(fiery_remaining(h).await?, 1);
         assert_eq!(grant_count(h).await?, 1);
@@ -691,15 +702,24 @@ async fn recover_components(
     };
 
     assert_eq!(
-        owner.lose_control_for_cause(admitted, Duration::ZERO, None).await,
+        owner
+            .lose_control_for_cause(admitted, Duration::ZERO, None)
+            .await,
         ControlLossResult::Recorded
     );
     let token = RecoverySource::token(92)?;
     let resumed = resume_same_session(
-        owner, admitted.game_session_id, &token, 92,
+        owner,
+        admitted.game_session_id,
+        &token,
+        92,
         admitted.continuity.selected_capabilities.as_slice(),
-    ).await?;
-    assert_eq!(resumed.continuity.connection_generation, admitted.continuity.connection_generation + 1);
+    )
+    .await?;
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        admitted.continuity.connection_generation + 1
+    );
 
     if let Some(payload) = pending {
         assert_eq!(resumed.continuity.next_command_id, 5);
@@ -709,26 +729,32 @@ async fn recover_components(
         let source: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1 ORDER BY item_instance_id LIMIT 1",
         ).bind(HORSESHOE).fetch_one(&h.pool).await?;
-        let old_generation_use = owner.use_cosmetic_item_impl(
-            resumed.runtime_actor.ok_or("resumed actor")?,
-            UseCommand {
-                game_session_id: resumed.game_session_id,
-                command_id: resumed.continuity.next_command_id,
-                item_fence: admitted.item_fence,
-            },
-            world_object::UseIntent {
-                target: world_object::UseTarget::Item(NonZeroU64::MIN),
-                use_with: None,
-                use_with_map_item: None,
-                use_with_position: None,
-            },
-            Some(ItemKey::Instance(source.try_into().map_err(debug)?)),
-        ).await;
-        assert!(old_generation_use.is_err(), "the old durable generation must be refused");
+        let old_generation_use = owner
+            .use_cosmetic_item_impl(
+                resumed.runtime_actor.ok_or("resumed actor")?,
+                UseCommand {
+                    game_session_id: resumed.game_session_id,
+                    command_id: resumed.continuity.next_command_id,
+                    item_fence: admitted.item_fence,
+                },
+                world_object::UseIntent {
+                    target: world_object::UseTarget::Item(NonZeroU64::MIN),
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                },
+                Some(ItemKey::Instance(source.try_into().map_err(debug)?)),
+            )
+            .await;
+        assert!(
+            old_generation_use.is_err(),
+            "the old durable generation must be refused"
+        );
         assert_eq!(fiery_remaining(h).await?, 2);
         assert_eq!(grant_count(h).await?, 0);
         assert_eq!(receipt_count(h).await?, 3);
-        let (_, result, _) = exchange(owner, resumed, 4, &placeholder, Some(definition), None).await?;
+        let (_, result, _) =
+            exchange(owner, resumed, 4, &placeholder, Some(definition), None).await?;
         assert_eq!(result, UseDisposition::Committed);
     }
     assert_eq!(fiery_remaining(h).await?, 1);
