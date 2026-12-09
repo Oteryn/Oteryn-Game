@@ -412,63 +412,76 @@ async fn rotation_with_intent(
         .await
         .map_err(debug)?;
 
-    h.root
-        .t94_initialize(
-            &authority,
-            "oteryn:game:primary",
-            &mut TestEpochFence::default(),
+    let recovering = matches!(intent, GateIntent::LoseReply);
+    let (changes, assignment) = if recovering {
+        // The recovery peer issues composition-owned admission evidence.
+        // Install the matching claims used by the existing resume fixture.
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        (
+            oteryn_gameplay_world_change::daily::roll_calendar(world.as_bytes(), epoch, 6, 13),
+            1,
         )
-        .await?;
-    h.root
-        .t94_start_world(
-            &authority,
-            world,
-            &Default::default(),
-            "oteryn:game:primary",
-        )
-        .await?;
-    sqlx::query(
-        "CREATE FUNCTION w05b_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+    } else {
+        h.root
+            .t94_initialize(
+                &authority,
+                "oteryn:game:primary",
+                &mut TestEpochFence::default(),
+            )
+            .await?;
+        h.root
+            .t94_start_world(
+                &authority,
+                world,
+                &Default::default(),
+                "oteryn:game:primary",
+            )
+            .await?;
+        sqlx::query(
+            "CREATE FUNCTION w05b_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN
              NEW.activated_at = TIMESTAMPTZ '2026-06-13 06:00 Europe/Berlin'
                  + (NEW.reset_epoch::integer - 1) * interval '1 day';
              NEW.reset_month = '2026-06';
              RETURN NEW;
          END $$",
-    )
-    .execute(&h.pool)
-    .await?;
-    sqlx::query(
-        "CREATE TRIGGER w05b_fixture_clock BEFORE INSERT ON game_world_reset_epochs
+        )
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "CREATE TRIGGER w05b_fixture_clock BEFORE INSERT ON game_world_reset_epochs
          FOR EACH ROW EXECUTE FUNCTION w05b_fixture_clock()",
-    )
-    .execute(&h.pool)
-    .await?;
-    reset_fixture::reset_epochs(&h, &authority, room, world, channel, epoch)
-        .await
-        .map_err(|error| format!("world reset to epoch {epoch}: {error:?}"))?;
-    assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
-    let changes = h.root.world_change_snapshot(world, epoch).await?;
-    assert_eq!(
-        h.root.world_change_calendar(world, epoch).await?,
-        (6, 12 + u8::try_from(epoch)?)
-    );
-    assert_eq!(changes.grimvale_full_moon, epoch == 1);
-    assert_eq!(changes.nightmare_isles, variant);
-    assert_eq!(changes.fury_gates.is_some(), fury_active);
-    if epoch > 1 {
-        assert!(
-            h.root
-                .world_change_snapshot(world, epoch - 1)
-                .await
-                .is_err()
+        )
+        .execute(&h.pool)
+        .await?;
+        reset_fixture::reset_epochs(&h, &authority, room, world, channel, epoch)
+            .await
+            .map_err(|error| format!("world reset to epoch {epoch}: {error:?}"))?;
+        assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
+        let changes = h.root.world_change_snapshot(world, epoch).await?;
+        assert_eq!(
+            h.root.world_change_calendar(world, epoch).await?,
+            (6, 12 + u8::try_from(epoch)?)
         );
-    }
+        assert_eq!(changes.grimvale_full_moon, epoch == 1);
+        assert_eq!(changes.nightmare_isles, variant);
+        assert_eq!(changes.fury_gates.is_some(), fury_active);
+        if epoch > 1 {
+            assert!(
+                h.root
+                    .world_change_snapshot(world, epoch - 1)
+                    .await
+                    .is_err()
+            );
+        }
+        (changes, epoch + 1)
+    };
     let map = gate_map(changes, world, channel)?;
     assert_eq!(map.base().layer_epoch(), Some(epoch));
 
-    let assignment = epoch + 1;
-    reset_fixture::admit(&h, assignment).await?;
+    if !recovering {
+        reset_fixture::admit(&h, assignment).await?;
+    }
     let mut deps = Dependencies::new()?;
     deps.room = room.clone();
     let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
@@ -486,6 +499,30 @@ async fn rotation_with_intent(
         )
         .ok_or("bundle movement room")?,
     );
+    if recovering {
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        assert!(
+            h.root
+                .record_content_activation(
+                    &crate::durability::content_activation::ContentActivationRequest {
+                        world_id: world,
+                        channel_id: channel,
+                        activation_sequence: assignment,
+                        previous_sequence: None,
+                        server_artifact_digest: generation.identity().server_artifact_digest(),
+                        client_artifact_digest: generation.identity().client_artifact_digest(),
+                        frame_binding_digest: frame,
+                    },
+                )
+                .await?
+        );
+    }
     let content_pin = ChannelContentPin::from_activation(
         world,
         assignment,
@@ -567,23 +604,25 @@ async fn rotation_with_intent(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 11, 53])
             .ok_or("movement and event capabilities")?;
-    let announcement = wire(
-        &owner,
-        &mut admitted,
-        1,
-        COMMAND_TYPE_WORLD_EVENT_QUERY,
-        Vec::new(),
-    )
-    .await?;
-    let state = decode_world_event_state(&announcement).map_err(debug)?;
-    assert_eq!(state.reset_epoch, epoch);
-    assert_eq!(state.announcement.contains("Fury Gates"), fury_active);
-    let saved: Vec<u8> =
-        sqlx::query_scalar("SELECT result FROM game_world_event_query_receipts WHERE command_id=1")
-            .fetch_one(&h.pool)
-            .await?;
-    assert_eq!(saved, announcement);
-
+    if !recovering {
+        let announcement = wire(
+            &owner,
+            &mut admitted,
+            1,
+            COMMAND_TYPE_WORLD_EVENT_QUERY,
+            Vec::new(),
+        )
+        .await?;
+        let state = decode_world_event_state(&announcement).map_err(debug)?;
+        assert_eq!(state.reset_epoch, epoch);
+        assert_eq!(state.announcement.contains("Fury Gates"), fury_active);
+        let saved: Vec<u8> = sqlx::query_scalar(
+            "SELECT result FROM game_world_event_query_receipts WHERE command_id=1",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(saved, announcement);
+    }
     match intent {
         GateIntent::Steps(steps) => {
             for (index, &(direction, expected)) in steps.iter().enumerate() {
