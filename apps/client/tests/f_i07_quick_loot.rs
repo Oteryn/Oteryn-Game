@@ -138,8 +138,10 @@ async fn replay_on_replacement_connection() -> Result<(), Error> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let replacement_peer = async {
         let bytes = read_frame(&mut peer).await?;
-        let resume = wire::decode_wire_envelope(&bytes)?.client_resume()?;
+        let envelope = wire::decode_wire_envelope(&bytes)?;
+        let resume = envelope.client_resume()?;
         assert_eq!(resume.game_session_id, session_id);
+        assert_eq!(resume.last_applied_server_sequence, 1);
         write_frame(
             &mut peer,
             &wire::encode_server_resume_accepted(&wire::ServerResumeAcceptedValue {
@@ -211,6 +213,7 @@ async fn replay_on_replacement_connection() -> Result<(), Error> {
     assert!(link.quick_loot_action(destination.clone()));
     let assignment = request(&mut peer, QuickLootAction::Assign, 2).await?;
     assert_eq!(assignment.category, Some(QuickLootCategory::Gold));
+    assert_eq!(assignment.recipient, Some(QuickLootRecipient::Container));
     assert_eq!(assignment.recipient_id, Some(id(5)));
     assert!(assignment.fallback_to_main);
     // The replay arrives during an unrelated settings command and cannot settle it.
