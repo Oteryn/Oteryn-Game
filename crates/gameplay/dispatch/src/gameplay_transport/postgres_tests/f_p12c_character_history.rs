@@ -504,9 +504,7 @@ async fn reference_pages(
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(bytes, expected);
-        if offset == 1 {
-            eprintln!("P12C_GUILD_WAR_CAPTURE {bytes:?}");
-        }
+        eprintln!("P12C_PVP_PAGE_CAPTURE {offset} {bytes:?}");
     }
     Ok(())
 }
