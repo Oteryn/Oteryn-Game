@@ -37,7 +37,7 @@ enum Case {
 
 #[test]
 fn diagonal_use_commits_from_one_tile_away_on_both_axes() -> TestResult {
-    // Crystal 201189f8 src/game/game.cpp:4218-4223 uses a path with target distance 0..1.
+    // Crystal 201189f8 src/lua/creature/actions.cpp:269-280 accepts same-floor diagonal reach.
     scenario(
         "diagonal_use_commits_from_one_tile_away_on_both_axes",
         Case::Diagonal,
@@ -283,26 +283,21 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                 .ok_or("world interaction capabilities")?;
         if matches!(
             case,
-            Case::MoveSource | Case::DeniedMove | Case::UnavailableMove
+            Case::MoveSource | Case::DeniedMove | Case::UnavailableMove | Case::LostMoveReply
         ) {
             super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         }
-        if matches!(case, Case::LostMoveReply) {
-            super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
-        }
-        if recovery.is_some() {
-            owner
-                .runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    current.current_character_lease(),
-                )
-                .map_err(debug)?;
-            deps.initialize(&owner).await;
-        }
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        deps.initialize(&owner).await;
         if matches!(case, Case::LostMoveReply) {
             let outcome = lost_move_reply(&owner, admitted).await;
             if outcome.is_ok() {
@@ -313,6 +308,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
                     .ok_or("backpack after replay")?;
                 assert_eq!(bag.entries.len(), 1);
                 assert_eq!(bag.entries[0].item.definition.production_key, COIN);
+                assert_eq!(bag.entries[0].item.quantity, 1);
                 let receipts: i64 =
                     sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
                         .fetch_one(&h.pool)
@@ -519,7 +515,8 @@ async fn wait_for_step(client: &mut DuplexStream) -> TestResult {
                 return Ok(());
             }
             MessageType::CommandResult => {
-                return Err("command ended before the expected step".into());
+                let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                return Err(format!("command ended before the expected step: {reply:?}").into());
             }
             _ => {}
         }
@@ -638,8 +635,9 @@ async fn lost_move_reply(
     };
     use std::io::ErrorKind;
 
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (server, mut client) = tokio::io::duplex(1 << 20);
     let serve = async {
+        let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
         let end = FAIL_FRAME_WRITE
             .scope(
                 |frame| {
