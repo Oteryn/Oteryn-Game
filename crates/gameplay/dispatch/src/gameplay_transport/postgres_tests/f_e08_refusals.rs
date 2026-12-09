@@ -78,10 +78,10 @@ fn depot_search_replays_dropped_batch_reply_without_moving_twice() -> TestResult
 }
 
 #[test]
-fn depot_search_retrieve_all_moves_aggregate_from_depot_stash_and_inbox() -> TestResult {
+fn depot_search_retrieves_mixed_holdings_as_two_batches() -> TestResult {
     scenario(
         Case::Mixed,
-        "depot_search_retrieve_all_moves_aggregate_from_depot_stash_and_inbox",
+        "depot_search_retrieves_mixed_holdings_as_two_batches",
     )
 }
 
@@ -339,6 +339,9 @@ async fn check_case(
         lost_reply(h, owner, admitted).await?;
         return Ok(());
     }
+    if matches!(case, Case::Mixed) {
+        return mixed_retrieval(h, owner, &mut admitted).await;
+    }
     if matches!(case, Case::Parity) {
         parity(h, owner, &mut admitted).await?;
         return Ok(());
@@ -366,7 +369,7 @@ async fn check_case(
         );
     }
     let before = custody(h).await?;
-    let inbox = i64::from(matches!(case, Case::Full | Case::Mixed)) * 2;
+    let inbox = i64::from(matches!(case, Case::Full)) * 2;
     assert_eq!(before, (3, 0, 0, inbox));
     let request = wire::Request::Retrieve {
         client_id: if matches!(case, Case::Missing) {
@@ -417,12 +420,6 @@ async fn check_case(
         }
         wire::decode_reply(&bytes).map_err(debug)?
     };
-    if matches!(case, Case::Mixed) {
-        assert_eq!(reply, empty_reply(wire::Outcome::Retrieved, 9));
-        assert_eq!(custody(h).await?, (0, 9, 2, 0));
-        assert_eq!(stash_quantity(h).await?, 0);
-        return Ok(());
-    }
     assert_eq!(
         reply,
         wire::Reply {
@@ -599,6 +596,69 @@ fn empty_reply(outcome: wire::Outcome, retrieved: u32) -> wire::Reply {
         retrieved,
         results: Vec::new(),
     }
+}
+
+async fn mixed_retrieval(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    // Crystal 201189f8 src/creatures/players/player.cpp:10132-10179
+    // distinguishes Depot and Inbox locations and reports stash separately.
+    let detail = command(
+        owner,
+        admitted,
+        wire::Request::Detail {
+            client_id: 37109,
+            tier: 0,
+        },
+    )
+    .await?;
+    assert_eq!(detail.outcome, wire::Outcome::Detailed);
+    assert_eq!(detail.results.len(), 1);
+    assert_eq!(
+        detail.results[0].locations,
+        [
+            wire::ItemLocation {
+                depot_box: Some(wire::DepotBox {
+                    town_id: 0,
+                    box_number: 1
+                }),
+                path: vec![1],
+                quantity: 3,
+            },
+            wire::ItemLocation {
+                depot_box: None,
+                path: vec![11],
+                quantity: 2
+            },
+        ]
+    );
+
+    assert_eq!(custody(h).await?, (3, 0, 0, 2));
+    assert_eq!(stash_quantity(h).await?, 4);
+    let retrieve = wire::Request::Retrieve {
+        client_id: 37109,
+        all: true,
+    };
+    assert_eq!(
+        command(owner, admitted, retrieve).await?,
+        empty_reply(wire::Outcome::Retrieved, 4),
+    );
+    assert_eq!(custody(h).await?, (3, 4, 0, 2));
+    assert_eq!(stash_quantity(h).await?, 0);
+
+    assert_eq!(
+        command(owner, admitted, retrieve).await?,
+        empty_reply(wire::Outcome::Retrieved, 5),
+    );
+    assert_eq!(custody(h).await?, (0, 9, 2, 0));
+    assert_eq!(stash_quantity(h).await?, 0);
+    assert_eq!(
+        command(owner, admitted, wire::Request::Search { client_id: 37109 }).await?,
+        empty_reply(wire::Outcome::NotFound, 0),
+    );
+    Ok(())
 }
 
 async fn parity(
