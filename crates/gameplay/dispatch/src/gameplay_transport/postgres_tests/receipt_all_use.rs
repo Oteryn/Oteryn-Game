@@ -199,6 +199,11 @@ fn receipt_all_novelty_probe_read_failure_is_refusal_postgres() -> TestResult {
 }
 
 #[test]
+fn receipt_all_temple_initial_read_failure_leaves_ordinal_retryable_postgres() -> TestResult {
+    run(Case::TempleInitialReadFailure)
+}
+
+#[test]
 fn receipt_all_house_initial_read_failure_sequences_refusal_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

@@ -751,6 +751,21 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         ).map_err(debug)?;
         return legacy_wire::replay_on_second_owner(h, &final_owner, replay).await;
     }
+    if matches!(case, Case::EssenceInitialReadFailure) {
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        let definition = generation
+            .native_gameplay()
+            .and_then(|native| native.item_index())
+            .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i43501", "definition-r1"))
+            .ok_or("essence definition")?;
+        return super::receipt_all_use_fixtures::initial_read_failure(
+            h, &owner, admitted, definition,
+        )
+        .await;
+    }
+
     let hireling = id(141);
     let lamp = id(142);
     assert_eq!(
@@ -914,15 +929,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceTerminal { .. }) {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if matches!(case, Case::EssenceInitialReadFailure) {
-            let native = owner.active_generation.and_then(|g| g.native_gameplay()).ok_or("essence native")?;
-            let definition = native.item_index().and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i43501", "definition-r1")).ok_or("essence definition")?;
-            return super::receipt_all_use_fixtures::initial_read_failure(h, &owner, admitted, definition).await;
-        }
         if let Case::EssenceTerminal { refused } = case {
             return super::receipt_all_use_fixtures::terminal(h, &owner, admitted, super::receipt_all_use_fixtures::TerminalOwner::HouseEssence, refused).await;
         }

@@ -22,6 +22,8 @@ enum ExchangeMode {
     LostAck,
     Terminal(oteryn_protocol_oteryn::world_object::UseDisposition),
     CursorReadTimeout,
+    RetryOnReadFailure,
+    RefuseOnReadFailure,
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +38,7 @@ pub(super) enum Case {
     TransformLock,
     JamBusy,
     InitialReadFailure,
+    TempleInitialReadFailure,
     Potion(bool),
     PreRead(u8),
 }
@@ -255,6 +258,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::Food | Case::TransformLock | Case::JamBusy | Case::InitialReadFailure => {
             "oteryn:item.tibia.i3578"
         }
+        Case::TempleInitialReadFailure => crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY,
         Case::Potion(_) => "oteryn:item.tibia.i266",
         Case::PreRead(0) => "oteryn:item.tibia.i3155",
         Case::PreRead(1) => "oteryn:item.tibia.i3031",
@@ -274,7 +278,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     };
     let entries = if matches!(
         case,
-        Case::Terminal(TerminalOwner::Lottery | TerminalOwner::DemonicBlood, _)
+        Case::TempleInitialReadFailure
+            | Case::Terminal(TerminalOwner::Lottery | TerminalOwner::DemonicBlood, _)
     ) {
         vec![(key, 1)]
     } else if matches!(case, Case::Terminal(TerminalOwner::Imbuement, _)) {
@@ -376,6 +381,26 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     }
     if matches!(case, Case::Rust) {
         return rust(h, &owner, admitted, definition, index).await;
+    }
+    if matches!(case, Case::TempleInitialReadFailure) {
+        fail_route_receipt_reads(h).await?;
+        let (retained, output, _) = exchange(
+            h,
+            &owner,
+            admitted,
+            definition,
+            None,
+            ExchangeMode::RetryOnReadFailure,
+        )
+        .await?;
+        assert_eq!(
+            retained.continuity.next_command_id,
+            admitted.continuity.next_command_id,
+            "the unreadable Temple receipt must leave its ordinal available for retry"
+        );
+        assert!(results(&output)?.is_empty(), "Temple USE must disconnect without a result");
+        assert_eq!(writes(h).await?, 0);
+        return Ok(());
     }
     if matches!(case, Case::InitialReadFailure) {
         return initial_read_failure(h, &owner, admitted, definition).await;
@@ -676,13 +701,21 @@ async fn exchange(
             ExchangeMode::Terminal(
                 oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible,
             ) => command_write::with_use_writer_pause(std::sync::Arc::clone(&pause), action).await,
-            ExchangeMode::Terminal(_) => action.await,
+            ExchangeMode::Terminal(_)
+            | ExchangeMode::RetryOnReadFailure
+            | ExchangeMode::RefuseOnReadFailure => action.await,
             ExchangeMode::CursorReadTimeout => {
                 let (end, read_failed) = command_write::with_cursor_read_timeout(action).await;
                 assert!(read_failed, "cursor timeout must be ReceiptReadFailed");
                 end
             }
         };
+        if matches!(mode, ExchangeMode::RetryOnReadFailure) {
+            assert!(matches!(
+                end,
+                crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(_)
+            ));
+        }
         drop(server);
         retained(end)
     };
@@ -736,8 +769,14 @@ async fn exchange(
             "the negotiated USE codec must admit the fixture's complete intent"
         );
         h.root.maintain_ready_once().await.map_err(debug)?;
-        let mut holder =
-            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
+        let holder = if matches!(
+            mode,
+            ExchangeMode::RetryOnReadFailure | ExchangeMode::RefuseOnReadFailure,
+        ) {
+            None
+        } else {
+            Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?)
+        };
         let frame = oteryn_protocol_oteryn::encode_client_command(
             admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
@@ -751,17 +790,19 @@ async fn exchange(
             .write_all(&u32::try_from(frame.len())?.to_be_bytes())
             .await?;
         client.write_all(&frame).await?;
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !h.root.has_ready_demand() {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await?;
-        holder
-            .return_to_pool_observed_until(
-                std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
-            )
-            .await;
+        if let Some(mut holder) = holder {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while !h.root.has_ready_demand() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            holder
+                .return_to_pool_observed_until(
+                    std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+                )
+                .await;
+        }
         if matches!(mode, ExchangeMode::LostAck) {
             // A ready holder is not evidence that House USE entered its writer.
             // Keep the socket open until the real lost-ack path closes the server.
@@ -802,15 +843,18 @@ async fn exchange(
             tx.commit().await?;
             pause.resume.notify_one();
         }
-        if !matches!(mode, ExchangeMode::LostAck) {
+        if matches!(
+            mode,
+            ExchangeMode::Terminal(_) | ExchangeMode::CursorReadTimeout | ExchangeMode::RefuseOnReadFailure,
+        ) {
             let expected = match mode {
                 ExchangeMode::Terminal(value) => value,
                 // ReceiptReadFailed uses the shared sequenced USE read-refusal codec.
-                ExchangeMode::CursorReadTimeout => {
+                ExchangeMode::CursorReadTimeout | ExchangeMode::RefuseOnReadFailure => {
                     oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
                 }
-                ExchangeMode::LostAck => {
-                    return Err("lost acknowledgement has no terminal reply".into());
+                ExchangeMode::LostAck | ExchangeMode::RetryOnReadFailure => {
+                    return Err("this exchange expects no terminal reply".into());
                 }
             };
             let (status, disposition) = read_reply(&mut client, &mut output).await?;
@@ -825,6 +869,7 @@ async fn exchange(
             if matches!(
                 mode,
                 ExchangeMode::CursorReadTimeout
+                    | ExchangeMode::RefuseOnReadFailure
                     | ExchangeMode::Terminal(
                         oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
                     )
@@ -833,7 +878,7 @@ async fn exchange(
             }
             h.root.request_ready();
             h.root.maintain_ready_once().await.map_err(debug)?;
-            if matches!(mode, ExchangeMode::Terminal(_)) {
+            if matches!(mode, ExchangeMode::Terminal(_) | ExchangeMode::RefuseOnReadFailure) {
                 client
                     .write_all(&u32::try_from(frame.len())?.to_be_bytes())
                     .await?;
@@ -863,7 +908,11 @@ async fn exchange(
                 &oteryn_protocol_oteryn::ClientCommandValue {
                     command_id: admitted.continuity.next_command_id + 1,
                     command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-                    payload: &next_payload,
+                    payload: if matches!(mode, ExchangeMode::RefuseOnReadFailure) {
+                        &payload
+                    } else {
+                        &next_payload
+                    },
                 },
             )
             .map_err(debug)?;
@@ -871,7 +920,10 @@ async fn exchange(
                 .write_all(&u32::try_from(next.len())?.to_be_bytes())
                 .await?;
             client.write_all(&next).await?;
-            read_reply(&mut client, &mut output).await?;
+            let next = read_reply(&mut client, &mut output).await?;
+            if matches!(mode, ExchangeMode::RefuseOnReadFailure) {
+                assert_eq!(next, (oteryn_protocol_oteryn::CommandStatus::Rejected, expected));
+            }
         }
         use tokio::io::AsyncReadExt;
         if matches!(mode, ExchangeMode::LostAck) {
@@ -896,6 +948,17 @@ async fn exchange(
                 Ok::<_, Box<dyn std::error::Error>>(())
             })
             .await??;
+        } else if matches!(mode, ExchangeMode::RetryOnReadFailure) {
+            use std::io::ErrorKind;
+            let response = read_reply(&mut client, &mut output).await;
+            match response {
+                Ok(reply) => {
+                    client.shutdown().await?;
+                    return Err(format!("unreadable Temple receipt returned {reply:?} instead of disconnecting").into());
+                }
+                Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == ErrorKind::UnexpectedEof) => {}
+                Err(error) => return Err(error),
+            }
         } else {
             client.shutdown().await?;
             client.read_to_end(&mut output).await?;
@@ -1221,16 +1284,18 @@ pub(super) async fn initial_read_failure(
     admitted: AdmittedSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult {
+    assert_eq!(writes(h).await?, 0, "fresh receipt failure fixture has no prior use");
     fail_route_receipt_reads(h).await?;
-    exchange(
+    let (retained, _, _) = exchange(
         h,
         owner,
         admitted,
         definition,
         None,
-        ExchangeMode::Terminal(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected),
+        ExchangeMode::RefuseOnReadFailure,
     )
     .await?;
+    assert_eq!(retained.continuity.next_command_id, admitted.continuity.next_command_id + 2);
     assert_eq!(writes(h).await?, 0, "receipt read failure issued no write");
     Ok(())
 }

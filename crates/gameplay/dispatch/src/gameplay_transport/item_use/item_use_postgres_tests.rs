@@ -51,6 +51,12 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<super::super::world_spatial::WorldSpatialObservation> {
         self.0.observe(actor).await
     }
+    async fn use_receipt_read_failure_is_terminal(&self, definition: NonZeroU32) -> bool {
+        self.0
+            .use_receipt_read_failure_is_terminal(definition)
+            .await
+    }
+
     async fn observe_character_inventory(
         &self,
         _: ExactActorRef,

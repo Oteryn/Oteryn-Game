@@ -516,6 +516,50 @@ impl SessionMapView {
         self.revision
     }
 
+    /// Item definition from the last map projection for a live handle.
+    pub(super) fn projected_definition(
+        &self,
+        handle: std::num::NonZeroU64,
+    ) -> Option<std::num::NonZeroU32> {
+        self.sent
+            .as_ref()?
+            .tiles
+            .iter()
+            .flat_map(|tile| &tile.items)
+            .find_map(|item| match (item.origin, item.definition) {
+                (MapOrigin::Handle(shown), MapDefinition::Item(definition)) if shown == handle => {
+                    Some(definition)
+                }
+                _ => None,
+            })
+    }
+
+    /// Item definition for a base object in the last map projection.
+    pub(super) fn projected_object_definition(
+        &self,
+        target: &WorldObjectTarget,
+    ) -> Option<std::num::NonZeroU32> {
+        let sent = self.sent.as_ref()?;
+        let (digest, key) = target.placement.split_at_checked(32)?;
+        if digest != sent.header.bundle_digest {
+            return None;
+        }
+        let (pos, ordinal) = view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+        let origin = MapOrigin::BaseOrdinal {
+            ordinal,
+            object_revision: target.expected_revision,
+        };
+        sent.tiles
+            .iter()
+            .find(|tile| tile.position == position(pos))?
+            .items
+            .iter()
+            .find_map(|item| match item.definition {
+                MapDefinition::Item(definition) if item.origin == origin => Some(definition),
+                _ => None,
+            })
+    }
+
     /// The join snapshot of domain 17 at `actor`.
     pub fn snapshot<F: MapFacts>(
         &mut self,

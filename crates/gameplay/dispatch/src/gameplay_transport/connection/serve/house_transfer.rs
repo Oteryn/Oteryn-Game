@@ -544,8 +544,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 None
             };
             if park.is_none()
-                && command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 && matches!(replayed, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+                && !super::command::terminal_use_on_read_failure(
+                    authority,
+                    selected,
+                    command,
+                    services.items.as_ref(),
+                    services.containers.as_ref(),
+                    services.world_map.as_ref(),
+                ).await
             {
                 return Err(ServeEnd::Disconnected);
             }

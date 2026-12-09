@@ -17,7 +17,6 @@ pub(super) mod temple_scroll;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
-#[cfg(test)]
 use std::time::Duration;
 
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;

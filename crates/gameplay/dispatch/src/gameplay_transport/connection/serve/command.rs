@@ -185,6 +185,46 @@ pub(super) async fn consume_duplicate(
         .map(|execute| !execute)
 }
 
+pub(super) async fn terminal_use_on_read_failure(
+    authority: &impl FreshAdmissionAuthority,
+    selected: SelectedCapabilities,
+    command: ClientCommandView<'_>,
+    item_view: Option<&SessionItemView>,
+    containers: Option<&ContainerViewState>,
+    map: Option<&SessionMapView>,
+) -> bool {
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseTarget, decode_use_intent_target,
+    };
+
+    if command.command_type != COMMAND_TYPE_USE_INTENT {
+        return false;
+    }
+    let Ok(intent) = decode_use_intent_target(selected.as_slice(), command.payload) else {
+        return false;
+    };
+    let definition = match intent.target {
+        UseTarget::ItemByDefinition(definition) => Some(definition),
+        UseTarget::Item(handle) => item_view.and_then(|view| {
+            let key = view.resolve(handle)?;
+            view.projected_definition(key)
+                .or_else(|| containers?.projected_definition(key))
+                .or_else(|| map?.projected_definition(handle))
+        }),
+        UseTarget::WorldObject(target) => {
+            map.and_then(|map| map.projected_object_definition(&target))
+        }
+    };
+    match definition {
+        Some(definition) => {
+            authority
+                .use_receipt_read_failure_is_terminal(definition)
+                .await
+        }
+        None => false,
+    }
+}
+
 async fn begin_command(
     stream: &mut (impl AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
@@ -569,9 +609,18 @@ where
             }
         })
     };
+    // A new ordinal with an unreadable receipt stays available for retry.
     if !woken
-        && command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
         && matches!(receipt, Some(Ok(ReceiptOutcome::ReceiptReadFailed(_))))
+        && !terminal_use_on_read_failure(
+            authority,
+            session.selected_capabilities,
+            command,
+            session.item_view.as_ref(),
+            session.container_views.as_ref(),
+            session.world_map.as_ref(),
+        )
+        .await
     {
         return Err(ServeEnd::Disconnected);
     }

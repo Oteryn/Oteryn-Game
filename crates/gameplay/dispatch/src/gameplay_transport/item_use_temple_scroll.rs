@@ -187,7 +187,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
             &landing,
         );
-        let bound = std::time::Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
+        let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
         let (disposition, ambiguous) = match tokio::time::timeout(bound, commit).await {
             // Every landing was taken at commit, or the scroll's deadline passed before the
             // Item deadline owner removed it: the burn rolled back and nothing was written.
