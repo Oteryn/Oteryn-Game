@@ -23,6 +23,7 @@ enum Case {
     AclLoss,
     Occupied,
     LostAck,
+    DestroyFence,
 }
 
 #[test]
@@ -59,6 +60,14 @@ fn construction_kit_replays_after_lost_ack_with_one_placement() -> TestResult {
     run_case(
         Case::LostAck,
         "construction_kit_replays_after_lost_ack_with_one_placement",
+    )
+}
+
+#[test]
+fn destroy_observed_before_resume_cannot_retire_furniture_with_the_old_generation() -> TestResult {
+    run_case(
+        Case::DestroyFence,
+        "destroy_observed_before_resume_cannot_retire_furniture_with_the_old_generation",
     )
 }
 
@@ -249,7 +258,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut admitted = inside.ok_or("House transfer admission")?;
 
     let location = POSITION.map(i32::to_be_bytes).concat();
-    super::item_look_fixtures::seed_main_backpack(h, &[(KIT, 1)]).await?;
+    let source = if case == Case::DestroyFence {
+        "oteryn:item.tibia.i3280"
+    } else {
+        KIT
+    };
+    super::item_look_fixtures::seed_main_backpack(h, &[(source, 1)]).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -262,12 +276,17 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .bind(&location)
     .execute(&mut *tx)
     .await?;
-    if case == Case::Occupied {
+    if matches!(case, Case::Occupied | Case::DestroyFence) {
+        let target = if case == Case::DestroyFence {
+            "oteryn:item.tibia.i2295"
+        } else {
+            OVEN
+        };
         sqlx::query(
             "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
               definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($4,'hex')::uuid)",
-        ).bind(id(75).as_slice()).bind(id(42).as_slice()).bind(OVEN)
+        ).bind(id(75).as_slice()).bind(id(42).as_slice()).bind(target)
             .bind(id(76).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
             .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&location)
@@ -286,6 +305,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(revoked.rows_affected(), 1);
     }
     tx.commit().await?;
+
+    if case == Case::DestroyFence {
+        return destroy_across_resume(h, &owner, admitted).await;
+    }
 
     let request = wire::Request {
         action: wire::Action::Unwrap,
@@ -403,5 +426,70 @@ async fn assert_custody(h: &Harness, position: Option<&[u8]>, receipts: u64) -> 
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(u64::try_from(count)?, receipts);
+    Ok(())
+}
+
+async fn destroy_across_resume(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    before: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::durability::house_furniture_destroy::HouseDestroyOutcome;
+    use crate::gameplay_transport::connection::{ControlLossResult, UseCommand};
+    use std::time::Duration;
+
+    let old_fence = before.item_fence.ok_or("pre-resume House fence")?;
+    let actor = before.runtime_actor.ok_or("pre-resume resident actor")?;
+    h.root.await_ready().await?;
+    let mut candidate = owner
+        .observe_house_destroy_impl(
+            actor,
+            UseCommand {
+                game_session_id: before.game_session_id,
+                command_id: before.continuity.next_command_id,
+                item_fence: Some(old_fence),
+            },
+            id(71),
+            id(75),
+        )
+        .await
+        .ok_or("observed destruction candidate")?
+        .command;
+    // A winning roll keeps the fence as the deciding condition in the writer.
+    assert_eq!(candidate.roll, 1);
+    candidate.expected_success = true;
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner.lose_control(before, Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    h.root.await_ready().await?;
+    let successor = super::house_transfer_fixtures::resume_same_session(
+        owner,
+        before.game_session_id,
+        &RecoverySource::token(81)?,
+        81,
+        before.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    let current = successor.item_fence.ok_or("replacement House fence")?;
+    assert_eq!(
+        current.connection_generation.get(),
+        old_fence.connection_generation.get() + 1
+    );
+
+    h.root.await_ready().await?;
+    let result = h
+        .root
+        .destroy_house_furniture(&h.node, old_fence, candidate)
+        .await?;
+    assert_eq!(result, HouseDestroyOutcome::Stale);
+    let state: (i16, i64, bool, i64) = sqlx::query_as(
+        "SELECT i.lifecycle,i.quantity,
+                EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE item_instance_id=i.item_instance_id),
+                (SELECT count(*) FROM game_house_furniture_destroy_receipts)
+         FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(75).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(state, (1, 1, true, 0));
     Ok(())
 }
