@@ -612,7 +612,7 @@ fn scenario(case: Use) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        let (_, result, actual, wire) = exchange_with_visuals(
+        let (_, result, _, wire) = exchange_with_visuals(
             &owner,
             admitted,
             1,
@@ -641,17 +641,6 @@ fn scenario(case: Use) -> TestResult {
             .observe_sounds(observer, observer_session, cursor)
             .await
             .ok_or("nearby observer after USE")?;
-        if matches!(case, Use::GroundRocket(0)) {
-            let observer_effects = nearby
-                .iter()
-                .filter(|event| matches!(event.kind, PresentationEventKind::MagicEffect { .. }))
-                .copied()
-                .collect::<Vec<_>>();
-            let encoded =
-                oteryn_protocol_oteryn::presentation::encode_item_effect_batch(&observer_effects)
-                    .map_err(debug)?;
-            eprintln!("F_W19C_CAPTURE USE={actual:?} OBSERVER={encoded:?}");
-        }
         let quantity_and_lifecycle: (i64, i16) = sqlx::query_as(
             "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
         ).bind(source.as_slice()).fetch_one(&harness.pool).await?;
@@ -704,7 +693,8 @@ fn scenario(case: Use) -> TestResult {
                 return Err("recovery case must complete at resume".into());
             }
             Use::Trumpet => {
-                // Crystal 201189f8 data/scripts/actions/items/party_trumpet.lua:3-11.
+                // Crystal 201189f8 data/scripts/actions/items/party_trumpet.lua:3-11
+                // and data/items/items.xml:18237-18242.
                 let deadline: (i64, i64) = sqlx::query_as(
                     "SELECT s.duration_millis,s.expires_at_unix_ms-r.occurred_at FROM game_spell_item_temporal_schedules s JOIN game_item_consume_transform_records r ON s.source_transaction_id=r.transaction_id",
                 ).fetch_one(&harness.pool).await?;
@@ -765,7 +755,7 @@ fn scenario(case: Use) -> TestResult {
 
 async fn item_rows(harness: &Harness, key: &str) -> TestResult<Vec<(i64, i16)>> {
     Ok(sqlx::query_as(
-        "SELECT quantity,lifecycle FROM game_item_instances WHERE definition_production_key=$1 ORDER BY lifecycle DESC, item_instance_id",
+        "SELECT quantity,lifecycle FROM game_item_instances WHERE definition_production_key=$1 ORDER BY item_instance_id",
     )
     .bind(key)
     .fetch_all(&harness.pool)
