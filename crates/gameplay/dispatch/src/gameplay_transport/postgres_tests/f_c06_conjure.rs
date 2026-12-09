@@ -1030,18 +1030,53 @@ async fn verify_replacement(
     assert!(!owner.reconnect_controller_current(lost).await);
     assert!(owner.reconnect_controller_current(resumed).await);
 
+    let expected_inventory = if kind == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT {
+        let index = owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.item_index())
+            .ok_or("qualification item index")?;
+        let definition = |key| {
+            index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or("item definition reference")
+        };
+        vec![(definition(BLANK)?, 1), (definition(HEALING_RUNE)?, 1)]
+    } else {
+        vec![]
+    };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move { serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await };
     let consume = async move {
+        let mut inventory = None;
         loop {
             let raw = read_frame(&mut client).await?;
             let frame = decode_wire_envelope(&raw).map_err(debug)?;
             assert_ne!(frame.message_type(), MessageType::ProtocolError);
+            if frame.message_type() == MessageType::SnapshotChunk {
+                let (_, domains) = decode_snapshot_chunk(frame.payload()).map_err(debug)?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        inventory =
+                            Some(decode_character_inventory(domain.payload).map_err(debug)?);
+                    }
+                }
+            }
             if frame.message_type() == MessageType::SnapshotCommit {
                 assert_eq!(frame.connection_generation(), generation);
                 break;
             }
         }
+        let inventory = inventory.ok_or("resumed inventory snapshot")?;
+        assert!(inventory.main_backpack.is_some());
+        assert_eq!(
+            inventory
+                .entries
+                .into_iter()
+                .map(|item| (item.item_definition_ref, item.count.get()))
+                .collect::<Vec<_>>(),
+            expected_inventory,
+        );
         let duplicate = encode_client_command(
             generation,
             &ClientCommandValue {
