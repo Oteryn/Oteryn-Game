@@ -344,8 +344,9 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         assert_eq!(reply, UseDisposition::Committed);
         assert_eq!(vial, (FLASK.into(), 1, 1, None));
         assert_eq!(transitions, [(id(71).to_vec(), 7, 0)]);
-        // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81 creates
-        // splash 2886 with the source subtype before scheduling its removal.
+        // Crystal 201189f8 data-crystal/scripts/actions/other/fluids.lua:80-81
+        // starts decay for splash 2886 with the source subtype, then empties the vial.
+        // Oteryn's one ten-second deadline diverges from items.xml:6192-6203 (BUGS.md).
         assert_eq!(splashes, [(placement, 7, 2886, true)]);
 
         // Age the persisted deadline so the real Channel expiry can be driven

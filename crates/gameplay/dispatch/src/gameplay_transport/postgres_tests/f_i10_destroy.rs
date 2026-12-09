@@ -79,7 +79,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     const START: (u16, u16) = (32809, 32580);
     const TARGET: (u16, u16) = (32809, 32581);
     const BAR: u16 = 2292;
-    // Crystal 201189f8 register_actions.lua:110-116 maps bar 2292 to debris 3146.
+    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:112 maps 2292 to 3146.
     const RESIDUE: u16 = 3146;
     let (start_x, start_y) = START;
     let (x, y) = TARGET;
@@ -287,7 +287,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .facts()
         .next_movement_decay_time()
         .ok_or("residue deadline")?;
-    // Crystal 201189f8 data/items/items.xml, item 3146, duration 120 seconds.
+    // Crystal 201189f8 data/items/items.xml:7644-7647 gives residue 3146 a 120-second timer.
     let duration_us: u64 = Duration::from_secs(120).as_micros().try_into()?;
     assert!(
         (last_attempt_started + duration_us..=owner.owner_now().get() + duration_us).contains(&due)
@@ -390,7 +390,7 @@ async fn retire_ground_item(
          FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid",
     ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!((reply, retired), (UseDisposition::Committed, (2, 0, false)));
-    // Crystal 201189f8 register_actions.lua:110-116 maps bar 2295 to debris 3145.
+    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:115 maps 2295 to 3145.
     let residue: Vec<(String, i64)> = sqlx::query_as(
         "SELECT definition_production_key,quantity FROM game_item_instances
          JOIN game_item_ground_locations USING(item_instance_id)

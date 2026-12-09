@@ -438,7 +438,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .collect();
     let place = case == Case::Place;
     let expected = if place {
-        // Crystal 201189f8 data-crystal/scripts/actions/other/construction_kits.lua:1-58.
+        // Crystal 201189f8 data-crystal/scripts/actions/other/construction_kits.lua:45,68-75
+        // gives kit 6371 the oven target after construction on a House tile.
         (CommandStatus::Accepted, Some(wire::Reply::Committed(2)))
     } else {
         let refusal = if case == Case::AclLoss {
