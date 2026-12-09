@@ -445,7 +445,28 @@ fn hireling_selector_no_owned_hirelings_refuses_before_debit_postgres() -> TestR
         return Ok(());
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-selector-empty", || {
-        super::scenario(Case::ModalEmpty)
+        super::scenario(Case::ModalEmpty { extended: false })
+    })
+}
+
+#[test]
+fn hireling_selector_no_owned_hirelings_returns_typed_refusal_with_753_postgres() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "hireling-selector-empty-753",
+        || super::scenario(Case::ModalEmpty { extended: true }),
+    )
+}
+
+#[test]
+fn hireling_selector_proves_absence_only_before_checkout_postgres() -> TestResult {
+    if !enabled() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-selector-proof", || {
+        super::scenario(Case::ModalCancelProof)
     })
 }
 
@@ -464,33 +485,51 @@ pub(super) async fn empty_refusal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     ledger: &Arc<SyncMutex<Ledger>>,
+    extended: bool,
 ) -> TestResult {
     bind_actor(owner, admitted).await?;
-    let (_, payload) = command(76, 25437, 120, None)?;
+    let (_, sex) = command(76, 25437, 120, None)?;
+    let (_, rename) = command(
+        77,
+        25438,
+        250,
+        Some(wire::StoreHirelingCustomization {
+            name: Some("Morgan".into()),
+            ..Default::default()
+        }),
+    )?;
     let replies = super::super::store_fixtures::serve(
         owner,
         admitted,
-        &[(COMMAND_TYPE_HIRELING_STORE_SELECTION, payload)],
+        &[
+            (COMMAND_TYPE_HIRELING_STORE_SELECTION, sex),
+            (COMMAND_TYPE_HIRELING_STORE_SELECTION, rename),
+        ],
     )
     .await?;
-    let [(status, payload)] = replies.as_slice() else {
-        return Err("expected one selector refusal".into());
-    };
-    assert_eq!(*status, CommandStatus::Rejected);
-    assert_eq!(
-        wire::decode_purchase_result(payload),
-        Ok(wire::StorePurchaseResult {
-            code: wire::StorePurchaseCode::OfferUnavailable,
-            order_id: None,
-            operation_id: None,
-        })
-    );
+    assert_eq!(replies.len(), 2);
+    for (status, payload) in replies {
+        assert_eq!(status, CommandStatus::Rejected);
+        if extended {
+            assert_eq!(
+                wire::decode_purchase_result(&payload),
+                Ok(wire::StorePurchaseResult {
+                    code: wire::StorePurchaseCode::OfferUnavailable,
+                    order_id: None,
+                    operation_id: None,
+                })
+            );
+        } else {
+            assert_eq!(payload, Vec::<u8>::new());
+        }
+    }
     assert_eq!(ledger.lock().map_err(debug)?.debits, 0);
     assert_eq!(ledger.lock().map_err(debug)?.balance, 10000);
     assert_eq!(
         count(harness, "SELECT count(*) FROM store_purchase_requests").await?,
         0
     );
+    eprintln!("HIRELING_SELECTOR_EMPTY_POSTGRES_EXECUTED extended={extended}");
     Ok(())
 }
 
@@ -500,6 +539,7 @@ pub(super) async fn fresh_retry(
     admitted: &mut AdmittedSession,
     ledger: &Arc<SyncMutex<Ledger>>,
     hireling: [u8; 16],
+    extended: bool,
 ) -> TestResult {
     let second = purchase(
         owner,
@@ -520,7 +560,11 @@ pub(super) async fn fresh_retry(
     assert_eq!(sex().await?, 1);
     let before_balance = ledger.lock().map_err(debug)?.balance;
 
-    for recovering in [false, true] {
+    // The proof case starts by dropping the selector before ever sending Select.
+    for (abandon, recovering) in [(true, false), (false, false), (false, true)] {
+        if abandon && !extended {
+            continue;
+        }
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let mut next = admitted.continuity.next_command_id;
         let serving = async {
@@ -529,6 +573,18 @@ pub(super) async fn fresh_retry(
         };
         let playing = async {
             let mut dialog = open_selector(&mut client, &mut next, purchase_payload).await?;
+            let select_button = if extended && !recovering { 3 } else { 1 };
+            assert_eq!(
+                dialog.buttons,
+                [
+                    (select_button, String::from("Select")),
+                    (2, String::from("Cancel"))
+                ]
+            );
+            if abandon {
+                client.shutdown().await?;
+                return Ok(());
+            }
             if recovering {
                 assert_eq!(
                     dialog.choices.len(),
@@ -547,8 +603,23 @@ pub(super) async fn fresh_retry(
                 );
                 dialog = open_selector(&mut client, &mut next, purchase_payload).await?;
                 assert_eq!(dialog.choices.len(), 1);
+                assert_eq!(dialog.buttons[0].0, 1);
             } else {
                 assert_eq!(dialog.choices.len(), 2);
+                if extended {
+                    let cancel = Answer {
+                        dialog_id: dialog.id,
+                        button_id: 2,
+                        choice_id: None,
+                    };
+                    assert_eq!(
+                        submit_answer(&mut client, &mut next, cancel).await?,
+                        Reply::Answered(cancel)
+                    );
+                    assert_eq!(ledger.lock().map_err(debug)?.balance, before_balance);
+                    dialog = open_selector(&mut client, &mut next, purchase_payload).await?;
+                    assert_eq!(dialog.buttons[0].0, select_button);
+                }
             }
 
             let choice = dialog
@@ -559,7 +630,7 @@ pub(super) async fn fresh_retry(
                 .0;
             let select = Answer {
                 dialog_id: dialog.id,
-                button_id: 1,
+                button_id: select_button,
                 choice_id: Some(choice),
             };
             if recovering {
@@ -580,6 +651,12 @@ pub(super) async fn fresh_retry(
         })
         .await?;
         result?;
+        if abandon {
+            assert_eq!(sex().await?, 1);
+            assert_eq!(ledger.lock().map_err(debug)?.balance, before_balance);
+            *admitted = fresh_store_session(harness, owner, *admitted, 108).await?.0;
+            continue;
+        }
         assert_eq!(sex().await?, 2);
         assert_eq!(ledger.lock().map_err(debug)?.balance, before_balance - 120);
         assert_eq!(ledger.lock().map_err(debug)?.debits, 3);
@@ -595,6 +672,7 @@ pub(super) async fn fresh_retry(
             *admitted = fresh_store_session(harness, owner, *admitted, 109).await?.0;
         }
     }
+    eprintln!("HIRELING_SELECTOR_FRESH_RETRY_POSTGRES_EXECUTED extended={extended}");
     Ok(())
 }
 

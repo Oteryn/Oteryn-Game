@@ -116,14 +116,22 @@ the selector offers only that original identity. Repeating the same pending
 request returns the same descriptor. A different request cannot replace it.
 Query 736 returns the pending descriptor.
 
-If the fenced read finds neither an owned Hireling nor a reserved target for
-this purchase, command 6196 returns `Rejected` with the existing Store purchase
-result `OfferUnavailable` (code 3, with no order or operation fields).
-This confirms a pre-debit refusal and releases the saved confirmation.
-An empty rejection or unknown outcome leaves the saved confirmation retryable.
+With capability 753 selected, if the fenced read finds neither a Hireling
+target nor a purchase journal for this character and UUID, command 6196 returns
+`Rejected` with the existing Store purchase result `OfferUnavailable` (code 3,
+with no order or operation fields). The client then releases the saved confirmation.
+Without 753 the refusal has an empty payload. An empty rejection or unknown
+outcome leaves the saved confirmation retryable.
 
-Cancel closes the selector. If the client restored the confirmation from disk,
-Cancel preserves the original request because a prior Select may have committed.
+Cancel (button ID 2) closes the selector. With capability 753 selected, Select
+uses button ID 3 when the fenced read, serialized with checkout for the same
+purchase UUID, proved the Store purchase journal absent for this character.
+Select uses button ID 1 otherwise, including for peers without 753. Both Select
+IDs use the existing dialog and answer encodings. For a restored confirmation, an acknowledged
+Cancel releases the saved request only when the current selector supplied the
+proof and the client has not attempted Select since then. An attempted Select
+invalidates the proof, and an existing journal covers reserved, committed and
+terminally refused checkouts.
 Select resolves the stored identity and invokes the ordinary command 185 purchase
 owner, which rechecks the quote, ownership, lamp state, session fences, purchase
 mode and funds. Its existing purchase UUID and receipts prevent repeated debit or

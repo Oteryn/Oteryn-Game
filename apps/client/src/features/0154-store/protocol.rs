@@ -5,6 +5,16 @@ use crate::play::{
 use oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION;
 
 impl crate::play::mailbox::Mailbox {
+    pub(in crate::play) fn store_modal_select_attempted(
+        &mut self,
+        answer: oteryn_client_runtime::server_modal::Answer,
+    ) {
+        if answer.button_id != 2 && self.store.hireling_modal_id == Some(answer.dialog_id) {
+            self.store.hireling_modal_unsubmitted = false;
+            self.connection.recovering_hireling_purchase = true;
+        }
+    }
+
     pub(in crate::play) fn apply_store_modal_answer(
         &mut self,
         answer: oteryn_client_runtime::server_modal::Answer,
@@ -13,7 +23,8 @@ impl crate::play::mailbox::Mailbox {
             return;
         }
         self.store.hireling_modal_id = None;
-        if answer.button_id == 2 && self.connection.recovering_hireling_purchase {
+        let unsubmitted = std::mem::take(&mut self.store.hireling_modal_unsubmitted);
+        if answer.button_id == 2 && self.connection.recovering_hireling_purchase && !unsubmitted {
             self.store.feedback =
                 Some("Use Retry purchase to recover the original Hireling purchase.".into());
             return;
@@ -57,6 +68,8 @@ impl Outbox {
         mailbox.store.token_supported = false;
         mailbox.store.token_balance_refresh = false;
         mailbox.store.hireling_modal_selected = hireling_modal_selected;
+        mailbox.store.hireling_modal_id = None;
+        mailbox.store.hireling_modal_unsubmitted = false;
         mailbox.initialize_store_gift();
     }
     pub(in crate::play) fn store_extensions_initialize(&self, home: bool, name: bool) {
