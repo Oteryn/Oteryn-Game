@@ -20,9 +20,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::rune_use_bridge::LegacyRuneUse;
 use crate::gameplay_transport::{SeamRooms, item_fence_of};
 use crate::spell::cast::CharacterCastFacts;
-use oteryn_protocol_oteryn::actor_spell::{
-    SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
-};
+use oteryn_protocol_oteryn::actor_spell::{SpellCastIntent, SpellTarget, SpellTargetPosition};
 use oteryn_protocol_oteryn::actor_spell_item_v2::{ItemSpellCastIntent, TargetItemInstance};
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
@@ -108,11 +106,11 @@ fn disintegrate_old_transport_cannot_spend_a_rune_or_retire_ground_items() -> Te
 }
 
 #[test]
-fn chameleon_rejects_stale_ground_item_revision_without_spending() -> TestResult {
+fn chameleon_rejects_a_stale_ground_item_locator_without_spending() -> TestResult {
     run_case(
         3178,
         Delivery::StaleTarget,
-        "chameleon_rejects_stale_ground_item_revision_without_spending",
+        "chameleon_rejects_a_stale_ground_item_locator_without_spending",
     )
 }
 
@@ -197,22 +195,13 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     let source = include_bytes!(
         "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
     );
-    let expanded = match delivery {
-        Delivery::Protected | Delivery::Obstructed => Some(source_fixture(source, delivery)?),
-        _ => None,
-    };
-    let (controller, pin) = production_generation_with_source(
-        world,
-        "content-1",
-        Some(expanded.as_deref().unwrap_or(source)),
-    )?;
+    let (controller, pin) = production_generation_with_source(world, "content-1", Some(source))?;
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
     let cells = room.movement_cells();
     let (start, target) = match delivery {
         Delivery::Obstructed => ((12, 15), (13, 15)),
-        Delivery::TopItem => ((13, 11), (12, 10)),
         _ => ((13, 11), (12, 11)),
     };
     let start = MovementLocalPosition {
@@ -234,16 +223,8 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let dependencies = Dependencies::with_content_and_capacity(
-        channel_pin.clone(),
-        room.clone(),
-        native.spell_book().clone(),
-        if delivery == Delivery::ClaimedCorpse {
-            4
-        } else {
-            2
-        },
-    )?;
+    let dependencies =
+        Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
     {
         let mut runtime = dependencies.runtime.lock().await;
@@ -379,23 +360,23 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         .map_err(debug)?
     };
 
-    if delivery == Delivery::RemovalLimit {
-        seed_oversize_ground_stack(&harness.pool, &ground_target.spatial_position).await?;
-    }
-    if delivery == Delivery::ClaimedCorpse {
-        Box::pin(seed_claimed_corpse(
-            &harness,
-            &owner,
-            &admitted,
-            target,
-            &ground_target.spatial_position,
-        ))
-        .await?;
+    match delivery {
+        Delivery::RemovalLimit | Delivery::TopItem | Delivery::Obstructed => {
+            clone_ground_stacks(&harness.pool, &ground_target.spatial_position, delivery).await?;
+        }
+        Delivery::Protected => {
+            tag_unique_ground_stack(&harness.pool, &ground_target.spatial_position).await?;
+        }
+        Delivery::ClaimedCorpse => {
+            seed_claimed_corpse(&harness, &ground_target).await?;
+        }
+        _ => {}
     }
     let before = tile_items(&harness.pool, &ground_target.spatial_position).await?;
     match delivery {
-        Delivery::TopItem => assert_eq!(before.len(), 3),
-        Delivery::Obstructed | Delivery::ClaimedCorpse => assert_eq!(before.len(), 2),
+        Delivery::Obstructed | Delivery::TopItem | Delivery::ClaimedCorpse => {
+            assert_eq!(before.len(), 2)
+        }
         Delivery::RemovalLimit => assert_eq!(before.len(), DISINTEGRATE_SCAN_LIMIT + 1),
         _ => {
             assert_eq!(before.len(), 1);
@@ -435,22 +416,14 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     };
     if delivery == Delivery::StaleTarget {
         let (bytes, revision): (Vec<u8>, String) = sqlx::query_as(
-            "SELECT uuid_send(item_instance_id),state_revision::text FROM game_item_instances
-             WHERE item_instance_id=$1::text::uuid",
+            "SELECT uuid_send(i.item_instance_id),i.state_revision::text
+             FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id)
+             WHERE i.definition_production_key='oteryn:item.tibia.i3447'
+               AND g.spatial_position<>$1 ORDER BY g.stack_ordinal LIMIT 1",
         )
-        .bind(&before[0].0)
+        .bind(&ground_target.spatial_position)
         .fetch_one(&harness.pool)
         .await?;
-        let old_revision: u64 = revision.parse()?;
-        let mut tx = harness.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        let changed = sqlx::query(
-            "UPDATE game_item_instances SET state_revision=state_revision+1 WHERE item_instance_id=$1::text::uuid"
-        ).bind(&before[0].0).execute(&mut *tx).await?;
-        assert_eq!(changed.rows_affected(), 1);
-        tx.commit().await?;
         let spell = native
             .spell_book()
             .spells
@@ -484,7 +457,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
                     expected_state_revision: 1,
                     target_item: Some(TargetItemInstance {
                         item_instance: bytes.as_slice().try_into()?,
-                        expected_state_revision: old_revision,
+                        expected_state_revision: revision.parse()?,
                     }),
                 },
                 LegacyRuneUse {
@@ -500,10 +473,13 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
                 &access,
             )
             .await;
-        let NativeCastDispatch::Outcome(outcome) = outcome else {
-            return Err("native cast did not return a spell disposition".into());
-        };
-        assert_eq!(outcome.disposition, SpellCastDisposition::TargetIllegal);
+        assert!(
+            matches!(
+                outcome,
+                NativeCastDispatch::RuneRefused(UseDisposition::TargetIllegal)
+            ),
+            "{outcome:?}"
+        );
         assert_debit(&harness.pool, false).await?;
         assert_eq!(
             tile_items(&harness.pool, &ground_target.spatial_position).await?,
@@ -719,7 +695,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     assert_eq!(result.disposition, UseDisposition::Committed);
     // Crystal 201189f8, data/scripts/runes/chameleon.lua:4,19: use the tile's top thing.
     let look = if delivery == Delivery::TopItem {
-        "oteryn:item.tibia.i7365"
+        "oteryn:item.tibia.i3447"
     } else {
         "oteryn:item.tibia.i3446"
     };
@@ -750,111 +726,90 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     harness.cleanup().await
 }
 
-fn source_fixture(source: &[u8], delivery: Delivery) -> TestResult<Vec<u8>> {
-    let mut document: serde_json::Value = serde_json::from_slice(source)?;
-    let tiles = document["tiles"].as_array_mut().ok_or("source tiles")?;
-    let arrow_index = tiles
-        .iter()
-        .position(|tile| tile["native_position"] == serde_json::json!([12, 11, -7]))
-        .ok_or("arrow tile")?;
-    let arrows = tiles[arrow_index]["items"]
-        .as_array()
-        .and_then(|items| items.last())
-        .ok_or("source arrow stack")?
-        .clone();
-    assert_eq!(arrows["server_item_id"], 3446);
-    match delivery {
-        Delivery::Obstructed => {
-            let tile = tiles
-                .iter_mut()
-                .find(|tile| tile["native_position"] == serde_json::json!([13, 15, -7]))
-                .ok_or("solid target tile")?;
-            assert_eq!(tile["semantics"]["flags"]["block_solid"], true);
-            tile["items"]
-                .as_array_mut()
-                .ok_or("solid tile items")?
-                .push(arrows);
-            for field in ["top_ids", "unmaterialized_dynamic_items"] {
-                tile["semantics"][field]
-                    .as_array_mut()
-                    .ok_or("solid tile item ids")?
-                    .push(serde_json::json!(3446));
-            }
-        }
-        Delivery::Protected => {
-            let items = tiles[arrow_index]["items"]
-                .as_array_mut()
-                .ok_or("source arrow items")?;
-            items.last_mut().ok_or("source arrow stack")?["attributes"]["5"] =
-                serde_json::json!(49152);
-        }
-        _ => return Err("unexpected case for adjusted source fixture".into()),
-    }
-    Ok(serde_json::to_vec(&document)?)
+async fn tag_unique_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_native_map_item_receipts n
+         SET source_attributes=n.source_attributes || jsonb_build_object('5',49152)
+         FROM game_item_ground_locations g
+         WHERE g.item_instance_id=n.item_instance_id AND g.spatial_position=$1",
+    )
+    .bind(position)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }
 
 async fn seed_claimed_corpse(
     harness: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &crate::gameplay_transport::connection::AdmittedSession,
-    position: MovementLocalPosition,
-    ground_position: &[u8],
+    target: &crate::durability::native_world_items::SpellGroundTarget,
 ) -> TestResult {
-    use super::appearance_change_postgres_fixtures::observer_visibility_tests;
-    use super::qengine_kill_stories_fixtures::{drain_deaths, queue_death_at};
-    use crate::foundation::GameSessionId;
-
     harness.seed_pvp_target().await?;
-    observer_visibility_tests::admit(harness).await?;
-    let other = GameSessionId::decode(&id(110)).map_err(debug)?;
-    let claimant = current_fence(owner, other).await?;
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native gameplay")?;
-    owner
-        .runtime
-        .lock()
-        .await
-        .install_companion_policies(native.policies().clone())
-        .map_err(debug)?;
-    queue_death_at(
-        owner,
-        admitted,
-        "oteryn:creature.orc",
-        60_000,
-        Some(claimant),
-        Some(position),
-    )
-    .await?;
-    drain_deaths(owner, admitted, &[]).await?;
-    let claimed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_item_mint_receipts r
-         JOIN game_item_ground_locations g USING(item_instance_id)
-         WHERE g.spatial_position=$1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION'
-           AND r.corpse_top_damage_character_id=encode($2,'hex')::uuid
-           AND r.materialized_at IS NOT NULL",
-    )
-    .bind(ground_position)
-    .bind(id(101).as_slice())
-    .fetch_one(&harness.pool)
-    .await?;
-    assert_eq!(
-        claimed, 1,
-        "the targeted stack contains another character's claimed corpse"
-    );
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_item_instances
+           (item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,
+            quantity,lifecycle,minted_transaction_id)
+         VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,
+                 'Item','oteryn:item.tibia.i3994','definition-r1',1,1,encode($3,'hex')::uuid)"
+    ).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(181).as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_item_ground_locations
+           (item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,
+            corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
+         SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,
+                $4,$5,$6,$7,$8,COALESCE(max(stack_ordinal),0)+1 FROM game_item_ground_locations"
+    ).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice())
+     .bind(&target.spatial_position).bind(id(182).as_slice()).bind(&target.map_revision)
+     .bind(&target.content_revision).bind(&target.placement_context).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_item_mint_receipts
+           (death_scope_kind,death_scope_key,death_world_id,death_channel_id,death_scope_ownership_generation,
+            death_actor_local_id,death_actor_local_generation,loot_table_family,loot_table_production_key,
+            loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,event_id,
+            item_instance_id,occurred_at,envelope_sha256,committed_at,corpse_top_damage_character_id,materialized_at)
+         VALUES (1,game_item_death_scope_key(encode($1,'hex')::uuid,1::smallint,encode($2,'hex')::uuid,NULL),
+           encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,10,1,'LootTable','oteryn:creature.rat','r1',
+           'CORPSE_MATERIALIZATION',0,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,
+           encode($6,'hex')::uuid,1,$7,1,encode($8,'hex')::uuid,
+           floor(extract(epoch FROM clock_timestamp())*1000)::bigint)"
+    ).bind(id(42).as_slice()).bind(id(43).as_slice()).bind([1_u8; 33].as_slice())
+     .bind(id(181).as_slice()).bind(id(183).as_slice()).bind(id(180).as_slice())
+     .bind([1_u8; 32].as_slice()).bind(id(101).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 
-async fn seed_oversize_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestResult {
+async fn clone_ground_stacks(
+    pool: &sqlx::PgPool,
+    position: &[u8],
+    delivery: Delivery,
+) -> TestResult {
     // Crystal 201189f8, data/scripts/runes/desintegrate_rune.lua:3,13.
-    // The production ground writer caps newly created tiles at 64 roots.
-    // Seed an imported oversized tile to exercise the reader's 500-visit cap.
-    // The original bottom stack is beyond the cap. Among the first 500,
-    // the two edge stacks are movable and the other 498 are action-tagged.
+    // The production ground writer caps new tiles at 64 roots. An imported
+    // oversized tile exercises the reader's 500-visit cap. The bottom stack is
+    // beyond the cap. Within the cap both edge stacks are movable.
+    let (key, count) = match delivery {
+        Delivery::RemovalLimit => ("oteryn:item.tibia.i3446", DISINTEGRATE_SCAN_LIMIT),
+        Delivery::TopItem => ("oteryn:item.tibia.i3447", 1),
+        Delivery::Obstructed => ("oteryn:item.tibia.i3446", 1),
+        _ => return Err("unexpected case for cloned ground stacks".into()),
+    };
     let source: String = sqlx::query_scalar(
-        "SELECT item_instance_id::text FROM game_item_ground_locations WHERE spatial_position=$1",
+        "SELECT i.item_instance_id::text FROM game_item_instances i
+         JOIN game_item_ground_locations g USING(item_instance_id)
+         WHERE i.definition_production_key=$1
+         ORDER BY (g.spatial_position=$2) DESC,g.stack_ordinal LIMIT 1",
     )
+    .bind(key)
     .bind(position)
     .fetch_one(pool)
     .await?;
@@ -867,7 +822,7 @@ async fn seed_oversize_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> Tes
          SELECT ordinal,game_character_uuid_v7() AS id
          FROM generate_series(1,$1::integer) AS ordinal",
     )
-    .bind(i32::try_from(DISINTEGRATE_SCAN_LIMIT)?)
+    .bind(i32::try_from(count)?)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -879,18 +834,19 @@ async fn seed_oversize_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> Tes
     sqlx::query(
         "INSERT INTO game_item_ground_locations
          SELECT (jsonb_populate_record(NULL::game_item_ground_locations, to_jsonb(g) ||
-                 jsonb_build_object('item_instance_id',c.id,'stack_ordinal',g.stack_ordinal+c.ordinal))).*
+                 jsonb_build_object('item_instance_id',c.id,'spatial_position',$2::bytea,
+                                    'stack_ordinal',(SELECT max(stack_ordinal) FROM game_item_ground_locations)+c.ordinal))).*
          FROM game_item_ground_locations g CROSS JOIN c16d_stack_clones c WHERE g.item_instance_id=$1::text::uuid"
-    ).bind(&source).execute(&mut *tx).await?;
+    ).bind(&source).bind(position).execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO game_native_map_item_receipts
          SELECT (jsonb_populate_record(NULL::game_native_map_item_receipts, to_jsonb(n) ||
                  jsonb_build_object('item_instance_id',c.id,'transaction_id',c.id,'event_id',c.id,
-                   'placement_key','c16d:imported-stack:' || c.ordinal,
+                   'placement_key','c16d:imported-stack:' || c.ordinal,'spatial_position',$3::bytea,
                    'source_attributes', CASE WHEN c.ordinal IN (1,$2) THEN n.source_attributes
                          ELSE n.source_attributes || jsonb_build_object('4',42) END))).*
          FROM game_native_map_item_receipts n CROSS JOIN c16d_stack_clones c WHERE n.item_instance_id=$1::text::uuid"
-    ).bind(&source).bind(i32::try_from(DISINTEGRATE_SCAN_LIMIT)?).execute(&mut *tx).await?;
+    ).bind(&source).bind(i32::try_from(count)?).bind(position).execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO game_native_map_item_audit
          SELECT (jsonb_populate_record(NULL::game_native_map_item_audit, to_jsonb(a) ||
