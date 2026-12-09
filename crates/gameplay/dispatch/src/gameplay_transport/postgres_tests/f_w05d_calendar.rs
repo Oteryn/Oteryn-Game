@@ -39,7 +39,12 @@ async fn exercise(h: &Harness) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
     let (_controller, pin) =
-        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            world,
+            Some(include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+            )),
+        );
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -52,18 +57,18 @@ async fn exercise(h: &Harness) -> TestResult {
     // https://www.tibiawiki.com.br/index.php?oldid=431702 (Christmas).
     // The accepted calendar binds these dates to 06:00 Europe/Berlin.
     let saves = [
-        ("2026-02-20 06:00 Europe/Berlin", None),
-        ("2026-02-21 06:00 Europe/Berlin", Some("piece_of_cake")),
-        ("2026-02-26 06:00 Europe/Berlin", Some("piece_of_cake")),
-        ("2026-02-27 06:00 Europe/Berlin", None),
-        ("2026-10-30 06:00 Europe/Berlin", None),
-        ("2026-10-31 06:00 Europe/Berlin", Some("halloween")),
-        ("2026-11-02 06:00 Europe/Berlin", Some("halloween")),
-        ("2026-11-03 06:00 Europe/Berlin", None),
-        ("2026-12-11 06:00 Europe/Berlin", None),
-        ("2026-12-12 06:00 Europe/Berlin", Some("christmas")),
-        ("2026-12-30 06:00 Europe/Berlin", Some("christmas")),
-        ("2026-12-31 06:00 Europe/Berlin", None),
+        ("2025-02-20 06:00 Europe/Berlin", None),
+        ("2025-02-21 06:00 Europe/Berlin", Some("piece_of_cake")),
+        ("2025-02-26 06:00 Europe/Berlin", Some("piece_of_cake")),
+        ("2025-02-27 06:00 Europe/Berlin", None),
+        ("2025-10-30 06:00 Europe/Berlin", None),
+        ("2025-10-31 06:00 Europe/Berlin", Some("halloween")),
+        ("2025-11-02 06:00 Europe/Berlin", Some("halloween")),
+        ("2025-11-03 06:00 Europe/Berlin", None),
+        ("2025-12-11 06:00 Europe/Berlin", None),
+        ("2025-12-12 06:00 Europe/Berlin", Some("christmas")),
+        ("2025-12-30 06:00 Europe/Berlin", Some("christmas")),
+        ("2025-12-31 06:00 Europe/Berlin", None),
     ];
     // Only the clock is supplied by the fixture. The reset writer decides and
     // persists the seasonal keys in its own transaction.
@@ -93,7 +98,8 @@ async fn exercise(h: &Harness) -> TestResult {
     .await?;
     let epochs = u64::try_from(saves.len())?;
     reset_fixture::reset_epochs(h, &authority, pin.qualified_room(), world, channel, epochs)
-        .await?;
+        .await
+        .map_err(|error| format!("finalize fixture resets: {error}"))?;
     let decisions: Vec<Vec<String>> = sqlx::query_scalar(
         "SELECT seasonal_event_keys FROM game_world_event_epochs ORDER BY reset_epoch",
     )
@@ -104,7 +110,9 @@ async fn exercise(h: &Harness) -> TestResult {
         saves.map(|(_, key)| key.into_iter().collect::<Vec<_>>())
     );
 
-    reset_fixture::admit(h, epochs + 1).await?;
+    reset_fixture::admit(h, epochs + 1)
+        .await
+        .map_err(|error| format!("admit after calendar reset: {error}"))?;
     let deps = Dependencies::new()?;
     let mut owner = deps.owner(h, &authority);
     owner.reset_epoch = epochs;

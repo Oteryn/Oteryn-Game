@@ -202,7 +202,7 @@ async fn exercise(h: &Harness) -> TestResult {
     };
     let children: Vec<(String, i64)> = sqlx::query_as(
         "SELECT i.definition_production_key,i.quantity::bigint
-         FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
+         FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
          WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal LIMIT 3",
     ).bind(original.item_instance_id.as_slice()).fetch_all(&h.pool).await?;
     assert_eq!(

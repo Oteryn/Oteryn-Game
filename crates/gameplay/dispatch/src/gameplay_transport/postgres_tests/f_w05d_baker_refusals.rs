@@ -1,7 +1,8 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, FreshAdmissionStore, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 
 #[test]
 fn f_w05d_baker_wire_refuses_wrong_ingredient_and_closed_stage() -> TestResult {
@@ -72,7 +73,10 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     assert!(admitted.item_fence.is_some());
-    super::questpc7_friends_fixtures::select_npc_capabilities(&owner, &mut admitted)?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 25])
+            .ok_or("NPC capabilities")?;
+    assert!(admitted.continuity.selected_capabilities.contains(25));
     let [biff] =
         super::classic_quests_fixtures::install(&owner, &admitted, ["oteryn:npc.biff_the_baker"])
             .await?;
