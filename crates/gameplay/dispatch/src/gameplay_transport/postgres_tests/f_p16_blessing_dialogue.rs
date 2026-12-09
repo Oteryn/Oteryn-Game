@@ -145,11 +145,11 @@ fn run(name: &'static str, scenario: Scenario) -> TestResult {
                 None
             };
             seed_world_policy(&h, 2).await?;
-            seed(&h).await?;
-            if let Scenario::Price { level, .. } = scenario {
-                sqlx::query("UPDATE game_character_progression_state SET level=$1")
-                    .bind(level).execute(&h.pool).await?;
-            }
+            let price_level = match scenario {
+                Scenario::Price { level, .. } => Some(level),
+                _ => None,
+            };
+            seed(&h, price_level).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
             let mut owner = dependencies.owner(&h, &authority);
@@ -332,11 +332,15 @@ fn run(name: &'static str, scenario: Scenario) -> TestResult {
     })
 }
 
-async fn seed(h: &Harness) -> TestResult {
+async fn seed(h: &Harness, price_level: Option<i64>) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    if let Some(level) = price_level {
+        sqlx::query("UPDATE game_character_progression_state SET level=$2 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).bind(level).execute(&mut *tx).await?;
+    }
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "{}{}",
         item(70, "oteryn:item.tibia.i2854", "definition-r1", 1),
