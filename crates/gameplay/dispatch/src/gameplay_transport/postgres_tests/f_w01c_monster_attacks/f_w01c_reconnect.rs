@@ -141,8 +141,8 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
         assert_eq!(replayed.continuity.next_command_id, command_id + 1);
         assert_eq!(vitals(&owner, replayed).await?, after_hit);
         let mut wire_health = Vec::new();
-        for frame in frames {
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        for frame in &frames {
+            let envelope = decode_wire_envelope(frame).map_err(debug)?;
             assert_eq!(
                 envelope.connection_generation(),
                 successor.continuity.connection_generation
@@ -168,6 +168,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             }
         }
         assert_eq!(wire_health, [after_hit.0]);
+        replay_successor_snapshot(successor, &frames, after_hit.0).await?;
         let (end, refused) = drive_attack_cancel(
             &owner,
             replayed,
@@ -299,4 +300,68 @@ fn assert_cancel(frames: &[Vec<u8>], command_id: u64, status: CommandStatus) -> 
         [(command_id, status, attack::AttackIntentDisposition::Ok)]
     );
     Ok(())
+}
+
+async fn replay_successor_snapshot(
+    admitted: AdmittedSession,
+    original_frames: &[Vec<u8>],
+    expected_health: u32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
+    use oteryn_session::{Admission, Session, SessionEvent};
+    use std::time::Duration;
+
+    let fence = admitted.item_fence.ok_or("successor Character fence")?;
+    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let (client, mut peer) = tokio::io::duplex(64 << 10);
+    let send = async {
+        let bootstrap = oteryn_session::read_frame(&mut peer).await?;
+        assert_eq!(
+            decode_wire_envelope(&bootstrap).map_err(debug)?.message_type(),
+            MessageType::ClientBootstrap
+        );
+        // Only the test peer's acceptance is scripted. The snapshot frames
+        // remain the original envelopes written by the production connection.
+        let accepted = encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: admitted.continuity.connection_generation,
+            current_server_sequence: admitted.continuity.server_sequence,
+            next_command_id: admitted.continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: selected,
+        }).map_err(debug)?;
+        oteryn_session::write_frame(&mut peer, &accepted).await?;
+        for original in original_frames {
+            let envelope = decode_wire_envelope(original).map_err(debug)?;
+            oteryn_session::write_frame(&mut peer, original).await?;
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                return Ok(());
+            }
+        }
+        Err("the captured join snapshot has no commit".into())
+    };
+    let receive = async {
+        let mut view = Session::admit(client, Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: oteryn_protocol_oteryn::CharacterId::decode(
+                fence.character_id.as_bytes(),
+            ).map_err(debug)?,
+            admission_material: b"w01c snapshot replay",
+            client_build_id: "w01c-replay",
+            supported_capabilities: selected,
+            deadline: Duration::from_secs(5),
+        }).await?;
+        assert_eq!(view.actor_vitals().map(|vitals| vitals.health), Some(expected_health));
+        assert!(view.take_events().iter().all(|event| !matches!(event, SessionEvent::Presentation(_))));
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (sent, received): (TestResult, _) = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::super::fixture::join_two(send, receive),
+    ).await?;
+    sent?;
+    received
 }
