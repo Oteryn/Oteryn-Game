@@ -11,8 +11,7 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{
-    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::{FirstEntryOutcome, LivenessPolicy, serve_admitted},
+    connection::{FirstEntryOutcome, LivenessPolicy, fresh_capability_selection, serve_admitted},
     item_fence_of,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -111,10 +110,15 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             ReplayAttack::Arrow => "oteryn:creature.hunter",
             ReplayAttack::FireField => "oteryn:creature.fire_elemental",
         };
-        let capabilities = &[4, 6, 17, 18, 23];
+        let capabilities = &[4, 6, 17, 18, presentation::CAPABILITY_PRESENTATION_V1];
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, capabilities)
+            fresh_capability_selection(&owner, capabilities)
+                .await
                 .ok_or("monster attack observation capabilities")?;
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            capabilities
+        );
         let field = if matches!(attack, ReplayAttack::FireField) {
             let items = active
                 .native_gameplay()
