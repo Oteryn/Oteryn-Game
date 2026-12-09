@@ -1,6 +1,6 @@
 use oteryn_client::play::{PlayView, play_channel, run_session};
+use oteryn_client_runtime::world_interaction::Action;
 use oteryn_client_ui::inventory::movement::DragItem;
-use oteryn_client_ui::world_interaction::Action;
 use oteryn_protocol_oteryn as wire;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
@@ -28,7 +28,7 @@ fn recorded_move_walk_clears_native_drag_on_terminal_refusal() -> TestResult {
     run_trace(ActionTrace::Move, MOVE_FRAMES)
 }
 
-fn run_trace(action: ActionTrace, trace: &str) -> TestResult {
+fn run_trace(action: ActionTrace, trace: &'static str) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
