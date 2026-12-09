@@ -163,6 +163,11 @@ async fn expect_health(view: &mut PlayView, link: &PlayLink, expected: u32) -> T
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == expected)
             {
+                let hud = view.resource_status();
+                assert!(
+                    hud.contains(&format!("HP {expected}/150   MP 55/55")),
+                    "{hud}"
+                );
                 return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(());
             }
             tokio::task::yield_now().await;
