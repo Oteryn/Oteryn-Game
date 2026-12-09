@@ -186,14 +186,15 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
             ).fetch_all(&h.pool).await?;
             assert_eq!(equipped, expected_equipped, "{vocation} durable equipment");
             let mut expected_backpack = vec![("oteryn:item.tibia.i2854".into(), 1, 0)];
-            expected_backpack.extend(expected.iter().filter(|row| row.2 == 0).cloned());
+            // Inventory shows newest placements first. The receipt above checks grant order.
+            expected_backpack.extend(expected.iter().rev().filter(|row| row.2 == 0).cloned());
             let backpack: Vec<StarterRow> = sqlx::query_as(
                 "SELECT i.definition_production_key, i.quantity, 0::smallint
                  FROM game_item_instances i JOIN (
                      SELECT item_instance_id, 0::bigint AS ordinal FROM game_item_container_slots
                      UNION ALL
                      SELECT item_instance_id, placement_ordinal FROM game_item_container_entries
-                 ) c USING(item_instance_id) ORDER BY c.ordinal",
+                 ) c USING(item_instance_id) ORDER BY (c.ordinal = 0) DESC, c.ordinal DESC",
             )
             .fetch_all(&h.pool)
             .await?;
