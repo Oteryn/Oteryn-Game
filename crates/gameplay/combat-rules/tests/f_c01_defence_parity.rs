@@ -49,8 +49,7 @@ fn shielding_short_circuits_armour_and_partial_blocks_leave_exact_damage() -> Te
         (8, Some((7, 7)), 2, (0, HitBlock::Armor)),
         (20, Some((7, 7)), 2, (12, HitBlock::Unblocked)),
         (20, None, 2, (19, HitBlock::Unblocked)),
-        // Current Tibia Armor Reduction uses floor(armor / 2), including armour 1.
-        // https://tibia.fandom.com/wiki/Armor_Reduction
+        // Oteryn’s Global armour decision (#3515) uses floor(armour / 2) at armour 1.
         (20, None, 1, (20, HitBlock::Unblocked)),
     ] {
         assert_eq!(
