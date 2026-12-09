@@ -378,7 +378,8 @@ async fn serve_game(
         }
         break (tls, request);
     };
-    let bootstrap = decode_wire_envelope(&request)?.client_bootstrap()?;
+    let envelope = decode_wire_envelope(&request)?;
+    let bootstrap = envelope.client_bootstrap()?;
     assert_eq!(
         Some(*bootstrap.character_id.as_bytes()),
         parse_uuid_v7(CHARACTER)
@@ -491,7 +492,7 @@ mod device {
                 rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()])?;
             let root = fixture.path().join("root.pem");
             let key = fixture.path().join("key.der");
-            std::fs::write(&root, certificate.cert.pem())?;
+            std::fs::write(&root, certificate_pem(certificate.cert.der()))?;
             std::fs::write(&key, certificate.signing_key.serialize_der())?;
             let thread = std::thread::current();
             let test = thread.name().ok_or("device test name")?;
@@ -516,6 +517,33 @@ mod device {
             })?
             .join()
             .map_err(|_| "device sign-in thread panicked")?
+    }
+
+    fn certificate_pem(der: &[u8]) -> String {
+        const BASE64: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut pem = String::from("-----BEGIN CERTIFICATE-----\n");
+        for bytes in der.chunks(3) {
+            let first = bytes[0];
+            let second = bytes.get(1).copied().unwrap_or_default();
+            let third = bytes.get(2).copied().unwrap_or_default();
+            pem.push(char::from(BASE64[usize::from(first >> 2)]));
+            pem.push(char::from(
+                BASE64[usize::from((first & 3) << 4 | second >> 4)],
+            ));
+            pem.push(if bytes.len() > 1 {
+                char::from(BASE64[usize::from((second & 15) << 2 | third >> 6)])
+            } else {
+                '='
+            });
+            pem.push(if bytes.len() > 2 {
+                char::from(BASE64[usize::from(third & 63)])
+            } else {
+                '='
+            });
+        }
+        pem.push_str("\n-----END CERTIFICATE-----\n");
+        pem
     }
 
     fn run_device(revoked: bool, key: &std::path::Path, root: &std::path::Path) -> TestResult {
