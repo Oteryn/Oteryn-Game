@@ -15,9 +15,10 @@ use std::process::{Child, Command};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{net::TcpListener, sync::Mutex};
 
-/// Build the client_directory_game test executable separately and set CLIDIR_CLIENT_TEST
-/// to its absolute path when running this PostgreSQL case.
+/// Build the client_directory_game test executable separately. Set CLIDIR_CLIENT_TEST
+/// to its absolute path and run this PostgreSQL case by name with `--ignored`.
 #[test]
+#[ignore = "requires the separately built client_directory_game test executable"]
 fn client_directory_live_session_in_selected_channel() -> TestResult {
     run("client_directory", async |h| {
         let executable =
