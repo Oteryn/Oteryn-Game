@@ -16,6 +16,7 @@ enum SpillCase {
     Filled,
     TooFar,
     Empty,
+    LostAck,
 }
 
 #[test]
@@ -39,6 +40,14 @@ fn two_empty_vessels_refuse_a_pour_without_mutating_either() -> TestResult {
     run_case(
         SpillCase::Empty,
         "two_empty_vessels_refuse_a_pour_without_mutating_either",
+    )
+}
+
+#[test]
+fn spill_reply_lost_before_resume_replays_one_durable_splash() -> TestResult {
+    run_case(
+        SpillCase::LostAck,
+        "spill_reply_lost_before_resume_replays_one_durable_splash",
     )
 }
 
@@ -72,6 +81,11 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
     let start_x = if case == SpillCase::TooFar { 3 } else { 6 };
     super::reset();
     prepare_current_session(harness).await?;
+    let evidence = if case == SpillCase::LostAck {
+        Some(super::house_transfer_fixtures::RecoverySource::start(harness).await?)
+    } else {
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -140,8 +154,8 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         pin.activation_sequence(),
         pin.identity().server_artifact_digest(),
         pin.identity().client_artifact_digest(),
-        room.frame_binding().digest(),
-        room.map_revision_digest(),
+        pin.frame_binding().digest(),
+        pin.qualified_room().map_revision_digest(),
         (i32::from(start_x), 0, 7),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -171,6 +185,9 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
     let mut owner = deps.owner(harness, &authority);
+    if let Some(evidence) = &evidence {
+        owner.evidence = &evidence.evidence;
+    }
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
@@ -188,7 +205,7 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice())
         .bind(pin.identity().server_artifact_digest().as_slice())
         .bind(pin.identity().client_artifact_digest().as_slice())
-        .bind(room.frame_binding().digest().as_slice())
+        .bind(pin.frame_binding().digest().as_slice())
         .execute(&harness.pool).await?;
 
     let entries = [(FLASK, 1), (FLASK_TARGET, 1)];
@@ -271,6 +288,16 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         assert_eq!(effects, (0, 0, 0));
         return Ok(());
     }
+    if case == SpillCase::LostAck {
+        return spill_across_resume(
+            harness,
+            &owner,
+            admitted,
+            &payload,
+            source.ok_or("source vial reference")?,
+        )
+        .await;
+    }
     let (_, reply, _) = super::item_craft_fixtures::exchange(
         &owner,
         admitted,
@@ -341,4 +368,160 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         assert_eq!(retained, (0, 1));
     }
     Ok(())
+}
+
+async fn spill_across_resume(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+    vial: std::num::NonZeroU32,
+) -> TestResult {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use oteryn_protocol_oteryn::world_object::decode_use_result;
+    use std::time::Duration;
+
+    let command = admitted.continuity.next_command_id;
+    let (lost, actual) = serve_spill(owner, admitted, command, payload, Some(vial)).await?;
+    assert_eq!(lost.continuity.next_command_id, command + 1);
+    let durable = async || -> TestResult<(i64, i64, i64)> {
+        Ok(sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_item_fluid_states),
+                    (SELECT count(*) FROM game_item_fluid_transitions),
+                    (SELECT count(*) FROM game_item_fluid_splashes)",
+        )
+        .fetch_one(&h.pool)
+        .await?)
+    };
+    assert_eq!(durable().await?, (0, 1, 1));
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner.lose_control(lost, Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    h.root.await_ready().await?;
+    let resumed = resume_same_session(
+        owner,
+        lost.game_session_id,
+        &RecoverySource::token(81)?,
+        81,
+        lost.continuity.selected_capabilities.as_slice(),
+    )
+    .await?;
+    assert_eq!(
+        resumed.continuity.connection_generation,
+        lost.continuity.connection_generation + 1
+    );
+    assert_eq!(resumed.continuity.next_command_id, command + 1);
+    let (after, result) = serve_spill(owner, resumed, command, &actual, None).await?;
+    assert_eq!(after.continuity.next_command_id, command + 1);
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert_eq!(durable().await?, (0, 1, 1));
+    Ok(())
+}
+
+async fn serve_spill(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    command: u64,
+    payload: &[u8],
+    lose_reply_for: Option<std::num::NonZeroU32>,
+) -> TestResult<(
+    crate::gameplay_transport::connection::AdmittedSession,
+    Vec<u8>,
+)> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command, item_view,
+        world_object::{COMMAND_TYPE_USE_INTENT, decode_use_intent_target},
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let server = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let client = async {
+        let mut source = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let message = decode_wire_envelope(&frame).map_err(debug)?;
+            match message.message_type() {
+                MessageType::SnapshotChunk if lose_reply_for.is_some() => {
+                    for domain in decode_snapshot_chunk(message.payload()).map_err(debug)?.1 {
+                        if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let items = item_view::decode_character_inventory(domain.payload)
+                                .map_err(debug)?;
+                            source = items
+                                .entries
+                                .iter()
+                                .find(|item| Some(item.item_definition_ref) == lose_reply_for)
+                                .map(|item| item.handle)
+                                .or(source);
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let actual = if lose_reply_for.is_some() {
+            let mut intent = decode_use_intent_target(
+                admitted.continuity.selected_capabilities.as_slice(),
+                payload,
+            )
+            .map_err(debug)?;
+            intent.target = UseTarget::Item(source.ok_or("current vial handle")?);
+            encode_item_use_intent(&intent).map_err(debug)?
+        } else {
+            payload.to_vec()
+        };
+        let wire = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: command,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &actual,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &wire).await?;
+        client.shutdown().await?;
+        if lose_reply_for.is_some() {
+            // Keep the read end open until the server finishes. The result
+            // stays unread in this transport when it is dropped.
+            return Ok::<_, Box<dyn std::error::Error>>(actual);
+        }
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let message = decode_wire_envelope(&frame).map_err(debug)?;
+            if message.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(message.payload()).map_err(debug)?;
+                assert_eq!(reply.command_id, command);
+                assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+                return Ok(reply.payload.to_vec());
+            }
+        }
+    };
+    let (end, body) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::select! {
+            done = super::fixture::join_two(server, client) => Ok::<_, Box<dyn std::error::Error>>(done),
+            maintenance = super::item_craft_fixtures::maintain_ready(owner) => {
+                maintenance?;
+                Err("fixture holder maintenance stopped".into())
+            }
+        }
+    }).await??;
+    let ConnectionEnd::AdmittedThenDisconnected(after) = end else {
+        return Err(format!("spill connection ended {end:?}").into());
+    };
+    Ok((after, body?))
 }
