@@ -248,94 +248,102 @@ fn chase(reconnect: bool) -> TestResult {
                 )
                 .await?;
             }
-            for x in [4, 5] {
-                let mut runtime = deps.runtime.lock().await;
-                let before = runtime.read_actor_position(victim).map_err(debug)?;
-                runtime
-                    .borrow_movement_position()
-                    .commit_cardinal(
-                        before,
-                        MovementLocalPosition {
-                            x,
-                            ..before.position()
-                        },
-                    )
-                    .map_err(debug)?;
-            }
-            assert!(
-                owner.chase_step_now(actor, session).await.is_none(),
-                "Stand must not follow"
-            );
-            assert_eq!(
-                deps.runtime
-                    .lock()
-                    .await
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position()
-                    .x,
-                2
-            );
-            owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
-            assert_eq!(health(&owner, victim, victim_session).await?, initial);
-            assert_eq!(harm(&h.pool, session, first).await?, Vec::new());
-
-            let modes = FightModes {
-                chase: ChaseMode::Chase,
-                secure: false,
-                ..FightModes::DEFAULT
-            };
-            let _clock = owner.freeze_owner_clock_for_test();
-            command(
-                &owner,
-                &mut admitted,
-                attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
-                attack::encode_fight_modes_intent(&modes),
-            )
-            .await?;
-            let combat = owner
-                .observe_actor_combat_state(actor, session)
-                .await
-                .ok_or("combat")?;
-            assert_eq!((combat.target, combat.modes), (Some(target), modes));
-            let clock = &owner.states.test_owner_time;
-            for x in [3, 4] {
-                let mut completed = None;
-                // A new search waits for the next Channel owner window. Advance
-                // the simulation clock while the movement owner has no step.
-                for _ in 0..40 {
-                    if let Some(step) = owner.chase_step_now(actor, session).await {
-                        completed = Some(step);
-                        break;
-                    }
-                    clock.fetch_add(
-                        crate::combat_attack::CHASE_WINDOW_MICROS,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
-                }
-                let (step, duration) = completed
-                    .ok_or_else(|| format!("no pursuit step to x={x} after two owner seconds"))?;
-                let position = step.moved_to.ok_or("pursuit moved")?.actor_position;
-                assert_eq!((position.x, position.y, position.floor), (x, 11, 7));
-                let position = deps
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position();
-                assert_eq!((position.x, position.y, position.floor), (x, 11, -7));
-                // Crystal 201189f8 src/creatures/creature.cpp:1497-1504 and
-                // creature.hpp:84-86. Speed 129 gives step speed 321. Ground
-                // speeds 150 and 160 give 467 and 498 ms, each rounded to 500 ms.
-                assert_eq!(duration, Some(Duration::from_millis(500)));
-                clock.fetch_add(500_000, std::sync::atomic::Ordering::Relaxed);
+            if reconnect {
+                // Keep the target adjacent so this replay case reaches the
+                // committed swing independently of the chase case.
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if x == 3 {
-                    assert_eq!(health(&owner, victim, victim_session).await?, initial);
-                    assert_eq!(harm(&h.pool, session, first).await?, Vec::new());
+            } else {
+                for x in [4, 5] {
+                    let mut runtime = deps.runtime.lock().await;
+                    let before = runtime.read_actor_position(victim).map_err(debug)?;
+                    runtime
+                        .borrow_movement_position()
+                        .commit_cardinal(
+                            before,
+                            MovementLocalPosition {
+                                x,
+                                ..before.position()
+                            },
+                        )
+                        .map_err(debug)?;
+                }
+                assert!(
+                    owner.chase_step_now(actor, session).await.is_none(),
+                    "Stand must not follow"
+                );
+                assert_eq!(
+                    deps.runtime
+                        .lock()
+                        .await
+                        .read_actor_position(actor)
+                        .map_err(debug)?
+                        .position()
+                        .x,
+                    2
+                );
+                owner.refresh_attack_weapon(actor, session).await;
+                owner.drain_auto_attacks().await;
+                assert_eq!(health(&owner, victim, victim_session).await?, initial);
+                assert_eq!(harm(&h.pool, session, first).await?, Vec::new());
+
+                let modes = FightModes {
+                    chase: ChaseMode::Chase,
+                    secure: false,
+                    ..FightModes::DEFAULT
+                };
+                let _clock = owner.freeze_owner_clock_for_test();
+                command(
+                    &owner,
+                    &mut admitted,
+                    attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
+                    attack::encode_fight_modes_intent(&modes),
+                )
+                .await?;
+                let combat = owner
+                    .observe_actor_combat_state(actor, session)
+                    .await
+                    .ok_or("combat")?;
+                assert_eq!((combat.target, combat.modes), (Some(target), modes));
+                let clock = &owner.states.test_owner_time;
+                for x in [3, 4] {
+                    let mut completed = None;
+                    // A new search waits for the next Channel owner window. Advance
+                    // the simulation clock while the movement owner has no step.
+                    for _ in 0..40 {
+                        if let Some(step) = owner.chase_step_now(actor, session).await {
+                            completed = Some(step);
+                            break;
+                        }
+                        clock.fetch_add(
+                            crate::combat_attack::CHASE_WINDOW_MICROS,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                    }
+                    let (step, duration) = completed.ok_or_else(|| {
+                        format!("no pursuit step to x={x} after two owner seconds")
+                    })?;
+                    let position = step.moved_to.ok_or("pursuit moved")?.actor_position;
+                    assert_eq!((position.x, position.y, position.floor), (x, 11, 7));
+                    let position = deps
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(actor)
+                        .map_err(debug)?
+                        .position();
+                    assert_eq!((position.x, position.y, position.floor), (x, 11, -7));
+                    // Crystal 201189f8 src/creatures/creature.cpp:1497-1504 and
+                    // creature.hpp:84-86. Speed 129 gives step speed 321. Ground
+                    // speeds 150 and 160 give 467 and 498 ms, each rounded to 500 ms.
+                    assert_eq!(duration, Some(Duration::from_millis(500)));
+                    clock.fetch_add(500_000, std::sync::atomic::Ordering::Relaxed);
+                    owner.refresh_attack_weapon(actor, session).await;
+                    owner.drain_auto_attacks().await;
+                    if x == 3 {
+                        assert_eq!(health(&owner, victim, victim_session).await?, initial);
+                        assert_eq!(harm(&h.pool, session, first).await?, Vec::new());
+                    }
                 }
             }
             let after = health(&owner, victim, victim_session).await?;
