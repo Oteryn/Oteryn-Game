@@ -16,7 +16,7 @@ use crate::gameplay_transport::{
     chat_relay::ChatRelay,
     connection::{
         AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult,
-        FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame, serve_admitted,
+        FirstEntryOutcome, IDLE_LIVENESS, admit_frame, serve_admitted,
     },
     tcp_tls::{read_frame, write_frame},
 };
