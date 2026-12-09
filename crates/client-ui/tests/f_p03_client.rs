@@ -41,6 +41,16 @@ fn refused_paid_prey_pick_applies_server_expiry_and_refreshes_the_displayed_quot
         selected: true,
         ..PreyPanel::default()
     };
+    let refresh = request(&mut panel, Intent::Refresh).ok_or("initial state request")?;
+    assert!(apply_result(
+        &mut panel,
+        &PreyResponse {
+            request: refresh,
+            status: CommandStatus::Accepted,
+            payload: ACTIVE_OFFER_PAGE.to_vec(),
+            current: None,
+        },
+    ));
     let offered = Intent::OfferedToday {
         slot: 1,
         after: String::new(),
