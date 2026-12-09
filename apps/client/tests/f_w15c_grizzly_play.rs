@@ -54,8 +54,10 @@ async fn startup(peer: &mut DuplexStream) -> Result<(u64, u64), Error> {
     .await?;
     let (snapshot, mut domains) =
         decode_snapshot_chunk(decode_wire_envelope(&frames[2])?.payload())?;
-    let conversation = npc_service::encode_npc_conversation(&NpcConversation::default())?;
-    let window = npc_service::encode_npc_trade_window(&Default::default())?;
+    let conversation = npc_service::encode_npc_conversation(&NpcConversation::default())
+        .map_err(|error| format!("{error:?}"))?;
+    let window = npc_service::encode_npc_trade_window(&Default::default())
+        .map_err(|error| format!("{error:?}"))?;
     domains.extend([
         DomainSnapshot {
             domain_id: npc_service::STATE_DOMAIN_NPC_CONVERSATION,
@@ -91,7 +93,8 @@ async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
         let revision = u64::try_from(index)?;
         let raw = read_frame(&mut peer).await?;
         let command = decode_wire_envelope(&raw)?.client_command(generation)?;
-        let intent = npc_service::decode_npc_talk_intent(command.payload)?;
+        let intent = npc_service::decode_npc_talk_intent(command.payload)
+            .map_err(|error| format!("{error:?}"))?;
         assert_eq!(
             command.command_type,
             npc_service::COMMAND_TYPE_NPC_TALK_INTENT
@@ -113,7 +116,8 @@ async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
         let payload = npc_service::encode_npc_conversation(&NpcConversation {
             open: Some((NPC, NpcConversationState::Open)),
             lines: vec![line.into()],
-        })?;
+        })
+        .map_err(|error| format!("{error:?}"))?;
         sequence += 1;
         write_frame(
             &mut peer,
@@ -141,7 +145,8 @@ async fn replay(mut peer: DuplexStream) -> Result<(), Error> {
                     }],
                 })),
                 ..QuestLog::default()
-            })?;
+            })
+            .map_err(|error| format!("{error:?}"))?;
             sequence += 1;
             write_frame(
                 &mut peer,
