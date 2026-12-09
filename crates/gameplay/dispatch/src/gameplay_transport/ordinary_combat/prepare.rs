@@ -455,6 +455,7 @@ async fn prepare_spatial(
                     held,
                     now,
                 )
+                .filter(|(_, tile)| tile.floor == caster_position.floor)
                 .ok_or(SpellCastDisposition::TargetIllegal)?,
             )
         }
