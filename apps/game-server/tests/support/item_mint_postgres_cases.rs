@@ -1180,7 +1180,7 @@ fn known_abort_ambiguous_commit_and_lost_ack_reconcile_to_one_result() -> TestRe
             ))
         ));
         remove_slow_commit(&harness.pool).await?;
-        assert!(harness.root.maintain_ready_once().await?);
+        harness.root.await_ready().await?;
         assert_eq!(
             harness
                 .root
@@ -1229,7 +1229,7 @@ fn known_abort_ambiguous_commit_and_lost_ack_reconcile_to_one_result() -> TestRe
                 DurabilityError::CommitOutcomeUnknown
             ))
         ));
-        assert!(harness.root.maintain_ready_once().await?);
+        harness.root.await_ready().await?;
         let late_result = harness
             .root
             .reconcile_item_mint(&authority, &mut late)
@@ -1305,7 +1305,9 @@ fn known_abort_ambiguous_commit_and_lost_ack_reconcile_to_one_result() -> TestRe
         assert_eq!(distinct, 4);
         drop(authority);
         drop(seal);
-        harness.cleanup().await
+        harness.cleanup().await?;
+        eprintln!("POSTGRES_CASE_COMPLETED known_abort_ambiguous_commit_and_lost_ack_reconcile_to_one_result");
+        Ok(())
     })
 }
 

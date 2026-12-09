@@ -200,6 +200,7 @@ impl ExchangeRegistry {
 
     pub(super) fn retire(mailbox: &mut Mailbox, transition: Retirement) {
         mailbox.exchanges.queue.clear();
+        mailbox.pending_panel_reads.clear();
         let entries = std::mem::take(&mut mailbox.exchanges.entries);
         mailbox
             .exchanges
@@ -393,6 +394,7 @@ impl ExchangeRegistry {
 
     pub(super) fn begin_admission(mailbox: &mut Mailbox) {
         mailbox.scope_initialize = true;
+        mailbox.pending_panel_reads.clear();
         mailbox.connection.personal_map_marks_next = None;
         if mailbox.exchanges.registration_closed {
             mailbox.ended = None;

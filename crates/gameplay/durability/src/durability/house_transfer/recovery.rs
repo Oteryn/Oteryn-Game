@@ -291,6 +291,7 @@ impl DurabilityRoot {
                         .bind(session.as_bytes().as_slice()).bind(next.to_string()).bind(generation.to_string()).bind(transport.to_bytes().as_slice()).execute(&mut *tx).await?;
                     sqlx::query("INSERT INTO game_durability_admission_lifecycle_receipts(operation_key,operation_json,decided_at) VALUES($1,$2,$3)")
                         .bind(replay_key).bind(operation(next)).bind(now).execute(&mut *tx).await?;
+                    recovery_locator::stage(&mut tx, session, true).await?;
                     current.ack.connection_generation = next;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(current)

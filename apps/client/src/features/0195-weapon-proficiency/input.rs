@@ -1,9 +1,9 @@
 #[cfg(all(test, bevy_shell))]
 use super::protocol::receipt::SubmissionStamp;
 use super::protocol::receipt::{registered, submission_stamp};
-#[cfg(all(test, bevy_shell))]
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::{Mailbox, lock}, activity_scope::PanelRead};
+use tokio::sync::mpsc::UnboundedSender;
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[cfg(all(test, bevy_shell))]
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
@@ -42,12 +42,12 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let mut prepared = mailbox.weapon_proficiency.clone();
         let command = oteryn_client_ui::weapon_proficiency::tick(&mut prepared, now);
-        self.submit_proficiency(&mut mailbox, prepared, command);
+        Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command);
     }
 
     fn submit_proficiency(
-        &self,
-        mailbox: &mut crate::play::mailbox::Mailbox,
+        mailbox: &mut Mailbox,
+        commands: &UnboundedSender<PlayCommand>,
         prepared: WeaponProficiencyPanel,
         command: Option<FeatureCommand>,
     ) -> bool {
@@ -56,7 +56,7 @@ impl PlayLink {
             return false;
         };
         let stamp = submission_stamp();
-        registered::register(mailbox, Some(&self.commands), command, prepared, stamp)
+        registered::register(mailbox, Some(commands), command, prepared, stamp)
     }
 
     /// Both the advancement icon and the HUD progress bar use this exact weapon identity.
@@ -88,8 +88,7 @@ impl PlayLink {
             let weapon = p.weapon;
             p.advancements.retain(|definition| *definition != weapon);
         }
-        lock(&self.mailbox).weapon_proficiency.open = true;
-        self.weapon_proficiency_request(Intent::State);
+        self.open_proficiency_state(&mut lock(&self.mailbox));
     }
     #[cfg(bevy_shell)]
     pub(crate) fn open_equipped_proficiency(&self, definition: u32) {
@@ -117,40 +116,48 @@ impl PlayLink {
             .as_ref()
             .and_then(|page| page.entries.iter().position(|e| e.definition == definition));
         if panel.selected && row.is_some_and(|r| panel.select_equipped_weapon(r)) {
-            panel.open = true;
-            drop(mailbox);
-            self.weapon_proficiency_request(Intent::State);
+            self.open_proficiency_state(&mut mailbox);
         }
     }
+    fn open_proficiency_state(&self, mailbox: &mut Mailbox) {
+        mailbox.weapon_proficiency.open = true;
+        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
+            Self::submit_proficiency_intent(mailbox, commands, Intent::State);
+        });
+    }
+
     pub fn weapon_proficiency_select_weapon(&self, row: usize) {
         let mut mailbox = lock(&self.mailbox);
         let mut prepared = mailbox.weapon_proficiency.clone();
         if prepared.select_weapon(row) {
             let command = request(&mut prepared, Intent::State);
-            self.submit_proficiency(&mut mailbox, prepared, command);
+            Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command);
         }
     }
     pub fn weapon_proficiency_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
+        Self::submit_proficiency_intent(&mut lock(&self.mailbox), &self.commands, intent);
+    }
+
+    fn submit_proficiency_intent(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
         let mut prepared = mailbox.weapon_proficiency.clone();
         let command = request(&mut prepared, intent);
-        self.submit_proficiency(&mut mailbox, prepared, command);
+        Self::submit_proficiency(mailbox, commands, prepared, command);
     }
+
     pub fn weapon_proficiency_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::weapon_proficiency::open_key(events) {
             return false;
         }
-        {
-            let mut mailbox = lock(&self.mailbox);
-            let panel = &mut mailbox.weapon_proficiency;
-            panel.open = true;
-            // Restart the catalogue walk without invalidating an in-flight page reply.
-            if !panel.pending {
-                panel.catalogue_offset = 0;
-            }
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.weapon_proficiency;
+        panel.open = true;
+        // Restart the catalogue walk without invalidating an in-flight page reply.
+        if !panel.pending {
+            panel.catalogue_offset = 0;
         }
-        // The request takes the mailbox lock itself; holding it here would self-deadlock.
-        self.weapon_proficiency_request(Intent::Catalogue);
+        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
+            Self::submit_proficiency_intent(mailbox, commands, Intent::Catalogue);
+        });
         true
     }
 }
@@ -291,7 +298,7 @@ impl PlayLink {
             }
         };
         let command = request(p, intent);
-        self.submit_proficiency(&mut mailbox, prepared, command)
+        Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command)
     }
 }
 

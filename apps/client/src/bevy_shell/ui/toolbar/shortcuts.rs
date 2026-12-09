@@ -69,7 +69,7 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
         "npc" => link.npc_dialogue_input(&events, &play.view),
         "highscores" => {
             owner.controls.highscores_generation = Some(owner.generation());
-            link.highscores_request(oteryn_client_ui::highscores::Action::Refresh);
+            link.highscores_open();
             true
         }
         "imbuing" => {

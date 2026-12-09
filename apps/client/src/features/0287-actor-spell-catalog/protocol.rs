@@ -39,7 +39,11 @@ impl Outbox {
                 )?,
             );
         }
-        lock(&self.0).spell_catalog = panel;
+        let mut mailbox = lock(&self.0);
+        use crate::play::activity_scope::PanelRead;
+        panel.open = mailbox.panel_read_pending(PanelRead::SpellCatalogue)
+            && mailbox.spell_catalog.open;
+        mailbox.spell_catalog = panel;
         Ok(())
     }
 }

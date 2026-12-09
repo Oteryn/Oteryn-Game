@@ -102,7 +102,11 @@ where
                 {
                     Ok(Ok(())) => {}
                     Err(_) if !started => {}
-                    _ => return Err(ServeEnd::Disconnected),
+                    Err(_) => {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        return Err(ServeEnd::Disconnected);
+                    }
+                    Ok(Err(_)) => return Err(ServeEnd::Disconnected),
                 }
             }
             return Ok(None);
@@ -170,7 +174,10 @@ where
                 {
                     Ok(Some(())) => Ok(None),
                     Ok(None) => Err(ServeEnd::Disconnected),
-                    Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
+                    Err(_) => {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        Err(ServeEnd::ControlLost("server_message_timeout"))
+                    }
                 };
             }
             Next::Serene => {
@@ -301,7 +308,10 @@ where
                     Ok(Err(_)) => {
                         return Err(ServeEnd::Disconnected);
                     }
-                    Err(_) => return Err(ServeEnd::ControlLost("probe_write_timeout")),
+                    Err(_) => {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        return Err(ServeEnd::ControlLost("probe_write_timeout"));
+                    }
                 }
                 // Existing periodic display work shares the liveness cadence. No independent
                 // achievement timer or timestamp cursor is needed for committed kill/event facts.
@@ -324,7 +334,10 @@ where
                 return match tokio::time::timeout(interval, updates).await {
                     Ok(Ok(())) => Ok(None),
                     Ok(Err(end)) => Err(end),
-                    Err(_) => Err(ServeEnd::ControlLost("updates_timeout")),
+                    Err(_) => {
+                        crate::gameplay_transport::tcp_tls::record_transport_timeout("updates");
+                        Err(ServeEnd::ControlLost("updates_timeout"))
+                    }
                 };
             }
         };

@@ -33,6 +33,7 @@ pub(crate) const CHARACTER: u8 = 41;
 pub(crate) const WORLD: u8 = 42;
 pub(crate) const CHANNEL: u8 = 43;
 pub(crate) const SESSION: u8 = 50;
+pub(crate) const WORLD_POLICY_REVISION: &str = "policy-1";
 
 pub(crate) fn id(seed: u8) -> [u8; 16] {
     [
@@ -595,7 +596,7 @@ pub(crate) async fn publish_readiness_for_scope(
             ruleset_revision: "ruleset-1".into(),
             content_revision: "content-1".into(),
             map_revision: "map-1".into(),
-            world_policy_revision: "policy-1".into(),
+            world_policy_revision: WORLD_POLICY_REVISION.into(),
             offer_revision: "offer-1".into(),
         },
     };

@@ -293,6 +293,7 @@ async fn begin_command(
         buffered_original,
     ) {
         Err((error, expected)) => {
+            crate::gameplay_transport::tcp_tls::record_protocol_failure(&error);
             let _ = match encode_command_protocol_error(
                 error,
                 session.generation,

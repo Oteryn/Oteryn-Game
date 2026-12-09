@@ -376,6 +376,147 @@ fn session_ingress_unknown_pending_work_cannot_resume_or_reexecute()
 }
 
 #[test]
+fn pending_market_ordinal_replays_its_recorded_receipt_exactly_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::command_replay::{CommittedCommandProof, CommittedCommandReply};
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::durability::market::MarketMutation;
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+    use oteryn_protocol_oteryn::market::{
+        CAPABILITY_MARKET_V1, COMMAND_TYPE_MARKET, MarketReply, MarketRequest,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandView, decode_command_result, decode_wire_envelope, depot::CAPABILITY_DEPOT_V1,
+    };
+
+    let owner = SessionCommands::default();
+    let mut admitted = session()?;
+    // The production Market reply needs MARKET_V1 and DEPOT_V1 (market::encode_mutation_reply).
+    let negotiated = [CAPABILITY_DEPOT_V1, CAPABILITY_MARKET_V1];
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &negotiated.map(|id| OfferedCapability { id, requires: &[] }),
+        &negotiated,
+    )
+    .ok_or("Market capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(COMMAND_TYPE_MARKET)
+    );
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(*admitted.world_id.as_bytes())?,
+        game_session_id: admitted.game_session_id,
+        runtime_scope: RuntimeScopeRefV1::Channel {
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+        },
+        connection_generation: ConnectionGeneration::new(
+            admitted.continuity.connection_generation,
+        )?,
+        character_lease_generation: 1,
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1)?,
+    };
+    admitted.item_fence = Some(fence);
+    let command = crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+    // Market offers are UUIDv7 (market::encode_request).
+    let mut offer = [7; 16];
+    offer[6] = 0x70;
+    offer[8] = 0x80;
+    let request = MarketRequest {
+        action: 7,
+        definition: 0,
+        offer,
+        amount: 0,
+        price: 0,
+        anonymous: false,
+        page: 0,
+    };
+    let wire = oteryn_protocol_oteryn::market::encode_request(request)
+        .map_err(|error| format!("{error:?}"))?;
+    let original = ClientCommandView {
+        command_id: 1,
+        command_type: COMMAND_TYPE_MARKET,
+        payload: &wire,
+    };
+    let key = MarketMutation {
+        command,
+        request,
+        definition: None,
+        town: 0,
+    }
+    .receipt_key(fence)?;
+    let reply = MarketReply {
+        action: 7,
+        code: 1,
+        offer,
+        rows: Vec::new(),
+    };
+    let expected = oteryn_protocol_oteryn::market::encode_reply(&reply)
+        .map_err(|error| format!("{error:?}"))?;
+    let proof = Arc::new(CommittedCommandProof {
+        key,
+        reply: CommittedCommandReply::Market(reply),
+    });
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin_command(original, &admitted, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    owner.retain_committed_receipt(&admitted, key);
+    admitted.continuity.next_command_id = stream.next_command_id();
+    drop(stream);
+
+    assert!(owner.committed_receipt_for_resume(&admitted) == Some(Some(key)));
+    // The resume path encodes the stored reply for the lost session's negotiated capabilities.
+    let (rejected, payload) = crate::gameplay_transport::committed_reply::committed_reply_payload(
+        admitted.continuity.selected_capabilities,
+        &proof.reply,
+    )
+    .ok_or("committed Market reply")?;
+    owner
+        .complete_committed_receipt(&admitted, Arc::clone(&proof), rejected, &payload)
+        .ok_or("first reconciliation")?;
+    owner
+        .complete_committed_receipt(&admitted, Arc::clone(&proof), rejected, &payload)
+        .ok_or("idempotent reconciliation")?;
+    owner
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("restore continuity")?;
+    assert_eq!(admitted.continuity.next_command_id, 2);
+    assert!(owner.resumable(&admitted));
+    // The resumed stream answers a retry of the same ordinal from the retained result.
+    let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("reopen")?;
+    let sequence = admitted.continuity.server_sequence;
+    let Ok(CommandAction::Replay(frame, retained)) =
+        resumed.begin_command(original, &admitted, sequence, false)
+    else {
+        return Err("the settled Market ordinal must replay its recorded receipt".into());
+    };
+    drop(resumed);
+    assert_eq!(retained.command_type, COMMAND_TYPE_MARKET);
+    let envelope = decode_wire_envelope(&frame)?;
+    assert_eq!(envelope.server_sequence(), sequence + 1);
+    let result = decode_command_result(envelope.payload())?;
+    assert_eq!(result.command_id, 1);
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+    assert_eq!(result.payload, expected.as_slice());
+    let commands = owner.0.lock().map_err(|_| "commands")?;
+    let state = commands
+        .get(&admitted.game_session_id)
+        .ok_or("session")?
+        .lock()
+        .map_err(|_| "stream")?;
+    assert_eq!(
+        state.ingress.retained_count(),
+        1,
+        "one receipt settles the ordinal once"
+    );
+    Ok(())
+}
+
+#[test]
 fn discarded_step_recovery_fences_generation_and_uses_the_current_egress_cursor()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::world_spatial::{

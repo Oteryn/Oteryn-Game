@@ -3,6 +3,7 @@ use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink, ReferencePreferences,
     mailbox::{Mailbox, lock},
+    activity_scope::PanelRead,
 };
 use oteryn_client_ui::stash::{Intent, prepare_request};
 use oteryn_input_actions::NormalizedInputEvent;
@@ -239,7 +240,9 @@ impl PlayLink {
         }
         mailbox.market_shortcut.cancel();
         mailbox.stash.container_stow.discard_quote();
-        Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
         mailbox.stash.open = true;
+        mailbox.request_panel_read(PanelRead::Stash, commands, |mailbox, commands| {
+            Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
+        });
     }
 }

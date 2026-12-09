@@ -1,0 +1,861 @@
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
+    fixture::{self, Harness, MigratedDatabaseTemplate, debug, id},
+    prepare_current_session,
+    quest_catalogue_chests_fixtures::{self as chests, CatalogueActivation, CatalogueChest},
+    quest_world_callbacks_fixtures::scenario::install_rooms,
+};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use crate::map::{boot::BundleWorld, overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_quests::quest::{QuestStateCatalogue, authored_bindings::Trigger};
+use oteryn_protocol_oteryn::{
+    CommandStatus,
+    world_object::{UseDisposition, WorldObjectTarget},
+    world_spatial::StepDirection,
+};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
+
+pub(super) fn run(filter: Option<&str>) -> TestResult {
+    let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
+    let chest_cases = chests::cases()?;
+    let mut plans = Vec::new();
+    let mut adapters = Vec::new();
+    let mut found = false;
+    let definitions = [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/quests/definitions/quests-00000-00099.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/quests/definitions/quests-00100-00199.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/quests/definitions/quests-00200-00299.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/quests/definitions/quests-00300-00351.json"
+        )),
+    ];
+    for shard in definitions {
+        let shard: Value = serde_json::from_str(shard)?;
+        for record in shard["records"].as_array().ok_or("quest records")? {
+            let definition = &record["definition"];
+            let quest = definition["identity"]["key"]
+                .as_str()
+                .ok_or("quest identity")?;
+            if filter.is_some_and(|filter| {
+                filter != quest && quest.strip_prefix("oteryn:quest.") != Some(filter)
+            }) {
+                continue;
+            }
+            found = true;
+            if let Some(adapter) = scenario_adapter(&catalogue, quest) {
+                adapters.push((quest.to_owned(), adapter));
+                continue;
+            }
+            match plan(definition, quest, &catalogue, &chest_cases) {
+                Ok(chest) => plans.push((
+                    quest.to_owned(),
+                    chest,
+                    definition["requirements"]["premium"] == true,
+                )),
+                Err(reason) => skipped(quest, &reason),
+            }
+        }
+    }
+    assert!(
+        found,
+        "no definition matches OTERYN_QUEST_JOURNEY_FILTER={filter:?}"
+    );
+    if plans.is_empty() {
+        return run_adapters(adapters);
+    }
+
+    let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let activation = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
+    let native = activation
+        .0
+        .active()
+        .ok_or("active generation")?
+        .native_gameplay()
+        .ok_or("native generation")?;
+    let positions: Vec<_> = plans
+        .iter()
+        .map(|(_, chest, _)| (chest.position.0, chest.position.1))
+        .collect();
+    let world = super::qc_pinned_world::world_near(native, &positions)?;
+    let bindings = crate::content::world_reward_claims::bind_embedded_reward_claims(
+        world.base().as_ref(),
+        &|item| crate::gameplay_transport::bundle_chest::reward_item_admitted(native, item),
+    )?;
+
+    fixture::run(async |admin| {
+        let template = MigratedDatabaseTemplate::create(admin.clone()).await?;
+        let result = async {
+            for (quest, chest, premium) in plans {
+                let placement = bindings
+                    .served
+                    .iter()
+                    .find(|row| row.key.as_str() == chest.claim)
+                    .and_then(|row| {
+                        row.placements.iter().find(|placement| {
+                            (placement.cell.x, placement.cell.y, placement.cell.floor)
+                                == chest.position
+                        })
+                    });
+                let Some(placement) = placement else {
+                    skipped(
+                        &quest,
+                        "Complete: claim selector does not bind in the pinned map",
+                    );
+                    continue;
+                };
+                if placement.reward_callback.is_some() || placement.placement.achievement.is_some()
+                {
+                    skipped(
+                        &quest,
+                        "Complete: specialized reward callback or achievement",
+                    );
+                    continue;
+                }
+                let transition = placement.placement.quest_transition.as_deref();
+                if let Err(reason) = validate_terminal(&catalogue, &quest, transition) {
+                    skipped(&quest, reason);
+                    continue;
+                }
+                let target = TilePos {
+                    x: chest.position.0,
+                    y: chest.position.1,
+                    floor: chest.position.2,
+                };
+                let Some((start, path)) = approach(&world, target) else {
+                    skipped(&quest, "Explore: pinned map has no local walking approach");
+                    continue;
+                };
+                let started = std::time::Instant::now();
+                let channel = world.fresh_channel_for_test()?;
+                let harness =
+                    Harness::create_from_template(admin.clone(), "quest_data_journey", &template)
+                        .await
+                        .map_err(|error| {
+                            format!("{quest}: create database and register node: {error}")
+                        })?;
+                let result = Box::pin(play(
+                    &harness,
+                    &activation,
+                    &catalogue,
+                    channel,
+                    ChestJourney {
+                        start,
+                        path: &path,
+                        chest,
+                        key: placement.bundle_placement_key,
+                        transition,
+                        requires_premium: premium,
+                    },
+                ))
+                .await;
+                let cleanup = harness.cleanup().await;
+                result.map_err(|error| format!("{quest}: {error}"))?;
+                cleanup?;
+                println!(
+                    "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
+                    started.elapsed()
+                );
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }
+        .await;
+        let cleanup = template.cleanup().await;
+        result.and(cleanup)
+    })?;
+    run_adapters(adapters)
+}
+
+type ScenarioAdapter = fn() -> TestResult;
+
+fn scenario_adapter(catalogue: &QuestStateCatalogue, quest: &str) -> Option<ScenarioAdapter> {
+    let binding = catalogue
+        .authored_bindings()?
+        .quests
+        .iter()
+        .find(|binding| binding.quest == quest)?;
+    // These scenarios own reversible puzzles and cross-floor return legs. A
+    // changed graph needs a fresh review of the choreography and reward checks.
+    match (quest, binding.recipe_sha256.as_str()) {
+        (
+            "oteryn:quest.serpentine_tower_quest",
+            "bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
+        ) => Some(super::serpentine_tower_journey_fixtures::journey),
+        _ => None,
+    }
+}
+
+fn run_adapters(adapters: Vec<(String, ScenarioAdapter)>) -> TestResult {
+    for (quest, adapter) in adapters {
+        let started = std::time::Instant::now();
+        adapter().map_err(|error| format!("{quest}: {error}"))?;
+        println!(
+            "POSTGRES_CASE_COMPLETED {quest} duration={:?}",
+            started.elapsed()
+        );
+    }
+    Ok(())
+}
+
+fn skipped(quest: &str, reason: &str) {
+    println!("POSTGRES_CASE_SKIPPED {quest} {reason}");
+}
+
+fn plan<'a>(
+    definition: &Value,
+    quest: &str,
+    catalogue: &QuestStateCatalogue,
+    chests: &'a [CatalogueChest],
+) -> Result<&'a CatalogueChest, String> {
+    if let Some(binding) = catalogue.authored_bindings().and_then(|bindings| {
+        bindings
+            .quests
+            .iter()
+            .find(|binding| binding.quest == quest)
+    }) {
+        let stages = binding
+            .stages
+            .iter()
+            .map(|stage| {
+                let driver = match &stage.trigger {
+                    Trigger::NpcDialogue { .. } => "NpcDialogue",
+                    Trigger::CarriedUse { .. } => "CarriedUse",
+                    Trigger::MapUse { .. } => "MapUse",
+                    Trigger::StepIn { callback }
+                        if callback.trigger
+                            == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepOut =>
+                    {
+                        "StepOut"
+                    }
+                    Trigger::StepIn { .. } => "StepIn",
+                    Trigger::Kill { .. } => "Kill",
+                    Trigger::Hit { .. } => "Hit",
+                    Trigger::Collect { .. } => "Collect",
+                    Trigger::TerrainUse { .. } => "TerrainUse",
+                    Trigger::TaskBoardUse { .. } => "TaskBoardUse",
+                    Trigger::DoorUse { .. } => "DoorUse",
+                };
+                format!("{} ({driver})", stage.key)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let reason = match quest {
+            "oteryn:quest.alawar_s_vault_quest" | "oteryn:quest.the_new_frontier_quest" => {
+                "existing scenario exceeds the 64 MiB stack; stage drivers pending"
+            }
+            _ => "stage drivers pending",
+        };
+        return Err(format!("{reason}: {stages}"));
+    }
+    if let Some(recipe) = definition
+        .get("recipe")
+        .or_else(|| definition["oteryn_recipe"]["payload"].get("recipe"))
+    {
+        let stages = recipe["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|stage| format!("{} ({})", stage["key"], stage["kind"]))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!("missing executable recipe binding: {stages}"));
+    }
+    let features = definition["reported_source_readiness"]["features"].as_array();
+    if definition["kind"] != "reward_only"
+        || features.is_none_or(|features| {
+            features
+                .iter()
+                .any(|feature| feature != "reward_claim" && feature != "trigger_use")
+        })
+    {
+        return Err("missing ordered executable graph for source interactions".into());
+    }
+    if definition["requirements"]["min_level"]
+        .as_u64()
+        .unwrap_or_default()
+        > 1
+    {
+        return Err("Explore: level-gated approach needs an admission adapter".into());
+    }
+    let Some([claim]) = definition["claims"].as_array().map(Vec::as_slice) else {
+        return Err("Complete: expected a single once-only entitlement".into());
+    };
+    let claim = claim["key"].as_str().ok_or("missing reward key")?;
+    let mut placements = chests
+        .iter()
+        .filter(|chest| chest.claim == claim && chest.servable);
+    let chest = placements
+        .next()
+        .ok_or("Complete: missing native payout fixture")?;
+    if placements.next().is_some() {
+        return Err("Complete: alternate placement driver pending".into());
+    }
+    Ok(chest)
+}
+
+fn validate_terminal(
+    catalogue: &QuestStateCatalogue,
+    quest: &str,
+    key: Option<&str>,
+) -> Result<(), &'static str> {
+    let transition = match key {
+        Some(key) => Some(
+            catalogue
+                .transition(key)
+                .ok_or("Complete: missing lowered transition")?,
+        ),
+        None => None,
+    };
+    if let Some(transition) = transition {
+        if transition.quest != quest
+            || transition.experience.is_some()
+            || transition.world_change.is_some()
+        {
+            return Err("Complete: terminal requires a specialized reward or occurrence driver");
+        }
+        if catalogue.evaluate(transition, &BTreeMap::new(), 0).is_err() {
+            return Err(
+                "Complete: terminal transition requires predecessor state or timed effects",
+            );
+        }
+    }
+    if catalogue
+        .declared_tracks()
+        .filter(|track| track.quest == quest)
+        .any(|track| {
+            transition.is_none_or(|transition| {
+                !transition
+                    .effects
+                    .iter()
+                    .any(|effect| effect.track == track.key)
+            })
+        })
+    {
+        return Err("Complete: lowered progress is outside the terminal claim");
+    }
+    Ok(())
+}
+
+// Discover a route backwards from cells in USE range. Start outside that range
+// so the journey must move on the real map before it can reach the reward.
+fn approach(
+    world: &BundleWorld,
+    chest: TilePos,
+) -> Option<(TilePos, Vec<(StepDirection, TilePos)>)> {
+    let directions = [
+        (0, -1, StepDirection::South),
+        (1, 0, StepDirection::West),
+        (0, 1, StepDirection::North),
+        (-1, 0, StepDirection::East),
+    ];
+    let distance = |at: TilePos| at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y));
+    let safe = |at: TilePos| {
+        world.base().tile(at.x, at.y, at.floor).is_some()
+            && world.enterable(at)
+            && !world.floors().contains(at)
+            && world.floors().teleport(at).is_none()
+    };
+    let mut queue = VecDeque::new();
+    let mut visited = BTreeMap::new();
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let at = TilePos {
+                x: chest.x.checked_add_signed(dx)?,
+                y: chest.y.checked_add_signed(dy)?,
+                ..chest
+            };
+            if at != chest && safe(at) {
+                visited.insert(at, None);
+                queue.push_back(at);
+            }
+        }
+    }
+    while let Some(at) = queue.pop_front() {
+        if distance(at) >= 3 {
+            let mut path = Vec::new();
+            let mut cursor = at;
+            while let Some((direction, next)) = visited[&cursor] {
+                path.push((direction, next));
+                cursor = next;
+            }
+            return Some((at, path));
+        }
+        for (dx, dy, direction) in directions {
+            let next = TilePos {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+                ..at
+            };
+            if next == chest || visited.contains_key(&next) || !safe(next) {
+                continue;
+            }
+            visited.insert(next, Some((direction, at)));
+            queue.push_back(next);
+        }
+    }
+    None
+}
+
+struct ChestJourney<'a> {
+    start: TilePos,
+    path: &'a [(StepDirection, TilePos)],
+    chest: &'a CatalogueChest,
+    key: u64,
+    transition: Option<&'a str>,
+    requires_premium: bool,
+}
+
+async fn play(
+    harness: &Harness,
+    activation: &CatalogueActivation,
+    catalogue: &Arc<QuestStateCatalogue>,
+    world: BundleWorld,
+    journey: ChestJourney<'_>,
+) -> TestResult {
+    let ChestJourney {
+        start,
+        path,
+        chest,
+        key,
+        transition,
+        requires_premium,
+    } = journey;
+    prepare_current_session(harness).await?;
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let (controller, pin) = activation;
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    let mut deps = Dependencies::new()?;
+    let mut admitted = deps.admitted;
+    let cells = world
+        .movement_cells(pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = world.frame_binding_digest(admitted.world_id);
+    let origin = MovementLocalPosition {
+        x: start.x.into(),
+        y: start.y.into(),
+        floor: -i16::from(start.floor),
+    };
+    let room = pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: origin.x,
+                y: origin.y,
+                floor: origin.floor,
+            },
+        )
+        .ok_or("qualified journey room")?;
+    let channel_pin = ChannelContentPin::from_activation(
+        admitted.world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        world.map_revision_digest(),
+        (origin.x, origin.y, origin.floor),
+    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        admitted.world_id,
+        admitted.channel_id,
+        crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        channel_pin,
+    )
+    .map_err(debug)?;
+    let reservation = runtime
+        .reserve_fresh_session(admitted.game_session_id)
+        .map_err(debug)?;
+    deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_pinned_test_position(deps.actor, origin)
+        .map_err(debug)?;
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+    runtime
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            current.current_character_lease(),
+        )
+        .map_err(debug)?;
+    deps.runtime = tokio::sync::Mutex::new(runtime);
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+    admitted.item_fence = Some(fence);
+    admitted.runtime_actor = Some(deps.actor);
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(generation.identity().server_artifact_digest().as_slice())
+        .bind(generation.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&harness.pool).await?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    harness
+        .root
+        .initialize_admission_equipment(
+            &authority,
+            &harness.node,
+            &fence,
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    harness
+        .root
+        .grant_starter_items(
+            &authority,
+            &harness.node,
+            &fence,
+            &NativeItemWeights(native),
+            &crate::durability::starter_grant::StarterTemplate {
+                definition: TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i2854".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                ..crate::durability::starter_grant::StarterTemplate::main()
+            },
+        )
+        .await
+        .map_err(debug)?;
+    let premium = if requires_premium {
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        harness
+            .root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        Some(SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(harness.root.clone()),
+        ))
+    } else {
+        None
+    };
+    let mut owner = deps.owner(harness, &authority);
+    owner.premium_coordinator = premium.as_ref();
+    if requires_premium {
+        owner.admit_premium(id(40), admitted.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(admitted.game_session_id)
+                .await
+                .premium_current()
+        );
+    }
+    owner.active_generation = Some(generation);
+    owner.quest_catalogue = Some(Arc::clone(catalogue));
+    owner.movement_cells = (&cells).into();
+    install_rooms(&mut owner, &room, true);
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6],
+        )
+        .ok_or("journey map capabilities")?;
+    owner.admit_progression_session(&mut admitted).await;
+    owner.admit_quest_session(&admitted).await;
+    deps.initialize(&owner).await;
+    for &(direction, to) in path {
+        step(&mut owner, &mut admitted, direction, to).await?;
+    }
+    let mut placement = world.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let target = WorldObjectTarget {
+        placement,
+        expected_revision: world.facts().object_revision(key),
+    };
+    reward(&owner, &mut admitted, harness, chest, &target, transition).await
+}
+
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    direction: StepDirection,
+    to: TilePos,
+) -> TestResult {
+    let (dx, dy) = match direction {
+        StepDirection::North => (0, -1),
+        StepDirection::East => (1, 0),
+        StepDirection::South => (0, 1),
+        StepDirection::West => (-1, 0),
+        _ => return Err("journey approach requires a cardinal step".into()),
+    };
+    super::l6_paradox_native_fixtures::step(owner, admitted, dx, dy).await?;
+    let at = super::l6_paradox_native_fixtures::at(owner, admitted).await?;
+    assert_eq!((at.x, at.y, at.floor), (to.x, to.y, to.floor));
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Snapshot {
+    backpack: Vec<([u8; 16], String, u32)>,
+    grants: (i64, i64),
+    nested: Value,
+    tracks: BTreeMap<String, i64>,
+    quantities: BTreeMap<String, i64>,
+    quest_state: Value,
+    experience: Option<i64>,
+    account_grants: (i64, i64),
+}
+
+async fn snapshot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    harness: &Harness,
+    chest: &CatalogueChest,
+) -> TestResult<Snapshot> {
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("backpack")?
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.item.item_instance_id,
+                entry.item.definition.production_key.clone(),
+                entry.item.quantity,
+            )
+        })
+        .collect();
+    let grants = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1),
+                (SELECT count(*) FROM game_reward_claim_mint_receipts WHERE claim_production_key=$1)",
+    )
+    .bind(&chest.claim)
+    .fetch_one(&harness.pool)
+    .await?;
+    let quest_state = sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY quest_key), '[]'::jsonb) FROM game_character_quest_states s")
+        .fetch_one(&harness.pool).await?;
+    let nested = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(to_jsonb(i) ORDER BY e.placement_ordinal), '[]'::jsonb)
+         FROM game_reward_claim_mint_receipts r JOIN game_item_nested_entries e
+         ON e.parent_item_instance_id=r.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE r.claim_production_key=$1",
+    )
+    .bind(&chest.claim)
+    .fetch_one(&harness.pool)
+    .await?;
+    let tracks = owner
+        .root
+        .read_character_quest_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .tracks()
+        .clone();
+    let mut quantities = BTreeMap::new();
+    for item in std::iter::once(&chest.root).chain(chest.contents.iter().map(|(item, _, _)| item)) {
+        if !quantities.contains_key(item) {
+            quantities.insert(
+                item.clone(),
+                super::qengine_outfit_stories_fixtures::quantity(harness, item).await?,
+            );
+        }
+    }
+    let experience = owner
+        .root
+        .read_character_progression(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .map(|progression| progression.total_experience.get());
+    let account_grants = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_achievements),
+                (SELECT count(*) FROM game_account_appearance_unlock_receipts)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    Ok(Snapshot {
+        backpack,
+        grants,
+        nested,
+        quest_state,
+        tracks,
+        quantities,
+        experience,
+        account_grants,
+    })
+}
+
+async fn reward(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    harness: &Harness,
+    chest: &CatalogueChest,
+    target: &WorldObjectTarget,
+    transition: Option<&str>,
+) -> TestResult {
+    let before = snapshot(owner, admitted, harness, chest).await?;
+    assert_eq!(before.grants, (0, 0));
+    let command = admitted.continuity.next_command_id;
+    let send = super::quest_callbacks_fixtures::wire_use_targets_retained;
+    let granted = (CommandStatus::Accepted, UseDisposition::Committed);
+    assert_eq!(
+        send(owner, admitted, &[(command, target)]).await?,
+        [granted]
+    );
+    let after = snapshot(owner, admitted, harness, chest).await?;
+    assert_eq!(after.grants, (1, 1));
+    assert_eq!(after.experience, before.experience);
+    assert_eq!(after.account_grants, before.account_grants);
+    let mut quantities = before.quantities.clone();
+    *quantities.entry(chest.root.clone()).or_default() += i64::from(chest.quantity);
+    for (item, count, _) in &chest.contents {
+        *quantities.entry(item.clone()).or_default() += count;
+    }
+    assert_eq!(after.quantities, quantities);
+    assert_eq!(after.backpack.len(), before.backpack.len() + 1);
+    assert!(
+        before
+            .backpack
+            .iter()
+            .all(|item| after.backpack.contains(item))
+    );
+    let (id, root, quantity) = after
+        .backpack
+        .iter()
+        .find(|item| !before.backpack.contains(item))
+        .ok_or("granted instance")?;
+    assert_eq!((root, *quantity), (&chest.root, chest.quantity));
+    let children: Vec<(String, i64, i32)> = sqlx::query_as(
+        "SELECT i.definition_production_key,i.quantity,COALESCE(k.key_number,0)
+         FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
+         LEFT JOIN game_item_keys k USING(item_instance_id)
+         WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal",
+    )
+    .bind(id.as_slice())
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(children, chest.contents);
+    chests::assert_charges(&harness.pool, *id, chest).await?;
+    let key_number: Option<i32> = sqlx::query_scalar(
+        "SELECT key_number FROM game_item_keys WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id.as_slice())
+    .fetch_optional(&harness.pool)
+    .await?;
+    assert_eq!(key_number, chest.key_number);
+    let texts: Vec<(String, String)> = sqlx::query_as(
+        "SELECT i.definition_production_key,t.text
+         FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.item_instance_id=encode($1,'hex')::uuid OR i.item_instance_id IN
+         (SELECT item_instance_id FROM game_item_nested_entries
+          WHERE parent_item_instance_id=encode($1,'hex')::uuid)
+         ORDER BY i.definition_production_key,t.text",
+    )
+    .bind(id.as_slice())
+    .fetch_all(&harness.pool)
+    .await?;
+    let mut expected_texts = chest.texts.clone();
+    expected_texts.sort();
+    assert_eq!(texts, expected_texts);
+    let fluids: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT i.definition_production_key,f.fluid_subtype::integer
+         FROM game_item_fluid_states f JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.item_instance_id=encode($1,'hex')::uuid OR i.item_instance_id IN
+         (SELECT item_instance_id FROM game_item_nested_entries
+          WHERE parent_item_instance_id=encode($1,'hex')::uuid)
+         ORDER BY i.definition_production_key,f.fluid_subtype",
+    )
+    .bind(id.as_slice())
+    .fetch_all(&harness.pool)
+    .await?;
+    let mut expected_fluids = chest.fluids.clone();
+    expected_fluids.sort();
+    assert_eq!(fluids, expected_fluids);
+    if let Some(key) = transition {
+        let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
+        let transition = catalogue.transition(key).ok_or("terminal transition")?;
+        let changes = catalogue
+            .evaluate(transition, &before.tracks, 0)
+            .map_err(debug)?;
+        let mut expected = before.tracks.clone();
+        expected.extend(
+            changes
+                .into_iter()
+                .map(|change| (change.track, change.after)),
+        );
+        assert_eq!(after.tracks, expected);
+        let state = after
+            .quest_state
+            .as_array()
+            .ok_or("quest state rows")?
+            .iter()
+            .find(|state| state["quest_key"] == transition.quest)
+            .ok_or("terminal quest state")?;
+        assert_eq!(
+            !state["completed_character_revision"].is_null(),
+            transition.completes
+        );
+    } else {
+        assert_eq!(after.quest_state, before.quest_state);
+        assert_eq!(after.tracks, before.tracks);
+    }
+    assert_eq!(
+        send(owner, admitted, &[(command, target)]).await?,
+        [(CommandStatus::DuplicateReplay, UseDisposition::Committed)]
+    );
+    assert_eq!(snapshot(owner, admitted, harness, chest).await?, after);
+    let refused = if super::source_quest_rewards_fixtures::legacy_world_owned(&chest.claim)? {
+        (CommandStatus::Rejected, UseDisposition::Rejected)
+    } else {
+        (CommandStatus::Accepted, UseDisposition::NothingToUse)
+    };
+    assert_eq!(
+        send(owner, admitted, &[(command + 1, target)]).await?,
+        [refused]
+    );
+    assert_eq!(snapshot(owner, admitted, harness, chest).await?, after);
+    Ok(())
+}
