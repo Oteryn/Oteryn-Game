@@ -139,6 +139,11 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                 .await
                 .ok_or("source selection")?;
             prepare_player(&h, &owner, &mut source, 50).await?;
+            let peer = if case == CompletionCase::LeaseChange {
+                None
+            } else {
+                Some(stage_second_player(&h, &owner, source).await?)
+            };
 
             let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
                 scene.room.movement_cells().index()
@@ -216,6 +221,13 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                         "durable Soulpit encounter".into()
                     })
             };
+            let mut departed = if let Some(peer) = peer {
+                assert_eq!(read().await?.encounter.snapshot().surviving_slots, [0, 1]);
+                Some(leave_before_first_wave(&owner, &instance, peer).await?)
+            } else {
+                None
+            };
+            assert_eq!(read().await?.encounter.snapshot().surviving_slots, [0]);
             let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
             let mut attack_id = 100;
             for wave in 1..=4 {
@@ -463,6 +475,23 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                 encode_xp_page(200, 1, &["oteryn:creature.rat".to_owned()])
                     .ok_or("mastery page")?
             );
+            let leaver = departed.as_mut().ok_or("returned non-survivor")?;
+            let leaver_query_id = leaver.continuity.next_command_id;
+            let empty = super::cyclopedia_fixtures::support::exchange(
+                &owner,
+                leaver,
+                leaver_query_id,
+                COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
+                &[0, 0, 0, 50],
+            )
+            .await?;
+            assert_eq!(
+                empty,
+                (
+                    oteryn_protocol_oteryn::CommandStatus::Accepted,
+                    encode_xp_page(0, 0, &[]).ok_or("empty non-survivor page")?,
+                )
+            );
             let recipients: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(character_id) FROM game_character_animus_masteries",
             )
@@ -562,4 +591,150 @@ async fn revoke_instance(h: &Harness, scope: crate::foundation::RuntimeScopeRefV
     assert_eq!(receipt.assignment.scope, scope);
     assert_eq!(receipt.assignment.state, AssignmentState::Revoked);
     Ok(())
+}
+
+async fn stage_second_player(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    source: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
+    use crate::gameplay_transport::connection::{
+        AdmittedSession, ControllerBinding, SessionContinuity,
+    };
+    use crate::world_party_runtime_postgres_cases::{
+        FreshPlayerOwners, committed_fresh_player_from_source_owned,
+    };
+
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&h.pool)
+        .await?;
+    let (current, operation) = committed_fresh_player_from_source_owned(
+        &FreshPlayerOwners {
+            root: h.root.clone(),
+            node: h.node.clone(),
+            recovery: &h.recovery,
+        },
+        60,
+        63,
+        171,
+        now,
+        Some("platform-test"),
+    )
+    .await?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("second player fence")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime
+            .reserve_fresh_session(fence.game_session_id)
+            .map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                actor,
+                MovementLocalPosition {
+                    x: 32375,
+                    y: 31159,
+                    floor: 8,
+                },
+            )
+            .map_err(debug)?;
+        actor
+    };
+    let mut peer = AdmittedSession {
+        game_session_id: fence.game_session_id,
+        runtime_actor: Some(actor),
+        item_fence: Some(fence),
+        controller: Some(ControllerBinding {
+            account_id: id(63),
+            transport: current
+                .current_transport()
+                .ok_or("second player transport")?,
+        }),
+        continuity: SessionContinuity {
+            connection_generation: fence.connection_generation.get(),
+            selected_capabilities: source.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..source
+    };
+    super::srx3_activity_source_fixture::prepare_player_with_operation(
+        h, owner, &mut peer, 50, "knight", &operation,
+    )
+    .await?;
+    Ok(peer)
+}
+
+async fn leave_before_first_wave(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    instance: &crate::gameplay_transport::activity_runtime::RegisteredRuntime<'_>,
+    source: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
+    let into = owner
+        .activity_runtimes
+        .pending_switch(source)
+        .map_err(|_| "peer Instance barrier")?
+        .ok_or("peer Instance barrier")?;
+    let peer = into.destination;
+    owner
+        .activity_runtimes
+        .finish_switch(source, peer)
+        .map_err(|_| "acknowledge peer entry")?;
+    let mut view = owner.runtime_view(instance);
+    view.clock_origin = view
+        .clock_origin
+        .checked_sub(std::time::Duration::from_millis(500))
+        .ok_or("advance peer movement clock")?;
+    let actor = peer.runtime_actor.ok_or("peer Instance actor")?;
+    let (step, _) = view
+        .paced_step(
+            actor,
+            peer.game_session_id,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+        )
+        .await;
+    assert_eq!(
+        step.disposition,
+        oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+    );
+    let map = view.bundle_map().ok_or("Instance exit map")?;
+    let tile = crate::map::view::compose_tile(
+        &map.overlay,
+        &map.facts,
+        crate::domain::soulpit::ARENA_EXIT_POSITION,
+    )
+    .map_err(debug)?
+    .ok_or("Soulpit exit tile")?;
+    let exit = tile.entries.last().ok_or("Soulpit exit object")?;
+    let crate::map::view::EntrySource::Base { placement_key, .. } = exit.source else {
+        return Err("expected the pinned exit placement".into());
+    };
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&placement_key.to_be_bytes());
+    let target = WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(placement_key),
+    };
+    let exit = view
+        .use_soulpit_exit(
+            actor,
+            UseCommand {
+                game_session_id: peer.game_session_id,
+                command_id: peer.continuity.next_command_id,
+                item_fence: peer.item_fence,
+            },
+            &target,
+        )
+        .await
+        .ok_or("Soulpit exit route")?;
+    assert_eq!(exit.disposition, UseDisposition::Committed);
+    let back = owner
+        .activity_runtimes
+        .pending_switch(peer)
+        .map_err(|_| "peer Channel barrier")?
+        .ok_or("peer Channel barrier")?;
+    owner
+        .activity_runtimes
+        .finish_switch(peer, back.destination)
+        .map_err(|_| "acknowledge peer return")?;
+    Ok(back.destination)
 }
