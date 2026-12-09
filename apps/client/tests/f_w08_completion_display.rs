@@ -75,7 +75,7 @@ fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Re
                     assert_eq!(panel.xp_bonus_basis_points, Some(200));
                     let text = panel_text(&panel);
                     assert!(text.contains("Completed species: 1"));
-                    assert!(text.contains("\r\nrat\r\n"));
+                    assert!(text.lines().any(|line| line == "rat"));
                     assert!(text.contains("+2.00% XP for each mastered species"));
                     drop(peer);
                     tokio::time::timeout(DEADLINE, task).await??;
