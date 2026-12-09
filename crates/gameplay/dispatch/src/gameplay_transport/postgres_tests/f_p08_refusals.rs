@@ -1,6 +1,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
+use crate::durability::character_proficiency::ProficiencyDefinitions;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
@@ -56,6 +57,60 @@ enum Case {
     LostOrbReply,
 }
 
+impl Case {
+    const fn database_tag(self) -> &'static str {
+        match self {
+            Self::RankCurve => "p08_rank_curve",
+            Self::Refusals => "p08_refusals",
+            Self::PaidOperations => "p08_paid_wire",
+            Self::LostOrbReply => "p08_lost_orb",
+        }
+    }
+}
+
+#[test]
+fn f_p08_bestiary_perk_applies_before_alpha_strike_rounding() -> TestResult {
+    use crate::durability::character_proficiency_modification::{ProficiencyShapingSource, proficiency_shaping_key};
+    use crate::gameplay_transport::weapon_proficiency::{ProductionProficiencyShaping, WeaponProficiencyDispatch};
+    use oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyModifiedPerk;
+
+    let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("catalogue")?;
+    let weapon = catalogue.resolve_weapon(SWORD).ok_or("sword")?;
+    let key = proficiency_shaping_key(&weapon.definition_key).ok_or("shaping key")?;
+    let shaping = ProductionProficiencyShaping::embedded(Arc::clone(&catalogue)).ok_or("shaping")?;
+    let pool = shaping.active(&key).and_then(|revision| revision.pool).ok_or("pool")?;
+    let index = |identity| -> TestResult<u8> {
+        Ok(u8::try_from(pool.iter().position(|entry| entry.perk_identity == identity).ok_or("perk")?)?)
+    };
+    let row = |level, entry_index| ProficiencyModifiedPerk {
+        level,
+        entry_index,
+        shaping_key: key.clone(),
+        shaping_revision: "shaping-r2".into(),
+        rank: 10,
+        pending_offer: None,
+    };
+    let mut track = catalogue.empty_track(SWORD).ok_or("live sword track")?;
+    track.progress = weapon.shape.track_shape().final_progress();
+    track.selections[0] = Some(0);
+    track.selections[1] = Some(0);
+    track.modifications = [
+        Some(row(0, index("alpha_strike_damage")?)),
+        Some(row(1, index("bestiary_class_damage:10:Human")?)),
+    ];
+    catalogue.refresh_effects(SWORD, &mut track).ok_or("stacked effects")?;
+    let mut state = WeaponProficiencyDispatch::default();
+    state.install_track(SWORD, track);
+    let effects = state.active_attack_effects(SWORD).ok_or("attack effects")?;
+    // Crystal 201189f8 src/game/game.cpp:7285 and
+    // src/creatures/players/proficiencies/proficiencies.cpp:244-329.
+    // 108 + floor(108 * 2.5%) = 110; 110 + floor(110 * 10%) = 121.
+    assert_eq!(effects.apply_target_percent(108, 96, 100, Some(10), false), 121);
+    assert_eq!(effects.apply_target_percent(108, 95, 100, Some(10), false), 110);
+    assert_eq!(effects.apply_target_percent(108, 96, 100, Some(11), false), 118);
+    Ok(())
+}
+
 fn run_case(name: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -73,7 +128,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 fn scenario(name: &'static str, case: Case) -> TestResult {
     run(async |admin| {
         let harness =
-            Harness::create_with_admission_seed(admin, name, false, false)
+            Harness::create_with_admission_seed(admin, case.database_tag(), false, false)
                 .await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -474,7 +529,7 @@ async fn seed_alpha_draw(
     admitted: crate::gameplay_transport::connection::AdmittedSession,
 ) -> TestResult {
     use crate::durability::character_proficiency_modification::ProficiencyShapingSource;
-    use crate::gameplay_transport::{weapon_proficiency_select::submission_occurrence, weapon_proficiency_shaping::ProductionProficiencyShaping};
+    use crate::gameplay_transport::{weapon_proficiency_select::submission_occurrence, weapon_proficiency::ProductionProficiencyShaping};
     use oteryn_gameplay_domain::domain::weapon_proficiency::proficiency_shaping_seed;
     use sha2::{Digest, Sha256};
 
