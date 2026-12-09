@@ -36,9 +36,11 @@ pub const RESOLVE_ACCOUNT_CLOSURE_COMMAND: &str = "ResolveAccountClosure";
 /// The v2 service commands whose fresh execution is currently activated.
 #[must_use]
 pub fn character_service_command_enabled(command: &str) -> bool {
+    // Portal rename has no trusted ADM5 purchase binding in this profile.
+    // Retained receipts replay before this fresh-execution gate.
     matches!(
         command,
-        "CancelCharacterDeletion" | "RenameCharacter" | "ScheduleCharacterDeletion"
+        "CancelCharacterDeletion" | "ScheduleCharacterDeletion"
     )
 }
 

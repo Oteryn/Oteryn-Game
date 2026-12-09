@@ -1,32 +1,25 @@
 mod commands;
+pub(super) mod worker;
 
-use super::{
-    Arguments, DatabaseConfig, DurabilityRoot, Failure, OpsConfig, Outcome, event, uuid_text,
-    uuid_v7,
-};
+use super::{Arguments, Failure, OpsConfig, Outcome, connect_root, event, uuid_text, uuid_v7};
 use oteryn_game_server::node::offline_admin::{self, Committed, WorldAction, WorldRequest};
 use oteryn_game_server::node::operator_files::MAX_OPERATOR_FILE_BYTES;
 use oteryn_game_server::node::secure_file::{self, FileClass, FileError};
 use rustix::fd::OwnedFd;
 use std::path::Path;
 
-pub(super) async fn dispatch(
-    config: &OpsConfig,
-    invoking: u32,
-    arguments: Arguments,
-    connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
-) -> Outcome {
+pub(super) async fn dispatch(config: &OpsConfig, invoking: u32, arguments: Arguments) -> Outcome {
     let receipt = execute(
         config,
         invoking,
         arguments,
         secure_file::open_state_directory,
         async |request| {
-            // Connection failure cannot have issued the locally retained request.
-            let root = connect(&config.database).await.map_err(|_| {
-                Failure::Unavailable("ReadFailed: connecting to the durability owner".into())
-            })?;
-            commands::submit(&root, config, request).await
+            let path = config
+                .offline_socket
+                .as_deref()
+                .ok_or_else(|| Failure::Input("offline_socket is required".into()))?;
+            worker::request(path, invoking, request).await
         },
     )
     .await?;

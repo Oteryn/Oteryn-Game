@@ -74,7 +74,9 @@ impl PlayLink {
         if mailbox.world_input_blocked() || !mailbox.actor_live_state.selected {
             return false;
         }
-        self.queue_follow_state(&mut mailbox);
+        if !mailbox.actor_live_state.follow_pending {
+            self.queue_follow_state(&mut mailbox);
+        }
         let state = &mut mailbox.actor_live_state;
         let request = |command| self.commands.send(PlayCommand::Feature(command)).is_ok();
         if !state.shield_pending {
@@ -90,16 +92,21 @@ impl PlayLink {
 impl PlayLink {
     pub(in crate::play) fn queue_follow_state(&self, mailbox: &mut Mailbox) {
         let state = &mut mailbox.actor_live_state;
-        if state.selected && !state.follow_pending {
-            state.follow_pending = self
-                .commands
-                .send(PlayCommand::Feature(
-                    actor_live_state::protocol::follow_request(),
-                ))
-                .is_ok();
-            if !state.follow_pending {
-                state.follow = Some(Err(QueryError::Unavailable));
-            }
+        if !state.selected {
+            return;
+        }
+        // The session queue executes reads in order. A Follow intent requires its own
+        // read even when an earlier HUD poll is still waiting for a reply.
+        if self
+            .commands
+            .send(PlayCommand::Feature(
+                actor_live_state::protocol::follow_request(),
+            ))
+            .is_ok()
+        {
+            state.follow_pending = true;
+        } else if !state.follow_pending {
+            state.follow = Some(Err(QueryError::Unavailable));
         }
     }
 }
@@ -134,15 +141,15 @@ impl Outbox {
     }
 
     pub(in crate::play) fn live_status_preflight(&self, command: &FeatureCommand) -> bool {
-        if !handles(command) || self.live_status_current(command) {
+        if !handles(command) || self.live_status_begin(command) {
             return true;
         }
         self.live_status_result(command, None);
         false
     }
 
-    fn live_status_current(&self, command: &FeatureCommand) -> bool {
-        let mailbox = lock(&self.0);
+    fn live_status_begin(&self, command: &FeatureCommand) -> bool {
+        let mut mailbox = lock(&self.0);
         !mailbox.world_input_blocked()
             && match command.kind {
                 COMMAND_TYPE_PLAYER_STATUS_QUERY => decode_player_status_query(&command.payload)
@@ -150,7 +157,12 @@ impl Outbox {
                         mailbox.player_status.is_current(target)
                             && visible(&mailbox.entities_wire, target, true)
                     }),
-                COMMAND_TYPE_FOLLOW_STATE => mailbox.actor_live_state.follow_pending,
+                COMMAND_TYPE_FOLLOW_STATE if mailbox.actor_live_state.selected => {
+                    // An earlier reply may have released the pending flag while this
+                    // read was still queued behind the Follow intent.
+                    mailbox.actor_live_state.follow_pending = true;
+                    true
+                }
                 COMMAND_TYPE_MANA_SHIELD_REMAINING => mailbox.actor_live_state.shield_pending,
                 _ => false,
             }
@@ -208,7 +220,9 @@ impl Outbox {
             COMMAND_TYPE_FOLLOW_STATE => {
                 let target = live_query_payload(result, blocked).and_then(|bytes| {
                     decode_follow_state(bytes)
-                        .map(|target| target.filter(|&target| visible(&mailbox.entities_wire, target, false)))
+                        .map(|target| {
+                            target.filter(|&target| visible(&mailbox.entities_wire, target, false))
+                        })
                         .map_err(|_| QueryError::InvalidReply)
                 });
                 mailbox.actor_live_state.finish_follow(target);
@@ -313,10 +327,9 @@ mod audit_lane02 {
         }
     }
 
-    #[tokio::test]
-    async fn follow_intent_and_cast_refresh_their_live_state_before_polling()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let (link, mut commands, outbox) = play_channel();
+    fn follow_fixture(
+        link: &PlayLink,
+    ) -> Result<(PlayView, EntityRef), Box<dyn std::error::Error>> {
         let target = EntityRef {
             identity: [3; 16],
             generation: 7,
@@ -343,8 +356,61 @@ mod audit_lane02 {
             mailbox.actor_live_state.selected = true;
             mailbox.entities_wire.push(actor);
         }
-        let mut view =
-            PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![actor])?;
+        let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![actor])?;
+        Ok((view, target))
+    }
+
+    #[test]
+    fn follow_reissues_read_after_outstanding_hud_poll() -> Result<(), Box<dyn std::error::Error>> {
+        let (link, mut commands, outbox) = play_channel();
+        let (mut view, target) = follow_fixture(&link)?;
+        assert!(link.refresh_actor_live_state());
+        let PlayCommand::Feature(old_read) = commands.try_recv()? else {
+            return Err("HUD follow poll missing".into());
+        };
+        assert_eq!(old_read.kind, COMMAND_TYPE_FOLLOW_STATE);
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Feature(query) if query.kind == COMMAND_TYPE_MANA_SHIELD_REMAINING)
+        );
+        assert!(view.follow_context(&link, target));
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::ServerMechanic(_)
+        ));
+        outbox.apply_live_status(
+            &old_read,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: oteryn_protocol_oteryn::attack::encode_attack_target_intent(None)
+                    .map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        let Ok(PlayCommand::Feature(read)) = commands.try_recv() else {
+            return Err("Follow must reissue the read after the HUD poll completes".into());
+        };
+        assert_eq!(read.kind, COMMAND_TYPE_FOLLOW_STATE);
+        assert!(outbox.live_status_preflight(&read));
+        outbox.apply_live_status(
+            &read,
+            &GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Accepted,
+                payload: oteryn_protocol_oteryn::attack::encode_attack_target_intent(Some(&target))
+                    .map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        assert_eq!(link.actor_live_state().follow_target(), Some(target));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn follow_intent_and_cast_refresh_their_live_state_before_polling()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (link, mut commands, outbox) = play_channel();
+        let (mut view, target) = follow_fixture(&link)?;
         assert!(view.follow_context(&link, target));
         assert!(matches!(
             commands.try_recv()?,

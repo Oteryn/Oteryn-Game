@@ -1831,6 +1831,20 @@ async fn relocate_saved_house(
         .revoke_node_registration(h.node.fact())
         .await
         .map_err(debug)?;
+    let mut offline = h.pool.begin().await?;
+    sqlx::query("SET LOCAL transaction_timeout = '1s'")
+        .execute(&mut *offline)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_admin_offline_executor_actors
+         SELECT oid, $1, rolname FROM pg_roles WHERE rolname=session_user",
+    )
+    .bind(&deployment)
+    .execute(&mut *offline)
+    .await?;
+    sqlx::query("SELECT public.game_admin_offline_lock_executor_slot()")
+        .execute(&mut *offline)
+        .await?;
     let placed: (i32, i32, i16) = sqlx::query_as(
         "SELECT x,y,floor FROM game_character_last_positions p,
          LATERAL game_admin_offline_relocate(
@@ -1855,8 +1869,9 @@ async fn relocate_saved_house(
     .bind(recovery.as_slice())
     .bind(operation)
     .bind(deployment)
-    .fetch_one(&h.pool)
+    .fetch_one(&mut *offline)
     .await?;
+    offline.commit().await?;
     assert_eq!(placed, (temple.x, temple.y, temple.floor));
     let (after, relocated_sequence, house) = read_saved().await?;
     assert_eq!(

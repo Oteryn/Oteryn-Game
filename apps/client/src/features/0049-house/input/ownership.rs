@@ -3,28 +3,19 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_client_ui::house::{parse_ownership_date, sale::Confirmation};
 use tokio::sync::mpsc::UnboundedSender;
-fn enqueue(
-    mailbox: &mut Mailbox,
-    commands: &UnboundedSender<PlayCommand>,
-    command: FeatureCommand,
-) {
-    if commands.send(PlayCommand::Feature(command)).is_err() {
-        let state = &mut mailbox.properties.house.ownership;
-        state.model.ended();
-        state.model.feedback = "The session has ended".into();
-        state.navigation = None;
-    }
-}
+use super::exchange::{Reservation, enqueue};
 pub(in crate::play) fn page(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     direction: i8,
 ) {
-    match mailbox.properties.house.ownership.page(direction) {
-        Ok(command) => enqueue(mailbox, commands, command),
+    let mut prepared = mailbox.properties.house.ownership.clone();
+    match prepared.page(direction) {
+        Ok(command) => {
+            enqueue(mailbox, commands, command, Reservation::Ownership(Box::new(prepared)), false);
+        }
         Err(error) => mailbox.properties.house.ownership.model.feedback = error.into(),
     }
 }
@@ -78,15 +69,12 @@ pub(in crate::play) fn confirm(
     review: Confirmation,
     accepted: bool,
 ) {
-    match mailbox
-        .properties
-        .house
-        .ownership
-        .model
-        .confirm(review, accepted)
-    {
-        Ok(Some(command)) => enqueue(mailbox, commands, command),
-        Ok(None) => {}
+    let mut prepared = mailbox.properties.house.ownership.clone();
+    match prepared.model.confirm(review, accepted) {
+        Ok(Some(command)) => {
+            enqueue(mailbox, commands, command, Reservation::Ownership(Box::new(prepared)), true);
+        }
+        Ok(None) => mailbox.properties.house.ownership = prepared,
         Err(error) => mailbox.properties.house.ownership.model.feedback = error.into(),
     }
 }

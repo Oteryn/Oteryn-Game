@@ -37,6 +37,7 @@ impl Exchange {
 }
 
 struct Peer {
+    gate: oteryn_session::LogoutGate,
     exchanges: mpsc::UnboundedSender<Exchange>,
     destination: Option<ActivityScopeSnapshot>,
     events: Vec<SessionEvent>,
@@ -45,6 +46,25 @@ struct Peer {
 }
 
 impl Stepper for Peer {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        self.gate = gate;
+    }
+
+    async fn feature_exchange(
+        &mut self,
+        command: &FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        crate::play::feature_local_account_achievements::protocol::test_support::character_exchange(
+            self.gate.clone(),
+            command,
+            progress,
+            self.feature(command),
+        )
+        .await
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 199 | filtered::CAPABILITY)
             || (self.achievement_filter && capability == 738)
@@ -162,6 +182,7 @@ fn run_opening_case_with(
                     runtime.block_on(async {
                         let (exchanges, mut received) = mpsc::unbounded_channel();
                         let peer = Peer {
+                            gate: Default::default(),
                             exchanges,
                             destination: None,
                             events: vec![],

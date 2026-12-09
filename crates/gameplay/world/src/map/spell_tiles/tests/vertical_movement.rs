@@ -33,7 +33,7 @@ pub fn world_with_gated_rope_hole(world: WorldId, channel: ChannelId) -> BundleW
         false,
         false,
         true,
-        Some(("oteryn:item.tibia.i103", false)),
+        Some(("oteryn:item.tibia.i103", None)),
     )
 }
 
@@ -52,13 +52,17 @@ pub fn world_with_rope_hole(world: WorldId, channel: ChannelId, swimming: bool) 
             } else {
                 "oteryn:item.tibia.i103"
             },
-            false,
+            None,
         )),
     )
 }
 
 /// A rope hole with one pickupable authored coin beneath it.
-pub fn world_with_authored_rope_hole(world: WorldId, channel: ChannelId) -> BundleWorld {
+pub fn world_with_authored_rope_hole(
+    world: WorldId,
+    channel: ChannelId,
+    coin_definition: NonZeroU32,
+) -> BundleWorld {
     vertical_world(
         world,
         channel,
@@ -66,7 +70,7 @@ pub fn world_with_authored_rope_hole(world: WorldId, channel: ChannelId) -> Bund
         false,
         false,
         false,
-        Some(("oteryn:item.tibia.i103", true)),
+        Some(("oteryn:item.tibia.i103", Some(coin_definition))),
     )
 }
 
@@ -77,7 +81,7 @@ fn vertical_world(
     distant_target: bool,
     covered_spot: bool,
     gate: bool,
-    hole_landing: Option<(&str, bool)>,
+    hole_landing: Option<(&str, Option<NonZeroU32>)>,
 ) -> BundleWorld {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{Extent, Sector};
@@ -106,10 +110,11 @@ fn vertical_world(
     } else {
         sector(-8, &[(10, 10, 4)])
     };
-    if hole_landing.is_some_and(|(_, authored_coin)| authored_coin) {
+    let authored_coin = hole_landing.and_then(|(_, coin)| coin);
+    if authored_coin.is_some() {
         lower.tiles[0].items.push(Item {
             palette: 5,
-            depth: 1,
+            depth: 0,
             attrs: Attrs::default(),
         });
     }
@@ -169,8 +174,11 @@ fn vertical_world(
     let swimming_landing = hole_landing
         .map(|(key, _)| key)
         .filter(|&key| key != "oteryn:item.tibia.i103");
-    if gate || swimming_landing.is_some() {
+    if gate || swimming_landing.is_some() || authored_coin.is_some() {
         let mut data = oteryn_world_bundle::bundle::read(&bytes).expect("fixture bundle");
+        if let Some(reference) = authored_coin {
+            data.manifest.palette[5].id = reference.get() - 1;
+        }
         if gate {
             data.manifest.palette[8].key = "oteryn:item.tibia.i1648".into();
         }
@@ -226,6 +234,14 @@ fn vertical_world(
                     blocks_projectile: closed,
                     pickupable: false,
                     door: true,
+                });
+            }
+            if key == super::KEYS[5]
+                && let Some(reference) = authored_coin
+            {
+                return Some(crate::map::facts::ItemDefinition {
+                    reference,
+                    ..super::items(key)?
                 });
             }
             super::items(match key {

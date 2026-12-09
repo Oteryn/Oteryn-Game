@@ -16,9 +16,8 @@ pub(super) struct Pending {
 pub(super) struct Awaiting {
     entity: Entity,
     generation: u64,
-    scope: u64,
+    send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
-    retained: String,
 }
 
 fn editing(text: &EditableText) -> bool {
@@ -72,27 +71,20 @@ fn perform(
     match pending.field {
         Field::Message => {
             let submitted = text.value().to_string();
-            if !commands::submit(
+            let Some(send) = commands::submit(
                 &play.link,
                 pending.generation,
                 owner.generation(),
                 pending.mode,
                 &submitted,
-            ) {
+            ) else {
                 return false;
-            }
-            let panel = play.link.chat_panel();
-            let retained = if panel.text.starts_with('*') && panel.text != submitted {
-                panel.text
-            } else {
-                String::new()
             };
             state.awaiting = Some(Awaiting {
                 entity: pending.entity,
                 generation: pending.generation,
-                scope: panel.scope,
+                send,
                 submitted,
-                retained,
             });
             true
         }
@@ -160,21 +152,21 @@ pub(super) fn finish_history(
         return;
     };
     let panel = play.link.chat_panel();
-    if awaiting.generation != owner.generation() || awaiting.scope != panel.scope {
+    if awaiting.generation != owner.generation() || awaiting.send.scope != panel.scope {
         return;
     }
-    if panel.pending {
+    let Some(accepted) = awaiting.send.completion.accepted() else {
         state.awaiting = Some(awaiting);
         return;
-    }
-    if panel.feedback.is_some() {
+    };
+    if !accepted {
         return;
     }
     if let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
         && !editing(&text)
         && text.value() == awaiting.submitted.as_str()
     {
-        set_text(&mut text, &awaiting.retained);
+        set_text(&mut text, &awaiting.send.retained);
     }
     state.history.sent(awaiting.submitted);
 }

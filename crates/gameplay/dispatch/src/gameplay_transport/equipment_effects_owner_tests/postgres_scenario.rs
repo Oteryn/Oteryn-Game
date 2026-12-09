@@ -87,9 +87,17 @@ async fn equipment_dispatch_scenario(
     .map_err(debug)?;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
     let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(supplied.root.clone())
+            .current_session_at(session)
+            .await?
+            .0;
     if admission.is_none() {
         runtime
             .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
             .map_err(debug)?;
     }
 
@@ -121,11 +129,6 @@ async fn equipment_dispatch_scenario(
     } else {
         None
     };
-    let current =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(supplied.root.clone())
-            .current_session_at(session)
-            .await?
-            .0;
     let f = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     let mut items = Vec::new();

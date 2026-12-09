@@ -27,12 +27,7 @@ fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
         panel.details.book_has_next = false;
         TradeRefresh::Book(book)
     } else {
-        let feedback = panel.feedback;
-        let command = panel.request_automatic_refresh()?;
-        if refused_accept {
-            panel.feedback = feedback;
-        }
-        TradeRefresh::Market(command)
+        TradeRefresh::Market(panel.request_automatic_refresh()?)
     };
     if refused_accept {
         panel.clear_accept_refresh();
@@ -114,9 +109,12 @@ impl Outbox {
 }
 
 impl Outbox {
- pub(in crate::play) fn coin_market_result(&self,response:&oteryn_client_runtime::server_mechanic::ServerMechanicResponse){
-  oteryn_client_ui::market::coin_result(&mut lock(&self.0).market.coins,response);
- }
+    pub(in crate::play) fn coin_market_result(
+        &self,
+        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
+    ) {
+        oteryn_client_ui::market::coin_result(&mut lock(&self.0).market.coins, response);
+    }
 }
 
 #[path = "protocol/details.rs"]

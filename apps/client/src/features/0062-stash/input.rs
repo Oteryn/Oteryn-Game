@@ -1,19 +1,26 @@
+use super::protocol::exchange::StashExchange;
 use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink, ReferencePreferences,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::stash::{Intent, request};
+use oteryn_client_ui::stash::{Intent, prepare_request};
 use oteryn_input_actions::NormalizedInputEvent;
 
 impl PlayLink {
     pub fn stash_reverse(&self) {
         let mut mailbox = lock(&self.mailbox);
-        if Self::stash_enqueue_request(&mut mailbox, &self.commands, Intent::Filter) {
-            mailbox.stash_previous_order = Some((mailbox.stash.reverse, mailbox.stash.last_server_page));
-            mailbox.stash.reverse = !mailbox.stash.reverse;
-            mailbox.stash.last_server_page = None;
+        let previous = (mailbox.stash.reverse, mailbox.stash.last_server_page);
+        mailbox.stash.reverse = !previous.0;
+        mailbox.stash.last_server_page = None;
+        let registered = prepare_request(&mut mailbox.stash, Intent::Filter)
+            .and_then(|command| StashExchange::begin(&mailbox, command, Some(previous)))
+            .and_then(|request| mailbox.register_fifo_exchange(&self.commands, request))
+            .is_some();
+        if registered {
             mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+        } else {
+            (mailbox.stash.reverse, mailbox.stash.last_server_page) = previous;
         }
     }
     pub fn stash_sort(&self) {
@@ -98,7 +105,9 @@ impl PlayLink {
         displayed: &[oteryn_client_runtime::depot::ItemEntry],
         row: usize,
     ) {
-        if let Some(intent) = oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row) {
+        if let Some(intent) =
+            oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row)
+        {
             Self::stash_enqueue_request(mailbox, commands, intent);
         }
     }
@@ -122,23 +131,37 @@ impl PlayLink {
             std::mem::replace(&mut mailbox.stash.category, category.trim().into()),
             std::mem::replace(&mut mailbox.stash.trader, trader.trim().into()),
         );
+        let previous_page = mailbox.stash.last_server_page.take();
         if Self::stash_enqueue_request(mailbox, commands, Intent::Filter) {
-            mailbox.stash.last_server_page = None;
             mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
         } else {
-            (mailbox.stash.query, mailbox.stash.category, mailbox.stash.trader) = previous;
+            (
+                mailbox.stash.query,
+                mailbox.stash.category,
+                mailbox.stash.trader,
+            ) = previous;
+            mailbox.stash.last_server_page = previous_page;
         }
     }
     pub fn stash_request(&self, intent: Intent) {
         Self::stash_enqueue_request(&mut lock(&self.mailbox), &self.commands, intent);
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn stash_page(&self, displayed: &oteryn_client_ui::stash::StashPanel, intent: Intent) {
+    pub(crate) fn stash_page(
+        &self,
+        displayed: &oteryn_client_ui::stash::StashPanel,
+        intent: Intent,
+    ) {
         let mut mailbox = lock(&self.mailbox);
         let live = &mailbox.stash;
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
             || !live.open
-            || matches!(live.container_stow, oteryn_client_ui::stash::ContainerStow::Quoted { .. })
+            || matches!(
+                live.container_stow,
+                oteryn_client_ui::stash::ContainerStow::Quoted { .. }
+            )
             || !matches!(intent, Intent::Next | Intent::Previous)
             || (intent == Intent::Next && (!displayed.has_more || !live.has_more))
             || live.page != displayed.page
@@ -146,6 +169,8 @@ impl PlayLink {
             || live.category != displayed.category
             || live.trader != displayed.trader
             || live.sort != displayed.sort
+            || live.reverse != displayed.reverse
+            || live.last_server_page != displayed.last_server_page
         {
             return;
         }
@@ -180,24 +205,13 @@ impl PlayLink {
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
         intent: Intent,
     ) -> bool {
-        let Some(command) = request(&mut mailbox.stash, intent) else {
+        let Some(command) = prepare_request(&mut mailbox.stash, intent) else {
             return false;
         };
-        mailbox.stash_stow_source = command.intent.action.stow_handle().and_then(|handle| {
-            mailbox
-                .stash
-                .carried
-                .iter()
-                .find(|item| item.handle == handle)
-                .copied()
-        });
-        if commands.send(PlayCommand::Stash(command)).is_err() {
-            mailbox.stash.pending = false;
-            mailbox.stash_stow_source = None;
-            mailbox.stash.feedback = Some(tr!("The session has ended").into());
+        let Some(request) = StashExchange::begin(mailbox, command, None) else {
             return false;
-        }
-        true
+        };
+        mailbox.register_fifo_exchange(commands, request).is_some()
     }
     pub fn stash_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::stash::open_key(events) {

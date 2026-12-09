@@ -2,6 +2,9 @@
 use super::*;
 use native_admission_source::character_commands::{Decision, Input};
 
+#[path = "../historical_portal_rename.rs"]
+mod historical_portal_rename;
+
 #[test]
 fn character_services_v2_node_replays_receipt_when_security_peer_is_down() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -88,21 +91,45 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         .await?;
     sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM service_node_clock'").execute(&pool).await?;
     sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM service_node_clock'").execute(&pool).await?;
-    let operation = uuid(id(201));
-    let raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"1","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"1","requested_name":"Redwood Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(202)),operation,character,account,now,now+300).into_bytes();
-    let stored = root
+    *stage.lock().map_err(|_| "stage")? = "fresh portal rename without a purchase binding";
+    let unbound_operation = uuid(id(240));
+    let unbound_raw = format!(
+        r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"20","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"1","requested_name":"Redwood View","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
+        uuid(id(241)),
+        unbound_operation,
+        character,
+        account,
+        now,
+        now + 300,
+    );
+    let unbound = root
         .decide_character_service(
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("RenameCharacter", &operation, 1),
-            Input::Intent(&raw),
+            ("RenameCharacter", &unbound_operation, 20),
+            Input::Intent(unbound_raw.as_bytes()),
         )
         .await;
     assert!(
-        matches!(stored,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_OK"),
-        "service must commit first: {stored:?}"
+        matches!(unbound, Decision::Publish { ref result_code, .. } if result_code == "CHAR_CMD_UNSUPPORTED"),
+        "fresh unbound rename must be refused: {unbound:?}"
     );
+    let changes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_changes WHERE character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(changes, 0);
+    eprintln!("PG_ASSERT character_services_v2_unbound_rename_refused ok");
+
+    let operation = uuid(id(201));
+    let raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"1","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"1","requested_name":"Redwood Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(202)),operation,character,account,now,now+300).into_bytes();
+    let stored = Decision::Publish {
+        receipt: historical_portal_rename::seed(&pool, &raw, now).await?,
+        result_code: "CHAR_CMD_OK".into(),
+    };
     *stage.lock().map_err(|_| "stage")? = "unavailable security peer";
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -189,6 +216,28 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     .bind(&character)
     .fetch_one(&pool)
     .await?;
+    let fresh_rename_operation = uuid(id(239));
+    let fresh_rename = std::str::from_utf8(&raw)?
+        .replace(&operation, &fresh_rename_operation)
+        .replace(&uuid(id(202)), &uuid(id(242)))
+        .replace("\"source_revision\":\"1\"", "\"source_revision\":\"19\"")
+        .replace("\"expected_character_revision\":\"1\"", "\"expected_character_revision\":\"2\"")
+        .replace("Redwood Vale", "Redwood View");
+    let fresh_rename = production_server::node::serve::decide_character_service_for_node(
+        &root,
+        &authority,
+        &node,
+        &evidence,
+        "oteryn:character-authority:primary",
+        ("RenameCharacter", &fresh_rename_operation, 19),
+        Input::Intent(fresh_rename.as_bytes()),
+    )
+    .await;
+    assert!(
+        matches!(fresh_rename, Decision::Publish { ref result_code, .. } if result_code == "CHAR_CMD_UNSUPPORTED"),
+        "fresh portal rename must be gated: {fresh_rename:?}"
+    );
+
     let world_operation = uuid(id(203));
     let world_raw=format!(r#"{{"contract_version":2,"command":"TransferCharacterWorld","variant":"PLATFORM_USER_WORLD_TRANSFER","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"2","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","expected_from_world_id":"{}","target_world_id":"{}","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(204)),world_operation,character,account,uuid(id(90)),uuid(id(91)),now,now+300).into_bytes();
     let world = production_server::node::serve::decide_character_service_for_node(

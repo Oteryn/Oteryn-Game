@@ -81,6 +81,27 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             crate::gameplay_transport::item_ref_admission::definition_ref(index, d)
         })
     }
+    async fn observe_character_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<(
+        oteryn_protocol_oteryn::item_view::EquipmentSlot,
+        crate::gameplay_transport::item_view::ViewItem,
+    )>> {
+        self.0.observe_character_equipment(actor, session).await
+    }
+    async fn observe_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut crate::gameplay_transport::world_map::SessionMapView,
+        items: &mut crate::gameplay_transport::item_view::SessionItemView,
+    ) -> Option<Result<
+        Option<crate::gameplay_transport::world_map::MapUpdate>,
+        crate::gameplay_transport::world_map::MapViewError,
+    >> {
+        self.0.observe_world_map(actor, view, items).await
+    }
     async fn observe_container(
         &self,
         actor: ExactActorRef,
@@ -121,26 +142,6 @@ async fn run(
     )
     .expect("bundle capabilities");
     assert!(selected.contains(11) && selected.contains(15));
-    // This fixture observes inventory only; the real offer closure above is asserted
-    // independently, while this wire does not request spatial/map domain snapshots.
-    let offered = [
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 4,
-            requires: &[],
-        },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 11,
-            requires: &[15],
-        },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 14,
-            requires: &[4],
-        },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 15,
-            requires: &[4],
-        },
-    ];
     let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
         harness.root.clone(),
     )
@@ -158,12 +159,7 @@ async fn run(
             account_id: id(40),
         }),
         continuity: SessionContinuity {
-            selected_capabilities:
-                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                    &offered,
-                    &[4, 11, 14, 15],
-                )
-                .expect("selected"),
+            selected_capabilities: selected,
             ..SessionContinuity::FRESH
         },
         item_fence: Some(fence),
@@ -341,7 +337,7 @@ async fn run(
         .expect("known replay");
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
-    restart::reload(harness, session, &intent).await?;
+    restart::reload(harness, session, fence, &intent).await?;
     let mut conflict = intent.clone();
     conflict.use_with_map_item = Some(MapUseTarget::Item(NonZeroU64::new(5).expect("pick handle")));
     assert_eq!(
@@ -392,8 +388,8 @@ async fn run(
     let mut no_map_use = retained;
     no_map_use.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            &offered,
-            &[4, 14, 15],
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[4, 6, 12, 14, 15, 18],
         )
         .expect("without interaction");
     let (results, _) = wire::exchange(
@@ -466,6 +462,7 @@ async fn run(
     );
     assert_eq!(harness.count("game_pick_refinements").await?, 2);
     assert_eq!(petrologist(harness).await?, vec![2]);
+    eprintln!("MINING_PICK_WIRE_OK dispositions=Committed,Committed,NothingToUse,NothingToUse,Committed receipt=Committed refinements=2");
     Ok(())
 }
 

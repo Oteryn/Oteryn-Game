@@ -18,9 +18,9 @@ pub struct SpellbookState {
     pub edit: u64,
 }
 impl SpellbookState {
-    fn finish(&mut self, accepted: bool, bytes: &[u8]) {
+    fn finish(&mut self, accepted: bool, bytes: &[u8]) -> bool {
         let Some(query) = self.pending.take() else {
-            return;
+            return false;
         };
         let Some(page) = accepted
             .then(|| Page::decode(bytes))
@@ -29,7 +29,7 @@ impl SpellbookState {
         else {
             self.feedback =
                 "The spellbook query failed; the last confirmed page is retained.".into();
-            return;
+            return false;
         };
         self.page = Some(page);
         self.confirmed_filter = Some(SpellbookFilter {
@@ -41,6 +41,7 @@ impl SpellbookState {
             group: query.group,
         });
         self.feedback.clear();
+        true
     }
     pub(crate) fn visible_entries(&self) -> impl Iterator<Item = (usize, &DetailedSpell)> + Clone {
         self.page
@@ -198,7 +199,7 @@ impl PlayLink {
         } else {
             shown.saturating_sub(1)
         };
-        target != shown && request_locked(&self.commands, state, filter.clone(), target)
+        target != shown && request_locked(&self.commands, &mut mailbox, filter.clone(), target)
     }
 
     pub fn spellbook_open(&self) -> bool {
@@ -234,12 +235,12 @@ pub(super) fn request(
     filter: SpellbookFilter,
     page: u16,
 ) -> bool {
-    request_locked(commands, &mut lock(mailbox).spellbook_details, filter, page)
+    request_locked(commands, &mut lock(mailbox), filter, page)
 }
 
 fn request_locked(
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
-    state: &mut SpellbookState,
+    mailbox: &mut crate::play::mailbox::Mailbox,
     filter: SpellbookFilter,
     page: u16,
 ) -> bool {
@@ -247,23 +248,87 @@ fn request_locked(
     let Some(command) = oteryn_client_ui::spellbook_details::protocol::command(&query) else {
         return false;
     };
-    if !state.selected || state.pending.is_some() {
-        return false;
+    mailbox.register_fifo_exchange(commands, ExchangeRequest {
+        kind: ExchangeKind::Read,
+        command,
+        stamp: None,
+        recovery: None,
+        projection: Box::new(SpellbookExchange { filter, query }),
+    }).is_some()
+}
+
+use crate::play::mailbox::{
+    Mailbox,
+    logout::{
+        ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
+        ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+    },
+};
+#[derive(Debug)]
+struct SpellbookExchange {
+    filter: SpellbookFilter,
+    query: Query,
+}
+
+impl ExchangeProjection for SpellbookExchange {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::Spellbook)
     }
-    if state.filter != filter {
-        state.filter = filter;
-        state.edit = crate::play::feature_0017_attack::view::next_edit();
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        let state = &mut mailbox.spellbook_details;
+        if !state.selected || state.pending.is_some() {
+            return false;
+        }
+        if state.filter != self.filter {
+            state.filter.clone_from(&self.filter);
+            state.edit = crate::play::feature_0017_attack::view::next_edit();
+        }
+        state.pending = Some(self.query.clone());
+        true
     }
-    state.pending = Some(query);
-    if commands
-        .send(crate::combat_input::PlayCommand::Feature(command))
-        .is_err()
-    {
-        state.pending = None;
-        state.feedback = "The session has ended".into();
-        return false;
+
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        let state = &mailbox.spellbook_details;
+        state.pending.as_ref() == Some(&self.query)
     }
-    true
+
+    fn retry_after_refusal(&self, mailbox: &Mailbox, _: bool) -> bool {
+        mailbox.spellbook_details.filter == self.filter
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
+        let ExchangeReply::Feature(reply) = reply else { return ExchangeReduction::Applied };
+        let accepted = crate::play::feature_0115_mail::protocol::accepted(&reply);
+        if mailbox.spellbook_details.finish(accepted, &reply.payload) {
+            ExchangeReduction::ReadContinuations(
+                crate::play::feature_0500_server_info::protocol::spellbook_enrichment(mailbox),
+            )
+        } else {
+            ExchangeReduction::Applied
+        }
+    }
+
+    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
+        if matches!(outcome, ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)) {
+            return;
+        }
+        let panel = &mut mailbox.spellbook_details;
+        if panel.pending.as_ref() == Some(&self.query) {
+            panel.pending = None;
+        }
+        match outcome {
+            ExchangeOutcome::Released(Release::QueueClosed) => {
+                panel.feedback = "The session has ended".into();
+            }
+            ExchangeOutcome::Released(Release::Unavailable) => {
+                panel.feedback = "The spellbook query failed; the last confirmed page is retained.".into();
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Outbox {
@@ -273,10 +338,12 @@ impl Outbox {
             ..Default::default()
         };
     }
+    #[cfg(test)]
     pub(in crate::play) fn spellbook_details_result(
         &self,
         result: &oteryn_session::GatedCommandResult,
     ) {
+        if self.settle_fixture_feature(|command| command.capability == 449, result) { return; }
         let accepted = matches!(
             result.status,
             oteryn_session::CommandStatus::Accepted
@@ -349,7 +416,7 @@ mod tests {
         };
         assert!(link.spellbook_request(filter.clone(), 0));
         assert!(!link.spellbook_request(filter.clone(), 0));
-        let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("wrong command".into());
         };
         assert_eq!(command.capability, 449);

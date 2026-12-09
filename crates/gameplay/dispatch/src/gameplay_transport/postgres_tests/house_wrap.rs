@@ -189,7 +189,10 @@ async fn scenario(
     let base = Dependencies::new()?;
     let reconnects = matches!(
         fault,
-        WrapFault::CommitAckLost | WrapFault::CommittedBeforeAclEdit | WrapFault::PreflightRead
+        WrapFault::CommitAckLost
+            | WrapFault::CommittedBeforeAclEdit
+            | WrapFault::PreflightRead
+            | WrapFault::DispenserLostAck
     );
     let world = if handles || reconnects {
         super::house_wrap_fixtures::walkable_house_bundle(
@@ -282,7 +285,7 @@ async fn scenario(
     ];
     let (required, offers): (&[u32], &[_]) = if handles || cask {
         (
-            if handles { &[11, 18, 30] } else { &[] },
+            &[11, 18, 30],
             crate::gameplay_transport::world_required_capabilities::offered_for_scope(
                 true,
                 Some(active),
@@ -372,7 +375,7 @@ async fn scenario(
             if store {
                 &[4, 6, 49, 86, 154, 207, 508]
             } else if cask {
-                &[4, 6, 11, 15, 18, 49, 86, 207]
+                &[4, 6, 11, 15, 18, 30, 49, 86, 207]
             } else {
                 &[4, 6, 49, 86, 207, 508]
             },

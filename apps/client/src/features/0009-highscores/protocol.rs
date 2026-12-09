@@ -4,11 +4,11 @@ use crate::play::{Outbox, mailbox::lock};
 mod loyalty_v2;
 
 impl Outbox {
-    pub(in crate::play) fn highscores_continuation_command(
-        &self,
-    ) -> Option<oteryn_client_runtime::server_mechanic::ServerMechanicCommand> {
-        oteryn_client_ui::highscores::catalogue_continuation(&mut lock(&self.0).highscores)
+    #[cfg(test)]
+    pub(in crate::play) fn highscores_result(&self, response: &ServerMechanicResponse) {
+        self.settle_fixture_feature(|command| matches!(command.capability, 9 | 507 | oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE), response);
     }
+
     pub(in crate::play) fn highscores_initialize(
         &self,
         selected: bool,
@@ -35,16 +35,25 @@ impl Outbox {
             panel.world_type = None;
         }
     }
-    pub(in crate::play) fn highscores_refusal(&self, error: &oteryn_session::SessionError) -> bool {
-        use oteryn_session::{FoundationProtocolError as Code, SessionError};
+}
 
-        let SessionError::CommandRefused { code } = *error else {
-            return false;
-        };
-        let mut mailbox = lock(&self.0);
-        let panel = &mut mailbox.highscores;
+use crate::play::mailbox::{
+    Mailbox,
+    logout::{
+        ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
+        ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+    },
+};
+use oteryn_client_runtime::{
+    raw_feature::FeatureCommand,
+    server_mechanic::{ServerMechanicCommand, ServerMechanicResponse},
+};
+use oteryn_client_ui::highscores::{self, HighscoresPanel};
+
+fn refuse(panel: &mut HighscoresPanel, code: u32) {
+    use oteryn_session::FoundationProtocolError as Code;
         if loyalty_v2::snapshot_expired(panel, code) {
-            return true;
+            return;
         }
         let feedback = match code {
             code if code == Code::NotSupported.code() => {
@@ -63,22 +72,110 @@ impl Outbox {
             _ => tr!("The server refused the highscores query."),
         };
         oteryn_client_ui::highscores::refuse_query(panel, feedback);
-        true
-    }
-    pub(in crate::play) fn highscores_result(
-        &self,
-        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
-    ) {
-        let mut mailbox = lock(&self.0);
-        if oteryn_client_ui::highscores::loyalty_v2::is_active(&mailbox.highscores) {
+}
+
+fn apply(panel: &mut HighscoresPanel, response: &ServerMechanicResponse) {
+        if oteryn_client_ui::highscores::loyalty_v2::is_active(panel) {
             oteryn_client_ui::highscores::loyalty_v2::apply_result(
-                &mut mailbox.highscores,
+                panel,
                 response,
             );
-        } else if mailbox.highscores.catalogue_selected {
-            oteryn_client_ui::highscores_catalogue::apply_result(&mut mailbox.highscores, response);
+        } else if panel.catalogue_selected {
+            oteryn_client_ui::highscores_catalogue::apply_result(panel, response);
         } else {
-            oteryn_client_ui::highscores::apply_result(&mut mailbox.highscores, response);
+            oteryn_client_ui::highscores::apply_result(panel, response);
         }
+}
+
+#[derive(Debug)]
+struct HighscoresExchange {
+    reservation: Option<HighscoresPanel>,
+}
+
+impl HighscoresExchange {
+    fn request(
+        command: ServerMechanicCommand,
+        panel: HighscoresPanel,
+        kind: ExchangeKind,
+    ) -> ExchangeRequest {
+        ExchangeRequest {
+            kind,
+            command: FeatureCommand {
+                capability: command.capability,
+                kind: command.command_type,
+                payload: command.payload,
+            },
+            stamp: None,
+            recovery: None,
+            projection: Box::new(Self { reservation: Some(panel) }),
+        }
+    }
+}
+
+impl ExchangeProjection for HighscoresExchange {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::Highscores)
+    }
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        if mailbox.highscores.pending {
+            return false;
+        }
+        let Some(mut panel) = self.reservation.take() else {
+            return false;
+        };
+        panel.open = mailbox.highscores.open;
+        mailbox.highscores = panel;
+        true
+    }
+
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        mailbox.highscores.selected && mailbox.highscores.pending
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
+        let panel = &mut mailbox.highscores;
+        match reply {
+            ExchangeReply::Feature(reply) => apply(panel, &reply),
+            ExchangeReply::CommandRefused { code, .. } => refuse(panel, code),
+            _ => return ExchangeReduction::Applied,
+        }
+        let mut next = panel.clone();
+        highscores::catalogue_continuation(&mut next).map_or(ExchangeReduction::Applied, |command| {
+            ExchangeReduction::Continue(Self::request(command, next, ExchangeKind::ReadContinuation).into())
+        })
+    }
+
+    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
+        if !matches!(outcome, ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)) {
+            let panel = &mut mailbox.highscores;
+            panel.pending = false;
+            panel.catalogue_pending = false;
+            if outcome == ExchangeOutcome::Released(Release::QueueClosed) {
+                highscores::refuse_query(panel, tr!("The session has ended"));
+            } else if outcome == ExchangeOutcome::Released(Release::Unavailable) {
+                highscores::refuse_query(panel, tr!("Unavailable in this session"));
+            }
+        }
+    }
+}
+
+pub(super) fn request(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    action: highscores::Action,
+) {
+    let mut panel = mailbox.highscores.clone();
+    let command = if panel.catalogue_selected {
+        oteryn_client_ui::highscores_catalogue::request(&mut panel, action)
+    } else {
+        highscores::request(&mut panel, action)
+    };
+    if let Some(command) = command {
+        mailbox.register_fifo_exchange(commands, HighscoresExchange::request(command, panel, ExchangeKind::Read));
+    } else {
+        mailbox.highscores.feedback = panel.feedback;
     }
 }

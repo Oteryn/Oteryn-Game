@@ -289,7 +289,7 @@ fn market_stash_book_refusal_survives_first_catalogue() -> TestResult {
     outbox.bevy_stash_initialize(true);
     outbox.bevy_stash_actions_selected();
     link(&app)?.open_stash();
-    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
     outbox.bevy_stash_result(&StashResponse {
         status: CommandStatus::Accepted,
         reply: stash::StashReply {
@@ -431,6 +431,48 @@ fn market_automatic_personal_refresh_preserves_read_refusal() -> TestResult {
     })?;
     assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 4));
     assert!(link(&app)?.market_panel().details.feedback.is_none());
+    Ok(())
+}
+
+#[test]
+fn market_automatic_personal_refresh_preserves_legacy_refusal() -> TestResult {
+    use oteryn_client_runtime::market::{MarketResponse, market::MarketReply};
+
+    let (mut app, mut commands, outbox, _) = app()?;
+    projected(&mut app);
+    let mut reply = MarketResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(MarketReply {
+            action: 3,
+            code: 1,
+            offer: [0; 16],
+            rows: vec![],
+        }),
+    };
+    for code in [1, 12] {
+        click(&mut app, |kind| {
+            matches!(kind, Kind::Intent(Intent::OwnOffers))
+        })?;
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3)
+        );
+        reply.reply.as_mut().ok_or("market reply")?.code = code;
+        outbox.bevy_market_response(&reply);
+        app.update();
+    }
+    let refusal = "Market refused: Premium required";
+    assert_feedback(&mut app, refusal);
+
+    app.init_resource::<Time>()
+        .init_resource::<refresh::Refresh>()
+        .add_systems(Update, refresh::own.before(project));
+    app.update();
+    assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3));
+    assert_feedback(&mut app, refusal);
+    reply.reply.as_mut().ok_or("market reply")?.code = 1;
+    outbox.bevy_market_response(&reply);
+    app.update();
+    assert_feedback(&mut app, refusal);
     Ok(())
 }
 

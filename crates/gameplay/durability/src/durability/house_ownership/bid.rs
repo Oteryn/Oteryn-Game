@@ -30,41 +30,11 @@ pub(super) async fn bid_in_transaction(
     request: &HouseBidRequest,
     premium_allowed: bool,
 ) -> Result<HouseOwnershipOutcome> {
-    if request.command.game_session_id() != fence.game_session_id
-        || super::super::item_mint_audit::check_uuid_v7(&request.operation_id).is_err()
-        || request.house_key.len() > 512
-        || request.maximum > super::super::bank_audit::BANK_BALANCE_MAX
-    {
-        return Err(HouseOwnershipError::InvalidInput);
+    let (binding, replayed) = lock_bid_receipt(tx, fence, request).await?;
+    if replayed {
+        return Ok(HouseOwnershipOutcome::Replayed);
     }
     let world = fence.runtime_scope.world_id();
-    let binding: [u8; 32] = Sha256::digest(
-        serde_json::to_vec(&(
-            request.operation_id,
-            request.command.game_session_id().as_bytes(),
-            request.command.command_id().get(),
-            fence.character_id.as_bytes(),
-            world.as_bytes(),
-            &request.house_key,
-            request.maximum,
-        ))
-        .map_err(|_| HouseOwnershipError::InvalidInput)?,
-    )
-    .into();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,143))")
-        .bind(request.command.game_session_id().as_bytes().as_slice())
-        .bind(request.command.command_id().get().to_string())
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),143))")
-        .bind(request.operation_id.as_slice())
-        .execute(&mut **tx)
-        .await?;
-    if let Some(row)=sqlx::query("SELECT request_binding FROM game_house_operations WHERE operation_id=encode($1,'hex')::uuid OR (game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)")
-        .bind(request.operation_id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-        .bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await? {
-        return if row.try_get::<Vec<u8>,_>("request_binding")?==binding {Ok(HouseOwnershipOutcome::Replayed)}else{Err(HouseOwnershipError::RequestConflict)};
-    }
     assert_item_only_fence(tx, fence, node)
         .await?
         .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
@@ -199,4 +169,47 @@ pub(super) async fn bid_in_transaction(
     )
     .await?;
     Ok(HouseOwnershipOutcome::Applied)
+}
+
+pub(super) async fn lock_bid_receipt(
+    tx: &mut Tx<'_>,
+    fence: &CurrentCharacterItemFence,
+    request: &HouseBidRequest,
+) -> Result<([u8; 32], bool)> {
+    if request.command.game_session_id() != fence.game_session_id
+        || super::super::item_mint_audit::check_uuid_v7(&request.operation_id).is_err()
+        || request.house_key.len() > 512
+        || request.maximum > super::super::bank_audit::BANK_BALANCE_MAX
+    {
+        return Err(HouseOwnershipError::InvalidInput);
+    }
+    let world = fence.runtime_scope.world_id();
+    let binding: [u8; 32] = Sha256::digest(
+        serde_json::to_vec(&(
+            request.operation_id,
+            request.command.game_session_id().as_bytes(),
+            request.command.command_id().get(),
+            fence.character_id.as_bytes(),
+            world.as_bytes(),
+            &request.house_key,
+            request.maximum,
+        ))
+        .map_err(|_| HouseOwnershipError::InvalidInput)?,
+    )
+    .into();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,143))")
+        .bind(request.command.game_session_id().as_bytes().as_slice())
+        .bind(request.command.command_id().get().to_string())
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),143))")
+        .bind(request.operation_id.as_slice())
+        .execute(&mut **tx)
+        .await?;
+    if let Some(row)=sqlx::query("SELECT request_binding FROM game_house_operations WHERE operation_id=encode($1,'hex')::uuid OR (game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)")
+        .bind(request.operation_id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await? {
+        return if row.try_get::<Vec<u8>,_>("request_binding")?==binding {Ok((binding, true))}else{Err(HouseOwnershipError::RequestConflict)};
+    }
+    Ok((binding, false))
 }

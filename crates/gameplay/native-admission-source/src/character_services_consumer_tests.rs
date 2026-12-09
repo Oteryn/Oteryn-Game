@@ -5,6 +5,14 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tokio::sync::Notify;
+const UNSUPPORTED_RENAME_RECEIPT: &[u8] = concat!(
+    r#"{"contract_version":2,"operation":"PublishCharacterCommandReceiptV2","#,
+    r#""source_authority":"oteryn:character-authority:primary","command":"RenameCharacter","#,
+    r#""operation_id":"0192a000-0000-7000-8000-000000000003","outcome":"REJECTED","#,
+    r#""result_code":"CHAR_CMD_UNSUPPORTED","recovery_generation":"1","decided_at":"1790000202"}"#,
+)
+.as_bytes();
+
 #[derive(Clone, Default)]
 struct Clock(Arc<AtomicU64>);
 impl ReportClock for Clock {
@@ -63,12 +71,7 @@ impl CommandSource for Peer {
                 .to_vec()
             }
             Operation::PublishCharacterCommandReceiptV2 => {
-                assert_eq!(
-                    body.as_bytes(),
-                    include_bytes!(
-                        "../../../../docs/contracts/fixtures/character-services-v2/rejected.json"
-                    )
-                );
+                assert_eq!(body.as_bytes(), UNSUPPORTED_RENAME_RECEIPT);
                 self.state
                     .lock()
                     .map_err(|_| Failure::Unavailable)?
@@ -118,11 +121,8 @@ impl Decider for FixedDecider {
             ))
         );
         Decision::Publish {
-            receipt: include_bytes!(
-                "../../../../docs/contracts/fixtures/character-services-v2/rejected.json"
-            )
-            .to_vec(),
-            result_code: "CHAR_CMD_NAME_UNAVAILABLE".into(),
+            receipt: UNSUPPORTED_RENAME_RECEIPT.to_vec(),
+            result_code: "CHAR_CMD_UNSUPPORTED".into(),
         }
     }
 }
@@ -611,13 +611,16 @@ fn character_services_v2_failed_stop_keeps_receipt_retryable()
 -> Result<(), Box<dyn std::error::Error>> {
     struct RefusingPeer;
     impl CommandSource for RefusingPeer {
-        async fn exchange(&mut self, op: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+        async fn exchange(&mut self, op: Operation, body: &str) -> Result<Vec<u8>, Failure> {
             match op {
                 Operation::ReadCharacterCommandIntentV2 => Ok(include_bytes!(
                     "../../../../docs/contracts/fixtures/character-services-v2/rename.json"
                 )
                 .to_vec()),
-                Operation::PublishCharacterCommandReceiptV2 => Err(Failure::Conflict),
+                Operation::PublishCharacterCommandReceiptV2 => {
+                    assert_eq!(body.as_bytes(), UNSUPPORTED_RENAME_RECEIPT);
+                    Err(Failure::Conflict)
+                }
                 _ => Err(Failure::InvalidResponse),
             }
         }

@@ -30,8 +30,6 @@ fn u7_etcher_lost_ack_replays_once_postgres() -> TestResult {
 }
 
 #[test]
-fn u7_targeted_use_craft_fallback_cannot_replace_owner_postgres() -> TestResult {
-    // The authenticated successor sends the identical USE wire again. Its exact
-    // DuplicateReplay proves the Craft fallback did not replace the retained owner.
+fn u7_filled_scroll_targeted_owner_survives_lost_ack_postgres() -> TestResult {
     run("oteryn:item.tibia.i53769", "u7-craft-owner-lost-ack")
 }

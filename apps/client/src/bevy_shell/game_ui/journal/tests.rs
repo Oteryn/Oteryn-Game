@@ -171,7 +171,7 @@ fn spell_list_filters() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -227,7 +227,7 @@ fn spell_list_filters() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
@@ -268,7 +268,7 @@ fn spell_list_filters() -> Result {
             Action { key, kind },
             &values
         ));
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("filter query missing".into());
         };
         let query = SpellQuery::decode(&command.payload).ok_or("filter query")?;
@@ -769,7 +769,7 @@ fn spell_list_cast_sends_intent() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -825,7 +825,7 @@ fn spell_list_cast_sends_intent() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
@@ -887,7 +887,7 @@ fn spell_detail_fields() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -943,7 +943,7 @@ fn spell_detail_fields() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;

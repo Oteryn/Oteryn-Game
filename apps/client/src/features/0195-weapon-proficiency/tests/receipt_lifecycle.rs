@@ -62,13 +62,17 @@ fn proficiency_j2_undecodable_acceptance_recovers_original_key() -> TestResult {
             &[],
         )
         .await?;
-        while link.weapon_proficiency_panel().pending {
-            tokio::task::yield_now().await;
-        }
-        assert!(link.weapon_proficiency_panel().mutation_uncertain);
-        drop(link);
         task.await?;
+        assert!(
+            std::iter::from_fn(|| link.poll())
+                .any(|event| matches!(event, crate::play::PlayEvent::Ended(_))),
+            "the malformed acceptance must end the transport"
+        );
+        assert_eq!(link.weapon_proficiency_panel(), Default::default());
+        drop(link);
 
+        // The session teardown clears the panel. Exact-key recovery is still
+        // required because the malformed receipt cannot settle the mutation.
         check_admission(character, 2, CAPS, Some(key), true).await?;
         check_admission(character, 3, CAPS, None, true).await
     })

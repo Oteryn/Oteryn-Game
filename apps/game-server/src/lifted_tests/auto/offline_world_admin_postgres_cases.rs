@@ -1,3 +1,4 @@
+use super::offline_world_executor_postgres_cases::{begin_sql_fixture, bind_actor};
 use crate::bestiary_postgres_harness::{
     CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, register, runtime, scope,
 };
@@ -113,6 +114,7 @@ async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
         PgConnection::connect(&format!("postgresql://{login}:{password}@{address}")).await?;
 
     let deployment = label_deployment(h, if production { "production" } else { "staging" }).await?;
+    let actor = format!("legacy_{login}");
     let world = uuid_text(&id(WORLD));
     let absent_revision = "0";
     let request = |seed, action| WorldRequest {
@@ -120,7 +122,7 @@ async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
         operation_id: uuid_text(&id(seed)),
         world_id: world.clone(),
         deployment: deployment.clone(),
-        operator: login.into(),
+        operator: actor.clone(),
         reason: "emergency maintenance test".into(),
         action,
     };
@@ -136,7 +138,7 @@ async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
         Err(Failure::NotIssued(Refusal::Forbidden))
     ));
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "GRANT oteryn_game_offline_admin TO {login}"
+        "GRANT oteryn_game_offline_executor TO {login}"
     )))
     .execute(&h.pool)
     .await?;
@@ -156,11 +158,14 @@ async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
             .as_deref(),
         Some("42501")
     );
-    let Err(error) = sqlx::query("SELECT game_admin_offline_maintenance($1)")
+    bind_actor(h, login, &deployment, &actor).await?;
+    let mut tx = begin_sql_fixture(&mut connection).await?;
+    let direct = sqlx::query("SELECT game_admin_offline_maintenance($1)")
         .bind(oteryn_admin_contracts::canonical(&set).map_err(debug)?)
-        .execute(&mut connection)
-        .await
-    else {
+        .execute(&mut *tx)
+        .await;
+    tx.rollback().await?;
+    let Err(error) = direct else {
         return Err("calling the procedure directly must still respect World custody".into());
     };
     assert_eq!(
@@ -302,7 +307,7 @@ async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
     .bind(&receipt.ledger_id)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(audit.0, login);
+    assert_eq!(audit.0, actor);
     assert_eq!(serde_json::from_slice::<WorldRequest>(&audit.1)?, set);
     assert!(
         matches!(submit_on(&mut connection, &status).await.map_err(debug)?,

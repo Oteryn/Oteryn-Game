@@ -99,7 +99,15 @@ def _materialize_tree(root: Path, checkout: Path, revision: str, git_env: dict) 
                 raise subprocess.CalledProcessError(objects.returncode, objects.args)
 
 
-def build(root: Path, output: Path, *, preproduction: bool = False) -> str:
+def build(
+    root: Path, output: Path, *, preproduction: bool = False, achievement_feed: bool = False
+) -> str:
+    if preproduction and achievement_feed:
+        raise ValueError("the private achievement and public preproduction modes are exclusive")
+    if achievement_feed and output.name.casefold() in {
+        "game-platform-catalog.json", "game-platform-catalog.json.sha256"
+    }:
+        raise ValueError("private achievement catalogue cannot use a public upload filename")
     root = root.resolve()
     # Keep the public basename when it already points to a published generation.
     output = output.parent.resolve() / output.name
@@ -132,24 +140,23 @@ def build(root: Path, output: Path, *, preproduction: bool = False) -> str:
         source = directory / "native-input.json"
         # Give this invocation its own executable path through launch.
         target_dir = directory / "target"
+        if achievement_feed:
+            package = "oteryn-gameplay-progression"
+            adapter = "oteryn-game-platform-achievement-catalogue"
+            adapter_args = [revision]
+            producer_command = ["produce-achievement-catalogue", source, output, revision]
+        else:
+            package = "oteryn-gameplay-content"
+            adapter = "oteryn-game-platform-catalog"
+            adapter_args = ["content/world", revision, generated_at]
+            if preproduction:
+                adapter_args.append("--preproduction")
+            producer_command = ["produce", source, output]
         command = [
-            "cargo",
-            "run",
-            "--locked",
-            "--quiet",
-            "-p",
-            "oteryn-gameplay-content",
-            "--bin",
-            "oteryn-game-platform-catalog",
-            "--target-dir",
-            target_dir,
-            "--",
-            "content/world",
-            revision,
-            generated_at,
+            "cargo", "run", "--locked", "--quiet",
+            "-p", package, "--bin", adapter, "--target-dir", target_dir,
+            "--", *adapter_args,
         ]
-        if preproduction:
-            command.append("--preproduction")
         with source.open("wb") as stream:
             subprocess.run(command, cwd=checkout, stdout=stream, check=True)
         return subprocess.check_output(
@@ -157,9 +164,7 @@ def build(root: Path, output: Path, *, preproduction: bool = False) -> str:
                 sys.executable,
                 "-I",
                 "tools/game-platform-catalog/producer.py",
-                "produce",
-                source,
-                output,
+                *producer_command,
             ],
             cwd=checkout,
             text=True,
@@ -172,14 +177,18 @@ if __name__ == "__main__":
     parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--preproduction",
         action="store_true",
         help="emit populated records for offline compatibility",
     )
+    modes.add_argument("--achievement-feed", action="store_true",
+                       help="emit the private G-4 achievement catalogue")
     args = parser.parse_args()
     try:
-        print(build(args.root, args.output, preproduction=args.preproduction))
+        print(build(args.root, args.output, preproduction=args.preproduction,
+                    achievement_feed=args.achievement_feed))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"catalogue build refused: {str(error)[:512]}", file=sys.stderr)
         sys.exit(1)

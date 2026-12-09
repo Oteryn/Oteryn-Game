@@ -188,6 +188,7 @@ impl<S: SessionStream> Session<S> {
         Ok(Self {
             bulletin: None,
             admission_connection_trace: None,
+            admission_channel_id: None,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),
@@ -208,6 +209,7 @@ impl<S: SessionStream> Session<S> {
             join_snapshot: snapshot,
             unusable: false,
             logout_gate: LogoutGate::default(),
+            legacy_logout_results: false,
             last_refusal_detail: None,
             duplicates: Vec::new(),
             last_probe_id: 0,

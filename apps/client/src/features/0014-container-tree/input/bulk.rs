@@ -11,6 +11,9 @@ use oteryn_client_runtime::inventory::MoveRequest;
 use oteryn_session::ItemMoveDestination;
 use tokio::sync::mpsc::UnboundedSender;
 
+#[path = "bulk_exchange.rs"]
+pub(in crate::play) mod exchange;
+
 impl PlayLink {
     /// Move the displayed source contents, in order, stopping at the first refusal.
     pub fn container_move_all_to(&self, destination_view: u8) -> bool {
@@ -165,14 +168,7 @@ fn begin_for(
     {
         return false;
     }
-    if commands
-        .send(PlayCommand::MoveContainerContents(requests))
-        .is_err()
-    {
-        mailbox.item_movement.feedback = Some(tr!("Session ended"));
-        return false;
-    }
-    mailbox.item_movement.pending = true;
-    mailbox.item_movement.feedback = Some("Moving container contents; stops at the first refusal");
-    true
+    exchange::BulkAttempt::first(requests, exchange::Feedback::Item)
+        .and_then(|request| mailbox.register_ordered_exchange(commands, request))
+        .is_some()
 }

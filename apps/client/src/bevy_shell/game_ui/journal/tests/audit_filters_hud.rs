@@ -18,7 +18,7 @@ fn spell_list_my_vocation_explains_pending_blessings_without_writing_feedback() 
 
     open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+        matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
     );
     app.update();
     activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
@@ -144,7 +144,7 @@ fn my_vocation_click_survives_blessings_completing_before_render() -> Result {
     let (mut app, mut commands, outbox) = blessings_fixture()?;
     open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+        matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
     );
     app.update();
     activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
@@ -524,7 +524,7 @@ fn queued_cyclopedia_my_vocation_survives_refused_hud_statistics() -> Result {
         app.update();
         open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
         assert!(
-            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+            matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
         );
         app.update();
         activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
@@ -589,7 +589,7 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
         app.update();
         open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
         assert!(
-            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+            matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
         );
         app.update();
         activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
@@ -679,7 +679,7 @@ fn my_vocation_reply_is_applied_after_a_newer_hud_request() -> Result {
         app.update();
         open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
         assert!(
-            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+            matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
         );
         outbox.bevy_journal_spellbook_result(&result(
             Page {

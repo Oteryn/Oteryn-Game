@@ -96,6 +96,8 @@ impl Outbox {
             selected: session.feature_selected(103),
             escrow_selected: session
                 .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1),
+            stakes_selected: session
+                .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1),
             ..Default::default()
         };
         shared.properties.house_move_out = oteryn_client_ui::house_move_out::Panel {
@@ -184,6 +186,10 @@ impl Outbox {
         command: &FeatureCommand,
         result: &GatedCommandResult,
     ) {
+        #[cfg(test)]
+        if command.capability == 57 && self.settle_fixture_feature(|pending| pending == command, result) {
+            return;
+        }
         let mut shared = lock(&self.0);
         if command.capability == 152 {
             oteryn_client_ui::item_forge::preview::apply(&mut shared.item_forge, command, result);

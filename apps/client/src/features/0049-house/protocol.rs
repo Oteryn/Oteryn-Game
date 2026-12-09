@@ -1,7 +1,8 @@
 //! Refresh the catalogue after a confirmed bid, using its existing query and receipt.
-use crate::{
-    combat_input::PlayCommand,
-    play::{PlayLink, mailbox::lock},
+use crate::play::{
+    PlayLink,
+    feature_0049_house::input::exchange::{self, Reservation},
+    mailbox::{lock, logout::ExchangeSlot},
 };
 use oteryn_client_runtime::house;
 use oteryn_session::property_services::house::{HouseAction, decode_house_intent};
@@ -10,9 +11,11 @@ impl PlayLink {
     pub(crate) fn refresh_house_auction_after_bid(&self) {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.world_input_blocked() {
-            let panel = &mut mailbox.properties.house.model;
-            panel.committed_intent = None;
-            panel.bid_refresh_next = None;
+            if !mailbox.owns_exchange_slot(ExchangeSlot::House) {
+                let panel = &mut mailbox.properties.house.model;
+                panel.committed_intent = None;
+                panel.bid_refresh_next = None;
+            }
             return;
         }
         let panel = &mut mailbox.properties.house.model;
@@ -50,17 +53,17 @@ impl PlayLink {
         let query = house::query(panel.world, &panel.town, after.as_deref());
         match query {
             Ok(command) => {
-                if self
-                    .commands
-                    .send(PlayCommand::Feature(command.clone()))
-                    .is_ok()
-                {
-                    panel.bid_refresh = Some((target, command.clone()));
-                    panel.pending_after = after;
-                    panel.pending = Some(command);
-                } else {
-                    panel.feedback = tr!("The session has ended").into();
-                }
+                let mut prepared = mailbox.properties.house.clone();
+                prepared.model.bid_refresh = Some((target, command.clone()));
+                prepared.model.pending_after = after;
+                prepared.model.pending = Some(command.clone());
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
             Err(error) => panel.feedback = error.into(),
         }

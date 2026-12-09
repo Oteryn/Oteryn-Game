@@ -18,6 +18,14 @@ use sha2::{Digest, Sha256};
 #[path = "use_receipt_recovery/house_command.rs"]
 mod house_command;
 pub(super) use house_command::HouseCommandReceipt;
+#[path = "use_receipt_recovery/house_guild_command.rs"]
+mod house_guild_command;
+pub(super) use house_guild_command::HouseGuildCommandReceipt;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MOVE_RECOVERY_TERMINAL_BUSY: std::cell::Cell<Option<super::HolderBusy>>;
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
@@ -423,9 +431,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .command_ingress
                 .complete_item_move(reference, ItemMoveOutcome::Rejected)
         };
-        let collect_receipt = match self.read_committed_item_move(actor, command).await {
+        let transfer = self.read_committed_item_move(actor, command);
+        #[cfg(test)]
+        let (transfer, checkout_busy) = crate::durability::observe_checkout_refusal(transfer).await;
+        #[cfg(not(test))]
+        let transfer = transfer.await;
+        let collect_receipt = match transfer {
             Ok(Some(_)) => Some(RecoverableCollectReceipt::Transfer),
-            Err(_) => return None,
+            Err(_error) => {
+                #[cfg(test)]
+                if let (
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::RootNotReady,
+                    ),
+                    Some(busy),
+                ) = (_error, checkout_busy)
+                {
+                    let _ =
+                        MOVE_RECOVERY_TERMINAL_BUSY.try_with(|terminal| terminal.set(Some(busy)));
+                }
+                return None;
+            }
             Ok(None) => {
                 // Match live Command 9: transfer, equipment, then the inventory loop.
                 match super::equipment_move::committed_equipment_move(self, actor, command).await {
@@ -820,6 +846,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
         }
+        if let UseReceipt::HouseGuildCommand(original, receipt) = &receipt {
+            if *original != fence {
+                return None;
+            }
+            let payload =
+                Box::pin(self.read_house_guild_command_receipt(reference, fence, receipt)).await?;
+            return match payload {
+                Some(payload) => ingress.complete_reconciled(reference, false, &payload),
+                None => ingress.complete_reconciled(reference, true, &[]),
+            };
+        }
         if let UseReceipt::HouseCommand(original, receipt) = &receipt {
             if *original != fence {
                 return None;
@@ -1153,6 +1190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
             | UseReceipt::HouseCommand(..)
+            | UseReceipt::HouseGuildCommand(..)
             | UseReceipt::TimedItem { .. } => return None,
             UseReceipt::MagicConverter { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,

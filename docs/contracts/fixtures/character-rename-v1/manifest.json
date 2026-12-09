@@ -36,14 +36,14 @@
   "cases": [
     {
       "case": "rename",
-      "given": "Ordinary v2 Game decision for an offline ACTIVE character at revision 10 with no pending same-character Store service and a free global name key. Paid portal issuance is off.",
+      "given": "Historical v2 Game decision before #3882 for an offline ACTIVE character at revision 10 with no pending same-character Store service and a free global name key.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-receipt.json",
       "ack": "receipt-ack-response.json",
       "new_mutations": 1,
       "settlements": 0,
-      "decision": "The receipt attests the Game rename only."
+      "decision": "This retained receipt attests the Game rename and still replays. Since #3882 a valid fresh generation-1 portal rename receives CHAR_CMD_UNSUPPORTED until a trusted ADM5 purchase binding exists."
     },
     {
       "case": "exact retry",
@@ -67,7 +67,7 @@
     },
     {
       "case": "name unavailable",
-      "given": "Alternative first decision; another operation holds the requested comparison key",
+      "given": "Historical alternative first decision before #3882; another operation holds the requested comparison key",
       "response": "rename-intent-response.json",
       "receipt": "rename-name-unavailable-receipt.json",
       "new_mutations": 0,
@@ -84,12 +84,12 @@
     },
     {
       "case": "pending Store service refusal",
-      "given": "Alternative first decision with a pending Store service for the same character, including a hold on the requested name.",
+      "given": "Historical alternative first decision before #3882 with a pending Store service for the same character, including a hold on the requested name.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-pending-store-receipt.json",
       "result_code": "CHAR_CMD_LIFECYCLE_CONFLICT",
-      "decision": "Keep the Store hold. The offline ADM5 rename binding is pending fix PR.",
+      "decision": "Keep the Store hold. Since #3882 the fresh refusal is CHAR_CMD_UNSUPPORTED and this retained receipt still replays.",
       "new_mutations": 0,
       "settlements": 0,
       "releases": 0
@@ -100,7 +100,7 @@
       "request": null,
       "response": null,
       "receipt": null,
-      "decision": "World placement can proceed with the hold still bound to the original World. The placement hold guard is pending fix PR.",
+      "decision": "Since #3882 preview and commit return ADM_PRECONDITION_FAILED. Preserve the source World and the pending ADM5 hold.",
       "settlements": 0,
       "releases": 0
     },
@@ -114,7 +114,7 @@
     },
     {
       "case": "same comparison key",
-      "given": "Alternative first decision; current name is ALDRICVALE and requested display name is Aldric Vale",
+      "given": "Historical alternative first decision before #3882; current name is ALDRICVALE and requested display name is Aldric Vale",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-name-unavailable-receipt.json",
@@ -137,7 +137,7 @@
     },
     {
       "case": "first decision at intent expiry",
-      "given": "Game is in generation 1 and the first decision occurs at the original intent expiry.",
+      "given": "Before #3882, Game is in generation 1 and the first decision occurs at the original intent expiry.",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "receipt": "rename-expired-receipt.json",
@@ -156,7 +156,7 @@
     },
     {
       "case": "name changed after confirmation",
-      "given": "Platform preserves the CharacterRevision bound to the confirmed name, and a later Game rename advances it before decision",
+      "given": "Before #3882, Platform preserves the CharacterRevision bound to the confirmed name, and a later Game rename advances it before decision",
       "request": "rename-read-request.json",
       "response": "rename-intent-response.json",
       "result_code": "CHAR_CMD_STALE_PRECONDITION",

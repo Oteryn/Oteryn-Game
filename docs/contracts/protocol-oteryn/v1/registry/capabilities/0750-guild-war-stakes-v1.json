@@ -1,0 +1,16 @@
+{
+  "id": 750,
+  "name": "GUILD_WAR_STAKES_V1",
+  "owner_decision": "NS wire record extensions",
+  "owner": "Game Guild durable owner",
+  "requires": [
+    723
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "extends_capability_commands": [
+    119
+  ],
+  "offered": true,
+  "offer_gate": "Command 119 declares and reports two independent stakes only when selected."
+}
