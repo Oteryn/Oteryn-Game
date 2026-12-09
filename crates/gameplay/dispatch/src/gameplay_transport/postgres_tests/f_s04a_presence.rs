@@ -20,9 +20,10 @@ use crate::gameplay_transport::{
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::{
-    ClientBootstrapValue, ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-    decode_state_delta, decode_wire_envelope, encode_client_bootstrap, encode_client_command,
-    logout, vip,
+    ClientBootstrapValue, ClientCommandValue, CommandStatus, MessageType,
+    chat::{self, ChatLine},
+    decode_command_result, decode_state_delta, decode_wire_envelope, encode_client_bootstrap,
+    encode_client_command, logout, vip,
     vip_presence::{self as presence, PresenceEntry, Status},
 };
 use std::{sync::Arc, time::Duration};
@@ -183,6 +184,14 @@ async fn exercise(h: &Harness) -> TestResult {
                 assert_eq!(online.entry, 1);
                 assert!(online.announce);
                 assert_eq!(online.confirmed_for_ms, presence::CONFIRMED_FOR_MS);
+                assert_eq!(
+                    next_system_alert(&mut watcher).await?,
+                    "Fixture Hero has logged in."
+                );
+                let target_id = CharacterId::decode(&id(41)).map_err(debug)?;
+                publish_hint(&outgoing, target_id, true).await?;
+                let repeated = next_presence(&mut watcher, Status::Online).await?;
+                assert!(!repeated.announce, "a second login hint must not announce");
                 // This synthetic entry room advertises logout but only the bundle offer
                 // advertises VIP. Drive privacy through the same fenced owner used by VIP routing.
                 let mut privacy_session = admitted;
@@ -247,6 +256,10 @@ async fn exercise(h: &Harness) -> TestResult {
                 );
                 let offline = next_presence(&mut watcher, Status::Offline).await?;
                 assert!(offline.announce);
+                assert_eq!(
+                    next_system_alert(&mut watcher).await?,
+                    "Fixture Hero has logged out."
+                );
                 let state: i16 = sqlx::query_scalar("SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid")
                     .bind(uuid(id(91))).fetch_one(&h.pool).await?;
                 assert_eq!(state, 3);
@@ -285,13 +298,40 @@ async fn publish_hint(relay: &ChatRelay, target: CharacterId, online: bool) -> T
         .map_err(|error| debug(error).into())
 }
 
+async fn next_system_alert(client: &mut DuplexStream) -> TestResult<String> {
+    loop {
+        let frame = read_live_frame(client, 1).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if let Some(text) = vip_alert(&delta)? {
+                return Ok(text);
+            }
+        }
+    }
+}
+
+fn vip_alert(delta: &oteryn_protocol_oteryn::StateDeltaView<'_>) -> TestResult<Option<String>> {
+    if delta.domain_id == chat::STATE_DOMAIN_CHAT
+        && delta.delta_type == chat::DELTA_TYPE_CHAT_LINE_V1
+        && let ChatLine::System { text } = chat::decode_chat_line(delta.payload).map_err(debug)?
+        && (text == "Fixture Hero has logged in." || text == "Fixture Hero has logged out.")
+    {
+        return Ok(Some(text));
+    }
+    Ok(None)
+}
+
 async fn next_presence(client: &mut DuplexStream, status: Status) -> TestResult<PresenceEntry> {
     loop {
         let frame = read_live_frame(client, 1).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::StateDelta {
             let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-            if delta.delta_type == presence::DELTA_TYPE_VIP_PRESENCE_V1 {
+            assert_eq!(vip_alert(&delta)?, None, "unexpected repeated VIP alert");
+            if delta.domain_id == chat::STATE_DOMAIN_CHAT
+                && delta.delta_type == presence::DELTA_TYPE_VIP_PRESENCE_V1
+            {
                 let batch = presence::decode(delta.payload).map_err(debug)?;
                 assert_eq!(batch.entries.len(), 1);
                 let entry = batch
