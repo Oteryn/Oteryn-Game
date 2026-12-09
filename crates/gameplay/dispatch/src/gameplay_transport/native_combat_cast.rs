@@ -3070,7 +3070,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Err(item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED) | item_tx::SpellItemError::FieldCapabilityRefused)=>{
                     // The writer holds the exact-command lock and found no historical receipt.
                     // Only a successful rollback proves this attempt cannot later COMMIT.
-                    tx.into_inner().rollback().await.map_err(|_|DurabilityError::Unavailable)?;
+                    tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
                     let mut runtime=owner.runtime.lock().await;
                     let mut states=owner.states.spell_states.lock().await;
                     if let Some(companion)=attempt.prepared.direct_companion.as_ref(){

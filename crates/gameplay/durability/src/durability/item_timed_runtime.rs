@@ -73,11 +73,12 @@ pub(super) async fn receipt(
 /// consumes a second charge. The ordinary timed Item consumer owns every write.
 pub async fn consume_field_protection_in_transaction(
     tx: &mut super::item_mint_audit::Type2Transaction<'_>,
-    read: &super::spell_item_transaction::StandingTileRead,
+    write: &super::spell_item_transaction::StandingTileWrite<'_>,
     character_revision: u64,
     cycle: [u8; 32],
     request: &TimedRequest,
 ) -> Result<TimedItemResult> {
+    let read = write.read();
     read.check_transaction(tx)
         .await
         .map_err(|_| TimedWriteError::AuthorityRejected)?;

@@ -1076,6 +1076,7 @@ impl PreparedCurrentSourceStep<'_> {
 #[allow(clippy::too_many_arguments)]
 pub async fn collect_current_source_step<'room>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     step: &crate::durability::spell_item_transaction::PlayerStepRead,
     root: &crate::durability::DurabilityRoot,
     recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
@@ -1122,7 +1123,7 @@ pub async fn collect_current_source_step<'room>(
             .target(room, position)
             .map_err(|_| MovementError::NotQualified)?;
         let read = step
-            .read_tile(tx, root, recovery, node, fence, &target)
+            .read_tile(tx, permit, root, recovery, node, fence, &target)
             .await
             .map_err(|_| MovementError::NotQualified)?;
         let logical = LogicalCell {
