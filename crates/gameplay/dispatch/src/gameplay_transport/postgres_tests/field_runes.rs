@@ -1405,6 +1405,11 @@ async fn field_scenario_inner(
                 break;
             }
         }
+        if scenario == Scenario::EquippedBusyLane {
+            // The cast receipt and destination STEP qualify the fixture independently of map publication.
+            client.shutdown().await?;
+            return Ok(());
+        }
         if committed {
             // Map publication has its own cadence: a command result does not
             // guarantee that the client has received the field's session handle.
@@ -2051,12 +2056,14 @@ async fn field_scenario_inner(
         let retired: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances i JOIN game_spell_item_lines l USING(item_instance_id) WHERE l.operation_kind=1 AND i.lifecycle=2 AND i.quantity=0")
             .fetch_one(&harness.pool).await?;
         assert_eq!(retired, count, "rune {rune} expires through the Item owner");
-        assert_eq!(
-            projected_field_count(&owner, projection_actor, output).await?,
-            0,
-            "the cached map drops expired or removed fields"
-        );
-        if remaining_count > 0 && !owner_loss {
+        if scenario != Scenario::EquippedBusyLane {
+            assert_eq!(
+                projected_field_count(&owner, projection_actor, output).await?,
+                0,
+                "the cached map drops expired or removed fields"
+            );
+        }
+        if remaining_count > 0 && !owner_loss && scenario != Scenario::EquippedBusyLane {
             let delta = owner
                 .observe_world_map(actor, &mut map_view, &mut map_items)
                 .await
@@ -2194,7 +2201,13 @@ async fn field_scenario_inner(
 
                 let before = protective_field_writes(&harness).await?;
                 assert_eq!(before, (1, 1, 1, 1, Some(1)), "rolled back pulse leaves only the entry hit");
-                drop(FIELD_RESTAGE_BUSY_LANE.scope((), owner.optional_spell_lane_permit()).await);
+                let reached = std::cell::Cell::new(false);
+                FIELD_RESTAGE_BUSY_LANE
+                    .scope(reached, async {
+                        drop(owner.optional_spell_lane_permit().await);
+                        assert!(FIELD_RESTAGE_BUSY_LANE.with(std::cell::Cell::get));
+                    })
+                    .await;
                 assert_eq!(
                     protective_field_writes(&harness).await?,
                     before,
@@ -3123,6 +3136,42 @@ async fn drive_player_field(
     });
     admitted.continuity.connection_generation = current.current_connection_generation().get();
     admitted.item_fence = item_fence_of(current);
+    if scenario == Scenario::EquippedBusyLane {
+        use crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn;
+
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_cooldown_transport(target, session, admitted.continuity.connection_generation);
+        let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+        let mut turn = Some(FieldStepTurn {
+            permit: owner
+                .optional_spell_lane_permit()
+                .await
+                .ok_or("victim STEP permit")?,
+            runtime: owner.runtime.lock().await,
+            states: owner.states.spell_states.lock().await,
+            objects: Some(owner.door.lock().await),
+        });
+        let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
+        owner
+            .step_with_field_ingress(
+                &mut turn,
+                Ok(pass),
+                target,
+                session,
+                owner.owner_now().get(),
+                crate::movement::CardinalStep::West,
+                &blocking,
+                None,
+                None,
+            )
+            .await
+            .map_err(debug)?;
+        return Ok(());
+    }
     if let Scenario::GiftOfLife(rollback) = scenario {
         return drive_gift_field_entry(owner, harness, admitted, target, rollback).await;
     }

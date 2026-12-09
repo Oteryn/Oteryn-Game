@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static FIELD_RESTAGE_BUSY_LANE: ();
+    pub(in crate::gameplay_transport) static FIELD_RESTAGE_BUSY_LANE: std::cell::Cell<bool>;
 }
 
 #[derive(Debug)]
@@ -894,11 +894,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(false);
                 };
                 #[cfg(test)]
-                let _busy_lane = if FIELD_RESTAGE_BUSY_LANE.try_with(|()| ()).is_ok() {
-                    Some(owner.spell_lane.try_acquire().ok_or(DurabilityError::Unavailable)?)
-                } else {
-                    None
-                };
+                let _busy_lane = FIELD_RESTAGE_BUSY_LANE.try_with(|reached| {
+                    let held = owner.spell_lane.try_acquire().ok_or(DurabilityError::Unavailable)?;
+                    reached.set(true);
+                    Ok::<_, DurabilityError>(held)
+                }).ok().transpose()?;
                 let permit = receipt.try_permit().ok_or(DurabilityError::Unavailable)?;
                 let current = {
                     let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
