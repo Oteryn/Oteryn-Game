@@ -56,6 +56,7 @@ const fn at(x: i32, y: i32) -> MovementLocalPosition {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Player,
+    PlayerDispel,
     Immune,
     CreatureHaste,
     CreatureDispel,
@@ -87,6 +88,14 @@ fn creature_dispel_removes_rune_paralysis_within_its_window() -> TestResult {
 }
 
 #[test]
+fn player_dispel_removes_rune_paralysis_within_its_window() -> TestResult {
+    run_case(
+        "player_dispel_removes_rune_paralysis_within_its_window",
+        Scenario::PlayerDispel,
+    )
+}
+
+#[test]
 fn paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once() -> TestResult {
     run_case(
         "paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once",
@@ -113,7 +122,10 @@ fn run_case(name: &'static str, case: Scenario) -> TestResult {
 async fn scenario(admin: String, case: Scenario) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
     prepare_current_session(&harness).await?;
-    let player = matches!(case, Scenario::Player | Scenario::LostResult);
+    let player = matches!(
+        case,
+        Scenario::Player | Scenario::PlayerDispel | Scenario::LostResult
+    );
     if player {
         harness.seed_pvp_target().await?;
         super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness)
@@ -501,6 +513,12 @@ async fn drive(
         .await??;
         assert_durable(harness, (2, 1, 1)).await?;
         return Ok(Some((intent, command_id + 1)));
+    }
+    if case == Scenario::PlayerDispel {
+        cast(client, command_id, &intent, 1, Accepted, Committed).await?;
+        player_dispel(owner, target, target_session).await?;
+        assert_durable(harness, (2, 1, 1)).await?;
+        return Ok(None);
     }
     let stale = UseIntent {
         use_with: Some(EntityRef {
@@ -952,24 +970,83 @@ async fn creature_speed_order(
 
     if case == Scenario::CreatureHaste {
         apply_reference_haste(&mut next.conditions, base, before_expiry, false)?;
+        let expected = next.conditions.clone();
+        runtime
+            .compare_companion_state(&before, next)
+            .map_err(debug)?;
+        let applied = runtime.companion_snapshot(actor).map_err(debug)?;
+        assert_eq!(applied.state.conditions, expected);
     } else {
-        // Healing can break paralysis throughout the active interval.
+        // This is the creature heal owner used by source callbacks.
         // https://tibia.fandom.com/wiki/Paralyse_Rune
-        next.conditions.remove_type(ConditionType::Paralysis);
-        assert_eq!(next.conditions.active_speed_delta(before_expiry), 0);
+        let digest = runtime.content_pin().server_artifact_digest();
+        runtime
+            .commit_source_creature_heal_and_cure(digest, &[], &[actor], before_expiry)
+            .map_err(debug)?;
+        let applied = runtime.companion_snapshot(actor).map_err(debug)?;
+        assert_eq!(
+            applied.state.conditions.active_speed_delta(before_expiry),
+            0
+        );
         assert!(
-            next.conditions
+            applied
+                .state
+                .conditions
                 .visible_statuses(before_expiry)
                 .next()
                 .is_none()
         );
     }
-    let expected = next.conditions.clone();
-    runtime
-        .compare_companion_state(&before, next)
-        .map_err(debug)?;
-    let applied = runtime.companion_snapshot(actor).map_err(debug)?;
-    assert_eq!(applied.state.conditions, expected);
     drop(runtime);
     assert_durable(harness, (2, 1, 0)).await
+}
+
+async fn player_dispel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    target: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    let clock = NativeOwnerClock::new(owner);
+    let now = owner.owner_now().get() + 1_000_000;
+    clock.set(now);
+    assert_eq!(
+        paralysis(owner, target, session, now)
+            .await?
+            .map(|(_, ms, speed)| (ms, speed)),
+        Some((5_000, 40))
+    );
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let before = states
+        .get(&runtime, target, session)
+        .ok_or("target spell state")?;
+    let mut next = before.clone();
+    // This is the source condition operation used by healing callbacks.
+    // https://tibia.fandom.com/wiki/Paralyse_Rune
+    assert!(
+        crate::spell::actor_conditions::remove_condition_at(&mut next, "paralyze", now)
+            .map_err(debug)?
+    );
+    next.source_set_batch_revision(
+        before
+            .revision()
+            .checked_add(1)
+            .ok_or("condition revision overflow")?,
+    );
+    assert!(states.commit(&runtime, target, session, next));
+    let cured = states
+        .get(&runtime, target, session)
+        .ok_or("target spell state after cure")?;
+    assert_eq!(cured.owned_conditions().active_speed_delta(now), 0);
+    let status = crate::gameplay_transport::condition_status::snapshot(
+        &runtime, &states, target, session, now,
+    )
+    .ok_or("condition status after cure")?;
+    assert!(
+        status
+            .conditions
+            .iter()
+            .all(|condition| condition.icon != 14)
+    );
+    Ok(())
 }
