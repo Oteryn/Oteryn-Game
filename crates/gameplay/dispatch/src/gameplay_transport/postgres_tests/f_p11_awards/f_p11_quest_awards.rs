@@ -169,6 +169,11 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
                 progress(&owner, &admitted, &authority, quest::POTION).await?,
                 potion
             );
+            // End this conversation so the next eligibility case gets a fresh greeting.
+            assert_eq!(
+                talk(&mut owner, &admitted, dragon, command + 4, "bye").await?,
+                ["Good bye, Dream walker."]
+            );
         }
 
         set_prerequisites(&h, &owner, &admitted, 27, 1).await?;
