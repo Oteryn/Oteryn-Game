@@ -1,6 +1,9 @@
 //! S14c leader decisions through admitted connections and the composed owner.
+// The shared support file resolves these private helpers relative to its harness.
+#[allow(clippy::duplicate_mod)]
 #[path = "team_finder_members/fresh_request.rs"]
 mod fresh_request;
+#[allow(clippy::duplicate_mod)]
 #[path = "team_finder_members/relog.rs"]
 mod relog;
 mod support {
