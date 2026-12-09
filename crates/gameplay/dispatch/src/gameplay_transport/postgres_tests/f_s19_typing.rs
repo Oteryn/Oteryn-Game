@@ -63,7 +63,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
         return Ok(());
     }
     run_async(async move |admin| {
-        let mut harness = Harness::create_appearance(admin, "f_s19_typing").await?;
+        let harness = Harness::create_appearance(admin, "f_s19_typing").await?;
         let recovery = RecoverySource::start(&harness).await?;
         prepare_owned_session(&harness).await?;
         harness.seed_appearance_observer().await?;
