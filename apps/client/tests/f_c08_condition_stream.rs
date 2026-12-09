@@ -1,4 +1,5 @@
-//! Replay condition-status replies alongside the actor vitals stream through native Play.
+//! Replay the condition-status and actor-vitals payloads captured by the
+//! native_poison_tick_then_antidote_allows_healing_and_checkpoints PostgreSQL case.
 use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, Session, read_frame, write_frame};
@@ -6,7 +7,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::actor_spell::{
     ActorVitals, DELTA_TYPE_ACTOR_VITALS_V1, SNAPSHOT_TYPE_ACTOR_VITALS_V1,
-    STATE_DOMAIN_ACTOR_VITALS, encode_actor_vitals,
+    STATE_DOMAIN_ACTOR_VITALS,
 };
 use wire::condition_status::{
     ActiveCondition, CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY,
@@ -16,6 +17,52 @@ use wire::condition_status::{
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPS: [u32; 1] = [CAPABILITY_CONDITION_STATUS_V1];
+
+struct WirePhase {
+    conditions: &'static [u8],
+    vitals: &'static [u8],
+    icons: &'static [(u8, u8, i64)],
+    health: u32,
+}
+
+const PHASES: [WirePhase; 4] = [
+    WirePhase {
+        // apply
+        conditions: &[
+            3, 1, 0, 224, 34, 2, 0, 0, 0, 0, 0, 2, 0, 240, 73, 2, 0, 0, 0, 0, 0, 21, 1, 8, 82, 0,
+            0, 0, 0, 0, 0,
+        ],
+        vitals: &[8, 244, 3, 16, 244, 3, 24, 232, 7, 32, 232, 7, 40, 100],
+        icons: &[(1, 0, 140_000), (2, 0, 150_000), (21, 1, 21_000)],
+        health: 500,
+    },
+    WirePhase {
+        // tick
+        conditions: &[
+            3, 1, 0, 208, 251, 1, 0, 0, 0, 0, 0, 2, 0, 224, 34, 2, 0, 0, 0, 0, 0, 21, 1, 248, 42,
+            0, 0, 0, 0, 0, 0,
+        ],
+        vitals: &[8, 237, 3, 16, 244, 3, 24, 232, 7, 32, 232, 7, 40, 100],
+        icons: &[(1, 0, 130_000), (2, 0, 140_000), (21, 1, 11_000)],
+        health: 493,
+    },
+    WirePhase {
+        // dispel
+        conditions: &[
+            2, 2, 0, 224, 34, 2, 0, 0, 0, 0, 0, 21, 1, 248, 42, 0, 0, 0, 0, 0, 0,
+        ],
+        vitals: &[8, 237, 3, 16, 244, 3, 24, 232, 7, 32, 232, 7, 40, 100],
+        icons: &[(2, 0, 140_000), (21, 1, 11_000)],
+        health: 493,
+    },
+    WirePhase {
+        // expiry
+        conditions: &[1, 2, 0, 232, 247, 1, 0, 0, 0, 0, 0],
+        vitals: &[8, 240, 3, 16, 244, 3, 24, 232, 7, 32, 232, 7, 40, 100],
+        icons: &[(2, 0, 129_000)],
+        health: 496,
+    },
+];
 
 #[test]
 fn condition_stream_updates_icons_and_vitals_through_dispel_expiry_and_reentry() -> TestResult {
@@ -32,24 +79,17 @@ fn condition_stream_updates_icons_and_vitals_through_dispel_expiry_and_reentry()
 }
 
 async fn exercise_stream() -> TestResult {
-    let (session, mut peer) = admit(1, vitals(150, 55)).await?;
+    let (session, mut peer) = admit(1, PHASES[0].vitals).await?;
     let (link, commands, outbox) = play_channel();
     let playing = tokio::spawn(run_session(session, commands, outbox));
     while !link.condition_status_panel().selected {
         tokio::task::yield_now().await;
     }
-    assert_eq!(link.actor_vitals(), Some(vitals(150, 55)));
+    assert_eq!(link.actor_vitals(), Some(vitals(500)));
 
-    let phases: [(ActorVitals, &[(u8, i64)]); 4] = [
-        (vitals(143, 55), &[(1, 5_000), (2, 8_000)]),
-        (vitals(141, 55), &[(1, 1_000), (2, 4_000)]),
-        (vitals(141, 40), &[(2, 3_000)]),
-        (vitals(141, 40), &[]),
-    ];
-    for (offset, (vitals, rows)) in phases.into_iter().enumerate() {
+    for (offset, phase) in PHASES.iter().enumerate() {
         let revision = u64::try_from(offset)? + 1;
         let sequence = 2 * revision;
-        let payload = encode_actor_vitals(&vitals).map_err(|error| format!("{error:?}"))?;
         write_frame(
             &mut peer,
             &wire::encode_state_delta(
@@ -59,27 +99,27 @@ async fn exercise_stream() -> TestResult {
                 revision,
                 revision + 1,
                 DELTA_TYPE_ACTOR_VITALS_V1,
-                &payload,
+                phase.vitals,
             )?,
         )
         .await?;
-        observe(&link, &mut peer, sequence + 1, vitals, rows).await?;
+        observe(&link, &mut peer, sequence + 1, phase).await?;
     }
     drop(link);
     playing.await?;
 
     // A fresh entry after disconnection publishes the durable vitals in its join
-    // snapshot. The first live condition query sees the already-cleansed owner.
-    let retained = vitals(141, 40);
-    let (session, mut peer) = admit(5, retained).await?;
-    assert_eq!(session.actor_vitals(), Some(&retained));
+    // snapshot. The first condition query still sees only the retained fire.
+    let retained = PHASES.last().ok_or("reentry payload")?;
+    let (session, mut peer) = admit(5, retained.vitals).await?;
+    assert_eq!(session.actor_vitals(), Some(&vitals(retained.health)));
     let (link, commands, outbox) = play_channel();
     let playing = tokio::spawn(run_session(session, commands, outbox));
     while !link.condition_status_panel().selected {
         tokio::task::yield_now().await;
     }
     assert!(link.condition_status_panel().snapshot.is_none());
-    observe(&link, &mut peer, 2, retained, &[]).await?;
+    observe(&link, &mut peer, 2, retained).await?;
     drop(link);
     playing.await?;
     Ok(())
@@ -89,8 +129,7 @@ async fn observe(
     link: &PlayLink,
     peer: &mut DuplexStream,
     sequence: u64,
-    vitals: ActorVitals,
-    rows: &[(u8, i64)],
+    phase: &WirePhase,
 ) -> TestResult {
     link.condition_status_request();
     let frame = read_frame(&mut *peer).await?;
@@ -99,11 +138,12 @@ async fn observe(
     assert_eq!(command.command_type, COMMAND_TYPE_CONDITION_STATUS_QUERY);
     assert!(command.payload.is_empty());
     let expected = ConditionStatus {
-        conditions: rows
+        conditions: phase
+            .icons
             .iter()
-            .map(|&(icon, remaining_ms)| ActiveCondition {
+            .map(|&(icon, sub_id, remaining_ms)| ActiveCondition {
                 icon,
-                sub_id: 0,
+                sub_id,
                 remaining_ms,
             })
             .collect(),
@@ -115,9 +155,7 @@ async fn observe(
             sequence,
             command.command_id,
             wire::CommandStatus::Accepted,
-            &expected
-                .encode()
-                .ok_or("invalid fixture condition status")?,
+            phase.conditions,
         )?,
     )
     .await?;
@@ -127,18 +165,18 @@ async fn observe(
     let panel = link.condition_status_panel();
     assert_eq!(panel.error, None);
     assert_eq!(panel.snapshot, Some(expected));
-    while link.actor_vitals() != Some(vitals) {
+    while link.actor_vitals() != Some(vitals(phase.health)) {
         tokio::task::yield_now().await;
     }
     Ok(())
 }
 
-fn vitals(health: u32, mana: u32) -> ActorVitals {
+fn vitals(health: u32) -> ActorVitals {
     ActorVitals {
         health,
-        max_health: 150,
-        mana,
-        max_mana: 55,
+        max_health: 500,
+        mana: 1_000,
+        max_mana: 1_000,
         soul: 100,
         ..ActorVitals::default()
     }
@@ -151,10 +189,7 @@ fn id(value: u8) -> [u8; 16] {
     bytes
 }
 
-async fn admit(
-    marker: u8,
-    vitals: ActorVitals,
-) -> TestResult<(Session<DuplexStream>, DuplexStream)> {
+async fn admit(marker: u8, vitals: &[u8]) -> TestResult<(Session<DuplexStream>, DuplexStream)> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let serve = async {
         read_frame(&mut peer).await?;
@@ -184,7 +219,6 @@ async fn admit(
         );
         let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
             .map_err(|error| format!("{error:?}"))?;
-        let vitals = encode_actor_vitals(&vitals).map_err(|error| format!("{error:?}"))?;
         for frame in wire::encode_single_chunk_snapshot(
             1,
             1,
@@ -206,7 +240,7 @@ async fn admit(
                     domain_id: STATE_DOMAIN_ACTOR_VITALS,
                     revision: 1,
                     snapshot_type: SNAPSHOT_TYPE_ACTOR_VITALS_V1,
-                    payload: &vitals,
+                    payload: vitals,
                 },
             ],
         )? {
