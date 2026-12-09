@@ -216,7 +216,7 @@ fn proficiency_catalyst_unknown_commit_does_not_decline_ownership() -> TestResul
     std::thread::Builder::new()
         .name("proficiency_catalyst_unknown".into())
         .stack_size(64 << 20)
-        .spawn(|| unknown_scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| unknown_scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "proficiency catalyst unknown scenario panicked")?
         .map_err(Into::into)
@@ -229,13 +229,26 @@ fn catalyst_sequences_rollback_then_recovers_after_commit_and_read_failure_postg
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| unknown_scenario(true).map_err(|error| error.to_string()))?
+        .spawn(|| unknown_scenario(true, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "proficiency catalyst recovery scenario panicked")?
         .map_err(Into::into)
 }
 
-fn unknown_scenario(combined: bool) -> TestResult {
+#[test]
+fn catalyst_recovers_the_live_proficiency_track_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| unknown_scenario(true, true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "catalyst live track recovery scenario panicked")?
+        .map_err(Into::into)
+}
+
+fn unknown_scenario(combined: bool, check_live_track: bool) -> TestResult {
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "proficiency_catalyst_unknown", false, false)
@@ -344,7 +357,7 @@ fn unknown_scenario(combined: bool) -> TestResult {
         if combined {
             admitted.item_fence = Some(fence);
             admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
-            combined_fault(&harness, &owner, admitted).await?;
+            combined_fault(&harness, &owner, admitted, check_live_track).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -369,6 +382,7 @@ async fn combined_fault(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    check_live_track: bool,
 ) -> TestResult {
     use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_for_receipt};
     use crate::durability::item_use::proficiency_catalyst::with_stalled_catalyst_commit;
@@ -434,5 +448,12 @@ async fn combined_fault(
     ).await?;
     assert_eq!(wire::decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_proficiency_receipts WHERE cause='catalyst'").fetch_one(&harness.pool).await?, 1);
+    if check_live_track {
+        let live_progress = owner.states.proficiencies.lock().map_err(|_| "live proficiency lock")?
+            .get(&lost.game_session_id)
+            .and_then(|state| state.track(SWORD))
+            .map(|track| track.progress);
+        assert_eq!(live_progress, Some(25_000), "resumed session must see the committed catalyst progress");
+    }
     Ok(())
 }

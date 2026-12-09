@@ -677,15 +677,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::Catalyst(occurrence) = receipt {
+            use crate::durability::character_proficiency::ProficiencyCause;
+
             let binding = self.progression_binding(lost.game_session_id)?;
-            let definitions = self
-                .proficiency_catalogue
-                .as_ref()?
-                .for_content(&binding.context.content)
+            let catalogue = self.proficiency_catalogue.as_ref()?;
+            let definitions = catalogue.for_content(&binding.context.content)
                 as std::sync::Arc<
                     dyn crate::durability::character_proficiency::ProficiencyDefinitions,
                 >;
-            let (_, result) = self
+            let (tracks, result) = self
                 .root
                 .read_character_proficiency_with_definitions(
                     self.character,
@@ -695,18 +695,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .ok()?;
-            return ingress.complete_item_use(
-                reference,
-                result.map_or(UseDisposition::Rejected, |receipt| {
-                    if receipt.cause
-                        == crate::durability::character_proficiency::ProficiencyCause::Catalyst
-                    {
-                        UseDisposition::Committed
-                    } else {
-                        UseDisposition::Rejected
-                    }
-                }),
-            );
+            let Some(receipt) =
+                result.filter(|receipt| receipt.cause == ProficiencyCause::Catalyst)
+            else {
+                return ingress.complete_item_use(reference, UseDisposition::Rejected);
+            };
+            let mut sessions = self.states.proficiencies.lock().ok()?;
+            let session = sessions.entry(lost.game_session_id).or_default();
+            for stored in &tracks {
+                let item = stored.state.item_key();
+                if receipt
+                    .lines
+                    .iter()
+                    .any(|line| line.after().item_key() == item)
+                    && let Some(track) = catalogue.live_track(stored)
+                {
+                    session.install_track(item, track);
+                }
+            }
+            drop(sessions);
+            return ingress.complete_item_use(reference, UseDisposition::Committed);
         }
         if let UseReceipt::Imbuement { binding } = receipt {
             let result = self
