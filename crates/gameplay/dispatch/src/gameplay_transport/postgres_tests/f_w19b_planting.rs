@@ -85,7 +85,7 @@ native_case!(
 );
 
 fn garden(case: Case) -> TestResult {
-    use super::quest_world_callbacks_fixtures::{callback, scenario};
+    use super::quest_world_callbacks_fixtures::{callback, local, world};
     use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
     // Crystal 201189f8 data-global/scripts/actions/other/dryad_garden.lua:7-24.
@@ -104,8 +104,179 @@ fn garden(case: Case) -> TestResult {
     } else {
         ("dryad-garden-leave", inside, outside)
     };
-    assert_eq!(callback(name)?.teleport, Some(destination));
-    scenario(name, trigger, false)
+    let callback = callback(name)?;
+    assert_eq!(callback.teleport, Some(destination));
+    let world = world(&callback, trigger)?;
+    let start = local(Position {
+        x: trigger.x - 1,
+        ..trigger
+    });
+    run(async |admin| {
+        let harness =
+            Harness::create_with_admission_seed(admin, "f_w19b_garden", false, false).await?;
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut deps = Dependencies::new()?;
+        let (controller, activation) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
+        let generation = controller.active().ok_or("active garden generation")?;
+        let frame = activation.frame_binding().digest();
+        let cells = world
+            .movement_cells(activation.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let room = activation
+            .qualified_room()
+            .bundle_view(
+                cells.clone(),
+                frame,
+                world.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
+                },
+            )
+            .ok_or("qualified garden room")?;
+        let pin = ChannelContentPin::from_activation(
+            deps.admitted.world_id,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            frame,
+            world.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            pin,
+        )
+        .map_err(debug)?;
+        runtime.use_classic_creature_deaths().map_err(debug)?;
+        let reserved = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(deps.actor, start)
+            .map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
+
+        let mut owner = deps.owner(&harness, &authority);
+        owner.active_generation = Some(generation);
+        owner.movement_cells = (&cells).into();
+        owner.rooms = crate::gameplay_transport::seam_rooms::SeamRooms::new(None, Some(&room));
+        owner.quest_catalogue = Some(std::sync::Arc::new(
+            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                .map_err(debug)?
+                .catalogue()
+                .clone(),
+        ));
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let fence = owner
+            .current_quest_fence_durable(admitted.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("current garden character fence")?;
+        admitted.item_fence = Some(fence.item_fence());
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants VALUES
+                     (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+        )
+        .bind(id(42).as_slice())
+        .bind(id(43).as_slice())
+        .execute(&harness.pool)
+        .await?;
+        sqlx::query(
+            "SELECT game_content_record_activation(encode($1,'hex')::uuid,
+                     encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)",
+        )
+        .bind(id(42).as_slice())
+        .bind(id(43).as_slice())
+        .bind(generation.identity().server_artifact_digest().as_slice())
+        .bind(generation.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice())
+        .execute(&harness.pool)
+        .await?;
+        let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+        harness
+            .root
+            .initialize_admission_equipment(
+                &authority,
+                &harness.node,
+                &fence.item_fence(),
+                generation.identity().server_artifact_digest(),
+                fresh.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        let native = generation
+            .native_gameplay()
+            .ok_or("native garden content")?;
+        harness
+            .root
+            .grant_starter_items(
+                &authority,
+                &harness.node,
+                &fence.item_fence(),
+                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                &crate::durability::starter_grant::StarterTemplate {
+                    definition: crate::durability::item_mint::TypedDefinitionRef {
+                        family: "Item".into(),
+                        production_key: "oteryn:item.tibia.i2854".into(),
+                        revision_ref: "definition-r1".into(),
+                    },
+                    ..crate::durability::starter_grant::StarterTemplate::main()
+                },
+            )
+            .await
+            .map_err(debug)?;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+        super::srvwld_dryad_garden_fixtures::exercise(
+            &owner,
+            &mut admitted,
+            deps.actor,
+            &callback,
+            trigger,
+        )
+        .await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
 }
 
 fn scenario(case: Case) -> TestResult {
