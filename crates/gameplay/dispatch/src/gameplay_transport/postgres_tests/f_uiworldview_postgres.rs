@@ -5,7 +5,7 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 use oteryn_protocol_oteryn::world_map::MapOrigin;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection, StepDisposition};
