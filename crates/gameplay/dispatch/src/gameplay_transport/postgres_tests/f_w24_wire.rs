@@ -27,14 +27,10 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[test]
 fn f_w24_wire_walk_starts_city_loop_and_clears_at_exit() -> TestResult {
-    const NAME: &str = "f_w24_wire_walk_starts_city_loop_and_clears_at_exit";
-    #[cfg(feature = "qualification-clock")]
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()
-        && std::env::var_os(CLOCK_PROBE).is_none()
-    {
-        return isolated_clock_case(NAME);
-    }
-    run_case(NAME, Case::Walk { ambient: true })
+    run_case(
+        "f_w24_wire_walk_starts_city_loop_and_clears_at_exit",
+        Case::Walk { ambient: true },
+    )
 }
 
 #[test]
@@ -62,6 +58,10 @@ fn run_case(name: &str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    #[cfg(feature = "qualification-clock")]
+    if !matches!(case, Case::Walk { ambient: false }) && std::env::var_os(CLOCK_PROBE).is_none() {
+        return isolated_clock_case(name);
+    }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || serve_case(case).map_err(|error| error.to_string()))?
@@ -81,7 +81,7 @@ const CLOCK_FILE: &str = "OTERYN_QUALIFICATION_CLOCK_FILE";
 #[cfg(feature = "qualification-clock")]
 fn isolated_clock_case(name: &str) -> TestResult {
     let (_, module) = module_path!().split_once("::").ok_or("module name")?;
-    let path = std::env::temp_dir().join(format!("oteryn-w24-clock-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("oteryn-w24-clock-{}-{name}", std::process::id()));
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -120,7 +120,7 @@ fn city_world(
         reference(COIN).ok_or("coin reference")?.get() - 1,
     )?;
     let mut fixture = oteryn_world_bundle::bundle::read(&bytes)?;
-    // Keep the existing walkable room and add a one-cell city mask between two uncovered cells.
+    // Keep the existing walkable room and place two city cells around an uncovered exit.
     let hash = "a".repeat(64);
     let area = |id, key: &str, name: &str, parent| Area {
         id,
@@ -132,29 +132,41 @@ fn city_world(
         hometown: false,
         temple: None,
     };
+    let mask = |subarea| Mask {
+        subarea,
+        asset: format!("content/assets/files/subarea-{subarea:04}-{hash}.bmp.lzma"),
+        compressed_sha256: hash.clone(),
+        bmp_sha256: hash.clone(),
+        source_record_sha256: hash.clone(),
+        source_tiles: 1,
+        admitted_tiles: 1,
+    };
     fixture.manifest.subareas = Table {
         client_version: "15.30".into(),
         candidate_sha256: hash.clone(),
         areas: vec![
             area(1, "region.thais", "Thais region", None),
             area(2, "city.thais", "Thais", Some(1)),
+            area(3, "region.edron", "Edron region", None),
+            area(4, "city.edron", "Edron", Some(3)),
         ],
-        masks: vec![Mask {
-            subarea: 2,
-            asset: format!("content/assets/files/subarea-0002-{hash}.bmp.lzma"),
-            compressed_sha256: hash.clone(),
-            bmp_sha256: hash.clone(),
-            source_record_sha256: hash,
-            source_tiles: 1,
-            admitted_tiles: 1,
-        }],
-        runs: vec![Run {
-            floor: -7,
-            y: 2,
-            begin: 1,
-            end: 2,
-            subarea: 2,
-        }],
+        masks: vec![mask(2), mask(4)],
+        runs: vec![
+            Run {
+                floor: -7,
+                y: 2,
+                begin: 1,
+                end: 2,
+                subarea: 2,
+            },
+            Run {
+                floor: -7,
+                y: 3,
+                begin: 2,
+                end: 3,
+                subarea: 4,
+            },
+        ],
         ..Table::default()
     };
     let bytes =
@@ -340,17 +352,13 @@ fn serve_case(case: Case) -> TestResult {
     })
 }
 
-fn current_thais_cue() -> TestResult<u32> {
+fn current_city_cue(day: u32, night: u32) -> TestResult<u32> {
     use crate::world_clock::{DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, WorldClockSource, now_utc_ms};
     let minute = WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS)
         .tibian_minute(now_utc_ms().ok_or("missing wall clock")?)
         .ok_or("missing Tibian time")?;
     // Crystal 201189f8 ambient_sounds.lua:8-12,43-50 and creatures_definitions.hpp:862-901.
-    Ok(if (360..1050).contains(&minute) {
-        25
-    } else {
-        28
-    })
+    Ok(if (360..1050).contains(&minute) { day } else { night })
 }
 
 async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
@@ -367,11 +375,11 @@ async fn walk_wire(client: &mut DuplexStream, ambient: bool) -> TestResult {
     if let Some(path) = &clock_file {
         advance_clock_to(path, 600)?;
     }
-    let before = current_thais_cue()?;
+    let before = current_city_cue(25, 28)?;
     step(client, &mut received, 1, CommandStatus::Accepted).await?;
     if ambient {
         received.wait_for_cues(client, 2).await?;
-        let after = current_thais_cue()?;
+        let after = current_city_cue(25, 28)?;
         assert!(
             [before, after].contains(&received.cues[1]),
             "{:?}",
@@ -537,6 +545,10 @@ async fn reconnect_after_lost_clear(
     };
     use std::time::Duration;
 
+    #[cfg(feature = "qualification-clock")]
+    if let Some(path) = std::env::var_os(CLOCK_PROBE) {
+        advance_clock_to(std::path::Path::new(&path), 600)?;
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let original = async {
         let mut received = AmbientFrames::default();
@@ -544,10 +556,10 @@ async fn reconnect_after_lost_clear(
         assert_eq!(received.snapshot_revision, Some(0));
         received.wait_for_cues(&mut client, 1).await?;
         assert_eq!(received.cues, [0]);
-        let before = current_thais_cue()?;
+        let before = current_city_cue(25, 28)?;
         step(&mut client, &mut received, 1, CommandStatus::Accepted).await?;
         received.wait_for_cues(&mut client, 2).await?;
-        assert!([before, current_thais_cue()?].contains(&received.cues[1]));
+        assert!([before, current_city_cue(25, 28)?].contains(&received.cues[1]));
         step(&mut client, &mut received, 2, CommandStatus::Accepted).await?;
         assert_eq!(
             received.cues.len(),
@@ -555,6 +567,13 @@ async fn reconnect_after_lost_clear(
             "the client has applied the exit reply only"
         );
         let applied = received.sequence;
+        let before = current_city_cue(3, 36)?;
+        received
+            .step(&mut client, 3, StepDirection::East, CommandStatus::Accepted)
+            .await?;
+        received.wait_for_cues(&mut client, 4).await?;
+        assert_eq!(received.cues[2], 0);
+        assert!([before, current_city_cue(3, 36)?].contains(&received.cues[3]));
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>((received, applied))
     };
@@ -568,15 +587,12 @@ async fn reconnect_after_lost_clear(
         original,
     )
     .await;
-    let (mut original, applied) = original?;
+    let (original, applied) = original?;
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("original connection ended with {end:?}").into());
     };
-    // Inspect the clear still buffered on the abandoned connection, without adding it
-    // to the sequence the replacement client reports having applied.
-    drop(server);
-    original.wait_for_cues(&mut client, 3).await?;
-    assert_eq!(original.cues.last(), Some(&0));
+    // The probe read the clear and Edron delta to verify that the old transport
+    // sent them. The reconnecting client only applied frames through the exit reply.
     assert!(applied < original.sequence && original.sequence <= lost.continuity.server_sequence);
     drop(client);
     record_ambient_capture(&original)?;
@@ -605,7 +621,7 @@ async fn reconnect_after_lost_clear(
             .map_err(|error| format!("replacement admission: {error:?}"))?;
         assert_eq!(resumed.game_session_id, lost.game_session_id);
         assert_eq!(resumed.runtime_actor, lost.runtime_actor);
-        assert_eq!(resumed.continuity.next_command_id, 3);
+        assert_eq!(resumed.continuity.next_command_id, 4);
         assert_eq!(
             resumed.continuity.connection_generation,
             lost.continuity.connection_generation + 1
@@ -616,6 +632,7 @@ async fn reconnect_after_lost_clear(
     };
     let driving = async {
         let result = async {
+            let before = current_city_cue(3, 36)?;
             write_frame(&mut client, &resume).await?;
             let frame = read(&mut client).await?;
             let envelope = decode_wire_envelope(&frame)?;
@@ -632,32 +649,20 @@ async fn reconnect_after_lost_clear(
             assert_eq!(received.snapshot_revision, Some(0));
             assert_eq!(received.generation, 2);
             received.wait_for_cues(&mut client, 1).await?;
-            assert_eq!(
-                received.cues,
-                [0],
-                "resume must replace the abandoned city loop"
-            );
-            let before = current_thais_cue()?;
+            let edron = received.cues[0];
+            assert!([before, current_city_cue(3, 36)?].contains(&edron));
+            assert_ne!(edron, original.cues[1], "resume must replace the Thais loop");
+            step(&mut client, &mut received, 4, CommandStatus::Accepted).await?;
             received
                 .step(
                     &mut client,
-                    3,
-                    StepDirection::North,
-                    CommandStatus::Accepted,
-                )
-                .await?;
-            received.wait_for_cues(&mut client, 2).await?;
-            received
-                .step(
-                    &mut client,
-                    3,
-                    StepDirection::North,
+                    4,
+                    StepDirection::South,
                     CommandStatus::DuplicateReplay,
                 )
                 .await?;
-            let after = current_thais_cue()?;
-            assert_eq!(received.cues.len(), 2);
-            assert!([before, after].contains(&received.cues[1]));
+            received.wait_for_cues(&mut client, 2).await?;
+            assert_eq!(received.cues, [edron, 0]);
             Ok::<_, Box<dyn std::error::Error>>(())
         }
         .await;
@@ -679,7 +684,7 @@ async fn reconnect_after_lost_clear(
         .read_actor_position(actor)
         .map_err(debug)?
         .position();
-    assert_eq!(position, at(1, 2));
+    assert_eq!(position, at(2, 4));
     Ok(())
 }
 
