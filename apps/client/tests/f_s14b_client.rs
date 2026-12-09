@@ -37,6 +37,7 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Te
         actor_position: position,
         own_identity: id(4),
         entities: vec![WorldSpatialEntity {
+            motion: None,
             display_name: None,
             kind: EntityKind::Player,
             entity: EntityRef {
