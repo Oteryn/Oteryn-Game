@@ -390,6 +390,18 @@ fn sparse_arena(
         (coin_key, coin.get() - 1),
     );
     let mut parsed = bundle::read(&bytes)?;
+    let grass = parsed
+        .manifest
+        .palette
+        .first_mut()
+        .ok_or("ground palette")?;
+    grass.key = "oteryn:item.tibia.i100".into();
+    grass.family = writer::Family::Item;
+    grass.id = index
+        .definition_ref("Item", &grass.key, "definition-r1")
+        .ok_or("native ground definition")?
+        .get()
+        - 1;
     let template = parsed
         .sectors
         .first()
