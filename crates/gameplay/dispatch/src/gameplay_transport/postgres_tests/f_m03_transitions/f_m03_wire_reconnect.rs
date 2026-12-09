@@ -68,6 +68,8 @@ fn scenario(lose_ack: bool) -> TestResult {
             bundle.map_revision_digest(),
             (0, 0, 8),
         );
+        let server_digest = pin.server_artifact_digest();
+        let client_digest = pin.client_artifact_digest();
         let deps = Dependencies::with_content(
             pin,
             room,
@@ -95,13 +97,34 @@ fn scenario(lose_ack: bool) -> TestResult {
             )
             .map_err(debug)?;
 
-        owner
-            .runtime
-            .lock()
-            .await
-            .initialize_first_entry_position(actor)
-            .map_err(debug)?;
-        deps.initialize(&owner).await;
+        {
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .initialize_first_entry_position(actor)
+                .map_err(debug)?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    session,
+                    crate::gameplay_transport::actor_spell::tests::FACTS,
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("spell state")?;
+        }
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+            .bind(server_digest.as_slice())
+            .bind(client_digest.as_slice())
+            .bind(bundle.frame_binding_digest(world).as_slice())
+            .execute(&h.pool).await?;
         let store = FreshAdmissionStore::from_root(h.root.clone());
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence =
