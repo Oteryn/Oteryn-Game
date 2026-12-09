@@ -51,7 +51,15 @@ async fn wait_for_line(link: &PlayLink, line: &ChatLine) -> TestResult {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| {
+        format!(
+            "waiting for {line:?}: party lines {:?}, chat lines {:?}, event {:?}",
+            link.chat_party_room_panel().lines,
+            link.chat_panel().lines,
+            link.poll()
+        )
+    })?;
     Ok(())
 }
 
@@ -212,9 +220,12 @@ async fn check_nonmember(link: &PlayLink, peer: &mut tokio::io::DuplexStream) ->
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("waiting for Party selection: {:?}", link.poll()))?;
     link.party_request(oteryn_client_ui::party::Intent::Refresh);
-    let command = tokio::time::timeout(DEADLINE, read_frame(peer)).await??;
+    let command = tokio::time::timeout(DEADLINE, read_frame(peer))
+        .await
+        .map_err(|_| format!("waiting for Party query: {:?}", link.poll()))??;
     let command = decode_wire_envelope(&command)?.client_command(1)?;
     assert_eq!(command.command_type, COMMAND_TYPE_PARTY_QUERY);
     let no_party = PartyResult::refused(PartyDisposition::Ok);
@@ -229,7 +240,8 @@ async fn check_nonmember(link: &PlayLink, peer: &mut tokio::io::DuplexStream) ->
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("waiting for empty Party roster: {:?}", link.poll()))?;
     // Crystal 201189f8 src/creatures/interactions/chat.cpp:626-635,686-695
     // advertises and resolves the Party channel only for a character in a party.
     link.chat_channel_dialog_open();
