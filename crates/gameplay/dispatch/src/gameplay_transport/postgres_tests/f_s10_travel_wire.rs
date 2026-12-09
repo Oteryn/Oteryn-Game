@@ -12,8 +12,8 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, IDLE_LIVENESS,
+    serve_admitted,
 };
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
