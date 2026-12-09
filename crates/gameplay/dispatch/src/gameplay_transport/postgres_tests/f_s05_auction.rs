@@ -1,0 +1,455 @@
+//! Player ingress and the durable settlement owner share the PostgreSQL escrow.
+use super::fixture::{Harness, debug, id, run};
+use super::guild_bank_fixtures::bank_seed;
+use super::guild_wire_fixtures::exchange;
+use super::house_transfer_fixtures::{RecoverySource, bytes, prepare_owned_session, scalar};
+use super::item_mutation_receipt::resume_replay_command;
+use super::{Dependencies, TestResult, prepare_current_session, reset};
+use crate::durability::house_ownership::{
+    HouseBidRequest, HouseOwnershipError, HouseOwnershipOutcome, HouseSettlementRequest,
+};
+use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
+use crate::foundation::{CharacterId, CharacterLease, CommandId, CommandRef, WorldId};
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+};
+use crate::gameplay_transport::item_fence_of;
+use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
+use oteryn_protocol_oteryn::{CommandStatus, house as wire};
+
+const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
+const AUCTION: u8 = 76;
+const INTENT: u32 = 56;
+
+fn intent(action: u8, body: &[u8]) -> Vec<u8> {
+    let mut request = Vec::new();
+    bytes(&mut request, action, body);
+    let mut target = Vec::new();
+    bytes(&mut target, 1, &id(42));
+    bytes(&mut target, 2, HOUSE.as_bytes());
+    bytes(&mut request, 8, &target);
+    request
+}
+
+fn bid(maximum: u64) -> Vec<u8> {
+    let mut amount = Vec::new();
+    scalar(&mut amount, 1, maximum);
+    intent(1, &amount)
+}
+
+async fn committed_bid_without_reply(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+    payload: &[u8],
+) -> TestResult<(AdmittedSession, CommandRef)> {
+    use std::time::Duration;
+    let command = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command).map_err(debug)?,
+    );
+    let mut lock = h.pool.begin().await?;
+    // Stop the targeted receipt INSERT so the COMMIT fault cannot land on an earlier transaction.
+    sqlx::query("LOCK TABLE game_house_operations IN SHARE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    {
+        let mut route = std::pin::pin!(exchange(owner, &mut admitted, command, INTENT, payload));
+        let waiting =
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                     AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock')",
+                ).bind(blocker).fetch_one(&h.pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            });
+        tokio::select! {
+            result = &mut route => return Err(format!("bid ended before receipt write: {result:?}").into()),
+            blocked = waiting => blocked??,
+        }
+        lock.rollback().await?;
+        let (reply, committed) = crate::durability::with_stalled_commit_response(route).await;
+        assert!(committed);
+        assert!(
+            reply.is_err(),
+            "old connection acknowledged the bid: {reply:?}"
+        );
+    }
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
+    Ok((admitted, reference))
+}
+
+async fn money(h: &Harness) -> TestResult<(i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT
+            (SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid),
+            COALESCE((SELECT escrow_gold FROM game_house_bids WHERE auction_id=encode($2,'hex')::uuid AND account_id=encode($1,'hex')::uuid),0),
+            (SELECT count(*) FROM game_account_bank_entries WHERE house_operation_id IS NOT NULL)",
+    )
+    .bind(id(40).as_slice())
+    .bind(id(AUCTION).as_slice())
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn title(h: &Harness) -> TestResult<(i16, Option<Vec<u8>>, Option<Vec<u8>>)> {
+    Ok(sqlx::query_as(
+        "SELECT p.state, uuid_send(p.owner_character_id), uuid_send(o.owner_character_id)
+         FROM game_house_properties p JOIN game_house_ownership o USING(world_id,house_key)
+         WHERE house_key=$1",
+    )
+    .bind(HOUSE)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+#[test]
+fn f_s05_funded_bid_lost_ack_and_settlement_debit_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::Funded))
+}
+
+#[test]
+fn f_s05_refused_house_intents_leave_title_and_escrow_unchanged() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::Refusals))
+}
+
+#[test]
+fn f_s05_equal_maximum_awards_title_to_earlier_bid_and_refunds_loser() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::Tie))
+}
+
+enum Case {
+    Funded,
+    Refusals,
+    Tie,
+}
+
+fn scenario(case: Case) -> TestResult {
+    run(async move |admin| {
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "f_s05_auction", true, false).await?;
+        let recovery_source = if matches!(case, Case::Funded) {
+            let source = RecoverySource::start(&h).await?;
+            prepare_owned_session(&h).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
+        if matches!(case, Case::Tie) {
+            seed::historical_character(
+                &h.pool,
+                90,
+                crate::domain::CharacterId::from_bytes(seed::sid(90, 1)).map_err(debug)?,
+                seed::sid(90, 2),
+                id(42),
+                "Earlier Bidder",
+            )
+            .await?;
+            bank_seed::balance(&h, seed::sid(90, 2), seed::sid(90, 1), 10, 120).await?;
+        }
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let gate = SpellPremiumCoordinator::new(
+            std::sync::Arc::default(),
+            None,
+            None,
+            Some(h.root.clone()),
+        );
+        let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&gate);
+        if let Some(source) = &recovery_source {
+            owner.evidence = &source.evidence;
+        }
+        deps.initialize(&owner).await;
+        let digest = {
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2)
+                        .map_err(debug)?,
+                )
+                .map_err(debug)?;
+            runtime.content_pin().server_artifact_digest()
+        };
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(deps.admitted.game_session_id)
+            .await?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = item_fence_of(current);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                6,
+                49,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ],
+        )
+        .ok_or("House selection")?;
+
+        bank_seed::balance(&h, id(40), id(41), 100, 100).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest) VALUES(encode($1,'hex')::uuid,$2,'private_house',2,20,$3)")
+            .bind(id(42).as_slice()).bind(HOUSE).bind(digest.as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_house_ownership VALUES(encode($1,'hex')::uuid,$2,NULL,1,encode($3,'hex')::uuid)")
+            .bind(id(42).as_slice()).bind(HOUSE).bind(id(75).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,20,clock_timestamp()+interval '2 days')")
+            .bind(id(AUCTION).as_slice()).bind(id(42).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
+        if matches!(case, Case::Tie) {
+            // A retained first bid holds 90 of its original 100 gold.
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO game_character_progression_state
+                 SELECT encode($1,'hex')::uuid,character_revision,50,1000,profile_revision,ruleset_revision,
+                     content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision
+                 FROM game_character_progression_state WHERE character_id=encode($2,'hex')::uuid
+                 ON CONFLICT(character_id) DO UPDATE SET level=50,total_experience=1000",
+            ).bind(seed::sid(90, 1).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+            sqlx::query(
+                "INSERT INTO game_house_bids(auction_id,account_id,world_id,character_id,maximum,first_rent,reached_order,escrow_gold)
+                 VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,70,20,1,90)",
+            ).bind(id(AUCTION).as_slice()).bind(seed::sid(90, 2).as_slice())
+             .bind(id(42).as_slice()).bind(seed::sid(90, 1).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("UPDATE game_house_auctions SET next_order=2 WHERE house_key=$1")
+                .bind(HOUSE)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+
+        let settlement = HouseSettlementRequest {
+            world: WorldId::decode(&id(42)).map_err(debug)?,
+            house_key: HOUSE.into(),
+            auction: id(AUCTION),
+            step: 0,
+        };
+        if matches!(case, Case::Funded) {
+            let original = bid(70);
+            let (lost, reference) =
+                committed_bid_without_reply(&owner, &h, admitted, &original).await?;
+            assert_eq!(money(&h).await?, (10, 90, 1));
+            h.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let (replacement, payload) = resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                INTENT,
+                &original,
+                lost.continuity.server_sequence,
+            )
+            .await?;
+            assert_eq!(
+                replacement.continuity.connection_generation,
+                admitted.continuity.connection_generation + 1
+            );
+            assert_eq!(
+                payload,
+                wire::encode_house_result(wire::HouseDisposition::Ok, 0)
+            );
+            assert_eq!(money(&h).await?, (10, 90, 1));
+            assert_eq!(title(&h).await?, (2, None, None));
+            assert_eq!(
+                h.root
+                    .house_settlement(&authority, &h.node, &gate, settlement.clone())
+                    .await
+                    .map_err(debug)?,
+                HouseOwnershipOutcome::NotDue
+            );
+            let stale = admitted
+                .item_fence
+                .ok_or("missing original controller fence")?;
+            // A fresh command from the superseded controller tries to lower the bid
+            // just before settlement. A live controller could release 10 gold here.
+            let stale_bid = HouseBidRequest {
+                operation_id: id(77),
+                command: CommandRef::new(stale.game_session_id, CommandId::new(20).map_err(debug)?),
+                house_key: HOUSE.into(),
+                maximum: 60,
+                content_digest: digest,
+                kind: "private_house",
+                catalogue_rent: 20,
+            };
+            assert!(matches!(
+                h.root
+                    .house_bid(&authority, &h.node, &gate, stale, stale_bid)
+                    .await,
+                Err(HouseOwnershipError::AuthorityRejected)
+            ));
+            assert_eq!(money(&h).await?, (10, 90, 1));
+            assert_eq!(title(&h).await?, (2, None, None));
+        } else if matches!(case, Case::Tie) {
+            let command = admitted.continuity.next_command_id;
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, INTENT, &bid(70)).await?,
+                (
+                    CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Ok, 0)
+                )
+            );
+            assert_eq!(money(&h).await?, (10, 90, 1));
+            assert_eq!(title(&h).await?, (2, None, None));
+        } else {
+            let command = admitted.continuity.next_command_id;
+            let acl = intent(4, &[8, 1, 16, 1]);
+            let (status, payload) = exchange(&owner, &mut admitted, command, INTENT, &acl).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (body, reason) = split_command_refusal_detail(&payload).map_err(debug)?;
+            assert_eq!(
+                body,
+                wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+            );
+            assert_eq!(reason, Some(RefusalDetail::AccessDenied));
+            assert_eq!(money(&h).await?, (100, 0, 0));
+            assert_eq!(title(&h).await?, (2, None, None));
+            let command = admitted.continuity.next_command_id;
+            // The 90-gold maximum plus 20 gold of rent exceeds the 100-gold balance.
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, INTENT, &bid(90)).await?,
+                (
+                    CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+                )
+            );
+            assert_eq!(money(&h).await?, (100, 0, 0));
+            assert_eq!(title(&h).await?, (2, None, None));
+        }
+
+        sqlx::query("UPDATE game_house_auctions SET ends_at=clock_timestamp()-interval '1 second' WHERE house_key=$1")
+            .bind(HOUSE).execute(&h.pool).await?;
+        if matches!(case, Case::Funded) {
+            assert_eq!(
+                h.root
+                    .house_settlement(&authority, &h.node, &gate, settlement.clone())
+                    .await
+                    .map_err(debug)?,
+                HouseOwnershipOutcome::Applied
+            );
+            let expected = (3, Some(id(41).to_vec()), Some(id(41).to_vec()));
+            assert_eq!(title(&h).await?, expected);
+            assert_eq!(money(&h).await?, (80, 0, 3));
+            assert_eq!(
+                h.root
+                    .house_settlement(&authority, &h.node, &gate, settlement)
+                    .await
+                    .map_err(debug)?,
+                HouseOwnershipOutcome::Replayed
+            );
+            assert_eq!(title(&h).await?, expected);
+            assert_eq!(money(&h).await?, (80, 0, 3));
+            // https://tibia.fandom.com/wiki/House#Auction specifies winning price plus first rent.
+            let entries: Vec<(i16, i64)> = sqlx::query_as(
+                "SELECT kind,amount FROM game_account_bank_entries WHERE house_operation_id IS NOT NULL ORDER BY kind",
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(entries, [(7, 90), (8, 70), (10, 20)]);
+        } else if matches!(case, Case::Tie) {
+            // HOUSE-OWN-0 §4 orders equal maxima by first arrival. The earlier
+            // Account sorts later by UUID. Tibia's winner pays price plus first rent.
+            // https://tibia.fandom.com/wiki/House#Auction
+            assert_eq!(
+                h.root
+                    .house_settlement(&authority, &h.node, &gate, settlement.clone())
+                    .await
+                    .map_err(debug)?,
+                HouseOwnershipOutcome::Applied
+            );
+            let earlier = Some(seed::sid(90, 1).to_vec());
+            assert_eq!(title(&h).await?, (3, earlier.clone(), earlier));
+            assert_eq!(money(&h).await?, (10, 90, 3));
+            let winner: (i64, i64, i64) = sqlx::query_as(
+                "SELECT price,first_rent,balance_after FROM game_house_operations WHERE kind=2",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(winner, (70, 20, 10));
+            assert_eq!(
+                h.root
+                    .house_settlement(
+                        &authority,
+                        &h.node,
+                        &gate,
+                        HouseSettlementRequest {
+                            step: 1,
+                            ..settlement
+                        }
+                    )
+                    .await
+                    .map_err(debug)?,
+                HouseOwnershipOutcome::Applied
+            );
+            assert_eq!(money(&h).await?, (100, 0, 4));
+        } else {
+            let command = admitted.continuity.next_command_id;
+            // This bid is affordable and would have succeeded before the deadline.
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, INTENT, &bid(70)).await?,
+                (
+                    CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+                )
+            );
+            assert_eq!(money(&h).await?, (100, 0, 0));
+            assert_eq!(title(&h).await?, (2, None, None));
+        }
+
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        let name = match case {
+            Case::Funded => "f_s05_funded_bid_lost_ack_and_settlement_debit_once",
+            Case::Refusals => "f_s05_refused_house_intents_leave_title_and_escrow_unchanged",
+            Case::Tie => "f_s05_equal_maximum_awards_title_to_earlier_bid_and_refunds_loser",
+        };
+        println!("POSTGRES_CASE_COMPLETED {name}");
+        Ok(())
+    })
+}
