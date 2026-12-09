@@ -85,7 +85,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn initialize_daily_boost(&self) -> Result<(), ()> {
-        self.load_daily_boost(false).await.map(|_| ()).map_err(|_| ())
+        self.load_daily_boost(false)
+            .await
+            .map(|_| ())
+            .map_err(|_| ())
     }
 
     async fn load_daily_boost(&self, refresh: bool) -> Result<bool, DurabilityError> {
