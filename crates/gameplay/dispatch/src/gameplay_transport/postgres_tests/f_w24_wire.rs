@@ -194,6 +194,22 @@ fn walk(ambient: bool) -> TestResult {
             .map_err(debug)?;
         support::seed(&harness, world.base().digest()).await?;
         let frame = world.frame_binding_digest(deps.admitted.world_id);
+        // Movement equipment reads require the activation record for the pinned bundle.
+        let world_id = deps.admitted.world_id.as_bytes().as_slice();
+        let channel_id = deps.admitted.channel_id.as_bytes().as_slice();
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+            .bind(world_id)
+            .bind(channel_id)
+            .execute(&harness.pool)
+            .await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+            .bind(world_id)
+            .bind(channel_id)
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice())
+            .execute(&harness.pool)
+            .await?;
         deps.combat_room = Some(
             deps.room
                 .bundle_view(
@@ -275,7 +291,12 @@ fn walk(ambient: bool) -> TestResult {
             outcome
         };
         let (end, outcome) = join_two(
-            serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+            crate::durability::DurabilityRoot::with_holder_owner(serve_admitted(
+                &mut server,
+                admitted,
+                &owner,
+                IDLE_LIVENESS,
+            )),
             client_flow,
         )
         .await;
