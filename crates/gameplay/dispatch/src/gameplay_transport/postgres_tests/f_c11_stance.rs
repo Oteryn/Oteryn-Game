@@ -513,14 +513,16 @@ async fn spend_harmony(
         runtime
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
+        let definition = "oteryn:creature.demon";
+        let health = runtime
+            .companion_policy(definition)
+            .map_err(debug)?
+            .maximum_health;
         let foe = runtime
-            .admit_pinned_monster_lab_creature(position, "oteryn:creature.rat", 100_000)
+            .admit_pinned_monster_lab_creature(position, definition, health)
             .map_err(debug)?;
         runtime
-            .install_creature_policy(foe, "oteryn:creature.rat")
-            .map_err(debug)?;
-        runtime
-            .set_test_creature_health(foe, 100_000)
+            .install_creature_policy(foe, definition)
             .map_err(debug)?;
         let entity = runtime
             .visible_entities()
@@ -531,7 +533,7 @@ async fn spend_harmony(
                 identity: foe.placement_identity(),
                 generation: row.generation,
             })
-            .ok_or("adjacent rat")?;
+            .ok_or("adjacent foe")?;
         (foe, entity)
     };
     assert_eq!(
@@ -1018,7 +1020,7 @@ async fn check_tiger_roll(
         raw as f64
     };
     let policy = &target.state.policy;
-    let mitigation = policy.mitigation.ok_or("rat mitigation")?;
+    let mitigation = policy.mitigation.ok_or("target mitigation")?;
     let mitigation_percent =
         (mitigation.numerator as f64 / mitigation.denominator as f64).min(30.0);
     let after_mitigation = (outgoing - outgoing * mitigation_percent / 100.0).trunc();
