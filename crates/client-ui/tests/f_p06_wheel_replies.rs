@@ -6,17 +6,18 @@ use oteryn_client_ui::wheel_allocation::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const QUERY: [u8; 76] = [
-    8, 0, 16, 4, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
+    8, 0, 16, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
     0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0,
     24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0,
 ];
+// Save reply payloads captured in the P06 dispatch PostgreSQL scenarios.
 const REFUSAL: [u8; 76] = [
-    8, 1, 16, 4, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
+    8, 1, 16, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
     0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0,
     24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0,
 ];
 const ALLOCATION: [u8; 76] = [
-    8, 0, 16, 5, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
+    8, 0, 16, 1, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24,
     0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 25, 24, 0, 24, 0, 24, 0, 24, 0,
     24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0, 24, 0,
 ];
@@ -69,7 +70,7 @@ fn wheel_refusal_and_allocation_replies_retain_preset_and_show_committed_revisio
     replay(&mut panel, &REFUSAL, &QUERY)?;
     assert_eq!(
         panel.confirmed_wheel.as_ref().map(|wheel| wheel.revision),
-        Some(4)
+        Some(0)
     );
     assert_eq!(panel.points, [0; 36]);
     assert_eq!(
@@ -86,13 +87,13 @@ fn wheel_refusal_and_allocation_replies_retain_preset_and_show_committed_revisio
     let save = request(&mut panel, Intent::Save, occurrence(3)).ok_or("second save command")?;
     let attempted = wheel::decode_wheel_request(&save.payload)
         .map_err(|error| format!("Save command: {error:?}"))?;
-    assert_eq!((attempted.expected_revision, attempted.points[20]), (4, 25));
+    assert_eq!((attempted.expected_revision, attempted.points[20]), (0, 25));
     replay(&mut panel, &ALLOCATION, &ALLOCATION)?;
     let committed = panel
         .confirmed_wheel
         .as_ref()
         .ok_or("confirmed allocation")?;
-    assert_eq!(committed.revision, 5);
+    assert_eq!(committed.revision, 1);
     assert_eq!(committed.points, attempted.points);
     assert_eq!(panel.points, attempted.points);
     assert_eq!(
