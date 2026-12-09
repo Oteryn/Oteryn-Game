@@ -403,11 +403,11 @@ async fn exercise_indexed_cast(
         // background turn before attempting the real shutdown checkpoint.
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                owner.root.await_ready().await?;
+                maintain_holder_for_retry(owner).await?;
                 if owner.root.background_holder_ready()
                     && owner.write_due_last_positions(true).await == 0
                 {
-                    return Ok::<_, crate::durability::DurabilityError>(());
+                    return Ok::<_, Box<dyn std::error::Error>>(());
                 }
                 tokio::task::yield_now().await;
             }
@@ -494,6 +494,14 @@ async fn exercise_indexed_cast(
     result
 }
 
+async fn maintain_holder_for_retry(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    use crate::durability::DurabilityError;
+    match owner.root.await_ready().await {
+        Ok(()) | Err(DurabilityError::HolderBusy(_) | DurabilityError::RootNotReady) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 async fn project_appearance(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     observer: crate::foundation::ExactActorRef,
@@ -503,7 +511,7 @@ async fn project_appearance(
 ) -> TestResult<Observation> {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            owner.root.await_ready().await?;
+            maintain_holder_for_retry(owner).await?;
             match owner
                 .appearance_observation_projected_result(
                     observer,
