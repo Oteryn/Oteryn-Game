@@ -126,8 +126,8 @@ impl RestingAreaSessions {
             0
         }
     }
-    #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-    fn cadence(
+    #[cfg(test)]
+    pub(super) fn cadence(
         &self,
         session: GameSessionId,
         actor: ExactActorRef,
