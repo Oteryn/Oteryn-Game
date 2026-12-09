@@ -29,6 +29,7 @@ enum Case {
     LostAck,
     HealAfterCleanse,
     LongerModifier,
+    ExpiredSelfTarget,
     CleanTarget,
 }
 
@@ -40,6 +41,9 @@ impl Case {
             }
             Self::LongerModifier => {
                 "longer_skill_modifier_refuses_potion_without_consumption_until_expiry"
+            }
+            Self::ExpiredSelfTarget => {
+                "antidote_rejects_expired_self_target_without_burning_the_dose"
             }
             Self::LostAck => "antidote_lost_ack_recovery_does_not_revive_poison_or_charge_twice",
             Self::CleanTarget => "antidote_on_clean_target_charges_once_and_preserves_fire",
@@ -65,6 +69,11 @@ fn native_poison_tick_then_antidote_allows_healing_and_checkpoints() -> TestResu
 #[test]
 fn longer_skill_modifier_refuses_potion_without_consumption_until_expiry() -> TestResult {
     run_case(Case::LongerModifier)
+}
+
+#[test]
+fn antidote_rejects_expired_self_target_without_burning_the_dose() -> TestResult {
+    run_case(Case::ExpiredSelfTarget)
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -356,6 +365,59 @@ fn scenario(case: Case) -> TestResult {
             item_fence: Some(fence),
         };
 
+        if case == Case::ExpiredSelfTarget {
+            // The target of this item route is the acting Character. Give
+            // the existing grace-release owner an already elapsed deadline.
+            assert!(
+                owner
+                    .save_conditions_at_actor_end(deps.actor, session)
+                    .await
+            );
+            let before = h
+                .root
+                .read_character_conditions(&authority, fence.character_id)
+                .await
+                .map_err(debug)?
+                .ok_or("condition checkpoint before expiry")?;
+            deps.loss(&h, -1).await?;
+            let mut admitted = deps.admitted;
+            admitted.item_fence = Some(fence);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            let release = tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                owner.release_after_grace(admitted),
+            )
+            .await?;
+            assert_eq!(
+                release,
+                crate::gameplay_transport::connection::GraceExpiryResult::Released
+            );
+            assert_eq!(
+                owner
+                    .use_backpack_item(deps.actor, command, source)
+                    .await
+                    .disposition,
+                UseDisposition::Rejected
+            );
+            let after = h
+                .root
+                .read_character_conditions(&authority, fence.character_id)
+                .await
+                .map_err(debug)?
+                .ok_or("condition checkpoint after expiry")?;
+            assert_eq!(after.conditions, before.conditions);
+            assert_eq!(after.lease_generation, before.lease_generation);
+            let (quantity, receipts) = condition_potion_costs(&h).await?;
+            assert_eq!((quantity, receipts), (5, 0));
+            drop(clock);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            eprintln!("POSTGRES_CASE_COMPLETED {}", case.name());
+            return Ok(());
+        }
+
         if case == Case::LongerModifier {
             verify_longer_modifier(&h, &deps, &owner, &clock, command, source).await?;
             drop(clock);
@@ -625,13 +687,6 @@ async fn verify_longer_modifier(
             .ok_or("active modifier owner")?;
         Ok::<_, Box<dyn std::error::Error>>((state.owned_conditions().clone(), state.vitals()))
     };
-    let read_costs = || async {
-        let row: (i64, i64) = sqlx::query_as(
-            "SELECT (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid),
-                    (SELECT count(*) FROM game_item_condition_potion_receipts)",
-        ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-        Ok::<_, sqlx::Error>(row)
-    };
     let before = read_state().await?;
     assert_eq!(
         owner
@@ -641,7 +696,7 @@ async fn verify_longer_modifier(
         UseDisposition::Rejected
     );
     assert_eq!(read_state().await?, before);
-    assert_eq!(read_costs().await?, (5, 0));
+    assert_eq!(condition_potion_costs(h).await?, (5, 0));
 
     clock.set(owner.owner_now().get() + u64::from(2 * DURATION_MS) * 1_000);
     let next = UseCommand {
@@ -668,6 +723,16 @@ async fn verify_longer_modifier(
         Some(i32::try_from(DURATION_MS)?)
     );
     assert_eq!(vitals, before.1);
-    assert_eq!(read_costs().await?, (4, 1));
+    assert_eq!(condition_potion_costs(h).await?, (4, 1));
     Ok(())
+}
+
+async fn condition_potion_costs(h: &Harness) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid),
+                (SELECT count(*) FROM game_item_condition_potion_receipts)",
+    )
+    .bind(id(71).as_slice())
+    .fetch_one(&h.pool)
+    .await
 }
