@@ -12,7 +12,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome,
     FreshAdmissionAttempt, FreshAdmissionAuthority, IDLE_LIVENESS, LivenessPolicy, LogoutReply,
-    ResumeAttempt, StepOutcome, serve_admitted,
+    ResumeAttempt, serve_admitted,
 };
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
@@ -22,8 +22,9 @@ use oteryn_protocol_oteryn::logout::{
 use oteryn_protocol_oteryn::{
     CommandStatus, MessageType, decode_command_result, decode_liveness_probe, decode_state_delta,
     decode_wire_envelope, encode_liveness_ack,
+    target_move::{COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent, encode_target_move_intent},
     tutorial_notices::{TutorialNotice, decode_tutorial_notice},
-    world_spatial::{StepDirection, WorldSpatialObservation, encode_step_intent},
+    world_spatial::{StepDirection, WorldSpatialObservation},
 };
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
@@ -275,8 +276,13 @@ fn wire_logout(name: &'static str, flow: ClientFlow) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+        let capabilities: &[u32] = if matches!(flow, ClientFlow::Idle) {
+            &[6, 13, 21, 31, 64]
+        } else {
+            &[21, 31]
+        };
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[21, 31])
+            SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                 .ok_or("logout and notice capabilities")?;
         let session = admitted.game_session_id;
         sqlx::raw_sql(
@@ -481,13 +487,13 @@ impl FreshAdmissionAuthority for IdleClock<'_, '_, '_, '_> {
         self.owner.observe(actor).await
     }
 
-    async fn paced_step(
+    async fn turn_actor(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         direction: StepDirection,
-    ) -> (StepOutcome, Option<Duration>) {
-        self.owner.paced_step(actor, session, direction).await
+    ) -> bool {
+        self.owner.turn_actor(actor, session, direction).await
     }
 
     async fn gameplay_idle_exemptions(
@@ -646,8 +652,8 @@ async fn idle_case(
         releases: RefCell::new(Vec::new()),
     };
     let mut activity = origin;
+    place(owner, admitted, at(1, 0)).await?;
     if reconnect {
-        place(owner, admitted, at(1, 0)).await?;
         let end = idle_connection(admitted, &clock, async |client| {
             client.sample(&clock, origin + WARNING, 1).await
         })
@@ -697,23 +703,19 @@ async fn idle_case(
         if !reconnect {
             client.sample(&clock, origin + WARNING - ONE_MS, 0).await?;
             activity = clock.now.get();
+            let command = admitted.continuity.next_command_id;
+            let turn = encode_target_move_intent(TargetMoveIntent::Turn(StepDirection::East))
+                .map_err(debug)?;
             send(
                 &mut client.stream,
-                admitted.continuity.next_command_id,
-                1,
-                &encode_step_intent(StepDirection::East),
+                command,
+                COMMAND_TYPE_TARGET_MOVE_INTENT,
+                &turn,
             )
             .await?;
-            let moved = super::autowalk_fixtures::result(
-                &mut client.stream,
-                admitted.continuity.next_command_id,
-            )
-            .await?;
-            assert_eq!(
-                oteryn_protocol_oteryn::world_spatial::decode_step_result(&moved.0)
-                    .map_err(debug)?,
-                oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved,
-            );
+            let (payload, _) =
+                super::autowalk_fixtures::result(&mut client.stream, command).await?;
+            assert_eq!(payload, [8, 1], "the in-place turn is accepted");
             // Server relocation exits PZ without refreshing the idle clock.
             place(owner, admitted, at(0, 0)).await?;
             client
