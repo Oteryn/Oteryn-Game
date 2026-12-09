@@ -1,5 +1,4 @@
 use super::autowalk_fixtures::{COIN, DOOR, at, bundle, pos, read, send};
-use super::cyclopedia_fixtures::support;
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
@@ -192,7 +191,6 @@ fn walk(ambient: bool) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
-        support::seed(&harness, world.base().digest()).await?;
         let frame = world.frame_binding_digest(deps.admitted.world_id);
         // Movement equipment reads require the activation record for the pinned bundle.
         let world_id = deps.admitted.world_id.as_bytes().as_slice();
