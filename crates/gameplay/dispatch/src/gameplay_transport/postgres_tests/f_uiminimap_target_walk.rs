@@ -213,6 +213,25 @@ fn scenario(case: Case) -> TestResult {
             .bind(active.identity().server_artifact_digest().as_slice())
             .bind(active.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
+        // This fixture serves an already-positioned session. Supply the empty
+        // equipment owner row that fresh entry normally creates before movement.
+        sqlx::query(
+            "INSERT INTO game_character_equipment_state(character_id, revision)
+             VALUES (encode($1,'hex')::uuid, 1) ON CONFLICT DO NOTHING",
+        )
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
+        h.root.await_ready().await?;
+        h.root
+            .read_movement_equipment(
+                &authority,
+                &h.node,
+                &fence,
+                active.identity().server_artifact_digest(),
+            )
+            .await
+            .map_err(debug)?;
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
