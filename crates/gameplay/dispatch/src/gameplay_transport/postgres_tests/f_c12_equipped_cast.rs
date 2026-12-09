@@ -320,7 +320,6 @@ async fn exercise(admin: String) -> TestResult {
     assert_eq!(equipped.item.item_definition_ref, sword);
     let predecessor_generation = admitted.continuity.connection_generation;
     admitted = resumed;
-    reject_predecessor_cast(&owner, admitted, predecessor_generation, &command[0]).await?;
     assert_eq!(
         owner
             .observe_vitals(deps.actor, session)
@@ -352,6 +351,7 @@ async fn exercise(admin: String) -> TestResult {
         .test_owner_time
         .store(stacked_time + 1, Ordering::Relaxed);
     admitted = move_item(&owner, admitted, helmet, Move::Equip).await?;
+    reject_predecessor_cast(&owner, admitted, predecessor_generation, &command[0]).await?;
     let (stacked, _) = exchange(&owner, &mut admitted, &command, false, false).await?;
     assert_eq!(stacked, result);
     assert_cooldown(
