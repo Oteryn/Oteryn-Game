@@ -212,7 +212,11 @@ async fn replay(
         loop {
             view.tick(&link)
                 .map_err(|error| format!("transition replay: {error:?}"))?;
-            if view.map_center() == ended_at && view.combat_status().contains(status) {
+            let feedback_visible = view.combat_status().contains(status)
+                || link
+                    .world_context_feedback()
+                    .is_some_and(|feedback| feedback.contains(status));
+            if view.map_center() == ended_at && feedback_visible {
                 let core = link
                     .inventory_panel()
                     .rows()
