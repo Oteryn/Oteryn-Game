@@ -8,3 +8,10 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` (staging).
 - Reverted fixes and tests — none.
 - Open bugs — none recorded for M02.
 - Validation — 13 new PostgreSQL cases, 2 client replays, 29 existing unit tests and 6 existing PostgreSQL cases passed. The all-targets check passed for dispatch and client. The existing PostgreSQL fixture now binds the durable lease for every scenario. To fit the local memory limit, the existing unit tests were temporarily mounted alongside their support in a smaller test shard. The mount changes were restored after the run.
+
+## f-m04
+
+- `crates/gameplay/entities/src/carrier/forced_player_step.rs` includes the pusher's control revision in the pending step proof so reconnect invalidates an old push. On PostgreSQL, `pusher_reconnect_during_target_step_revokes_old_push` reported `Moved` before the fix and verified `NotPossible` with the original target position after the fix.
+- Reverted fixes and tests — none.
+- Open bugs — none recorded for M04. The package resolved the older player-push fixture failure by seeding the active push policy and equipment state.
+- Validation — 18 new PostgreSQL cases, 3 existing PostgreSQL cases and 3 existing entity unit tests passed. The all-targets check passed for dispatch and entities. The PostgreSQL runs used a temporary mount list restricted to the relevant files to fit the local memory limit.

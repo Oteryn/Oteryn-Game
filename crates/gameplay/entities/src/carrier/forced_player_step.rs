@@ -7,6 +7,7 @@ pub(super) struct ForcedPlayerStep {
     pusher: (ExactActorRef, GameSessionId, MovementPositionSnapshot),
     target: (ExactActorRef, GameSessionId, MovementPositionSnapshot),
     leases: (CharacterLease, CharacterLease),
+    pusher_control_revision: u64,
     delta: (i32, i32),
 }
 
@@ -23,6 +24,8 @@ impl ForcedPlayerStep {
             && runtime
                 .player_control_facts(pusher, source_session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
+            && runtime.player_control_revision(pusher, source_session)
+                == Ok(self.pusher_control_revision)
             && runtime.player_control_facts(target, target_session).is_ok()
             && runtime.bound_attacker_lease(pusher, source_session) == Ok(self.leases.0)
             && runtime.bound_attacker_lease(target, target_session) == Ok(self.leases.1)
@@ -67,6 +70,7 @@ impl ChannelRuntimeV1 {
                 self.bound_attacker_lease(pusher.0, pusher.1)?,
                 self.bound_attacker_lease(target.0, target.1)?,
             ),
+            pusher_control_revision: self.player_control_revision(pusher.0, pusher.1)?,
             delta: (dx, dy),
         };
         if !proof.current(self) {
