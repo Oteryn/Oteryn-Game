@@ -56,3 +56,8 @@ fn classic_quest_native_dragon_corpse_shovel_rolls_back_with_quest_credit() -> T
 fn classic_quest_native_dragon_corpse_scythe_rolls_back_with_quest_credit() -> TestResult {
     super::classic_quest_native_fixtures::run("corpse-scythe-rollback")
 }
+
+#[test]
+fn numbered_key_door_recovers_committed_quest_credit_after_receipt_read_failure_postgres() -> TestResult {
+    super::classic_quest_native_fixtures::run("key-door-recovery")
+}

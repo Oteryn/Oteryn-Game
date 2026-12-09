@@ -67,6 +67,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     QuickLoot {
         command_type: u32,
     },
+    QuestDoor(
+        CurrentCharacterItemFence,
+        std::sync::Arc<crate::durability::quest_state::native_doors::NativeQuestDoorOpening>,
+    ),
     RewardBag([u8; 16]),
     RewardMint,
     Skinning(Vec<u8>),

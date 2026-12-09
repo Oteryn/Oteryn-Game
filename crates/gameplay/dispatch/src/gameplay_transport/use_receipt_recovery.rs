@@ -551,6 +551,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let UseReceipt::MountTaming(retained) = &receipt {
             return self.recover_mount_taming(reference, fence, retained).await;
         }
+        if let UseReceipt::QuestDoor(original, opening) = &receipt {
+            if *original != fence {
+                return None;
+            }
+            let committed = self
+                .root
+                .reconcile_native_quest_door(self.character, fence.character_id, reference, opening)
+                .await
+                .ok()?;
+            if committed.is_some() {
+                self.schedule_quest_refresh(reference.game_session_id());
+            }
+            // The world opening was already observed. Even a confirmed quest receipt
+            // miss leaves the keyed door open, with no quest progress to project.
+            return ingress.complete_item_use(reference, UseDisposition::Committed);
+        }
         if let UseReceipt::RewardMint = receipt {
             let committed = self
                 .root
@@ -1216,6 +1232,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::NpcTrade(_, _)
             | UseReceipt::MountTaming(_)
             | UseReceipt::Mail(..)
+            | UseReceipt::QuestDoor(..)
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade

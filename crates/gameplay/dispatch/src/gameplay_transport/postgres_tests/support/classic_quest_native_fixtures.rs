@@ -61,6 +61,7 @@ fn start(route: &str) -> TestResult<Position> {
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
+        "key-door-recovery" => p(32679, 31673, 10),
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
         "devil" => p(32575, 32216, 15),
@@ -242,6 +243,7 @@ pub(super) fn world(
                 crop(5, (32812, 31576, 32814, 31578))?,
             ]
         }
+        "key-door-recovery" => vec![crop(10, (32674, 31669, 32681, 31675))?],
         "keys" => {
             extras = &[2773, 1282, 1772];
             let around = |point: Position| {
@@ -817,6 +819,7 @@ pub(super) async fn exercise(
                 assert_eq!(at(owner, admitted).await?, destination);
             }
         }
+        "key-door-recovery" => key_door_recovery(owner, *admitted, h).await?,
         "keys" => {
             for ((position, number, ordinal), door) in KEY_SOURCES.into_iter().zip(KEY_DOORS) {
                 if number == 3003 {
@@ -1716,5 +1719,67 @@ async fn devil(
             ("oteryn:item.tibia.i3356".into(), 1)
         ]
     );
+    Ok(())
+}
+
+async fn key_door_recovery(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
+    use crate::durability::quest_state::native_doors::with_stalled_native_door_commit;
+    use oteryn_protocol_oteryn::item_view::ItemHandle;
+    use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+    use std::time::Duration;
+
+    eprintln!("key-door recovery fixture database created");
+    let door = p(32676, 31671, 10);
+    let key = "oteryn:item.tibia.i2972";
+    super::outlaw_camp_treasure_fixtures::seed_carried_key(h, key, 3012).await?;
+    approach(owner, &admitted, door).await?;
+    let source = owner.active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay)
+        .and_then(NativeGameplayState::item_index)
+        .and_then(|index| index.definition_ref("Item", key, index.revision(key)?))
+        .ok_or("carried numbered key definition")?;
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(admitted.game_session_id);
+    assert!(!walkable(owner, door));
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(ItemHandle::new(1).ok_or("placeholder handle")?),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(target(owner, door, 1)?)),
+        use_with_position: None,
+    }).map_err(debug)?;
+    let ordinal = admitted.continuity.next_command_id;
+    let (exchanged, reached) = with_stalled_native_door_commit(exchange_for_receipt(
+        owner, admitted, ordinal, &payload, ExchangeOperands { current_source: Some(source), ..Default::default() },
+    )).await;
+    let (lost, immediate, actual) = exchanged?;
+    assert!(reached, "actual numbered-door quest COMMIT response held");
+    assert_eq!(immediate, None);
+    assert!(walkable(owner, door));
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
+        crate::gameplay_transport::connection::ControlLossResult::Recorded);
+    let (original, retained, _) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten().ok_or("numbered-door USE binding")?;
+    assert_eq!(retained, actual);
+    sqlx::query("ALTER TABLE game_character_quest_receipts RENAME TO unreadable_door_quest_receipts")
+        .execute(&h.pool).await?;
+    let unavailable = owner.recover_pending_use_receipt(&lost).await;
+    sqlx::query("ALTER TABLE unreadable_door_quest_receipts RENAME TO game_character_quest_receipts")
+        .execute(&h.pool).await?;
+    assert_eq!(unavailable, None);
+    assert!(ingress.pending_reconciliation(original));
+    let (_, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+    assert!(!ingress.pending_reconciliation(original));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key = 'oteryn:quest-door-use/m01c-draconia-32676-31671'")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(count, 1);
     Ok(())
 }

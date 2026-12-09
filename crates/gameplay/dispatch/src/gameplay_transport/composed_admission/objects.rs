@@ -117,8 +117,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         drop(permit);
-        if let (Some(captured), Some(opening)) = (quest_fence, opening) {
-            quest_door_uses::after_opening(
+        if let (Some(captured), Some(opening)) = (quest_fence, opening)
+            && quest_door_uses::after_opening(
                 self,
                 captured,
                 command,
@@ -126,7 +126,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &target.placement,
                 opening,
             )
-            .await;
+            .await
+            .is_err()
+        {
+            return Some(UseOutcome::rejected());
         }
         Some(outcome)
     }
