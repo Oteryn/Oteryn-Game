@@ -1,4 +1,4 @@
-//! Replays a Moved result and inventory delta through the native play session.
+//! Replays the command-result and inventory payloads captured from the live dispatch test.
 use oteryn_client::play::{play_channel, run_session};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn::{self as wire, container_tree, hotkey_equip, item_view};
@@ -8,38 +8,18 @@ use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 12, 14, 179, 180, 485];
-const DEFINITION: u32 = 256;
+const DEFINITION: u32 = 30380;
+const BEFORE: &[u8] = &[
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 2, 16, 239, 128, 1, 24, 1, 18, 8, 8, 3, 16, 172,
+    237, 1, 24, 1,
+];
 const MOVED: &[u8] = &[8, 1];
-
-fn inventory_fixture(equipped: bool) -> Result<Vec<u8>, Error> {
-    let item = item_view::ItemEntry {
-        appearance_id: 0,
-        handle: 2_u64.try_into()?,
-        item_definition_ref: DEFINITION.try_into()?,
-        count: 1_u32.try_into()?,
-        sub_type: 0,
-    };
-    item_view::encode_character_inventory_with_equip_drop(
-        &item_view::CharacterInventory {
-            main_backpack: Some(item_view::ItemEntry {
-                handle: 1_u64.try_into()?,
-                item_definition_ref: 128_u32.try_into()?,
-                ..item
-            }),
-            entries: if equipped { vec![] } else { vec![item] },
-            equipment: if equipped {
-                vec![item_view::EquippedItem {
-                    slot: item_view::EquipmentSlot::Ring,
-                    item,
-                }]
-            } else {
-                vec![]
-            },
-        },
-        true,
-    )
-    .map_err(|error| format!("{error:?}").into())
-}
+// The equipped soft boots use the active definition after their timer starts.
+const ACTIVE_BOOTS: u32 = 21_336;
+const INVENTORY_DELTA: &[u8] = &[
+    10, 8, 8, 1, 16, 239, 128, 1, 24, 1, 18, 8, 8, 2, 16, 239, 128, 1, 24, 1, 18, 8, 8, 3, 16, 172,
+    237, 1, 24, 1, 26, 12, 8, 7, 18, 8, 8, 4, 16, 216, 166, 1, 24, 1,
+];
 
 fn id(marker: u8) -> [u8; 16] {
     let mut bytes = [marker; 16];
@@ -82,14 +62,14 @@ async fn replay() -> Result<(), Error> {
     bootstrap?;
     let (link, commands, outbox) = play_channel();
     let worker = tokio::spawn(run_session(session?, commands, outbox));
-    let ring_slot = || {
+    let feet_slot = || {
         link.equipment_slots()
             .into_iter()
             .find(|slot| {
                 slot.destination
-                    == item_view::ItemMoveDestination::Equipment(item_view::EquipmentSlot::Ring)
+                    == item_view::ItemMoveDestination::Equipment(item_view::EquipmentSlot::Feet)
             })
-            .ok_or("visible ring slot")
+            .ok_or("visible feet slot")
     };
     while !link.hotkey_equip_panel().selected {
         tokio::task::yield_now().await;
@@ -103,8 +83,8 @@ async fn replay() -> Result<(), Error> {
     }];
     assert!(link.hotkey_equip_input(&key));
     assert!(link.hotkey_equip_panel().pending);
-    assert!(ring_slot()?.available);
-    assert_eq!(ring_slot()?.item, None);
+    assert!(feet_slot()?.available);
+    assert_eq!(feet_slot()?.item, None);
 
     let frame = read_frame(&mut peer).await?;
     let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
@@ -138,21 +118,21 @@ async fn replay() -> Result<(), Error> {
             1,
             2,
             item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-            &inventory_fixture(true)?,
+            INVENTORY_DELTA,
         )?,
     )
     .await?;
 
-    while link.hotkey_equip_panel().outcome.is_none() || ring_slot()?.item.is_none() {
+    while link.hotkey_equip_panel().outcome.is_none() || feet_slot()?.item.is_none() {
         tokio::task::yield_now().await;
     }
     let panel = link.hotkey_equip_panel();
     assert_eq!(panel.outcome, Some(item_view::ItemMoveOutcome::Moved));
     assert!(!panel.pending);
-    let ring = ring_slot()?;
-    assert!(ring.available);
-    let equipped = ring.item.ok_or("equipped ring")?;
-    assert_eq!(equipped.item_definition_ref.get(), DEFINITION);
+    let feet = feet_slot()?;
+    assert!(feet.available);
+    let equipped = feet.item.ok_or("equipped soft boots")?;
+    assert_eq!(equipped.item_definition_ref.get(), ACTIVE_BOOTS);
     assert_eq!(equipped.count.get(), 1);
     assert!(link.hotkey_equip_input(&key));
     let second = read_frame(&mut peer).await?;
@@ -215,7 +195,7 @@ async fn serve_snapshot(peer: &mut DuplexStream) -> Result<(), Error> {
                 domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
                 revision: 1,
                 snapshot_type: 1,
-                payload: &inventory_fixture(false)?,
+                payload: BEFORE,
             },
             wire::DomainSnapshot {
                 domain_id: container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
