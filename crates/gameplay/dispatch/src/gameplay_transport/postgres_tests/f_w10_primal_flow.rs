@@ -145,12 +145,23 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
         lose_lever_ack(&h, &owner, origin, boss_key).await?;
         let stale = owner.activity_runtimes.current_connection(origin);
         assert_ne!(stale.game_session_id, origin.game_session_id);
+        // The prewarm fixture moves the owner clock forward. Advance that
+        // clock through the native CreatureCheck reservation before resuming.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(4))
+            .ok_or("combat owner clock")?;
         let running = owner
             .resolve_runtime_view(stale)
             .await
             .map_err(|_| "resolve committed unacknowledged Instance")?
             .ok_or("live Instance")?;
-        super::srx3_primal_fixtures::drain_actual_native_through(&running, 1_000_000, true).await?;
+        super::srx3_primal_fixtures::drain_actual_native_through(
+            &running,
+            running.owner_now().get(),
+            true,
+        )
+        .await?;
         assert!(
             running
                 .states
