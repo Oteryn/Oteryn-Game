@@ -948,16 +948,16 @@ async fn verify_framed_cast(
                 if frame.message_type() != MessageType::CommandResult {
                     continue;
                 }
-                if case.lost_reply() {
-                    // The socket wrote the reply, but the client resumes from the
-                    // snapshot cursor without applying that terminal result.
-                    break;
-                }
                 let result = decode_command_result(frame.payload()).map_err(debug)?;
                 assert_eq!(
                     (result.command_id, result.status),
                     (id, CommandStatus::Accepted)
                 );
+                if case.lost_reply() {
+                    // The socket wrote the reply, but the client resumes from the
+                    // snapshot cursor without applying that terminal result.
+                    break;
+                }
                 if matches!(case, Case::WireMint) {
                     assert_eq!(
                         decode_spell_cast_result(result.payload).map_err(debug)?,
@@ -1116,7 +1116,8 @@ async fn verify_replacement(
                 .definition_ref("Item", key, "definition-r1")
                 .ok_or("item definition reference")
         };
-        vec![(definition(BLANK)?, 1), (definition(HEALING_RUNE)?, 1)]
+        // Backpack entries are read newest first.
+        vec![(definition(HEALING_RUNE)?, 1), (definition(BLANK)?, 1)]
     } else {
         vec![]
     };
