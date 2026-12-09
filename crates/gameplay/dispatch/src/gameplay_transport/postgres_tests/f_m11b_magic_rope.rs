@@ -594,7 +594,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         assert!(receipts.is_empty());
     }
     if case == Case::LostReply {
-        use crate::gameplay_transport::training_save::TrainingSave;
+        use crate::gameplay_transport::actor_spell::TrainingSave;
         assert!(matches!(
             owner.save_spell_training(actor, session, true).await,
             TrainingSave::Saved | TrainingSave::NotApplicable
