@@ -268,6 +268,48 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                         "{end:?}"
                     );
                 }
+                if matches!(case, Case::PathTimeout) {
+                    let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
+                        return Err(format!("path timeout ended as {end:?}").into());
+                    };
+                    let before = runtime
+                        .lock()
+                        .await
+                        .borrow_movement_position()
+                        .read(actor)
+                        .map_err(debug)?;
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let (next, observed) = join_two(
+                        serve_admitted(&mut server, retained, &owner, IDLE_LIVENESS),
+                        async move {
+                            // Observe one liveness tick with the path input unlocked.
+                            // A surviving route would have time to issue its first step.
+                            loop {
+                                let frame = read(&mut client).await?;
+                                if decode_wire_envelope(&frame)?.message_type()
+                                    == MessageType::LivenessProbe
+                                {
+                                    break;
+                                }
+                            }
+                            let after = runtime
+                                .lock()
+                                .await
+                                .borrow_movement_position()
+                                .read(actor)
+                                .map_err(debug)?;
+                            assert_eq!(after, before, "a timed-out route survived the connection");
+                            client.shutdown().await?;
+                            Ok::<(), Box<dyn std::error::Error>>(())
+                        },
+                    )
+                    .await;
+                    observed?;
+                    assert!(
+                        matches!(next, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "{next:?}"
+                    );
+                }
                 drop(owner);
                 drop(authority);
                 drop(seal);
