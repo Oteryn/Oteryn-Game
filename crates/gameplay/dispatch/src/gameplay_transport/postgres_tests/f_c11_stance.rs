@@ -96,6 +96,17 @@ fn tiger_clash_lost_reply_replays_without_a_second_spend_or_refund() -> TestResu
     )
 }
 
+#[test]
+fn tiger_clash_at_zero_harmony_uses_the_exact_base_roll_and_refunds_once() -> TestResult {
+    scenario(
+        "tiger_clash_at_zero_harmony_uses_the_exact_base_roll_and_refunds_once",
+        "monk",
+        SpellTarget::None,
+        (CommandStatus::Accepted, SpellCastDisposition::Cast),
+        FollowUp::EmptyHarmony,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FollowUp {
     None,
@@ -103,6 +114,7 @@ enum FollowUp {
     Spender,
     Serene,
     LostSpenderReply,
+    EmptyHarmony,
 }
 
 fn scenario(
@@ -152,7 +164,7 @@ async fn exercise(
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (generation, pin) = if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
     ) {
         production_generation_with_source(
             world,
@@ -171,7 +183,7 @@ async fn exercise(
     let room = pin.qualified_room().clone();
     let mut deps = if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
     ) {
         let content_pin = ChannelContentPin::from_activation(
             world,
@@ -188,7 +200,7 @@ async fn exercise(
     };
     if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
     ) {
         deps.combat_room = Some(deps.room.clone());
     }
@@ -354,7 +366,7 @@ async fn exercise(
     assert_eq!(count, i64::from(committed));
     if matches!(
         follow_up,
-        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply
+        FollowUp::Spender | FollowUp::Serene | FollowUp::LostSpenderReply | FollowUp::EmptyHarmony
     ) {
         h.root
             .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
@@ -369,7 +381,7 @@ async fn exercise(
             &owner,
             &mut admitted,
             party_member,
-            follow_up == FollowUp::LostSpenderReply,
+            follow_up,
         ))
         .await?;
     }
@@ -397,7 +409,7 @@ async fn spend_harmony(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     party_member: Option<crate::foundation::ExactActorRef>,
-    lose_reply: bool,
+    follow_up: FollowUp,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{
         attack::AttackIntentDisposition, world_spatial_entities::EntityRef,
@@ -457,6 +469,9 @@ async fn spend_harmony(
             }),
         ))
     };
+    if follow_up == FollowUp::EmptyHarmony {
+        return Box::pin(check_empty_harmony(owner, *admitted, foe)).await;
+    }
     let jab = cast("candidate:spell/swift_jab")?;
     for charge in 1..=5 {
         clock.set(start + u64::from(charge) * 2_000_000);
@@ -498,7 +513,7 @@ async fn spend_harmony(
         .health;
     let spender = [cast("candidate:spell/tiger_clash")?];
     let occurrence = admitted.continuity.next_command_id;
-    if lose_reply {
+    if follow_up == FollowUp::LostSpenderReply {
         drop_spender_reply(owner, admitted, &spender[0], before.harmony).await?;
     } else {
         let (replies, _) = exchange(owner, admitted, &spender, false, false).await?;
@@ -794,5 +809,108 @@ async fn drop_spender_reply(
         session.continuity.next_command_id + 1
     );
     *admitted = retained;
+    Ok(())
+}
+
+async fn check_empty_harmony(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    foe: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    let actor = admitted.runtime_actor.ok_or("Monk's actor")?;
+    let session = admitted.game_session_id;
+    let command_id = admitted.continuity.next_command_id;
+    let (before, level, target) = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("Monk state")?;
+        (
+            state.vitals(),
+            state.character_facts().level,
+            runtime.companion_snapshot(foe).map_err(debug)?,
+        )
+    };
+    assert_eq!((before.harmony, before.serene), (0, true));
+    let digest = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native content")?
+        .source_digest();
+    let stream = GameplayDecisionRoot::from_bytes(digest);
+    let occurrence =
+        DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command_id));
+    let draw = |ordinal, min, max| -> TestResult<i64> {
+        let decision = deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", ordinal)
+            .map_err(debug)?;
+        Ok(min + i64::try_from(decision % u64::try_from(max - min + 1)?)?)
+    };
+    // Crystal 201189f8 data/scripts/spells/attack/tiger_clash.lua:15–19, 59–66.
+    // Unarmed inputs are attack 7 and callback skill 0. Zero Harmony keeps the
+    // base bounds, and player.cpp:12486–12489 clamps the paid spender to one.
+    let level = f64::from(level);
+    let break_step = (((2.0 * level + 2025.0).sqrt() + 5.0) / 10.0).floor();
+    let level_bonus = ((level + 1000.0) / break_step).floor() + 50.0 * break_step - 450.0;
+    let total = (level_bonus + 8.0 * (4.0 / 28.0)) * 0.85;
+    let raw = draw(0, (total * 0.9) as i64, (total * 1.1) as i64)?;
+    let critical = draw(1, 1, 10_000)? <= 500;
+    let outgoing = if critical {
+        (raw as f64 * 1.1).trunc()
+    } else {
+        raw as f64
+    };
+    let policy = &target.state.policy;
+    let mitigation = policy.mitigation.ok_or("rat mitigation")?;
+    let mitigation_percent =
+        (mitigation.numerator as f64 / mitigation.denominator as f64).min(30.0);
+    let after_mitigation = (outgoing - outgoing * mitigation_percent / 100.0).trunc();
+    let resistance = policy
+        .resistances
+        .iter()
+        .find(|row| row.damage_type == "physical")
+        .map_or(0.0, |row| {
+            row.percent.numerator as f64 / row.percent.denominator as f64
+        });
+    let expected = (after_mitigation * (100.0 - resistance) / 100.0).round() as i64;
+    assert!(expected > 0);
+
+    let outcome = owner
+        .cast_spell_dispatch(
+            actor,
+            session,
+            command_id,
+            SpellCastIntent {
+                spell: spell_slot(owner, "candidate:spell/tiger_clash")?,
+                target: SpellTarget::AttackTarget,
+                aim_at_target: false,
+            },
+        )
+        .await
+        .ok_or("zero-Harmony cast outcome")?;
+    assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
+    let (_, after) = outcome.vitals.ok_or("zero-Harmony cast vitals")?;
+    assert_eq!(
+        after,
+        ActorVitals {
+            mana: before.mana - 18,
+            harmony: 1,
+            ..before
+        }
+    );
+    let current_hp = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(foe)
+        .map_err(debug)?
+        .health;
+    assert_eq!(
+        target.health - current_hp,
+        expected,
+        "zero Harmony uses the base damage roll"
+    );
     Ok(())
 }
