@@ -100,8 +100,7 @@ fn exercise(cast: bool) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             let formula = native.training_formula().ok_or("training formula")?;
             let before = DurableBuildState::default();
-            let build = convert_vocation(formula, &before, crate::spell::Vocation::Sorcerer)
-                .map_err(debug)?;
+            let build = convert_vocation(formula, &before, "sorcerer").map_err(debug)?;
             h.root
                 .commit_character_build(
                     &authority,
