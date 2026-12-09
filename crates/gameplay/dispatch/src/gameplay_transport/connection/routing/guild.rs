@@ -3,15 +3,41 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{ClientCommandView, refusal_detail::append_command_refusal_detail};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
-    Some({
+    if transport::guild_war::owns(command.command_type)
+        || command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+    {
+        super::receipt::remember_house_guild_command(authority, admitted, command)?;
+    }
+    let reply = if command.command_type
+        == oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+    {
         match authority
+            .guild_leadership_command(*admitted, command.command_id, command.payload)
+            .await
+        {
+            Ok(reply) => reply,
+            Err(reason) => {
+                let mut bytes = Vec::new();
+                append_command_refusal_detail(
+                    &mut bytes,
+                    admitted.continuity.selected_capabilities.as_slice(),
+                    reason,
+                );
+                return Some(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    bytes,
+                ));
+            }
+        }
+    } else {
+        authority
             .guild_command(
                 *admitted,
                 command.command_id,
@@ -19,7 +45,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 command.payload,
             )
             .await
-        {
+    };
+    Some({
+        match reply {
             transport::guild_intent::GuildReply::Payload(bytes) => {
                 // Validate this family's egress contract before retaining an accepted reply.
                 if transport::guild_war::owns(command.command_type)

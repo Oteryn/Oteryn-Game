@@ -1,0 +1,17 @@
+{
+  "id": 745,
+  "name": "NPC_SHOP_RECEIPT_V1",
+  "constant": "npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1",
+  "requires": [
+    81
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

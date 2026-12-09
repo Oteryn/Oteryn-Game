@@ -4,7 +4,7 @@ use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
 use oteryn_protocol_oteryn::server_modal::{
-    CAPABILITY_SERVER_MODAL_V1, COMMAND_TYPE_HIRELING_STORE_SELECTION,
+    self as wire, CAPABILITY_SERVER_MODAL_V1, COMMAND_TYPE_HIRELING_STORE_SELECTION,
     COMMAND_TYPE_SERVER_MODAL_ANSWER, COMMAND_TYPE_SERVER_MODAL_QUERY,
 };
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -14,7 +14,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 ) -> Dispatch {
     let valid = match command.command_type {
         COMMAND_TYPE_SERVER_MODAL_QUERY => {
-            oteryn_protocol_oteryn::server_modal::decode_query(command.payload).is_ok()
+            wire::decode_query(command.payload).is_ok()
+                || (admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_BED_RECEIPT_V1)
+                    && wire::decode_bed_receipt_query(command.payload).is_some())
         }
         COMMAND_TYPE_SERVER_MODAL_ANSWER => decode_answer_selected(
             admitted

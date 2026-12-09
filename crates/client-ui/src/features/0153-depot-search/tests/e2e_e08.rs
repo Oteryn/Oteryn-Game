@@ -25,6 +25,8 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         depot: 1,
         stash: 0,
         inbox: 0,
+        locations: Vec::new(),
+        locations_truncated: false,
         tiers: vec![TierCount { tier: 0, count: 1 }],
     };
     Ok((
