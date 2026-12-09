@@ -50,7 +50,9 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                     .map_err(debug)?;
                 let world_id = super::fixture::fence(1)?.runtime_scope.world_id();
                 let deps = Dependencies::with_content_and_capacity(
-                    crate::foundation::ChannelContentPin::test(world_id),
+                    crate::foundation::ChannelContentPin::from_activation(
+                        world_id, 1, [1; 32], [2; 32], [3; 32], [4; 32], (0, 0, 7),
+                    ),
                     crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
                     crate::spell::cast::v1_spell_book().map_err(debug)?,
                     3,
