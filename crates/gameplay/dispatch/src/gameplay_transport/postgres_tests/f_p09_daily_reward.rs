@@ -81,7 +81,9 @@ fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "f_p09_daily", false, false).await?;
         prepare_current_session(&h).await?;
-        epoch(&h, 1).await?;
+        if !matches!(case, Case::BerlinReset) {
+            epoch(&h, 1).await?;
+        }
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -241,15 +243,15 @@ async fn berlin_reset(
 ) -> TestResult {
     // https://tibia.fandom.com/wiki/Daily_Reward_System ties the reward day to server save.
     // Oteryn's boundary is 06:00 Berlin per docs/contracts/protocol-oteryn/v1/daily-reward-v2.md:91.
-    // The common fixture seeds October. Move its initial history row to the
-    // preceding spring reset, keeping its Berlin day and timestamps consistent.
-    let spring_save = 1_774_674_000_000_i64;
+    // Publish the initial reset through the same World owner trigger as the shared
+    // fixture, with a spring save instant. The common fixture seeds October.
     sqlx::query(
-        "UPDATE game_world_reset_history
-                 SET reset_day=DATE '2026-03-28'-DATE '1970-01-01',
-                     reset_at_unix_ms=$1, committed_at_unix_ms=$1",
+        "INSERT INTO game_world_reset_epochs
+         VALUES(encode($1,'hex')::uuid,0,$2,'daily-map',$2,$2,$2,
+                'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-03-28 05:00:00Z','2026-03')",
     )
-    .bind(spring_save)
+    .bind(id(42).as_slice())
+    .bind([8_u8; 32].as_slice())
     .execute(&h.pool)
     .await?;
     for (reset_epoch, next_reset_at) in [(1, 1_774_756_800_000), (24, 1_792_904_400_000)] {
@@ -460,10 +462,10 @@ async fn boost_ordering(
     death[44..].copy_from_slice(&1_u64.to_be_bytes());
 
     // Crystal 201189f8 data/events/scripts/player.lua:627 combines XP modifiers.
-    // See https://tibia.fandom.com/wiki/Stamina for the 50% orange-stamina rate
+    // See https://tibia.fandom.com/wiki/Stamina for half XP in the final 14 hours
     // and https://tibia.fandom.com/wiki/Experience_Point for the low-level bonus.
     // Event share 22 (200% of 11) + level-one bonus 11 + daily boost 2.2.
-    // Orange stamina halves the sum, and the award truncates once to 17.
+    // Low stamina halves the sum, and the award truncates once to 17.
     let _revision = owner.revision_sequencer.acquire(fence.character_id).await;
     let permit = owner
         .optional_spell_lane_permit()
