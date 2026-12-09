@@ -44,23 +44,16 @@ fn postgres_owner(
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            runtime()?
-                .block_on(async move {
-                    let h = Harness::create(admin, name, false).await?;
-                    let result = with_party_owner(&h, combat, body).await;
-                    h.cleanup().await?;
-                    result?;
-                    println!("POSTGRES_CASE_COMPLETED {name}");
-                    Ok::<_, Box<dyn std::error::Error>>(())
-                })
-                .map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "S01 party thread panicked")??;
-    Ok(())
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+        runtime()?.block_on(async move {
+            let h = Harness::create(admin, name, false).await?;
+            let result = with_party_owner(&h, combat, body).await;
+            h.cleanup().await?;
+            result?;
+            println!("POSTGRES_CASE_COMPLETED {name}");
+            Ok(())
+        })
+    })
 }
 
 async fn with_party_owner(
