@@ -921,7 +921,7 @@ async fn native_client_door(
     if quest {
         owner.admit_quest_session(&admitted).await;
     }
-    super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, async |mut client| {
+    super::f_m06_wire_recording::with_wire_trace(owner, admitted, quest, async |mut client| {
         let initial = client.world_map_snapshot().ok_or("native door snapshot")?;
         let tile = initial
             .tiles
