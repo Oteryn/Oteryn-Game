@@ -14,10 +14,18 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
+#[derive(Clone, Copy)]
+enum Case {
+    ToolEligibility,
+    CompetingCommands,
+    FullBackpack,
+    ForeignGround,
+}
+
 #[test]
 fn skinning_requires_the_corpse_specific_knife_or_stake() -> TestResult {
     run_case(
-        false,
+        Case::ToolEligibility,
         "skinning_requires_the_corpse_specific_knife_or_stake",
     )
 }
@@ -25,25 +33,41 @@ fn skinning_requires_the_corpse_specific_knife_or_stake() -> TestResult {
 #[test]
 fn skinning_allows_one_settlement_for_competing_commands_on_the_same_corpse() -> TestResult {
     run_case(
-        true,
+        Case::CompetingCommands,
         "skinning_allows_one_settlement_for_competing_commands_on_the_same_corpse",
     )
 }
 
-fn run_case(competing: bool, name: &str) -> TestResult {
+#[test]
+fn skinning_with_no_backpack_room_leaves_the_corpse_and_tools_intact() -> TestResult {
+    run_case(
+        Case::FullBackpack,
+        "skinning_with_no_backpack_room_leaves_the_corpse_and_tools_intact",
+    )
+}
+
+#[test]
+fn skinning_refuses_a_corpse_outside_the_current_ground_owner() -> TestResult {
+    run_case(
+        Case::ForeignGround,
+        "skinning_refuses_a_corpse_outside_the_current_ground_owner",
+    )
+}
+
+fn run_case(case: Case, name: &str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(competing).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| format!("{name} panicked"))??;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-fn scenario(competing: bool) -> TestResult {
+fn scenario(case: Case) -> TestResult {
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "srx2_scavenge", true, false).await?;
@@ -156,7 +180,11 @@ fn scenario(competing: bool) -> TestResult {
 
         let knife = "oteryn:item.tibia.i5908";
         let stake = "oteryn:item.tibia.i5942";
-        super::item_look_fixtures::seed_main_backpack(&harness, &[(knife, 1), (stake, 1)]).await?;
+        let mut tools = vec![(knife, 1), (stake, 1)];
+        if matches!(case, Case::FullBackpack) {
+            tools.resize(20, ("oteryn:item.tibia.i3492", 1));
+        }
+        super::item_look_fixtures::seed_main_backpack(&harness, &tools).await?;
         super::achievement_granters::seed_gathering(&harness).await?;
         // Crystal 201189f8, data-crystal/scripts/actions/tools/skinning.lua:2-16,307-319.
         // A 2% draw wins both the 7% minotaur leather and 3% demon dust rolls.
@@ -182,7 +210,11 @@ fn scenario(competing: bool) -> TestResult {
         ];
         for (offset, (species, source, spent, yield_key, tool, wrong_tool, achievement)) in cases
             .into_iter()
-            .take(if competing { 1 } else { 2 })
+            .take(if matches!(case, Case::ToolEligibility) {
+                2
+            } else {
+                1
+            })
             .enumerate()
         {
             let race = native
@@ -267,14 +299,39 @@ fn scenario(competing: bool) -> TestResult {
             };
             let before = skinning_state(&harness, corpse, yield_key).await?;
             assert_eq!(before, (format!("oteryn:item.tibia.i{source}"), 1, 0, 0),);
-            if !competing {
+            if matches!(case, Case::ToolEligibility) {
                 assert_eq!(
                     durable_use(wrong_tool, command_id).await?,
                     UseDisposition::NothingToUse
                 );
                 assert_eq!(skinning_state(&harness, corpse, yield_key).await?, before);
             }
-            if competing {
+            if matches!(case, Case::ForeignGround) {
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                let changed = sqlx::query(
+                    "UPDATE game_item_ground_locations SET runtime_scope_ownership_generation=2
+                     WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(corpse.as_slice())
+                .execute(&mut *tx)
+                .await?;
+                assert_eq!(changed.rows_affected(), 1);
+                tx.commit().await?;
+            }
+            if let Some(expected) = match case {
+                Case::ForeignGround => Some(UseDisposition::NothingToUse),
+                Case::FullBackpack => Some(UseDisposition::NoRoom),
+                _ => None,
+            } {
+                assert_eq!(durable_use(tool, command_id).await?, expected);
+                assert_eq!(skinning_state(&harness, corpse, yield_key).await?, before);
+                super::achievement_granters::assert_gathering(&harness, None).await?;
+                continue;
+            }
+            if matches!(case, Case::CompetingCommands) {
                 let contender_id = draw_command(
                     native,
                     fence.game_session_id,
@@ -310,10 +367,20 @@ fn scenario(competing: bool) -> TestResult {
                 skinning_state(&harness, corpse, yield_key).await?,
                 (spent.into(), 2, 1, 1)
             );
-            if competing {
+            if matches!(case, Case::CompetingCommands) {
                 super::achievement_granters::assert_gathering(&harness, Some(achievement)).await?;
             }
         }
+        let tool_counts: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT definition_production_key, sum(quantity)::bigint
+             FROM game_item_instances WHERE lifecycle=1 AND definition_production_key IN ($1,$2)
+             GROUP BY definition_production_key ORDER BY definition_production_key",
+        )
+        .bind(knife)
+        .bind(stake)
+        .fetch_all(&harness.pool)
+        .await?;
+        assert_eq!(tool_counts, [(knife.into(), 1), (stake.into(), 1)]);
         drop(owner);
         drop(authority);
         drop(seal);
