@@ -10,7 +10,7 @@
 //! deadline pass: a due scroll there leaves with the Instance at teardown.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{CharacterId, CharacterLease, MovementLocalPosition};
 use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -166,6 +166,17 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
             .map_err(|_| "fence")?
             .ok_or("fence")?
             .item_fence();
+        // The fixture installs the actor directly, so bind the lease normal first entry supplies.
+        let lease = CharacterLease::new(
+            CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+            fence.character_lease_generation,
+        )
+        .map_err(debug)?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(actor, session, lease)
+            .map_err(debug)?;
         let command = |command_id| UseCommand {
             game_session_id: session,
             command_id,

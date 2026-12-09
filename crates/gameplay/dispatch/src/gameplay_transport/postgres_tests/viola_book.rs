@@ -123,6 +123,7 @@ fn scenario_with_receipt(lost_ack: bool) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let target = target(&world)?;
         if lost_ack {
             use crate::gameplay_transport::{command_write, connection::UseCommand};

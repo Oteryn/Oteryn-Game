@@ -163,6 +163,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence);
+    deps.bind_lease(fence).await?;
 
     let target = |key: u64| {
         let mut placement = world.base().digest().to_vec();

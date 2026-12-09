@@ -217,6 +217,7 @@ async fn resume_case(
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    deps.bind_lease(admitted.item_fence.ok_or("source session fence")?).await?;
     let supported = if delayed_readback {
         oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1
     } else {
@@ -1247,6 +1248,7 @@ async fn c08_logout_case(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    deps.bind_lease(admitted.item_fence.ok_or("logout session fence")?).await?;
     install_reconnect_conditions(&owner, &deps).await?;
     let before_at = owner.owner_now().get();
     let before = {

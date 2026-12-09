@@ -74,6 +74,7 @@ fn scenario(teleport: bool) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.movement_cells = (&cells).into();
         owner.states.test_owner_time.store(1, Ordering::Relaxed);
+        deps.bind_current_lease(&owner).await?;
         {
             let mut runtime = deps.runtime.lock().await;
             runtime
@@ -278,6 +279,7 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.movement_cells = (&cells).into();
         owner.states.test_owner_time.store(1, Ordering::Relaxed);
+        deps.bind_current_lease(&owner).await?;
         let (actor, session) = (deps.actor, deps.admitted.game_session_id);
         let target = {
             let mut runtime = deps.runtime.lock().await;

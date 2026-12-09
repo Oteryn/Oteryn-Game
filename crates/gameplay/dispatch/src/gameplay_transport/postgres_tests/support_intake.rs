@@ -91,6 +91,7 @@ fn support_intake_postgres_real_dispatch_consent_replay_and_fences() -> TestResu
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(admitted.game_session_id).await?.0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("support session fence")?).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
         let owner = deps.owner(&h, &authority);

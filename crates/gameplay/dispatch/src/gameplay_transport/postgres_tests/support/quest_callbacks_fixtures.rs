@@ -696,6 +696,7 @@ pub(super) fn scenario_with_definition_ready_claim(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let key = oteryn_world_bundle::bundle::placement_key(chest.2, chest.0, chest.1, 1)
             .ok_or("key")?;
         let mut placement = world.base().digest().to_vec();

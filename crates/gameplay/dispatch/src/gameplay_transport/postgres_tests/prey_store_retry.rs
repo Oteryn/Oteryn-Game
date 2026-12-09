@@ -121,6 +121,7 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(current.item_fence());
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.controller.as_mut().ok_or("controller binding")?.account_id = account;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             &[OfferedCapability { id: wire::CAPABILITY_STORE_V1, requires: &[] }],
