@@ -1,6 +1,6 @@
 use super::super::{
-    Dependencies, activity_runtime_fixtures, boss_activity_fixtures, boss_encounter_fixtures,
-    house_transfer_fixtures, item_look_fixtures, kill_reward_e2e_fixtures,
+    Dependencies, activity_runtime_fixtures, admitted_wire_fixtures, boss_activity_fixtures,
+    boss_encounter_fixtures, house_transfer_fixtures, item_look_fixtures, kill_reward_e2e_fixtures,
     m01b_explore_fixtures::koshei::relocate,
     rotten_blood_progression_fixtures, soul_war_fixtures,
     srx3_native_source_cast_fixtures::{
@@ -208,7 +208,7 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
                 .await
                 .ok_or("campaign capabilities")?;
         prepare_player(&h, &owner, &mut admitted, 1999).await?;
-        grant_access(&h, &mut owner, &mut admitted, soul).await?;
+        grant_access(&h, &owner, &mut admitted, soul).await?;
 
         let mut panel = BossEncounterPanel {
             selected: true,
@@ -304,7 +304,7 @@ fn lever(boss: &str) -> TestResult<Position> {
 
 async fn grant_access(
     h: &Harness,
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     soul: bool,
 ) -> TestResult {
@@ -319,50 +319,52 @@ async fn grant_access(
             .await?;
         (
             "oteryn:npc.bloodshade_sacrifice",
-            &["hi", "quest", "detour"],
+            &["hi", "quest", "detour", "yes", "yes"],
         )
     };
     let npc = rotten_blood_progression_fixtures::place_npc(owner, player, session, npc).await?;
-    for (command, text) in (40..).zip(lines) {
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(2))
-            .ok_or("NPC action pace")?;
-        rotten_blood_progression_fixtures::talk(owner, player, session, npc, command, text).await?;
-    }
-    if !soul {
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(2))
-            .ok_or("purchase action pace")?;
-        let confirmation = npc_service::encode_npc_talk_intent(&npc_service::NpcTalkIntent {
-            npc_actor: npc,
-            text: "yes".into(),
-        })
-        .map_err(debug)?;
-        let id = admitted.continuity.next_command_id;
-        let (status, payload) = boss_encounter_fixtures::exchange_kind(
-            owner,
-            admitted,
-            id,
-            npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
-            &confirmation,
-        )
-        .await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(
-            npc_service::decode_npc_intent_result(&payload),
-            Ok(npc_service::NpcIntentDisposition::Ok),
+    let _clock = owner.freeze_owner_clock_for_test();
+    let clock = &owner.states.test_owner_time;
+    boss_encounter_fixtures::maintain_ready(owner).await?;
+    admitted_wire_fixtures::drive(owner, admitted, async |peer| {
+        for (index, text) in lines.iter().enumerate() {
+            clock.fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+            let request = npc_service::encode_npc_talk_intent(&npc_service::NpcTalkIntent {
+                npc_actor: npc,
+                text: (*text).into(),
+            })
+            .map_err(debug)?;
+            let id = peer.next;
+            let kind = npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
+            let result = peer.send(id, kind, &request).await?;
+            assert_eq!(
+                npc_service::decode_npc_intent_result(&result),
+                Ok(npc_service::NpcIntentDisposition::Ok),
+                "{text} at dialogue step {index}",
+            );
+            if !soul && index + 1 == lines.len() {
+                assert_eq!(peer.send(id, kind, &request).await?, result);
+                assert_eq!(peer.next, id + 1);
+            }
+        }
+        Ok(())
+    })
+    .await?;
+    let fence = soul_war_fixtures::current(owner, session).await?;
+    if soul {
+        assert!(
+            h.root
+                .read_soul_war_state(owner.character, owner.holder, fence)
+                .await?
+                .access()
         );
-        let replay = boss_encounter_fixtures::exchange_kind(
-            owner,
-            admitted,
-            id,
-            npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
-            &confirmation,
-        )
-        .await?;
-        assert_eq!(replay, (CommandStatus::DuplicateReplay, payload));
+    } else {
+        assert!(
+            h.root
+                .read_rotten_blood_state(owner.character, owner.holder, fence)
+                .await?
+                .access()
+        );
         let fees: Vec<i64> = sqlx::query_scalar(
             "SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_kind=15",
         )
@@ -375,11 +377,7 @@ async fn grant_access(
             )?]
         );
     }
-    admitted.item_fence = Some(
-        soul_war_fixtures::current(owner, session)
-            .await?
-            .item_fence(),
-    );
+    admitted.item_fence = Some(fence.item_fence());
     owner
         .activity_runtimes
         .remember(*admitted)
