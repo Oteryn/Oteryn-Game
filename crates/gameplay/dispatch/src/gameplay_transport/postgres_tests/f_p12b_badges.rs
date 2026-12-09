@@ -235,7 +235,8 @@ fn lost_reply() -> TestResult {
             )
             .await?,
         );
-        let writes = async || -> TestResult<Vec<(String, Vec<u8>, Vec<u8>)>> {
+        type VisibilityReceipt = (String, Vec<u8>, Vec<u8>);
+        let writes = async || -> TestResult<Vec<VisibilityReceipt>> {
             Ok(sqlx::query_as("SELECT command_id::text,request,result FROM game_account_badge_visibility_receipts WHERE game_session_id=encode($1,'hex')::uuid ORDER BY command_id")
                 .bind(session.as_bytes().as_slice()).fetch_all(&h.pool).await?)
         };
