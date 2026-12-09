@@ -530,13 +530,12 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             let (next, result, _) = exchange(&owner, admitted, 1, &payload, key_ref).await?;
             assert_eq!(result, UseDisposition::Committed);
             assert_eq!(map.facts().doors().revision(placement_key), 1);
-            // A different command and current revision would close the door without the gate.
             let payload = encode_item_use_intent(&intent(WorldObjectTarget {
                 expected_revision: 1,
                 ..station
             }))
             .map_err(debug)?;
-            // Preserve the first admission timestamp while driving the next command
+            // Preserve the first admission timestamp while driving the second call
             // at owner time zero. PostgreSQL latency cannot elapse the cooldown.
             owner.clock_origin = std::time::Instant::now() + std::time::Duration::from_secs(30);
             let (_, result, _) = exchange(&owner, next, 2, &payload, key_ref).await?;
@@ -609,7 +608,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                 let removed = sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(id(71).as_slice()).execute(&mut *tx).await?;
                 assert_eq!(removed.rows_affected(), 1);
-                sqlx::query("UPDATE game_item_instances SET lifecycle=2, quantity=0 WHERE item_instance_id=encode($1,'hex')::uuid")
+                sqlx::query("UPDATE game_item_instances SET lifecycle=2, quantity=0, last_transaction_id=game_character_uuid_v7() WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(id(71).as_slice()).execute(&mut *tx).await?;
             }
             tx.commit().await?;
