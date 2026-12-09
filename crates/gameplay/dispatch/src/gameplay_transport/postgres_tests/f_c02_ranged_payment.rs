@@ -49,7 +49,7 @@ enum Scenario {
     OtherFloor,
     ProtectedTarget,
     SelfTarget,
-    GhostAttacker,
+    PacifiedAttacker,
     ReentryProtected,
     LostBowReply,
     BowHitAtSix,
@@ -155,7 +155,10 @@ fn f_c02_shared_targeting_refusals_never_charge_a_ranged_weapon() -> TestResult 
             Scenario::ProtectedTarget,
         ),
         ("f_c02_ranged_target_is_attacker", Scenario::SelfTarget),
-        ("f_c02_ranged_attacker_is_ghosted", Scenario::GhostAttacker),
+        (
+            "f_c02_ranged_attacker_is_pacified",
+            Scenario::PacifiedAttacker,
+        ),
         (
             "f_c02_ranged_attacker_is_reentry_protected",
             Scenario::ReentryProtected,
@@ -386,10 +389,17 @@ fn ranged_scenario(
                     generation: row.generation,
                 }
             };
-            if scenario == Scenario::GhostAttacker {
-                runtime
-                    .set_staff_visibility(actor, session, true, false)
-                    .map_err(debug)?;
+            if scenario == Scenario::PacifiedAttacker {
+                owner
+                    .states
+                    .test_owner_time
+                    .store(1, std::sync::atomic::Ordering::Relaxed);
+                crate::gameplay_transport::attack::gate_tests::gate(
+                    &mut runtime,
+                    actor,
+                    session,
+                    "pacified",
+                );
             }
             if scenario == Scenario::ReentryProtected {
                 runtime
@@ -420,7 +430,7 @@ fn ranged_scenario(
             }
             Scenario::ProtectedTarget => AttackIntentDisposition::ProtectionZone,
             Scenario::SelfTarget => AttackIntentDisposition::TargetNotACreature,
-            Scenario::GhostAttacker => AttackIntentDisposition::Rejected,
+            Scenario::PacifiedAttacker => AttackIntentDisposition::Rejected,
             Scenario::ReentryProtected => AttackIntentDisposition::ReentryProtected,
             _ => AttackIntentDisposition::Ok,
         };
@@ -603,10 +613,16 @@ fn ranged_scenario(
                 .await?;
             }
             let changed = sqlx::query(
-                "UPDATE game_character_equipment_slots SET item_instance_id=encode($2,'hex')::uuid, placed_transaction_id=encode($2,'hex')::uuid
+                "DELETE FROM game_character_equipment_slots
                  WHERE item_instance_id=encode($1,'hex')::uuid",
-            ).bind(old_wand.as_slice()).bind(new_rod.as_slice()).execute(&mut *tx).await?;
+            )
+            .bind(old_wand.as_slice())
+            .execute(&mut *tx)
+            .await?;
             assert_eq!(changed.rows_affected(), 1);
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id)
+                         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,5,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+                .bind(character.as_slice()).bind(world.as_slice()).bind(new_rod.as_slice()).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id)
                          VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
                 .bind(character.as_slice()).bind(pack.as_slice()).bind(world.as_slice()).execute(&mut *tx).await?;
