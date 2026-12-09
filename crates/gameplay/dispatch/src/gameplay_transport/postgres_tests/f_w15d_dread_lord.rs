@@ -1,0 +1,370 @@
+//! Native USE refusals on the paid Brotherhood scroll lever.
+use super::fixture::{Harness, debug, id};
+use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::m07_dreamer_levers_fixtures::{DREAD_LORD_START, dread_lord_world};
+use super::quest_world_callbacks_fixtures::{callback, local, offering, wire};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::{
+    ChannelRuntimeV1, CharacterId, CharacterLease, CommandId, CommandRef, NodeId,
+};
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+};
+use crate::map::view::{MapFacts, placement_key};
+use oteryn_protocol_oteryn::world_object::{
+    COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
+    encode_use_intent,
+};
+
+#[test]
+fn f_w15d_dread_lord_without_diamond_refuses_without_claiming_scroll() -> TestResult {
+    run(
+        "f_w15d_dread_lord_without_diamond_refuses_without_claiming_scroll",
+        Case::MissingOffering,
+    )
+}
+
+#[test]
+fn f_w15d_dread_lord_stale_lever_revision_refuses_without_claiming_scroll() -> TestResult {
+    run(
+        "f_w15d_dread_lord_stale_lever_revision_refuses_without_claiming_scroll",
+        Case::StaleOverlay,
+    )
+}
+
+#[test]
+fn f_w15d_dread_lord_lost_ack_replays_one_diamond_claim_after_resume() -> TestResult {
+    run(
+        "f_w15d_dread_lord_lost_ack_replays_one_diamond_claim_after_resume",
+        Case::LostAck,
+    )
+}
+
+#[derive(PartialEq, Eq)]
+enum Case {
+    MissingOffering,
+    StaleOverlay,
+    LostAck,
+}
+
+fn run(name: &'static str, case: Case) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run_async(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "w15d_dread_lord", false, false).await?;
+        let fresh = prepare_current_session(&h).await?;
+        let recovery = if case == Case::LostAck {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        } else {
+            None
+        };
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut deps = Dependencies::new()?;
+        let (controller, activated) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
+        let generation = controller.active().ok_or("active generation")?;
+        let native = generation.native_gameplay().ok_or("native gameplay")?;
+        let route = callback("dreamer-dread-lord-scroll")?;
+        let world = dread_lord_world(native, &route)?;
+        let cells = world
+            .movement_cells(activated.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let origin = local(DREAD_LORD_START);
+        let pin = ChannelContentPin::from_activation(
+            deps.admitted.world_id,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            activated.frame_binding().digest(),
+            world.map_revision_digest(),
+            (origin.x, origin.y, origin.floor),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            NodeId::decode(&id(1)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            pin,
+        )
+        .map_err(debug)?;
+        let reserved = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(deps.actor, origin)
+            .map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
+
+        let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
+        owner.active_generation = Some(generation);
+        owner.movement_cells = (&cells).into();
+        owner.quest_catalogue = Some(std::sync::Arc::new(
+            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                .map_err(debug)?
+                .catalogue()
+                .clone(),
+        ));
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "quest fence")?
+            .ok_or("quest fence")?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                CharacterLease::new(
+                    CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+        admitted.item_fence = Some(fence.item_fence());
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                generation.identity().server_artifact_digest(),
+                fresh.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+        owner.admit_quest_session(&admitted).await;
+
+        let [rank, claim] = route.storage.as_slice() else {
+            return Err("expected Dread Lord rank and claim guards".into());
+        };
+        let [diamond] = route.offerings.as_slice() else {
+            return Err("expected exactly one offering".into());
+        };
+        // Crystal 201189f8, data-global/scripts/quests/dreamers_challenge_quest/
+        // actions_lever_brotherhood.lua:4,55-71.
+        assert_eq!((rank.minimum, claim.set), (4, 1));
+        assert_eq!(
+            (diamond.item.as_str(), diamond.count),
+            ("oteryn:item.tibia.i3028", 1)
+        );
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            &h,
+            &owner,
+            &admitted,
+            &[(rank.track.clone(), rank.minimum)],
+            152,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        if case != Case::MissingOffering {
+            offering(&owner, fence.item_fence(), diamond, 90001).await?;
+        }
+        let before = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(before.tracks().get(&rank.track), Some(&4));
+        let counts = || async {
+            sqlx::query_as::<_, (i64, i64, i64)>(
+                "SELECT (SELECT count(*) FROM game_character_quest_receipts), \
+                 (SELECT count(*) FROM game_quest_callback_consumptions), \
+                 (SELECT count(*) FROM game_quest_reward_sources)",
+            )
+            .fetch_one(&h.pool)
+            .await
+        };
+        let before_counts = counts().await?;
+        let native = route.selector.native.as_ref().ok_or("native lever")?;
+        let position = crate::map::overlay::TilePos {
+            x: native.position.x,
+            y: native.position.y,
+            floor: native.position.floor,
+        };
+        let key = placement_key(position, native.ordinal).ok_or("lever key")?;
+        let map = owner.bundle_map().ok_or("bundle map")?;
+        let mut placement = map.overlay.base().digest().to_vec();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let current_revision = map.facts.object_revision(key);
+        assert_eq!(current_revision, 0);
+        let stale = case == Case::StaleOverlay;
+        let mut target = WorldObjectTarget {
+            placement,
+            expected_revision: u64::from(stale),
+        };
+        if case == Case::LostAck {
+            let command_id = admitted.continuity.next_command_id;
+            let last_sequence = admitted.continuity.server_sequence;
+            let payload = encode_use_intent(&target).map_err(debug)?;
+            owner
+                .states
+                .quest_callbacks
+                .interrupt_after_commit
+                .store(true, std::sync::atomic::Ordering::Release);
+            assert!(
+                wire(
+                    &owner,
+                    &mut admitted,
+                    command_id,
+                    COMMAND_TYPE_USE_INTENT,
+                    payload.clone()
+                )
+                .await
+                .is_err()
+            );
+            assert!(owner.has_pending_quest_callback(admitted.game_session_id));
+            assert_eq!(map.facts.object_revision(key), current_revision);
+            assert_eq!(
+                counts().await?,
+                (before_counts.0 + 1, before_counts.1 + 1, before_counts.2)
+            );
+            let reference = CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(command_id).map_err(debug)?,
+            );
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                admitted,
+                reference,
+                COMMAND_TYPE_USE_INTENT,
+                &payload,
+                last_sequence,
+            )
+            .await?;
+            assert_eq!(
+                decode_use_result(&replay).map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert!(!owner.has_pending_quest_callback(resumed.game_session_id));
+        } else {
+            let refused = use_lever(&owner, &mut admitted, &target).await?;
+            assert_eq!(
+                refused,
+                if stale {
+                    UseDisposition::StaleState
+                } else {
+                    UseDisposition::Rejected
+                }
+            );
+            assert_eq!(map.facts.object_revision(key), current_revision);
+            assert_eq!(counts().await?, before_counts);
+            assert_eq!(
+                h.root
+                    .read_character_quest_state(&authority, fence.character_id)
+                    .await
+                    .map_err(debug)?,
+                before
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                origin
+            );
+
+            // Positive control with the current overlay and the source's exact offering.
+            if case == Case::MissingOffering {
+                offering(&owner, fence.item_fence(), diamond, 90001).await?;
+            }
+            target.expected_revision = current_revision;
+            // Age the action clock to let the real reuse gate admit the next intent.
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            assert_eq!(
+                use_lever(&owner, &mut admitted, &target).await?,
+                UseDisposition::Committed
+            );
+        }
+        assert_eq!(
+            counts().await?,
+            (before_counts.0 + 1, before_counts.1 + 1, before_counts.2)
+        );
+        let after = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(after.tracks().get(&claim.track), Some(&1));
+        assert_eq!(after.tracks().get(&rank.track), Some(&4));
+        let map = owner.bundle_map().ok_or("bundle map")?;
+        let scrolls = map
+            .facts
+            .movement_item_entries()
+            .iter()
+            .filter(|(position, entry)| {
+                (position.x, position.y, position.floor) == (32781, 32226, -14)
+                    && entry.facts.appearance_id == 7845
+            })
+            .count();
+        assert_eq!(scrolls, 1);
+
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        println!("POSTGRES_CASE_COMPLETED {name}");
+        Ok(())
+    })
+}
+
+async fn use_lever(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    target: &WorldObjectTarget,
+) -> TestResult<UseDisposition> {
+    let id = admitted.continuity.next_command_id;
+    let reply = wire(
+        owner,
+        admitted,
+        id,
+        COMMAND_TYPE_USE_INTENT,
+        encode_use_intent(target).map_err(debug)?,
+    )
+    .await?;
+    decode_use_result(&reply).map_err(|error| debug(error).into())
+}
