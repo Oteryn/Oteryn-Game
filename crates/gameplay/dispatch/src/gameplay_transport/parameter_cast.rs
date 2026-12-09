@@ -572,6 +572,19 @@ async fn prepare_parameter(
             else {
                 return Err(SpellCastDisposition::Rejected);
             };
+            // Creature Illusion replaces finite outfits before applying its own duration.
+            // Permanent quest and environment disguises keep their normal protection.
+            let current = next.owned_conditions();
+            if current
+                .active_at(crate::domain::condition::ConflictKey::Outfit, now.get())
+                .and_then(|outfit| outfit.remaining_duration_ms(now.get()))
+                .is_some_and(|remaining| remaining >= 0)
+            {
+                let before = current.clone();
+                let mut cleared = before.clone();
+                cleared.remove_type(crate::domain::condition::ConditionType::Outfit);
+                next.apply_batch_conditions(&before, &cleared)?;
+            }
             crate::spell::actor_conditions::apply_appearance(
                 &mut next,
                 outfit,
