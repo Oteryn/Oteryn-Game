@@ -437,14 +437,12 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
     let deadline = start + FOCUS_MS;
     {
         let runtime = deps.runtime.lock().await;
-        let focus = |monster, now| {
-            Ok::<_, String>(
-                runtime
-                    .creature_combat_facts(monster, now)
-                    .map_err(debug)?
-                    .monster_ai
-                    .and_then(|ai| ai.challenged_to),
-            )
+        let focus = |monster, now| -> TestResult<_> {
+            Ok(runtime
+                .creature_combat_facts(monster, now)
+                .map_err(debug)?
+                .monster_ai
+                .and_then(|ai| ai.challenged_to))
         };
         assert_eq!(focus(near, deadline - 1)?, Some((actor, deadline)));
         assert_eq!(focus(near, deadline)?, None);
