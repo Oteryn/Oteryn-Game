@@ -118,6 +118,7 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
         (old, replacement)
     };
     let mut admitted = deps.admitted;
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
