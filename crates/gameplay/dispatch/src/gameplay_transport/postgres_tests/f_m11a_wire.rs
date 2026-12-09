@@ -292,25 +292,27 @@ async fn scenario(
     } else {
         None
     };
-    let bundle_room = bundle
-        .as_ref()
-        .map(|bundle| {
+    let bundle_room = if let Some(bundle) = &bundle {
+        let movement_cells = bundle
+            .movement_cells(pin.qualified_room().movement_cells())
+            .map_err(debug)?;
+        Some(
             pin.qualified_room()
                 .bundle_view(
-                    bundle
-                        .movement_cells(pin.qualified_room().movement_cells())
-                        .map_err(debug)?,
+                    movement_cells,
                     bundle.frame_binding_digest(world),
                     bundle.map_revision_digest(),
                     crate::content::NativeEntryStart {
-                        x: start.x,
-                        y: start.y,
-                        floor: start.floor,
+                        x: 10,
+                        y: 10,
+                        floor: 6,
                     },
                 )
-                .ok_or_else(|| "bundle room".to_owned())
-        })
-        .transpose()?;
+                .ok_or("bundle room")?,
+        )
+    } else {
+        None
+    };
     let room = bundle_room.as_ref().unwrap_or(pin.qualified_room());
     let channel_pin = ChannelContentPin::from_activation(
         world,
