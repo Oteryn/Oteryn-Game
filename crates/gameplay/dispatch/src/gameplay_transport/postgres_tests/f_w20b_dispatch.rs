@@ -59,7 +59,7 @@ fn f_w20b_free_ultimate_light_cast_refuses_without_changing_vitals_or_light() ->
         "f_w20b_free_ultimate_light_cast_refuses_without_changing_vitals_or_light",
         26,
         200,
-        Check::Refusal("Ultimate Light", Disposition::NotAvailable),
+        Check::Refusal("Ultimate Light", Disposition::Rejected),
     )
 }
 
