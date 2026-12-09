@@ -1,0 +1,171 @@
+use super::atelier_fixtures::fixture as atelier;
+use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
+use super::fixture::{Harness, debug, id, run};
+use super::parameter_spell_fixtures::exchange;
+use super::party_buffs_fixtures::initialize_build;
+use super::{Dependencies, TestResult, prepare_current_session, tutorial_vitals_fixture};
+use crate::durability::character_progression::{ExperienceAwardRequest, ExperienceRewardOccurrence};
+use crate::durability::character_wheel::{
+    WheelChangeFacts, WheelChangeRequest, WheelCommitOutcome, WheelDomain, WheelOccurrence, WheelSlots,
+};
+use crate::durability::npc_purchase::PurchaseOutcome;
+use crate::foundation::CharacterLease;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
+use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
+use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::battle_instinct_status::{
+    BattleInstinctStatus, CAPABILITY_BATTLE_INSTINCT_STATUS_V1, COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
+};
+use oteryn_simulation_determinism::ExactI64;
+use std::sync::Arc;
+
+#[test]
+fn framed_battle_instinct_tracks_adjacent_creatures_and_premium_expiry() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| run(async |admin| Box::pin(exercise(admin)).await).map_err(|err| err.to_string()))?
+        .join()
+        .map_err(|_| "Battle Instinct worker panicked")??;
+    Ok(())
+}
+
+async fn exercise(admin: String) -> TestResult {
+    let h = Harness::create_with_admission_seed(admin, "f_c11_battle_instinct", true, false).await?;
+    prepare_current_session(&h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (generation, pin) = production_generation_with_pin(world, "content-1")?;
+    let active = generation.active().ok_or("active native generation")?;
+    let native = active.native_gameplay().ok_or("native gameplay")?;
+    tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+    let room = pin.qualified_room().clone();
+    let deps = Dependencies::with_content_and_capacity(
+        pin.into_channel_pin(), room, native.spell_book().clone(), 24,
+    )?;
+    let mut owner = deps.owner(&h, &authority);
+    owner.active_generation = Some(active);
+    let (premium, expire) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
+    owner.premium_coordinator = Some(&premium);
+    let mut admitted = deps.admitted;
+    let session = admitted.game_session_id;
+    let actor = deps.actor;
+    owner.admit_progression_session(&mut admitted).await;
+    let (_, build) = initialize_build(&owner, session, "knight", 90).await?;
+    let binding = owner.progression_binding(session).ok_or("progression binding")?;
+    let initial = current_fence(&owner, session).await?;
+    owner.revision_sequencer.acquire(initial.character_id).await.commit_experience(
+        &h.root, &authority, &h.node, initial,
+        ExperienceAwardRequest {
+            occurrence: ExperienceRewardOccurrence::from_bytes(id(191)).map_err(debug)?,
+            amount: ExactI64::new(40_000_000_000),
+            context: binding.context.clone(),
+            policy_revision: binding.policy_revision.clone(),
+            reward_revision: binding.reward_revision.clone(),
+            policy: binding.policy.clone(),
+        }, None,
+    ).await.map_err(debug)?;
+    let fence = current_fence(&owner, session).await?;
+    let purchase = atelier::prepare(&h).await?;
+    assert!(matches!(
+        owner.revision_sequencer.acquire(fence.character_id).await
+            .commit_npc_purchase(&h.root, &authority, &h.node, fence, purchase, &premium)
+            .await.map_err(debug)?,
+        PurchaseOutcome::Committed(_)
+    ));
+    let data = WheelGemData::embedded().map_err(debug)?;
+    let rules = Arc::new(data.wheel_ruleset()?);
+    let mut points = [0; 36];
+    for (point, slot) in points.iter_mut().zip(rules.slots()) {
+        if slot.domain == WheelDomain::Green {
+            *point = slot.capacity;
+        }
+    }
+    let fence = current_fence(&owner, session).await?;
+    assert!(matches!(
+        owner.revision_sequencer.acquire(fence.character_id).await
+            .commit_wheel(&h.root, &authority, &h.node, fence,
+                WheelChangeRequest {
+                    occurrence: WheelOccurrence::from_bytes(id(192)).map_err(debug)?,
+                    expected_wheel_revision: 0,
+                    slots: WheelSlots::new(points).map_err(debug)?,
+                    vessels: None,
+                },
+                Arc::clone(&rules), WheelChangeFacts { at_temple: true }, &premium)
+            .await.map_err(debug)?,
+        WheelCommitOutcome::Committed(_)
+    ));
+    owner.wheel_ruleset = Some(rules);
+    owner.admit_wheel_session(session).await;
+    let fence = current_fence(&owner, session).await?;
+    let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+        crate::gameplay_transport::load_character_cast_facts(&h.root, &authority, fence.character_id).await
+    else { return Err("Knight cast facts".into()); };
+    let position = {
+        let mut runtime = deps.runtime.lock().await;
+        runtime.initialize_first_entry_position(actor).map_err(debug)?;
+        runtime.bind_attacker_lease(actor, session, CharacterLease::new(
+            crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+            fence.character_lease_generation,
+        ).map_err(debug)?).map_err(debug)?;
+        runtime.install_companion_policies(native.policies().clone()).map_err(debug)?;
+        let mut states = owner.states.spell_states.lock().await;
+        assert!(states.initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now()).is_some());
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
+        runtime.read_actor_position(actor).map_err(debug)?.position()
+    };
+    admitted.item_fence = Some(fence.item_fence());
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &[OfferedCapability { id: CAPABILITY_BATTLE_INSTINCT_STATUS_V1, requires: &[] }],
+        &[CAPABILITY_BATTLE_INSTINCT_STATUS_V1],
+    ).ok_or("Battle Instinct negotiation")?;
+    let neighbors = (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+        .filter(|offset| *offset != (0, 0))
+        .collect::<Vec<_>>();
+    let mut creatures = Vec::new();
+    // https://www.tibiawiki.com.br/wiki/Roda_do_Destino describes Knight Battle
+    // Instinct: +1 melee and +6 shielding at five adjacent foes, up to eight.
+    for (count, expected) in [
+        (4, BattleInstinctStatus { active: true, melee: 0, shielding: 0 }),
+        (5, BattleInstinctStatus { active: true, melee: 1, shielding: 6 }),
+        (8, BattleInstinctStatus { active: true, melee: 4, shielding: 24 }),
+        (4, BattleInstinctStatus { active: true, melee: 0, shielding: 0 }),
+        (8, BattleInstinctStatus { active: true, melee: 4, shielding: 24 }),
+        (8, BattleInstinctStatus::default()),
+    ] {
+        {
+            let mut runtime = deps.runtime.lock().await;
+            for removed in creatures.drain(count.min(creatures.len())..) {
+                runtime.remove_test_actor(removed).map_err(debug)?;
+            }
+            for &(dx, dy) in &neighbors[creatures.len()..count] {
+                let mut at = position;
+                at.x += dx;
+                at.y += dy;
+                let creature = runtime.admit_pinned_monster_lab_creature(at, "oteryn:creature.rat", 20).map_err(debug)?;
+                runtime.install_creature_policy(creature, "oteryn:creature.rat").map_err(debug)?;
+                creatures.push(creature);
+            }
+        }
+        if !expected.active {
+            expire();
+        }
+        let (result, _) = exchange(&owner, &mut admitted,
+            &[(COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, vec![])], false, false,
+        ).await?;
+        let [(status, payload)] = result.as_slice() else { return Err("one Battle Instinct reply".into()); };
+        assert_eq!(*status, CommandStatus::Accepted);
+        assert_eq!(BattleInstinctStatus::decode(payload), Some(expected), "{count} adjacent creatures");
+    }
+    drop(owner);
+    drop(authority);
+    drop(seal);
+    h.cleanup().await?;
+    eprintln!("POSTGRES_CASE_COMPLETED framed_battle_instinct_tracks_adjacent_creatures_and_premium_expiry");
+    Ok(())
+}
