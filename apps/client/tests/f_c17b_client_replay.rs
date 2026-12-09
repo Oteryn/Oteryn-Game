@@ -100,9 +100,10 @@ async fn replay() -> Result<(), Error> {
         .scene()
         .player_quads()
         .iter()
+        .filter(|range| !range.is_empty())
         .map(ExactSizeIterator::len)
         .collect();
-    assert!(!own_quad_counts.is_empty());
+    assert_eq!(own_quad_counts.len(), 2, "own model and name");
     for frame in [HIDDEN, CLEARED] {
         write_frame(&mut peer, frame).await?;
     }
@@ -119,6 +120,7 @@ async fn replay() -> Result<(), Error> {
         view.scene()
             .player_quads()
             .iter()
+            .filter(|range| !range.is_empty())
             .map(ExactSizeIterator::len)
             .collect::<Vec<_>>(),
         own_quad_counts,
@@ -145,6 +147,7 @@ async fn replay() -> Result<(), Error> {
         view.scene()
             .player_quads()
             .iter()
+            .filter(|range| !range.is_empty())
             .map(ExactSizeIterator::len)
             .collect::<Vec<_>>(),
         own_quad_counts,
