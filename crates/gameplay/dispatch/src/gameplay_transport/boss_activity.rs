@@ -656,7 +656,9 @@ mod tests {
         let read = super::super::within_operation(deadline, async {
             Err::<(), _>(DurabilityError::RootNotReady)
         })
-        .await?;
+        .await?
+        .err()
+        .ok_or("boss lever dispatch must preserve the durability error")?;
         let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read)
             .ok_or("boss lever dispatch must return a reply")?;
 
