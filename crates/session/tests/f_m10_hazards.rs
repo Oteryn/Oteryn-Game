@@ -25,7 +25,15 @@ fn session_restores_dry_outfit_and_applies_hazard_updates_once() -> TestResult {
 }
 
 async fn replay() -> TestResult {
-    let Frames { snapshot, updates, initial, player, trap, dry, wet } = frames()?;
+    let Frames {
+        snapshot,
+        updates,
+        initial,
+        player,
+        trap,
+        dry,
+        wet,
+    } = frames()?;
     let (client, mut server) = tokio::io::duplex(64 * 1024);
     let send = tokio::spawn(async move {
         send_snapshot(&mut server, &snapshot).await?;
@@ -112,4 +120,3 @@ async fn replay() -> TestResult {
     send.await??;
     received
 }
-

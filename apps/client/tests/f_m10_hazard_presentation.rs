@@ -3,7 +3,9 @@
 mod f_m10_frames;
 
 use f_m10_frames::{Frames, TestResult, admit, frames, send_snapshot};
-use oteryn_client::play::{GroundItem, PlayEvent, PlayLink, PlayView, Pushed, play_channel, run_session};
+use oteryn_client::play::{
+    GroundItem, PlayEvent, PlayLink, PlayView, Pushed, play_channel, run_session,
+};
 use oteryn_protocol_oteryn::appearance::Look;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{EntityRef, write_frame};
@@ -26,7 +28,15 @@ fn native_play_presents_wet_trap_and_vitals_then_restores_the_dry_look() -> Test
 }
 
 async fn present() -> TestResult {
-    let Frames { snapshot, updates, initial, player, trap, dry, wet } = frames()?;
+    let Frames {
+        snapshot,
+        updates,
+        initial,
+        player,
+        trap,
+        dry,
+        wet,
+    } = frames()?;
     let [swim, transform, field, drown, exit, duplicate] = updates;
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (sent, session) = tokio::join!(send_snapshot(&mut peer, &snapshot), admit(client));
@@ -46,7 +56,10 @@ async fn present() -> TestResult {
 
     write_frame(&mut peer, &transform).await?;
     wait_for_push(&mut view, &link, |pushed| {
-        pushed.entities.as_ref().is_some_and(|rows| rows.contains(&trap))
+        pushed
+            .entities
+            .as_ref()
+            .is_some_and(|rows| rows.contains(&trap))
     })
     .await?;
     assert_eq!(trap_on_scene(&view, tile)?, (2146, 1));
@@ -63,7 +76,10 @@ async fn present() -> TestResult {
     write_frame(&mut peer, &duplicate).await?;
     tokio::time::timeout(DEADLINE, task).await??;
     assert!(matches!(link.poll(), Some(PlayEvent::Ended(_))));
-    assert!(link.poll().is_none(), "duplicate produced a second publication");
+    assert!(
+        link.poll().is_none(),
+        "duplicate produced a second publication"
+    );
     assert_eq!(link.actor_vitals().map(|vitals| vitals.health), Some(110));
     assert_eq!(view.actor_vitals().map(|vitals| vitals.health), Some(110));
     Ok(())
@@ -77,7 +93,8 @@ async fn wait_for_look(
 ) -> TestResult {
     wait_for_push(view, link, |pushed| {
         pushed.appearances.as_ref().is_some_and(|rows| {
-            rows.iter().any(|row| row.entity.entity == actor && row.look.as_ref() == Some(expected))
+            rows.iter()
+                .any(|row| row.entity.entity == actor && row.look.as_ref() == Some(expected))
         })
     })
     .await
@@ -97,7 +114,9 @@ async fn wait_for_push(
                         return Ok(());
                     }
                 }
-                Some(PlayEvent::Ended(class)) => return Err(format!("native play ended: {class:?}").into()),
+                Some(PlayEvent::Ended(class)) => {
+                    return Err(format!("native play ended: {class:?}").into());
+                }
                 _ => tokio::task::yield_now().await,
             }
         }
@@ -109,7 +128,10 @@ async fn expect_health(view: &mut PlayView, link: &PlayLink, expected: u32) -> T
     tokio::time::timeout(DEADLINE, async {
         loop {
             view.tick(link).map_err(|error| format!("{error:?}"))?;
-            if view.actor_vitals().is_some_and(|vitals| vitals.health == expected) {
+            if view
+                .actor_vitals()
+                .is_some_and(|vitals| vitals.health == expected)
+            {
                 return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(());
             }
             tokio::task::yield_now().await;
@@ -119,7 +141,10 @@ async fn expect_health(view: &mut PlayView, link: &PlayLink, expected: u32) -> T
 }
 
 fn trap_on_scene(view: &PlayView, tile: TileCoord) -> TestResult<(u32, u32)> {
-    let trap = view.scene().clone().select_tile(tile)?
+    let trap = view
+        .scene()
+        .clone()
+        .select_tile(tile)?
         .and_then(|target| target.item)
         .ok_or("trap is not selected on the native scene")?;
     Ok((GroundItem::definition(trap), trap.quantity()))
