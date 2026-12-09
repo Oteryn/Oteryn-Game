@@ -236,6 +236,18 @@ fn walk(ambient: bool) -> TestResult {
         runtime
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
+        let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            harness.root.clone(),
+        )
+        .current_session_at(deps.admitted.game_session_id)
+        .await?;
+        runtime
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.movement_cells = (&cells).into();
@@ -243,6 +255,8 @@ fn walk(ambient: bool) -> TestResult {
         deps.initialize(&owner).await;
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
+        admitted.item_fence =
+            Some(crate::gameplay_transport::item_fence_of(current).ok_or("current item fence")?);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         // Keep the shared sound refresh active even without ambient negotiation.
         let mut caps = vec![6];
