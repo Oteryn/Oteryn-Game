@@ -84,22 +84,18 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 room.clone(),
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
             )?;
-            if map_available {
-                deps.combat_room = Some(
-                    room.bundle_view(
-                        cells.clone(),
-                        activated.frame_binding().digest(),
-                        world.map_revision_digest(),
-                        start,
-                    )
-                    .ok_or("qualified bundle room")?,
-                );
-            }
+            deps.combat_room = Some(
+                room.bundle_view(
+                    cells.clone(),
+                    activated.frame_binding().digest(),
+                    world.map_revision_digest(),
+                    start,
+                )
+                .ok_or("qualified bundle room")?,
+            );
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(generation);
-            if map_available {
-                owner.movement_cells = (&cells).into();
-            }
+            owner.movement_cells = (&cells).into();
             super::boss_activity_fixtures::issue_content_and_reset(&h, &pin).await?;
             deps.runtime
                 .lock()
@@ -190,6 +186,10 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(saved, (destination.x, destination.y, destination.floor));
             } else {
+                // Simulate a failed read of the selected bundle map's placement owner
+                // in this case's isolated database. The other snapshot owners stay live.
+                sqlx::query("ALTER TABLE game_map_item_mint_receipts RENAME TO unavailable_map_item_mint_receipts")
+                    .execute(&h.pool).await?;
                 let (mut server, mut client) = tokio::io::duplex(1 << 16);
                 let serve = async {
                     let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
@@ -202,6 +202,8 @@ fn exercise(map_available: bool, name: &'static str) -> TestResult {
                 };
                 let (end, bytes) =
                     tokio::time::timeout(Duration::from_secs(10), join_two(serve, read)).await?;
+                sqlx::query("ALTER TABLE unavailable_map_item_mint_receipts RENAME TO game_map_item_mint_receipts")
+                    .execute(&h.pool).await?;
                 assert_eq!(bytes?, 0, "snapshot bytes escaped before map owner refusal");
                 let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
                     return Err(format!("expected disconnected session, got {end:?}").into());
