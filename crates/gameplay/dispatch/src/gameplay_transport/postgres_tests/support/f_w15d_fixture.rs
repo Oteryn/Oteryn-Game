@@ -25,6 +25,7 @@ pub(super) enum Case {
     LostAck,
     Hoard(i64),
     OccupiedHoard,
+    WrongHoardTool,
 }
 
 pub(super) fn run(name: &'static str, case: Case) -> TestResult {
@@ -53,7 +54,10 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             )?;
         let generation = controller.active().ok_or("active generation")?;
         let native = generation.native_gameplay().ok_or("native gameplay")?;
-        let (route, world, start) = if matches!(case, Case::Hoard(_) | Case::OccupiedHoard) {
+        let (route, world, start) = if matches!(
+            case,
+            Case::Hoard(_) | Case::OccupiedHoard | Case::WrongHoardTool
+        ) {
             let route = callback("qc-twenty-miles-hoard-4-reentry")?;
             let source = route.selector.position.ok_or("hoard selector")?;
             let world =
@@ -72,7 +76,10 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
         let origin = local(start);
-        let using_source_crop = !matches!(case, Case::Hoard(_) | Case::OccupiedHoard);
+        let using_source_crop = !matches!(
+            case,
+            Case::Hoard(_) | Case::OccupiedHoard | Case::WrongHoardTool
+        );
         let frame_binding = if using_source_crop {
             world.frame_binding_digest(deps.admitted.world_id)
         } else {
@@ -200,21 +207,8 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
 
-        if let Case::Hoard(_) | Case::OccupiedHoard = case {
-            let stage = if let Case::Hoard(stage) = case {
-                stage
-            } else {
-                5
-            };
-            exercise_hoard(
-                &h,
-                &owner,
-                &mut admitted,
-                &route,
-                stage,
-                case == Case::OccupiedHoard,
-            )
-            .await?;
+        if let Case::Hoard(_) | Case::OccupiedHoard | Case::WrongHoardTool = case {
+            exercise_hoard(&h, &owner, &mut admitted, &route, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -440,9 +434,16 @@ async fn exercise_hoard(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     route: &Callback,
-    stage: i64,
-    occupied: bool,
+    case: Case,
 ) -> TestResult {
+    let stage = match case {
+        Case::Hoard(stage) => stage,
+        Case::OccupiedHoard => 5,
+        Case::WrongHoardTool => 3,
+        _ => return Err("expected a hoard test case".into()),
+    };
+    let occupied = case == Case::OccupiedHoard;
+    let wrong_tool = case == Case::WrongHoardTool;
     // https://tibia.fandom.com/wiki/Twenty_Miles_Beneath_the_Sea_Quest/Spoiler
     // The cursed-gold offering precedes access to Brandon's ring chamber.
     let source = literal_uses::position((33424, 31894, -15));
@@ -539,25 +540,21 @@ async fn exercise_hoard(
         .to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
 
-    let command_id = admitted.continuity.next_command_id;
-    let payload = encode_use_intent(&WorldObjectTarget {
+    let target = WorldObjectTarget {
         placement,
         expected_revision: 0,
-    })
-    .map_err(debug)?;
-    let reply = wire(
-        owner,
-        admitted,
-        command_id,
-        COMMAND_TYPE_USE_INTENT,
-        payload,
-    )
-    .await?;
-    let result = decode_use_result(&reply).map_err(debug)?;
+    };
+    let result = if wrong_tool {
+        use_wrong_hoard_tool(h, owner, admitted, source, target).await?
+    } else {
+        use_lever(owner, admitted, &target).await?
+    };
     let entered = stage == 5 && !occupied;
     assert_eq!(
         result,
-        if occupied {
+        if wrong_tool {
+            UseDisposition::NothingToUse
+        } else if occupied {
             UseDisposition::NotPossible
         } else if entered {
             UseDisposition::Committed
@@ -574,6 +571,84 @@ async fn exercise_hoard(
     let feedback = owner.states.chat.drain(admitted.game_session_id);
     assert_eq!(feedback.iter().filter(|line| matches!(
         line, oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == REFUSAL
-    )).count(), usize::from(stage == 3));
+    )).count(), usize::from(stage == 3 && !wrong_tool));
     Ok(())
+}
+
+async fn use_wrong_hoard_tool(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    source: oteryn_gameplay_quests::quest::world_callbacks::Position,
+    target: WorldObjectTarget,
+) -> TestResult<UseDisposition> {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+
+    const DIAMOND: &str = "oteryn:item.tibia.i3028";
+    let paid_route = callback("qc-twenty-miles-hoard-4")?;
+    let tool = paid_route
+        .item_on_target
+        .as_ref()
+        .ok_or("paid hoard tool")?;
+    // https://tibia.fandom.com/wiki/Twenty_Miles_Beneath_the_Sea_Quest/Spoiler
+    assert_eq!(
+        (tool.item.as_str(), tool.count),
+        ("oteryn:item.tibia.i21746", 1)
+    );
+
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence,
+        &Offering {
+            position: source,
+            item: DIAMOND.into(),
+            count: 1,
+        },
+        90002,
+        true,
+    )
+    .await?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+            .ok_or("item USE capabilities")?;
+    let carried_diamond = || async {
+        sqlx::query_scalar::<_, sqlx::types::Uuid>(
+            "SELECT item_instance_id FROM game_item_instances \
+             JOIN game_item_container_entries USING (item_instance_id) \
+             WHERE definition_production_key=$1 AND lifecycle=1 AND quantity=1",
+        )
+        .bind(DIAMOND)
+        .fetch_one(&h.pool)
+        .await
+    };
+    let before = carried_diamond().await?;
+    let reference = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", DIAMOND, "definition-r1"))
+        .ok_or("native diamond definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(target)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, disposition, _) = super::item_craft_fixtures::exchange(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(reference),
+    )
+    .await?;
+    *admitted = next;
+    assert_eq!(carried_diamond().await?, before);
+    Ok(disposition)
 }

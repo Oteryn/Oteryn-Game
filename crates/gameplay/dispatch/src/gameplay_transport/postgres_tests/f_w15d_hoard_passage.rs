@@ -24,3 +24,11 @@ fn f_w15d_hoard_reentry_refuses_an_occupied_ring_chamber() -> TestResult {
         Case::OccupiedHoard,
     )
 }
+
+#[test]
+fn f_w15d_hoard_refuses_a_diamond_instead_of_cursed_gold() -> TestResult {
+    run(
+        "f_w15d_hoard_refuses_a_diamond_instead_of_cursed_gold",
+        Case::WrongHoardTool,
+    )
+}
