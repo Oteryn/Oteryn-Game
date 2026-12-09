@@ -152,10 +152,15 @@ fn trial_row(case: Case) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
                 }),
             },
             PaletteEntry {
-                key: "oteryn:item.tibia.i3031".into(),
-                family: Family::Item,
+                key: "terrain:trial-marker".into(),
+                family: Family::Terrain,
                 id: 1,
-                terrain: None,
+                terrain: Some(Terrain {
+                    kind: TerrainKind::Common,
+                    walkable: None,
+                    ground_speed: None,
+                    blocks_projectile: None,
+                }),
             },
         ],
         draft_areas: vec![],
