@@ -351,11 +351,18 @@ async fn scenario(
     let permit = lane.acquire().await.map_err(|_| "lane")?;
     let mut party = None;
     let mut commands = Vec::new();
+    let mut leader = 0;
     for member in 1..usize::try_from(members)? {
-        commands.push((0, u64::try_from(member)?, Some(member)));
-        commands.push((member, 1, None));
+        let number = u64::try_from(member)?;
+        if member == 11 {
+            // Each leader may issue ten invitations per minute.
+            commands.push((leader, number, None, true));
+            leader = 1;
+        }
+        commands.push((leader, number, Some(member), false));
+        commands.push((member, 1, None, false));
     }
-    for (index, number, invitee) in commands {
+    for (index, number, invitee, transfer) in commands {
         let current = currents[index];
         let item_fence = crate::durability::item_transfer::CurrentCharacterItemFence {
             character_id: crate::domain::CharacterId::from_bytes(
@@ -388,7 +395,7 @@ async fn scenario(
         let (action, visible) = if let Some(member) = invitee {
             let (target, target_session) = players[member];
             let visible = crate::durability::admission_journal::party_target_binding::prove_visible_party_target_in_transaction(
-                &mut tx, &h.root, &authority, &runtime, players[0].0, target, target_session,
+                &mut tx, &h.root, &authority, &runtime, players[index].0, target, target_session,
             ).await.map_err(debug)?;
             (
                 PartyAction::Invite {
@@ -398,6 +405,16 @@ async fn scenario(
                         .as_bytes(),
                 },
                 visible,
+            )
+        } else if transfer {
+            (
+                PartyAction::TransferLeader {
+                    target: *currents[1]
+                        .current_character_lease()
+                        .character_id()
+                        .as_bytes(),
+                },
+                None,
             )
         } else {
             (
@@ -415,7 +432,10 @@ async fn scenario(
         )
         .await
         .map_err(debug)?;
-        assert_eq!(receipt.disposition, "APPLIED");
+        assert_eq!(
+            receipt.disposition, "APPLIED",
+            "roster setup actor {index}, command {number}"
+        );
         party = receipt.party_id;
         tx.commit().await?;
     }
