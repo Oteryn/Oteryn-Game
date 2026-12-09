@@ -6,7 +6,6 @@ use super::house_transfer_fixtures::{
 use super::item_look_fixtures::seed_main_backpack;
 use super::{TestResult, antidup};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::house_rotation::execute;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use oteryn_protocol_oteryn::house_rotation::{self as rotate, Reply, Request, Target};
