@@ -184,15 +184,15 @@ fn open_party_world(
 }
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
-    use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+    use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
     use crate::durability::fresh_admission::FreshAdmissionStore;
     use crate::world_party_runtime_postgres_cases::{
         FreshPlayerOwners, committed_fresh_player, committed_fresh_player_from_source_owned,
     };
 
     let recovery_source = if matches!(case, Case::RecipientReconnect) {
-        let source = RecoverySource::start(h).await?;
-        prepare_owned_session(h).await?;
+        let source = RecoverySource::start_on(&h.root, &h.node, None).await?;
+        prepare_owned_session_on(&h.root, &h.node, &h.pool).await?;
         Some(source)
     } else {
         None
