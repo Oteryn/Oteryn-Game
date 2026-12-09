@@ -227,7 +227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        match self.refresh_pvp_locks_result(actor, session, None).await {
+        match self.refresh_pvp_locks_for_logout(actor, session).await {
             Ok(()) => {}
             Err(error) if error.is_holder_unavailable() => {
                 // This preflight only reads. A missed checkout cannot have
