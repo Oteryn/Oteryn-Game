@@ -134,7 +134,7 @@ fn scenario(case: Case) -> TestResult {
         let active = generation.active().ok_or("active generation")?;
         let native = active.native_gameplay().ok_or("active native content")?;
         let index = native.item_index().ok_or("item definition index")?;
-        let reference = |key| index.definition_ref("Item", key, "definition-r1");
+        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let bag = "oteryn:item.tibia.i2854";
         let oven = "oteryn:item.tibia.i2535";
         let (bytes, bundle) = crate::map::boot::tests::bundle_with_item_ids(
