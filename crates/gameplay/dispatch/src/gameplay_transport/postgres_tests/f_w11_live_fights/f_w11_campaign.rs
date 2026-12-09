@@ -208,6 +208,7 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
             cyclopedia_wire::gallery::owned::CAPABILITY,
             npc_service::CAPABILITY_NPC_SERVICE_V1,
         ]);
+        supported.sort_unstable();
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::connection::fresh_capability_selection(&owner, &supported)
                 .await
