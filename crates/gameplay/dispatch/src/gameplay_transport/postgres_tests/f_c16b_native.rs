@@ -244,32 +244,44 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     seed_experience(&owner, session, 92, 2_347_900, 54).await?;
     let formula = native.training_formula().ok_or("training formula")?;
     if matches!(case, Scenario::Player | Scenario::LostResult) {
-        // The shared target fixture installs Monk state; keep its durable build
-        // consistent when the normal logout and fresh-admission owners read it.
+        use crate::gameplay_transport::spell_character_facts::{
+            CastFactsLoad, load_character_cast_facts,
+        };
+        use crate::spell::cast::PlayerSpellState;
+
         let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         seed_experience(&owner, target_session, 94, 4_200, 8).await?;
-        let build =
-            convert_vocation(formula, &DurableBuildState::default(), "monk").map_err(debug)?;
-        assert!(matches!(
-            harness
-                .root
-                .commit_character_build(
-                    &authority,
-                    &harness.node,
-                    current_fence(&owner, target_session).await?,
-                    BuildChangeRequest {
-                        occurrence: BuildOccurrence::from_bytes(id(93)).map_err(debug)?,
-                        cause: BuildCause::VocationChoice,
-                        before: DurableBuildState::default(),
-                        after: build,
-                        pruned_stance: None,
-                    },
-                    formula,
-                )
+        let character = current_fence(&owner, target_session).await?.character_id;
+        let CastFactsLoad::NoVocation { facts, .. } =
+            load_character_cast_facts(&harness.root, &authority, character).await
+        else {
+            return Err("the observer fixture has a vocationless durable build".into());
+        };
+        let monk = owner
+            .load_monk_state(character)
+            .await
+            .ok_or("target Monk facts")?;
+        let mut state =
+            PlayerSpellState::new(facts, monk.0, monk.1).ok_or("durable target state")?;
+        state.make_playable(owner.owner_now()).map_err(debug)?;
+        let runtime = owner.runtime.lock().await;
+        let target = runtime
+            .visible_entities()
+            .players
+            .into_iter()
+            .find(|player| player.actor.placement_identity() == victim.identity)
+            .ok_or("initial observer actor")?
+            .actor;
+        // The shared positioning fixture defaults to Monk. Seed the real owner
+        // facts before the first cast so logout checkpoints the durable build.
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
                 .await
-                .map_err(debug)?,
-            BuildCommitOutcome::Committed(_)
-        ));
+                .replace_owned_player_state_test_fixture(&runtime, target, target_session, state)
+        );
     }
     let vocation = "druid";
     let build =
