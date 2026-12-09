@@ -102,6 +102,18 @@ fn f_w09_cube_rejection_sampling_uses_the_next_byte_at_the_pool_boundary() -> Te
                     ("oteryn:item.tibia.i36741".to_owned(), 1),
                 ]
             );
+            let draws: Vec<(Vec<u8>, i16, String)> = sqlx::query_as(
+                "SELECT uuid_send(u.source_item_instance_id), p.reward_index, u.flask_definition_production_key
+                 FROM game_drome_cube_uses p JOIN game_item_use_records u USING(transaction_id)
+                 ORDER BY u.source_item_instance_id",
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(
+                draws,
+                [
+                    (id(167).to_vec(), 18, "oteryn:item.tibia.i36741".to_owned()),
+                    (id(247).to_vec(), 3, "oteryn:item.tibia.i36726".to_owned()),
+                ]
+            );
             assert_eq!(h.count("game_item_use_records").await?, 2);
             Ok(())
         },
