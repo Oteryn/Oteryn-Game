@@ -391,6 +391,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::ReadPremiumSnapshotV1
                     | Operation::ReportEventInstancesV1
                     | Operation::ReportRuntimeStatusV1
+                    | Operation::ReportRecoveryLocatorV1
                     | Operation::PublishAccountCharactersV1
                     | Operation::PublishProjectionWatermarkV1
                     | Operation::ReportScopeAssignmentV1
@@ -491,6 +492,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::ReadPremiumSnapshotV1
                 | Operation::ReportEventInstancesV1
                 | Operation::ReportRuntimeStatusV1
+                | Operation::ReportRecoveryLocatorV1
                 | Operation::PublishAccountCharactersV1
                 | Operation::PublishProjectionWatermarkV1
                 | Operation::ReportScopeAssignmentV1
