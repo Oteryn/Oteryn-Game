@@ -148,19 +148,19 @@ pub(super) async fn execute(
             command,
             super::Receipt::Text(request.freeze_receipt_binding(fence.character_id)),
         );
-        owner
-            .root
-            .commit_item_text_rewrite(
-                &permit,
-                owner.character,
-                owner.holder,
-                fence,
-                policy,
-                request,
-                None,
-                None,
-            )
-            .await
+        let write = owner.root.commit_item_text_rewrite(
+            &permit,
+            owner.character,
+            owner.holder,
+            fence,
+            policy,
+            request,
+            None,
+            None,
+        );
+        #[cfg(test)]
+        let write = crate::gameplay_transport::command_write::test_use_writer(write);
+        write.await
     };
     match result {
         Ok(_) => Some(MailOutcome::TextWritten),

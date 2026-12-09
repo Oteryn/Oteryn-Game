@@ -17,6 +17,7 @@ use oteryn_protocol_oteryn::mail::{CAPABILITY_MAIL_V1, MailIntent, MailOutcome, 
 
 const MAILBOX: &str = "oteryn:item.tibia.i3501";
 const LETTER: &str = "oteryn:item.tibia.i3505";
+const BOOK: &str = "oteryn:item.tibia.i401";
 const COIN: &str = "oteryn:item.tibia.i3031";
 const START: TilePos = TilePos {
     x: 7,
@@ -26,6 +27,26 @@ const START: TilePos = TilePos {
 
 #[test]
 fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> TestResult {
+    run(None)
+}
+
+#[test]
+fn direct_post_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
+    run(Some(MailRecovery::Post))
+}
+
+#[test]
+fn mail_text_rewrite_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
+    run(Some(MailRecovery::Text))
+}
+
+#[derive(Clone, Copy)]
+enum MailRecovery {
+    Post,
+    Text,
+}
+
+fn run(recover: Option<MailRecovery>) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -36,7 +57,7 @@ fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> 
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin))
+                .block_on(scenario(admin, recover))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -44,10 +65,18 @@ fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> 
     Ok(())
 }
 
-async fn scenario(admin: String) -> TestResult {
+async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
     let harness =
         Harness::create_with_admission_seed(admin, "mail_post_replay", true, false).await?;
-    prepare_current_session(&harness).await?;
+    let recovery = if recover.is_some() {
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+        eprintln!("mail recovery fixture database created");
+        Some(recovery)
+    } else {
+        prepare_current_session(&harness).await?;
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -105,7 +134,7 @@ async fn scenario(admin: String) -> TestResult {
                 reference: reference(key)?,
                 solid: Some(false),
                 blocks_projectile: false,
-                pickupable: key == COIN,
+                pickupable: key == COIN || (recover.is_some() && key == MAILBOX),
                 door: false,
             })
         },
@@ -113,6 +142,11 @@ async fn scenario(admin: String) -> TestResult {
     .map_err(debug)?;
     let room = activation.qualified_room().clone();
     let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+    let room = if recover.is_some() {
+        super::rust_lottery_fixtures::bundle_action_room(&room, &map, initial.admitted.world_id, &cells)?
+    } else {
+        room
+    };
     let identity = generation.identity();
     let start = MovementLocalPosition {
         x: i32::from(START.x),
@@ -138,7 +172,13 @@ async fn scenario(admin: String) -> TestResult {
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
-    deps.initialize(&owner).await;
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+    } else {
+        deps.initialize(&owner).await;
+    }
     let mut admitted = deps.admitted;
     let current = FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(admitted.game_session_id)
@@ -146,6 +186,28 @@ async fn scenario(admin: String) -> TestResult {
         .0;
     admitted.item_fence =
         Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
+    if let Some(recover) = recover {
+        admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(), &[4, 6, 18, u32::from(CAPABILITY_MAIL_V1)],
+        ).ok_or("mail recovery capabilities")?;
+        let items: &[(&str, i64)] = match recover {
+            MailRecovery::Post => &[(LETTER, 1), (LETTER, 1)],
+            MailRecovery::Text => &[(BOOK, 1)],
+        };
+        super::item_look_fixtures::seed_main_backpack(&harness, items).await?;
+        if matches!(recover, MailRecovery::Post) {
+            address_letters(&harness).await?;
+        }
+        recover_mail(&harness, &owner, admitted, recover, reference(match recover {
+            MailRecovery::Post => LETTER,
+            MailRecovery::Text => BOOK,
+        }).ok_or("carried mail source")?, reference(MAILBOX).ok_or("mailbox")?).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
         &[4, 6, u32::from(CAPABILITY_MAIL_V1)],
@@ -279,5 +341,110 @@ async fn address_letters(harness: &Harness) -> TestResult {
         .await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+
+async fn recover_mail(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    recover: MailRecovery,
+    source_definition: std::num::NonZeroU32,
+    mailbox_definition: std::num::NonZeroU32,
+) -> TestResult {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory};
+    use oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL;
+    use oteryn_protocol_oteryn::world_map::{MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot};
+    use oteryn_protocol_oteryn::{ClientCommandValue, decode_snapshot_chunk, encode_client_command};
+    use std::time::Duration;
+    use tokio::io::AsyncWriteExt;
+
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(admitted.game_session_id);
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = crate::gameplay_transport::command_write::with_lost_use_ack(async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    });
+    let send = async {
+        let (mut source, mut mailbox) = (None, None);
+        loop {
+            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                let (_, domains) = decode_snapshot_chunk(envelope.payload())?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory = decode_character_inventory(domain.payload).map_err(debug)?;
+                        source = inventory.entries.iter().find(|entry| entry.item_definition_ref == source_definition)
+                            .map(|entry| entry.handle.get()).or(source);
+                    }
+                    if domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
+                        let view = decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                        mailbox = view.tiles.iter().flat_map(|tile| &tile.items)
+                            .filter(|item| u32::from(item.appearance_id) == mailbox_definition.get())
+                            .find_map(|item| match item.origin {
+                                MapOrigin::Handle(handle) => Some(handle.get()),
+                                _ => None,
+                            }).or(mailbox);
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let item_handle = source.ok_or("mail source not in inventory snapshot")?;
+        let intent = match recover {
+            MailRecovery::Post => MailIntent::Post { item_handle, mailbox_handle: mailbox.ok_or("mailbox handle")? },
+            MailRecovery::Text => MailIntent::WriteText { item_handle, text: "Rewrite recovered".into() },
+        };
+        let payload = encode_intent(&intent).map_err(debug)?;
+        let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+            command_id: admitted.continuity.next_command_id, command_type: COMMAND_TYPE_MAIL, payload: &payload,
+        })?;
+        client.write_u32(u32::try_from(frame.len())?).await?;
+        client.write_all(&frame).await?;
+        loop {
+            match super::item_look_fixtures::read_frame(&mut client).await {
+                Ok(frame) => assert_ne!(decode_wire_envelope(&frame)?.message_type(), MessageType::CommandResult),
+                Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::UnexpectedEof) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(payload)
+    };
+    let (end, payload) = tokio::time::timeout(Duration::from_secs(30), super::fixture::join_two(serving, send)).await?;
+    let payload = payload?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("mail recovery connection ended with {end:?}").into());
+    };
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    let (original, retained, _) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten().ok_or("mail receipt binding")?;
+    assert_eq!(retained, payload);
+    let (table, outcome) = match recover {
+        MailRecovery::Post => ("game_mail_operations", MailOutcome::Posted),
+        MailRecovery::Text => ("game_item_text_write_receipts", MailOutcome::TextWritten),
+    };
+    use sqlx::AssertSqlSafe;
+    let count = || sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM {table}")));
+    assert_eq!(count().fetch_one(&harness.pool).await?, 1);
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_mail_receipts")))
+        .execute(&harness.pool).await?;
+    let unreadable = owner.recover_pending_use_receipt(&lost).await;
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE unreadable_mail_receipts RENAME TO {table}")))
+        .execute(&harness.pool).await?;
+    assert_eq!(unreadable, None);
+    assert!(ingress.pending_reconciliation(original));
+    let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner, lost, original, COMMAND_TYPE_MAIL, &payload, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(reply, [outcome as u8]);
+    assert_eq!(count().fetch_one(&harness.pool).await?, 1);
     Ok(())
 }

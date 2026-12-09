@@ -179,18 +179,17 @@ pub(super) async fn execute(
             },
         );
     }
-    match owner
-        .root
-        .post_admitted_mail_with_target(
-            owner.character,
-            owner.holder,
-            fence,
-            command_id,
-            item,
-            target,
-        )
-        .await
-    {
+    let write = owner.root.post_admitted_mail_with_target(
+        owner.character,
+        owner.holder,
+        fence,
+        command_id,
+        item,
+        target,
+    );
+    #[cfg(test)]
+    let write = super::command_write::test_use_writer(write);
+    match write.await {
         Ok(outcome) => Some(wire_post_outcome(outcome)),
         Err(error) => failed_write(error),
     }
