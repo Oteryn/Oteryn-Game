@@ -448,14 +448,14 @@ mod wire {
         harness: &Harness,
     ) -> TestResult {
         let backpack = inventory.main_backpack.ok_or("main backpack")?.handle;
-        let retained = open(client, 2, backpack).await?;
-        let two = open(client, 3, ground).await?;
+        let retained = open(client, 1, backpack).await?;
+        let two = open(client, 2, ground).await?;
         let child = by_handle(&two, ground)?;
         assert!(child.parent_handle.is_none());
         assert_eq!(two.views.len(), 2);
         container(
             client,
-            4,
+            3,
             View::Up {
                 view_id: child.view_id,
             },
@@ -464,7 +464,7 @@ mod wire {
         .await?;
         container(
             client,
-            5,
+            4,
             View::Close {
                 view_id: child.view_id,
             },
@@ -485,21 +485,21 @@ mod wire {
         barrier: &(Notify, Notify),
     ) -> TestResult {
         let backpack = inventory.main_backpack.ok_or("main backpack")?.handle;
-        let retained = open(client, 2, backpack).await?;
-        let two = open(client, 3, ground).await?;
+        let retained = open(client, 1, backpack).await?;
+        let two = open(client, 2, ground).await?;
         let child = by_handle(&two, ground)?;
         let up = View::Up {
             view_id: child.view_id,
         };
         send(
             client,
-            4,
+            3,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &tree::encode_container_view_intent(&up).map_err(debug)?,
         )
         .await?;
         let payload = {
-            let reply = accepted(client, 4);
+            let reply = accepted(client, 3);
             tokio::pin!(reply);
             tokio::select! {
                 () = barrier.0.notified() => {}
@@ -519,7 +519,7 @@ mod wire {
         );
         container(
             client,
-            5,
+            4,
             View::Close {
                 view_id: child.view_id,
             },
