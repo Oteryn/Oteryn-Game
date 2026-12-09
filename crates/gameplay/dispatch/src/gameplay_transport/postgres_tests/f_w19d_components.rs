@@ -394,7 +394,7 @@ fn scenario(case: Case) -> TestResult {
         let maintaining = super::item_craft_fixtures::maintain_ready(&owner);
         tokio::time::timeout(Duration::from_secs(30), async {
             tokio::select! {
-                result = async { tokio::try_join!(serving, playing).await.map(|_| ()) } => result,
+                result = async { tokio::try_join!(serving, playing).map(|_| ()) } => result,
                 result = maintaining => result,
             }
         })
@@ -684,7 +684,7 @@ async fn recover_components(
         };
         let (current, payload) = tokio::time::timeout(Duration::from_secs(30), async {
             tokio::select! {
-                result = async { tokio::try_join!(serving, driving).await } => result,
+                result = async { tokio::try_join!(serving, driving) } => result,
                 result = super::item_craft_fixtures::maintain_ready(owner) => {
                     result?;
                     Err("maintenance exited unexpectedly".into())
