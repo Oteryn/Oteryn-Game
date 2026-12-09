@@ -235,6 +235,7 @@ async fn settle_unjustified_death(
     .execute(&h.pool)
     .await?;
     pvp_source_death_fixture::seed_ledger(&h.pool, 41, 60, true, Some(1), "0 seconds").await?;
+    pvp_source_death_fixture::seed_ledger(&h.pool, 41, 61, false, Some(1), "0 seconds").await?;
     let mut harm = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *harm)
