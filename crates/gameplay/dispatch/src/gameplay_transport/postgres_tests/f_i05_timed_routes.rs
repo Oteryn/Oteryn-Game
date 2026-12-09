@@ -675,6 +675,12 @@ async fn cast_and_decay(
         )
         .await
         .map_err(debug)?;
+    let level = owner
+        .root
+        .read_character_progression(owner.character, fence.character_id)
+        .await?
+        .ok_or("durable caster progression")?
+        .level;
     let session = deps.admitted.game_session_id;
     {
         let runtime = deps.runtime.lock().await;
@@ -686,6 +692,7 @@ async fn cast_and_decay(
                 session,
                 crate::spell::cast::CharacterCastFacts {
                     vocation: crate::spell::Vocation::Paladin,
+                    level,
                     max_mana: 2000,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
