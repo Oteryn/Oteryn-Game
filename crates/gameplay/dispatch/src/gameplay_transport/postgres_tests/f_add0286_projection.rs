@@ -335,14 +335,11 @@ fn scenario(case: Case) -> TestResult {
                         y: 11,
                         floor: -7,
                     };
-                    crate::movement::relocate::relocate_creature(
-                        &mut runtime,
-                        rat,
-                        deps.room.movement_cells(),
-                        &std::collections::BTreeSet::new(),
-                        edge,
-                    )
-                    .map_err(debug)?;
+                    let pin = runtime.content_pin().clone();
+                    let rat = runtime
+                        .realize_native_qualification_spawn(pin, "oteryn:creature.rat", edge)
+                        .map_err(|error| format!("Rat at viewport edge: {error:?}"))?
+                        .actor;
                     let peer_session = crate::foundation::GameSessionId::decode(&id(110))?;
                     let pending = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
                     let peer = runtime.commit_fresh_session(pending).map_err(debug)?;
@@ -695,6 +692,16 @@ async fn positioned_admission(
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone())
             .current_session_at(admitted.game_session_id)
             .await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            current.current_character_lease(),
+        )
+        .map_err(debug)?;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.controller.as_mut().ok_or("controller")?.transport =
         current.current_transport().ok_or("transport")?;
