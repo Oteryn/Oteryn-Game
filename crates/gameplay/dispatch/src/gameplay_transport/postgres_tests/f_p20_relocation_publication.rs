@@ -1,13 +1,16 @@
 //! First-entry relocation and the snapshot served after the placement commits.
 use super::character_home_town_fixtures::towns;
+use super::f_p20_promotion_wire::{assert_promotion_dialogue, purse};
 use super::fixture::{Harness, debug, fence, id};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::durability::premium_fence::EntitlementState;
 use crate::foundation::{
     AuthenticatedTransportRefV1, CharacterLease, MessageType, MovementLocalPosition,
 };
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+    LogoutReply, serve_admitted,
 };
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -18,20 +21,33 @@ use tokio::io::AsyncWriteExt;
 
 #[test]
 fn renewal_after_edron_relocation_publishes_thais_once() -> TestResult {
-    const NAME: &str = "p20_renewal_after_relocation";
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    run("p20_renewal_after_relocation", false)
+}
+
+#[test]
+fn wire_promotion_survives_expired_premium_relogin_in_the_thais_temple() -> TestResult {
+    run("p20_wire_promotion_then_expired_relogin", true)
+}
+
+fn run(name: &'static str, buy_promotion: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         reset();
-        let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
-        let result = relocate(&h).await;
+        let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
+        let result = relocate(&h, buy_promotion).await;
         let cleanup = h.cleanup().await;
         result.and(cleanup)?;
-        println!("POSTGRES_CASE_COMPLETED {NAME}");
+        println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })
 }
 
-async fn relocate(h: &Harness) -> TestResult {
-    let request = prepare_current_session(h).await?;
+async fn relocate(h: &Harness, buy_promotion: bool) -> TestResult {
+    let source = RecoverySource::start(h).await?;
+    let request = if buy_promotion {
+        prepare_owned_session_request(h).await?
+    } else {
+        prepare_current_session(h).await?
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -107,16 +123,24 @@ async fn relocate(h: &Harness) -> TestResult {
     );
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
+    owner.evidence = &source.evidence;
     owner.movement_cells = (&cells).into();
     owner.premium_coordinator = Some(&coordinator);
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let mut admitted = deps.admitted;
     owner.admit_progression_session(&mut admitted).await;
+    let edron = MovementLocalPosition {
+        x: 14,
+        y: 11,
+        floor: 7,
+    };
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
-            .initialize_first_entry_position(actor)
+            .initialize_admitted_player_position(actor, session, Some(edron), false, |cell| {
+                cell == edron
+            })
             .map_err(debug)?;
         runtime
             .bind_attacker_lease(
@@ -132,11 +156,6 @@ async fn relocate(h: &Harness) -> TestResult {
     }
     deps.initialize(&owner).await;
     assert_eq!(owner.home_town(session, Some((actor, 11))).await, Some(11));
-    let edron = MovementLocalPosition {
-        x: 14,
-        y: 11,
-        floor: 7,
-    };
     let saved = {
         let runtime = owner.runtime.lock().await;
         owner.placed_record(&runtime, edron)
@@ -159,6 +178,64 @@ async fn relocate(h: &Harness) -> TestResult {
         crate::durability::character_last_position::LastPositionWrite::Written
     );
     assert!(owner.premium_gate(id(40)).await.premium_current());
+
+    if buy_promotion {
+        // The seeded predecessor logs out normally. Both tested entries use ClientBootstrap
+        // and fresh transport/session identities accepted by the real admission route.
+        assert!(owner.track_restored(
+            session,
+            actor,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            fence,
+        ));
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence.item_fence());
+        assert_eq!(
+            owner.logout_session(admitted).await,
+            LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        );
+        seed_buyer(h, active).await?;
+
+        let current = wire_login(&owner, 91).await?;
+        let actor = current.runtime_actor.ok_or("current Premium actor")?;
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            edron
+        );
+        assert_eq!(
+            owner.home_town(current.game_session_id, None).await,
+            Some(11)
+        );
+        let [npc] = super::classic_quests_fixtures::install_with_offsets(
+            &owner,
+            &current,
+            ["oteryn:npc.king_tibianus"],
+            Some([(1, 0)]),
+        )
+        .await?;
+        assert_eq!(purse(h).await?, (0, 0, 0, 5));
+        let purchased = assert_promotion_dialogue(
+            h,
+            &owner,
+            current,
+            npc,
+            false,
+            false,
+            "You are now promoted.",
+        )
+        .await?;
+        assert_eq!(purse(h).await?, (1, 1, 1, 3));
+        assert_eq!(
+            owner.logout_session(purchased).await,
+            LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        );
+    }
     consumer.prove_for_test(crate::durability::premium_fence::PremiumEvidence {
         state: EntitlementState::Expired,
         ..proof.clone()
@@ -171,14 +248,42 @@ async fn relocate(h: &Harness) -> TestResult {
     login.active_generation = Some(active);
     login.movement_cells = (&cells).into();
     login.premium_coordinator = Some(&coordinator);
-    let (outcome, item_fence, _) = Box::pin(login.initialize_first_entry(
-        &request,
-        session,
-        AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
-        fresh.actor,
-    ))
-    .await;
-    assert_eq!(outcome, FirstEntryOutcome::Positioned);
+
+    login.evidence = &source.evidence;
+    let admitted = if buy_promotion {
+        let admitted = wire_login(&login, 92).await?;
+        let current_fence = admitted.item_fence.ok_or("expired Premium session fence")?;
+        assert!(
+            h.root
+                .read_promotion_for_session(&authority, &h.node, current_fence)
+                .await?
+        );
+        assert_eq!(
+            login
+                .states
+                .premium_sessions
+                .lock()
+                .map_err(debug)?
+                .1
+                .get(&admitted.game_session_id),
+            Some(&false)
+        );
+        admitted
+    } else {
+        let (outcome, item_fence, _) = Box::pin(login.initialize_first_entry(
+            &request,
+            session,
+            AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
+            fresh.actor,
+        ))
+        .await;
+        AdmittedSession {
+            first_entry: outcome,
+            item_fence,
+            ..fresh.admitted
+        }
+    };
+    assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
     // Character Login at Crystal 201189f8, data/scripts/creaturescripts/player/login.lua:5-15,
     // assigns Thais when an expired account's town is outside the free-account set.
     let thais = MovementLocalPosition {
@@ -199,14 +304,16 @@ async fn relocate(h: &Harness) -> TestResult {
     assert_eq!(durable, (8, thais.x, thais.y, thais.floor, 1));
     // The runtime actor and durable relocation now exist. Renew before the server
     // publishes the snapshot so the transport observes the committed placement.
-    proof.lifecycle_revision += 1;
-    proof.authority_revision += 1;
-    consumer.prove_for_test(proof);
-    assert!(login.premium_gate(id(40)).await.premium_current());
+    if buy_promotion {
+        assert!(!login.premium_gate(id(40)).await.premium_current());
+        assert_eq!(purse(h).await?, (1, 1, 1, 3));
+    } else {
+        proof.lifecycle_revision += 1;
+        proof.authority_revision += 1;
+        consumer.prove_for_test(proof);
+        assert!(login.premium_gate(id(40)).await.premium_current());
+    }
 
-    let mut admitted = fresh.admitted;
-    admitted.item_fence = item_fence;
-    admitted.first_entry = outcome;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &login, IDLE_LIVENESS).await;
@@ -260,6 +367,82 @@ async fn relocate(h: &Harness) -> TestResult {
     Ok(())
 }
 
+async fn wire_login(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    nonce: u8,
+) -> TestResult<AdmittedSession> {
+    use crate::foundation::{CharacterId, GameSessionId};
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
+    use oteryn_protocol_oteryn::{ClientBootstrapValue, encode_client_bootstrap};
+
+    struct Identifiers(u8);
+    impl ConnectionIdentifiers for Identifiers {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(self.0)).ok()
+        }
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
+        }
+    }
+
+    super::maintain_ready(owner.root).await?;
+    let grant = RecoverySource::fresh_token(nonce)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&id(41))?,
+        admission_material: grant.as_bytes(),
+        client_build_id: "p20-promotion-relogin",
+        supported_capabilities: &[CAPABILITY_NPC_SERVICE_V1],
+    })?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let admitted = Box::pin(admit_frame(&mut server, &frame, owner, &Identifiers(nonce)))
+        .await
+        .map_err(debug)?;
+    let accepted = oteryn_session::read_frame(&mut client).await?;
+    let envelope = decode_wire_envelope(&accepted)?;
+    assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+    let accepted = oteryn_protocol_oteryn::decode_server_accepted(envelope.payload())?;
+    assert_eq!(accepted.game_session_id, admitted.game_session_id);
+    assert_eq!(
+        accepted.connection_generation,
+        admitted.continuity.connection_generation
+    );
+    Ok(admitted)
+}
+
+async fn seed_buyer(h: &Harness, active: &crate::content::ActiveGeneration) -> TestResult {
+    let policy = active
+        .native_gameplay()
+        .and_then(|native| native.progression())
+        .ok_or("native progression")?
+        .policy_for("profile-1", "ruleset-1", "content-1")
+        .map_err(debug)?;
+    let progression = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+    let xp = progression.policy.thresholds[19].minimum_experience.get();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_character_progression_state
+         SET level=20,total_experience=$2,simulation_revision=$3,evidence_revision=$4,
+             declaration_revision=$5,policy_revision=$6,reward_revision=$7
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(xp)
+    .bind(&progression.context.simulation)
+    .bind(&progression.context.evidence)
+    .bind(&progression.context.declaration)
+    .bind(&progression.policy_revision)
+    .bind(&progression.reward_revision)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 5)]).await
+}
+
 fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{
@@ -304,7 +487,7 @@ fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::Bund
         npcs: Default::default(),
     };
     // The P20 restart case saves a real walkable cell in the premium town, Edron (14, 11).
-    let tiles = [(2, 0), (3, 0), (8, 0), (14, 0)]
+    let tiles = [(2, 0), (3, 0), (8, 0), (14, 0), (15, 0)]
         .into_iter()
         .map(|(x, flags)| Tile {
             x,
