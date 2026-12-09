@@ -267,6 +267,14 @@ async fn scenario(
                 .clone();
             policy.forge_difficulty = None;
             policy.maximum_health = 500;
+            // Keep the target alive and isolate Crystal's base death-damage formula.
+            policy.mitigation = Some(crate::content::creature_policy::CreatureExactRatio {
+                numerator: 0,
+                denominator: 1,
+            });
+            policy
+                .resistances
+                .retain(|resistance| resistance.damage_type != "death");
             let policies =
                 crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
                     native.source_digest(),
@@ -285,8 +293,9 @@ async fn scenario(
                 .map_err(debug)?;
             if matches!(case, Case::Attack) {
                 let tile = super::rune_use_bridge_fixtures::VICTIM;
-                runtime
-                    .realize_native_qualification_spawn(
+                let selected = runtime
+                    .realize_native_qualification_spawn_for_source(
+                        1,
                         channel_pin.clone(),
                         key,
                         crate::foundation::MovementLocalPosition {
@@ -294,17 +303,22 @@ async fn scenario(
                             ..tile
                         },
                     )
-                    .map_err(debug)?;
-                let selected = runtime.visible_entities().creatures[1].actor;
+                    .map_err(debug)?
+                    .actor;
                 let start = runtime.read_actor_position(selected).map_err(debug)?;
                 runtime
                     .borrow_movement_position()
                     .commit_cardinal(start, tile)
                     .map_err(debug)?;
+                assert_eq!(
+                    runtime.current_top_actor_on_cell(tile).map_err(debug)?,
+                    Some(selected)
+                );
                 // The pinned map has a projectile-blocking tile at (3, 10, -7)
                 // between two open, non-protection tiles within rune range.
                 runtime
-                    .realize_native_qualification_spawn(
+                    .realize_native_qualification_spawn_for_source(
+                        2,
                         channel_pin,
                         key,
                         crate::foundation::MovementLocalPosition {
@@ -448,7 +462,13 @@ async fn scenario(
             .await
             .ok_or("terminal conjure refusal")?;
         assert_eq!(refusal.disposition, expected, "{case:?}");
-        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+        // The staged low-soul caster has its maximum normalized by the owner.
+        // The existing current soul and all other observable resources are preserved.
+        let revision = before.0 + u64::from(matches!(case, Case::Soul));
+        assert_eq!(
+            owner.observe_vitals(actor, session).await,
+            Some((revision, before.1))
+        );
         assert_eq!(quantity(&h, BLANK).await?, 2);
         assert_eq!(quantity(&h, HEALING_RUNE).await?, 0);
         assert_eq!(quantity(&h, SUDDEN_DEATH).await?, 0);
