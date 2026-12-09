@@ -917,5 +917,5 @@ fn refusal_bundle(
             door: false,
         })
     })
-    .map_err(|error| debug(error).into())
+    .map_err(debug)
 }
