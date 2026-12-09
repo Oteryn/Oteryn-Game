@@ -207,19 +207,19 @@ fn run(name: &'static str, case: Case) -> TestResult {
                 (50, 2, &ring, Accepted, Moved, 2, &[5, 8][..]),
                 (100, 3, &necklace, Accepted, Moved, 3, &[5, 7, 8][..]),
                 (199, 4, &ring, Accepted, Rejected, 3, &[5, 7, 8][..]),
-                (200, 5, &sword, Accepted, Moved, 4, &[7, 8][..]),
-                (249, 6, &ring, Accepted, Rejected, 4, &[7, 8][..]),
-                (250, 7, &ring, Accepted, Moved, 5, &[7][..]),
-                (299, 7, &ring, DuplicateReplay, Moved, 5, &[7][..]),
-                (299, 8, &necklace, Accepted, Rejected, 5, &[7][..]),
-                (300, 9, &necklace, Accepted, Moved, 6, &[][..]),
-                (449, 10, &ring, Accepted, Rejected, 6, &[][..]),
-                (450, 11, &ring, Accepted, Moved, 7, &[8][..]),
+                (200, 6, &sword, Accepted, Moved, 4, &[7, 8][..]),
+                (249, 7, &ring, Accepted, Rejected, 4, &[7, 8][..]),
+                (250, 8, &ring, Accepted, Moved, 5, &[7][..]),
+                (299, 8, &ring, DuplicateReplay, Moved, 5, &[7][..]),
+                (299, 9, &necklace, Accepted, Rejected, 5, &[7][..]),
+                (300, 10, &necklace, Accepted, Moved, 6, &[][..]),
+                (449, 11, &ring, Accepted, Rejected, 6, &[][..]),
+                (450, 12, &ring, Accepted, Moved, 7, &[8][..]),
             ] {
                 let before = custody(&harness.pool).await?;
-                if command == 5 {
-                    // The earlier command's replay is a barrier inside the pending
-                    // ordinary wait. Keep Tokio from auto-advancing during SQL I/O.
+                if command == 6 {
+                    // The superseded result proves the ordinary deadline is still
+                    // closed at 199 ms. Keep Tokio from auto-advancing during SQL I/O.
                     let (release, released) = std::sync::mpsc::channel::<()>();
                     let (ready, started) = tokio::sync::oneshot::channel();
                     let watchdog = tokio::task::spawn_blocking(move || {
@@ -228,8 +228,9 @@ fn run(name: &'static str, case: Case) -> TestResult {
                     });
                     started.await?;
                     tokio::time::pause();
+                    send(&mut client, command - 1, payload).await?;
                     send(&mut client, command, payload).await?;
-                    press(&mut client, 1, &sword, DuplicateReplay, Moved).await?;
+                    receive(&mut client, command - 1, Accepted, Rejected).await?;
                     assert_eq!(custody(&harness.pool).await?, before);
                     time.store(start + at * 1000, Ordering::Relaxed);
                     tokio::time::advance(Duration::from_millis(1)).await;
@@ -374,7 +375,7 @@ async fn recover_pending(
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
-    use CommandStatus::{Accepted, DuplicateReplay};
+    use CommandStatus::Accepted;
     use ItemMoveOutcome::{Moved, Rejected};
     use protocol::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
 
@@ -418,9 +419,7 @@ async fn recover_pending(
             .store(start + 199_000, Ordering::Relaxed);
         send(&mut client, 2, sword).await?;
         send(&mut client, 3, sword).await?;
-        send(&mut client, 1, sword).await?;
-        receive(&mut client, 2, Accepted, Rejected).await?;
-        let sequence = receive(&mut client, 1, DuplicateReplay, Moved).await?;
+        let sequence = receive(&mut client, 2, Accepted, Rejected).await?;
         assert_eq!(custody(pool).await?, equipped);
         drop(client);
         owner
@@ -487,8 +486,8 @@ async fn fence_pending(
     sword: &[u8],
     start: u64,
 ) -> TestResult {
-    use CommandStatus::{Accepted, DuplicateReplay};
-    use ItemMoveOutcome::{Moved, Stale};
+    use CommandStatus::Accepted;
+    use ItemMoveOutcome::{Moved, Rejected};
     press(client, 1, sword, Accepted, Moved).await?;
     let before = custody(pool).await?;
     assert_eq!(before.0, 1);
@@ -506,7 +505,8 @@ async fn fence_pending(
         .test_owner_time
         .store(start + 199_000, Ordering::Relaxed);
     send(client, 2, sword).await?;
-    press(client, 1, sword, DuplicateReplay, Moved).await?;
+    send(client, 3, sword).await?;
+    receive(client, 2, Accepted, Rejected).await?;
     assert_eq!(custody(pool).await?, before);
     let fence = admitted.item_fence.ok_or("initial item fence")?;
     super::set_receipt_replay_generation(pool, fence, fence.connection_generation.get() + 1)
@@ -519,7 +519,7 @@ async fn fence_pending(
     tokio::time::resume();
     drop(release);
     watchdog.await?;
-    receive(client, 2, Accepted, Stale).await?;
+    receive(client, 3, Accepted, Rejected).await?;
     assert_eq!(custody(pool).await?, before);
     Ok(())
 }
