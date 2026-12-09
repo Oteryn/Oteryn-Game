@@ -111,7 +111,7 @@ fn run_cases(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Case {
     Lottery { draw: u64, prize: Option<u32> },
     Rust { draw: u64, prize: Option<u32> },
@@ -440,6 +440,30 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(state().await?, after);
                 decode_use_result(&replay).map_err(debug)?
             }
+            Case::Lottery { .. } | Case::Rust { .. } => {
+                let (disposition, frames) = capture_use(
+                    &owner,
+                    admitted,
+                    intent,
+                    reference(key).ok_or("published source definition")?,
+                    target.and_then(reference),
+                )
+                .await?;
+                if std::env::var_os("OTERYN_W19E_RECORD").is_some() {
+                    if let Some(UseCapture {
+                        before,
+                        intent,
+                        result,
+                        after,
+                    }) = frames
+                    {
+                        eprintln!(
+                            "W19E_CAPTURE {case:?} {before:?} {intent:?} {result:?} {after:?}"
+                        );
+                    }
+                }
+                disposition
+            }
             _ => {
                 exchange(
                     &owner,
@@ -540,4 +564,119 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+struct UseCapture {
+    // Inventory domain payloads are independent of the rest of the login snapshot.
+    before: Vec<u8>,
+    intent: Vec<u8>,
+    result: Vec<u8>,
+    after: Vec<u8>,
+}
+
+async fn capture_use(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    mut intent: UseIntent,
+    source_ref: std::num::NonZeroU32,
+    target_ref: Option<std::num::NonZeroU32>,
+) -> TestResult<(UseDisposition, Option<UseCapture>)> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::read_frame;
+    use oteryn_protocol_oteryn::{self as wire, CommandStatus, MessageType, item_view};
+    use tokio::io::AsyncWriteExt;
+
+    if owner.root.has_ready_demand() {
+        owner.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        let generation = admitted.continuity.connection_generation;
+        let ordinal = admitted.continuity.next_command_id;
+        let body = super::e2e_eqp_wire::read_snapshot_body(&mut client, generation).await?;
+        let domains = wire::decode_snapshot_body(&body)?;
+        let before = domains
+            .iter()
+            .find(|domain| domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+            .ok_or("snapshot inventory missing")?
+            .payload;
+        let inventory = item_view::decode_character_inventory(before).map_err(debug)?;
+        let handle = |reference| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == reference)
+                .map(|entry| entry.handle)
+                .ok_or("live item handle")
+        };
+        intent.target = UseTarget::Item(handle(source_ref)?);
+        intent.use_with_map_item = target_ref.map(handle).transpose()?.map(MapUseTarget::Item);
+        let intent = encode_item_use_intent(&intent).map_err(debug)?;
+        super::e2e_eqp_wire::send_command(
+            &mut client,
+            generation,
+            ordinal,
+            wire::world_object::COMMAND_TYPE_USE_INTENT,
+            &intent,
+        )
+        .await?;
+        let mut result = None;
+        let mut after = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let env = wire::decode_wire_envelope(&frame)?;
+            match env.message_type() {
+                MessageType::CommandResult => {
+                    let reply = wire::decode_command_result(env.payload())?;
+                    assert_eq!(reply.command_id, ordinal);
+                    let disposition =
+                        wire::world_object::decode_use_result(reply.payload).map_err(debug)?;
+                    if disposition != UseDisposition::Committed {
+                        client.shutdown().await?;
+                        return Ok((disposition, None));
+                    }
+                    assert_eq!(reply.status, CommandStatus::Accepted);
+                    result = Some(reply.payload.to_vec());
+                }
+                MessageType::StateDelta => {
+                    let delta = wire::decode_state_delta(env.payload())?;
+                    if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        after = Some(delta.payload.to_vec());
+                    }
+                }
+                _ => {}
+            }
+            if result.is_some() && after.is_some() {
+                break;
+            }
+        }
+        client.shutdown().await?;
+        Ok((
+            UseDisposition::Committed,
+            Some(UseCapture {
+                before: before.to_vec(),
+                intent,
+                result: result.ok_or("USE result")?,
+                after: after.ok_or("inventory delta")?,
+            }),
+        ))
+    };
+    let (ended, result): (_, TestResult<_>) =
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::select! {
+                result = super::item_craft_fixtures::maintain_ready(owner) => {
+                    result?;
+                    Err("connection maintenance ended".into())
+                }
+                result = super::fixture::join_two(serving, driving) => Ok(result),
+            }
+        })
+        .await??;
+    assert!(matches!(ended, ConnectionEnd::AdmittedThenDisconnected(_)));
+    result
 }
