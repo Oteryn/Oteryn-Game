@@ -9,15 +9,17 @@ use super::party_buffs_fixtures::initialize_build;
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, reset, tutorial_vitals_fixture};
 use crate::foundation::{AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, WorldId};
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ControlLossResult, FreshAdmissionAuthority, ResumeAttempt,
+    AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use crate::gameplay_transport::{ComposedFreshAdmission, capabilities::SelectedCapabilities};
 use oteryn_gameplay_spell_rules::native_actor_states::StandardStance;
-use oteryn_protocol_oteryn::{CommandStatus, actor_spell::*};
+use oteryn_protocol_oteryn::{
+    CommandStatus, actor_spell::*, world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+};
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 
@@ -331,6 +333,12 @@ async fn exercise(
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
     }
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[CAPABILITY_WORLD_SPATIAL_ENTITIES],
+    )
+    .ok_or("framed world-spatial capability")?;
     let spell = spell_slot(&owner, "candidate:spell/virtue_of_harmony")?;
     let (_, before) = owner
         .observe_vitals(actor, session)
@@ -611,7 +619,7 @@ async fn spend_harmony(
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
                 last_applied_server_sequence: predecessor.continuity.server_sequence,
-                supported_capabilities: &[],
+                supported_capabilities: &[CAPABILITY_WORLD_SPATIAL_ENTITIES],
             })
             .await
             .map_err(debug)?;
