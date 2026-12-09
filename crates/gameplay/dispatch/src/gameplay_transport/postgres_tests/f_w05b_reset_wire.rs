@@ -1122,6 +1122,18 @@ async fn retire_during_gate_step(
                 .await,
             ControlLossResult::Recorded,
         );
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let session = store.current_session(incumbent.game_session_id).await?;
+        let (loss, _) = store
+            .owning_loss(
+                incumbent.game_session_id,
+                session
+                    .current_control_loss_epoch()
+                    .ok_or("reset loss epoch")?,
+            )
+            .await?
+            .ok_or("durable planned reset loss")?;
+        assert_eq!(loss.observation.cause, reset.loss_cause());
         assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
         barrier.1.notify_one();
         Ok::<_, Box<dyn std::error::Error>>(())
