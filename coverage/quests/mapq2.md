@@ -1,6 +1,6 @@
 # Quest coverage mapq2
 
-**Quests 70 of 152 · FULL 19 · CLAIM-ONLY 24 · NONE 26 · EXCLUDED 1**
+**Quests 75 of 152 · FULL 19 · CLAIM-ONLY 24 · NONE 30 · EXCLUDED 2**
 
 Base commit `16fe2d513bddc44394352cf46b08283604893f45`. Scope follows [the definitions index](../../content/quests/definitions/index.json#L1) and covers `quests-00200-00299.json` and `quests-00300-00351.json`.
 
@@ -76,3 +76,8 @@ Base commit `16fe2d513bddc44394352cf46b08283604893f45`. Scope follows [the defin
 | `oteryn:quest.25_years_of_tibia_quest` | 25 Years of Tibia Quest | s1 explore → s2 use → s3 collect → s4 explore → s5 talk → s6 complete | — | NONE. Time machine round trip [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_m03_use.rs:8](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_m03_use.rs#L8) | — | — | Lion Statue, supplies, historical landmarks, Lord Retro and album |
 | `oteryn:quest.a_piece_of_cake` | A Piece of Cake | s1 talk → s2 kill → s3 collect → s4 use → s5 use → s6 complete | — | NONE. Contribution slice [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs:10](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs#L10) | Contribution refuses after cap [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs:243](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs#L243) | Contribution replay [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs:185](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_contributions.rs#L185) | Full sequence from Biff and golem combat/extraction to eating cake and souvenir |
 | `oteryn:quest.afflicted_outfits_quest` | Afflicted Outfits Quest | s1 collect → s2 use → s3 talk → s4 collect → s5 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.ancient_aucar_outfits_quest` | Ancient Aucar Outfits Quest | s1 kill → s2 use → s3 collect → s4 kill → s5 kill → s6 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.between_the_lines_quest` | Between the Lines Quest | s1 talk → s2 kill → s3 talk → s4 use → s5 explore → s6 complete | — | NONE. Phillip acceptance [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/between_the_lines_fixtures.rs:64](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/between_the_lines_fixtures.rs#L64) | Level below 200 [crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/between_the_lines_fixtures.rs:68](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/between_the_lines_fixtures.rs#L68) | — | Inkwing, follow-up contacts, portal pages, Book World and final report |
+| `oteryn:quest.bloody_tusks_quest` | Bloody Tusks Quest | s1 talk → s2 talk → s3 use → s4 collect → s5 kill → s6 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.dream_warrior_outfits_quest` | Dream Warrior Outfits Quest | s1 talk → s2 collect → s3 talk → s4 collect → s5 complete | — | NONE | — | — | All listed steps and reward |
+| `oteryn:quest.feral_trappers_quest` | Feral Trappers Quest |  |  | EXCLUDED (owner) |  |  |  |
