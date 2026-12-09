@@ -752,7 +752,7 @@ async fn assert_player_strikes(
     facing_rat: ExactActorRef,
     invisible: bool,
 ) -> TestResult {
-    let caster = admitted.actor;
+    let caster = admitted.runtime_actor.ok_or("admitted caster")?;
     let session = admitted.game_session_id;
     let spell = (1..=owner.spells.source_len())
         .filter_map(|i| std::num::NonZeroU32::new(u32::try_from(i).ok()?))
