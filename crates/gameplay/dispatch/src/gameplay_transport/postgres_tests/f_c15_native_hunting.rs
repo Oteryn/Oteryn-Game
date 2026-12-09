@@ -335,11 +335,10 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     .live_stamina(actor, session),
                 Some(after)
             );
-            let live_reply = if case == Case::LiveReply {
-                Some(decoded_stats(&stats_payload(&owner, admitted).await?)?)
-            } else {
-                None
-            };
+            if case == Case::LiveReply {
+                let reply = decoded_stats(&stats_payload(&owner, admitted).await?)?;
+                assert_eq!(reply, (xp, after), "live GeneralStats before checkpoint");
+            }
             if case == Case::LostCheckpointAck {
                 let pause = Arc::new((Notify::new(), Notify::new()));
                 let checkpoint = STAMINA_READBACK_PAUSE.scope(
@@ -414,28 +413,66 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     owner.logout_session(admitted).await,
                     LogoutReply::Result(LogoutResult::Accepted)
                 );
-                let (next_session, login) = relogin_request(&h).await?;
+                let next_session = relogin(&h).await?;
                 let current = FreshAdmissionStore::from_root(h.root.clone())
                     .current_session(next_session)
                     .await?;
                 let item = crate::gameplay_transport::item_fence_of(current)
                     .ok_or("successor item fence")?;
                 assert!(item.character_lease_generation > fence.character_lease_generation);
+                let gameplay = owner
+                    .current_quest_fence(next_session)
+                    .await
+                    .map_err(|()| "successor gameplay fence unavailable")?
+                    .ok_or("successor gameplay fence")?;
+                let position = owner
+                    .read_admission_position(gameplay)
+                    .await
+                    .map_err(|()| "successor position unavailable")?;
+                assert!(matches!(position, AdmissionPosition::Stored(_)));
+                // The bundle fixture supplies its synthetic avatar facts just as at first
+                // admission. The actual placement and training admission owners reload PG state.
                 let next_actor = {
                     let mut runtime = deps.runtime.lock().await;
                     let reserved = runtime.reserve_fresh_session(next_session).map_err(debug)?;
-                    runtime.commit_fresh_session(reserved).map_err(debug)?
+                    let next_actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+                    runtime
+                        .bind_attacker_lease(
+                            next_actor,
+                            next_session,
+                            current.current_character_lease(),
+                        )
+                        .map_err(debug)?;
+                    owner
+                        .initialize_admitted_position(
+                            &mut runtime,
+                            next_actor,
+                            next_session,
+                            &position,
+                        )
+                        .await
+                        .map_err(debug)?;
+                    assert!(
+                        owner
+                            .states
+                            .spell_states
+                            .lock()
+                            .await
+                            .initialize(
+                                &runtime,
+                                next_actor,
+                                next_session,
+                                crate::gameplay_transport::actor_spell::tests::FACTS,
+                                (0, 0),
+                                owner.owner_now(),
+                            )
+                            .is_some()
+                    );
+                    next_actor
                 };
+                assert!(owner.track_restored(next_session, next_actor, &position, gameplay));
                 let transport = current.current_transport().ok_or("successor transport")?;
-                let (positioned, _, _) = Box::pin(owner.initialize_first_entry(
-                    &login,
-                    next_session,
-                    transport,
-                    next_actor,
-                ))
-                .await;
-                assert_eq!(positioned, FirstEntryOutcome::Positioned);
-                let successor = AdmittedSession {
+                let mut successor = AdmittedSession {
                     game_session_id: next_session,
                     runtime_actor: Some(next_actor),
                     item_fence: Some(item),
@@ -450,6 +487,10 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     },
                     ..admitted
                 };
+                owner.admit_progression_session(&mut successor).await;
+                assert!(owner.progression_binding(next_session).is_some());
+                owner.admit_loop_training(&mut successor).await;
+                assert_eq!(successor.first_entry, FirstEntryOutcome::Positioned);
                 let reloaded = stats_payload(&owner, successor).await?;
                 assert_eq!(decoded_stats(&reloaded)?, (xp, after));
                 assert_eq!(
@@ -551,9 +592,6 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
             drop(authority);
             drop(seal);
             h.cleanup().await?;
-            if let Some(reply) = live_reply {
-                assert_eq!(reply, (xp, after), "live GeneralStats before checkpoint");
-            }
             Ok(())
         }
     )
