@@ -7,5 +7,4 @@
   the offer is gone. Actual `[2, 2]`: both responses invalidate the revision
   and schedule a refresh, but the nonretryable response retains the choice.
   `crates/client-ui/src/features/0195-weapon-proficiency/protocol.rs:308-324`.
-  Reproduced with `cargo test -p oteryn-client-ui --test f_p08_draft_probe`;
-  the failing probe was excluded from the commit.
+  Fixed by `5b903f27b7a90b9f7e45e9728b5fbc6c7e2241e2`.
