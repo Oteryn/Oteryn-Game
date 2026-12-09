@@ -146,10 +146,10 @@ async fn snapshot(
 async fn scenario() -> TestResult {
     let session_id = wire::GameSessionId::decode(&id(1))?;
     let backpack = item(1, 16_495, 1)?;
-    let keg = item(2, 15_018, 1)?;
-    let potion = item(3, 14_670, 1)?;
+    let keg = item(2, 14_670, 1)?;
+    let potion = item(3, 15_018, 1)?;
     let flask = item(4, 16_452, 1)?;
-    let refill = item(5, 14_670, 1)?;
+    let refill = item(5, 15_018, 1)?;
     let inventory = |entries| CharacterInventory {
         main_backpack: Some(backpack),
         entries,
