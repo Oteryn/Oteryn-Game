@@ -47,6 +47,8 @@ enum Passage {
     Expired,
     IncorrectAnswer,
     NoPremium,
+    NoYalaharAccess,
+    FareMatrix,
     MalformedActor,
     DistantActor,
     ReconnectQuote,
@@ -80,7 +82,9 @@ impl Passage {
             Self::NoPremium => {
                 Some("I'm sorry, but you need a premium account in order to travel.")
             }
+            Self::NoYalaharAccess => Some("I'm sorry but I don't sail there."),
             Self::MalformedActor
+            | Self::FareMatrix
             | Self::DistantActor
             | Self::ReconnectQuote
             | Self::LostArrivalReply
@@ -128,6 +132,22 @@ fn petros_refuses_to_quote_a_premium_route_for_a_free_account() -> TestResult {
     run_case(
         "petros_refuses_to_quote_a_premium_route_for_a_free_account",
         Passage::NoPremium,
+    )
+}
+
+#[test]
+fn petros_refuses_yalahar_until_the_searoutes_quest_permits_darashia() -> TestResult {
+    run_case(
+        "petros_refuses_yalahar_until_the_searoutes_quest_permits_darashia",
+        Passage::NoYalaharAccess,
+    )
+}
+
+#[test]
+fn petros_quotes_current_tibia_fares_and_the_crystal_issavi_fare() -> TestResult {
+    run_case(
+        "petros_quotes_current_tibia_fares_and_the_crystal_issavi_fare",
+        Passage::FareMatrix,
     )
 }
 
@@ -315,7 +335,7 @@ fn scenario(passage: Passage) -> TestResult {
         if passage.intent_disposition() == NpcIntentDisposition::Ok {
             assert_eq!(replies[0].open, Some((npc, NpcConversationState::Open)));
             assert!(!replies[0].lines.is_empty());
-            if !matches!(passage, Passage::NoPremium) {
+            if !matches!(passage, Passage::NoPremium | Passage::NoYalaharAccess) {
                 assert_eq!(
                     replies[1].open,
                     Some((npc, NpcConversationState::Confirming))
@@ -328,7 +348,20 @@ fn scenario(passage: Passage) -> TestResult {
         } else {
             assert!(replies.is_empty());
         }
-        if !passage.reconnect() && passage.intent_disposition() == NpcIntentDisposition::Ok {
+        if matches!(passage, Passage::FareMatrix) {
+            // TibiaWiki Petros (https://tibia.fandom.com/wiki/Petros) gives the
+            // Venore and Ankrahmun fares. Crystal 201189f8 data-global/npc/petros.lua:105
+            // registers Issavi at 130 gold.
+            assert_eq!(replies.len(), 4);
+            for (reply, line) in replies[1..].iter().zip([
+                "Do you seek a passage to Venore for 60 gold?",
+                "Do you seek a passage to Ankrahmun for 100 gold?",
+                "Do you seek a passage to Issavi for 130 gold?",
+            ]) {
+                assert_eq!(reply.open, Some((npc, NpcConversationState::Confirming)));
+                assert_eq!(reply.lines, [line]);
+            }
+        } else if !passage.reconnect() && passage.intent_disposition() == NpcIntentDisposition::Ok {
             let terminal = replies.last().ok_or("travel branch dialogue")?;
             if let Some(expected) = passage.dialogue() {
                 assert_eq!(terminal.lines, [expected]);
@@ -453,6 +486,8 @@ async fn travel(
         Passage::Paid => &["hi", "venore", "yes", "yes"],
         Passage::IncorrectAnswer => &["hi", "venore", "yesterday"],
         Passage::NoPremium | Passage::ReconnectQuote => &["hi", "venore"],
+        Passage::NoYalaharAccess => &["hi", "yalahar"],
+        Passage::FareMatrix => &["hi", "venore", "ankrahmun", "issavi"],
         Passage::ReplayArrival => &["yes"],
         Passage::MalformedActor | Passage::DistantActor => &["hi"],
         _ => &["hi", "venore", "yes"],
@@ -496,13 +531,15 @@ async fn travel(
         let first = admitted.continuity.next_command_id;
         for (offset, text) in (0..).zip(commands) {
             let replay = matches!(passage, Passage::ReplayArrival);
-            let duplicate = replay || offset == 3;
+            let duplicate = replay || (matches!(passage, Passage::Paid) && offset == 3);
             let command_id = if replay {
                 first
                     .checked_sub(1)
                     .ok_or("retained confirmation command")?
+            } else if duplicate {
+                first + 2
             } else {
-                first + offset.min(2)
+                first + offset
             };
             if offset == 2 && matches!(passage, Passage::Expired) {
                 owner.states.test_owner_time.store(
