@@ -436,10 +436,9 @@ async fn lose_statue_reply(
     let (end, ()) = tokio::time::timeout(Duration::from_secs(30), async {
         tokio::select! {
             result = async {
-                let (end, sent) = tokio::join!(
-                    serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-                    driving,
-                );
+                // Keep the full serving future off the lexical fixture's stack.
+                let serving = Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS));
+                let (end, sent) = tokio::join!(serving, driving);
                 sent?;
                 Ok::<_, Box<dyn std::error::Error>>((end, ()))
             } => result,
