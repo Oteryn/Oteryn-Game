@@ -87,6 +87,7 @@ impl Outbox {
         mailbox.highscores = Default::default();
         mailbox.highscores_shutdown = true;
         mailbox.sanctions = Default::default();
+        mailbox.notices.tutorial.clear();
         mailbox.tutorial_vocation = Default::default();
         mailbox.chat.guild = Default::default();
         mailbox.chat.guild_selected = false;
