@@ -124,7 +124,7 @@ fn scenario(shared: bool) -> TestResult {
                         .await,
                     AttackIntentDisposition::Ok
                 );
-                let mut damage = false;
+                let mut peer_damage = 0;
                 for _ in 0..32 {
                     owner
                         .refresh_attack_weapon(peer_actor, peer.game_session_id)
@@ -138,7 +138,13 @@ fn scenario(shared: bool) -> TestResult {
                         .ok_or("living rat")?
                         < 1000
                     {
-                        damage = true;
+                        peer_damage = 1000
+                            - owner
+                                .runtime
+                                .lock()
+                                .await
+                                .live_creature_health(rat)
+                                .ok_or("living rat after peer swing")?;
                         break;
                     }
                     owner.clock_origin = owner
@@ -146,7 +152,7 @@ fn scenario(shared: bool) -> TestResult {
                         .checked_sub(Duration::from_secs(3))
                         .ok_or("swing clock")?;
                 }
-                assert!(damage, "peer lands eligible damage");
+                assert!(peer_damage > 0, "peer lands eligible damage");
                 assert_eq!(
                     owner
                         .select_attack_target(peer_actor, peer.game_session_id, 2, None)
@@ -157,7 +163,7 @@ fn scenario(shared: bool) -> TestResult {
                     .runtime
                     .lock()
                     .await
-                    .set_test_creature_health(rat, 1)
+                    .set_test_creature_health(rat, (peer_damage + 1).max(20))
                     .map_err(debug)?;
                 assert_eq!(
                     owner
@@ -165,7 +171,7 @@ fn scenario(shared: bool) -> TestResult {
                         .await,
                     AttackIntentDisposition::Ok
                 );
-                for _ in 0..32 {
+                for _ in 0..20 {
                     owner.refresh_attack_weapon(actor, session).await;
                     owner.drain_auto_attacks().await;
                     if owner

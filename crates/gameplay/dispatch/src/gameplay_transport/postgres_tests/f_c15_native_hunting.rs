@@ -130,7 +130,7 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
             );
             step_west(&mut owner, actor, session).await?;
             step_west(&mut owner, actor, session).await?;
-            let target = {
+            let (rat, target) = {
                 let mut runtime = owner.runtime.lock().await;
                 runtime
                     .realize_native_qualification_spawn(
@@ -146,15 +146,18 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     .copied()
                     .ok_or("visible rat")?;
                 runtime
-                    .set_test_creature_health(creature.actor, 1)
+                    .set_test_creature_health(creature.actor, 1000)
                     .map_err(debug)?;
                 let mut states = owner.states.spell_states.lock().await;
                 states.hunting_stamina.clear();
                 states.load_stamina_at(&runtime, actor, session, before, owner.owner_now().get());
-                EntityRef {
-                    identity: creature.actor.placement_identity(),
-                    generation: creature.generation,
-                }
+                (
+                    creature.actor,
+                    EntityRef {
+                        identity: creature.actor.placement_identity(),
+                        generation: creature.generation,
+                    },
+                )
             };
             owner.clock_origin = owner
                 .clock_origin
@@ -221,6 +224,14 @@ fn hunt(before: u16, premium: bool, after: u16, xp: u64, case: Case) -> TestResu
                     .apply_owner_premium_transition(true, Some(u64::MAX))
                     .map_err(debug)?;
             }
+            // The wire exchange can service a swing. Make the next hit lethal only
+            // after the command and any duplicate have returned.
+            owner
+                .runtime
+                .lock()
+                .await
+                .set_test_creature_health(rat, 1)
+                .map_err(debug)?;
             swing_until_queued(&mut owner, actor, session).await?;
             if case == Case::ZeroExperience {
                 let mut entry =
