@@ -1019,9 +1019,17 @@ struct Reporter {
 }
 
 fn reporter(
-    operator: &Operator,
+    operator_uid: u32,
+    service: u32,
     path: Option<String>,
     node_config: Option<String>,
+    read_file: impl Fn(
+        &'static str,
+        &std::path::Path,
+        FileClass,
+        u32,
+        usize,
+    ) -> Result<Vec<u8>, StartupError>,
 ) -> Result<Option<Reporter>, Failure> {
     let Some(path) = path else {
         return match node_config {
@@ -1032,7 +1040,6 @@ fn reporter(
     let node_config =
         node_config.ok_or(Failure::Usage("--report-config requires --node-config"))?;
     let invalid = |key: &str| Failure::Input(format!("--report-config {key}"));
-    let operator_uid = oteryn_game_server::node::qualification_operator_uid().unwrap_or(0);
     let document = read_file(
         "--report-config",
         std::path::Path::new(&path),
@@ -1063,7 +1070,9 @@ fn reporter(
     )?)
     .map_err(|_| invalid("client_key_file"))?;
     // Compare required producer identities and any available locator identity.
-    let service = operator.config.operator.service_uid;
+    let service_pem = |key: &'static str, path: &std::path::Path, class| {
+        read_file(key, path, class, service, MAX_PEM_BYTES)
+    };
     let node = NodeConfig::parse(&read_file(
         "--node-config",
         &PathBuf::from(node_config),
@@ -1077,12 +1086,10 @@ fn reporter(
     })?;
     // The node's Platform channel and epoch (§3), so both reports reach the
     // same Platform and can match.
-    let node_roots = certificates(&read_file(
+    let node_roots = certificates(&service_pem(
         "platform.trust_roots_file",
         &node.platform.trust_roots_file,
         FileClass::Trusted,
-        service,
-        MAX_PEM_BYTES,
     )?)
     .map_err(|_| Failure::Input("platform.trust_roots_file".into()))?;
     let set = |certificates: &[CertificateDer<'static>]| {
@@ -1120,8 +1127,9 @@ fn reporter(
         }
         others.push(chain);
     }
+    let mut public_leaves = Vec::new();
     for path in &config.other_producer_certificate_files {
-        others.push(
+        public_leaves.push(
             certificates(&pem(
                 "other_producer_certificate_files",
                 path,
@@ -1130,7 +1138,21 @@ fn reporter(
             .map_err(|_| invalid("other_producer_certificate_files"))?,
         );
     }
-    let others = scope_report_producer_leaves(&node.platform, service, &chain, others)?;
+    let shared_locator_key = node
+        .platform
+        .recovery_locator
+        .as_ref()
+        .filter(|locator| locator.client_key_file == config.client_key_file)
+        .map(|_| &key);
+    let mut others = scope_report_producer_leaves(
+        &node.platform,
+        service_pem,
+        &chain,
+        shared_locator_key,
+        others,
+        &public_leaves,
+    )?;
+    others.extend(public_leaves);
     let others: Vec<&[CertificateDer<'static>]> = others.iter().map(Vec::as_slice).collect();
     // Its own identity, never another producer's (contract §3).
     let descriptor = ScopeAssignmentDescriptor::new(
@@ -1147,22 +1169,18 @@ fn reporter(
 
 fn scope_report_producer_leaves(
     platform: &oteryn_game_server::node::config::PlatformConfig,
-    service: u32,
+    service_pem: impl Fn(&'static str, &std::path::Path, FileClass) -> Result<Vec<u8>, StartupError>,
     authority: &[CertificateDer<'static>],
+    shared_locator_key: Option<&PrivateKeyDer<'static>>,
     mut leaves: Vec<Vec<CertificateDer<'static>>>,
+    public_leaves: &[Vec<CertificateDer<'static>>],
 ) -> Result<Vec<Vec<CertificateDer<'static>>>, Failure> {
     let status = platform.runtime_status.as_ref().ok_or_else(|| {
         Failure::Input("--node-config platform.runtime_status is required for reporting".into())
     })?;
     let producer = |key: &'static str, path: &std::path::Path| {
-        certificates(&read_file(
-            key,
-            path,
-            FileClass::Secret,
-            service,
-            MAX_PEM_BYTES,
-        )?)
-        .map_err(|_| Failure::Input(key.into()))
+        certificates(&service_pem(key, path, FileClass::Secret)?)
+            .map_err(|_| Failure::Input(key.into()))
     };
     leaves.extend([
         producer(
@@ -1175,25 +1193,37 @@ fn scope_report_producer_leaves(
         )?,
     ]);
     if let Some(locator) = &platform.recovery_locator {
-        // The two files can carry different public keys when the certificate is stale.
-        let others = std::iter::once(authority)
-            .chain(leaves.iter().map(Vec::as_slice))
-            .collect::<Vec<_>>();
-        let key_conflicts = read_file(
-            "platform.recovery_locator.client_key_file",
-            &locator.client_key_file,
-            FileClass::Secret,
-            service,
-            MAX_PEM_BYTES,
-        )
-        .ok()
-        .and_then(|pem| PrivateKeyDer::from_pem_slice(&pem).ok())
-        .is_some_and(|key| private_key_conflicts(key, &others));
-        let certificate_conflicts = producer(
+        let locator_chain = producer(
             "platform.recovery_locator.client_certificate_file",
             &locator.client_certificate_file,
-        )
-        .is_ok_and(|chain| certificate_key_conflicts(&chain, &others));
+        );
+        let locator_leaf = locator_chain.as_ref().ok().and_then(|chain| chain.first());
+        // Public copies of the locator leaf still participate in the assignment
+        // descriptor's checks. Here, compare the locator only with other identities.
+        let others = std::iter::once(authority)
+            .chain(leaves.iter().map(Vec::as_slice))
+            .chain(
+                public_leaves
+                    .iter()
+                    .filter(|chain| chain.first() != locator_leaf)
+                    .map(Vec::as_slice),
+            )
+            .collect::<Vec<_>>();
+        // A stale certificate can carry a different key. If the paths are shared,
+        // use the decoded assignment key, which was checked under the operator UID.
+        let locator_key = match shared_locator_key {
+            Some(key) => Some(key.clone_key()),
+            None => service_pem(
+                "platform.recovery_locator.client_key_file",
+                &locator.client_key_file,
+                FileClass::Secret,
+            )
+            .ok()
+            .and_then(|pem| PrivateKeyDer::from_pem_slice(&pem).ok()),
+        };
+        let key_conflicts = locator_key.is_some_and(|key| private_key_conflicts(key, &others));
+        let certificate_conflicts =
+            locator_chain.is_ok_and(|chain| certificate_key_conflicts(&chain, &others));
         if key_conflicts || certificate_conflicts {
             return Err(Failure::Input("--report-config client identity".into()));
         }
@@ -1473,9 +1503,11 @@ fn revocation_outcome(
 async fn assignment(operator: &Operator, mut arguments: Arguments) -> Outcome {
     let action = arguments.words.get(1).cloned().unwrap_or_default();
     let reporter = reporter(
-        operator,
+        oteryn_game_server::node::qualification_operator_uid().unwrap_or(0),
+        operator.config.operator.service_uid,
         arguments.take_optional("report-config"),
         arguments.take_optional("node-config"),
+        read_file,
     )?;
     let node_identity = arguments.take_optional("node-identity");
     if node_identity.is_some() && reporter.is_none() {
@@ -2019,49 +2051,147 @@ mod tests {
     #[test]
     fn scope_assignment_reporter_refuses_locator_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::Matching, true, true)
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            true,
+            LocatorKey::SeparateFile,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_certificate_refuses_assignment_key_reuse_without_locator_key()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::Matching, true, false)
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            true,
+            LocatorKey::Missing,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_missing_cert_keeps_assignment_reporting()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::Missing, false, false)
+        scope_report_with_locator(
+            LocatorCertificate::Missing,
+            false,
+            LocatorKey::Missing,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_malformed_cert_keeps_assignment_reporting()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::InvalidDer, false, true)
+        scope_report_with_locator(
+            LocatorCertificate::InvalidDer,
+            false,
+            LocatorKey::SeparateFile,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_missing_cert_refuses_assignment_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::Missing, true, true)
+        scope_report_with_locator(
+            LocatorCertificate::Missing,
+            true,
+            LocatorKey::SeparateFile,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_malformed_cert_refuses_assignment_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::InvalidDer, true, true)
+        scope_report_with_locator(
+            LocatorCertificate::InvalidDer,
+            true,
+            LocatorKey::SeparateFile,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_stale_cert_refuses_assignment_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::Stale, true, true)
+        scope_report_with_locator(
+            LocatorCertificate::Stale,
+            true,
+            LocatorKey::SeparateFile,
+            false,
+        )
     }
 
     #[test]
     fn recovery_locator_malformed_spki_refuses_assignment_key_reuse()
     -> Result<(), Box<dyn std::error::Error>> {
-        scope_report_with_locator(LocatorCertificate::MalformedSpki, true, true)
+        scope_report_with_locator(
+            LocatorCertificate::MalformedSpki,
+            true,
+            LocatorKey::SeparateFile,
+            false,
+        )
+    }
+
+    #[test]
+    fn recovery_locator_shared_key_path_with_missing_cert_is_rejected()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::Missing,
+            true,
+            LocatorKey::SharedPath,
+            false,
+        )
+    }
+
+    #[test]
+    fn recovery_locator_shared_key_path_with_stale_cert_is_rejected()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::Stale,
+            true,
+            LocatorKey::SharedPath,
+            false,
+        )
+    }
+
+    #[test]
+    fn recovery_locator_public_certificate_copy_keeps_reporting()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            false,
+            LocatorKey::SeparateFile,
+            true,
+        )
+    }
+
+    #[test]
+    fn recovery_locator_public_certificate_copy_is_allowed_only_with_separate_assignment_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            true,
+            LocatorKey::Missing,
+            true,
+        )?;
+        scope_report_with_locator(LocatorCertificate::Missing, true, LocatorKey::Missing, true)?;
+        scope_report_with_locator(
+            LocatorCertificate::Matching,
+            false,
+            LocatorKey::Missing,
+            true,
+        )
+    }
+
+    #[derive(PartialEq, Eq)]
+    enum LocatorKey {
+        SharedPath,
+        SeparateFile,
+        Missing,
     }
 
     enum LocatorCertificate {
@@ -2075,7 +2205,8 @@ mod tests {
     fn scope_report_with_locator(
         certificate: LocatorCertificate,
         shared_key: bool,
-        locator_key_readable: bool,
+        locator_key_file: LocatorKey,
+        public_copy: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::Builder::new()
@@ -2101,31 +2232,79 @@ mod tests {
         for (name, cert) in [
             ("evidence", &evidence),
             ("status", &status),
+            ("status-public", &status),
             ("locator", &locator),
         ] {
             let file = dir.join(format!("{name}.pem"));
             std::fs::write(&file, pem("CERTIFICATE", cert.der().as_ref()))?;
             std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
         }
-        let platform = toml::from_str(&format!(
+        let locator_key_name = if locator_key_file == LocatorKey::SharedPath {
+            "assignment.key"
+        } else {
+            "locator.key"
+        };
+        let node = format!(
             r#"
+[listener]
+address = "127.0.0.1:7171"
+entry_deadline_ms = 20000
+max_connections = 256
+max_handshake_units = 64
+certificate_chain_file = "{path}/gameplay.crt"
+private_key_file = "{path}/gameplay.key"
+[scope]
+world_id = "01890f4c-3b2a-7c01-8d11-9a321b7c0002"
+channel_id = "01890f4c-3b2a-7c01-8d11-9a321b7c0003"
+assignment_wait_ms = 600000
+preproduction_actor_capacity = 131072
+[database]
+transport_ip = "127.0.0.1"
+port = 5432
+tls_server_name = "db.internal"
+database = "oteryn"
+username = "node_login"
+password_file = "{path}/pg-password"
+root_ca_file = "{path}/db-ca.pem"
+[character]
+fence_directory = "{path}/character-fence"
+authority_scope_id = "character-primary"
+issuer_identity = "game-ops"
+[control]
+socket_path = "{path}/control.sock"
+[readiness]
+source_authority = "oteryn:runtime:world-1:channel-1"
+route_revision = "route-1"
+runtime_observation_revision = "observation-1"
+ruleset_revision = "ruleset-1"
+content_revision = "content-1"
+map_revision = "map-1"
+world_policy_revision = "policy-1"
+required_gameplay_capabilities = []
+offer_revision = "offer-1"
+[platform]
 source_authority = "platform"
 endpoint = "127.0.0.1:8443"
 peer_name = "source.test"
-trust_roots_file = "{path}/roots.pem"
+trust_roots_file = "{path}/evidence.pem"
 client_certificate_file = "{path}/evidence.pem"
 client_key_file = "{path}/evidence.key"
 descriptor_revision = 1
 installed_at = 1
-[runtime_status]
+[platform.runtime_status]
 client_certificate_file = "{path}/status.pem"
 client_key_file = "{path}/status.key"
 assignment_epoch = 1
-[recovery_locator]
+[platform.recovery_locator]
 client_certificate_file = "{path}/locator.pem"
-client_key_file = "{path}/locator.key"
+client_key_file = "{path}/{locator_key_name}"
+[launch]
+authorization_file = "{path}/launch.json"
+s2_authorization_file = "{path}/s2.json"
 "#
-        ))?;
+        );
+        let node_path = dir.join("node.toml");
+        std::fs::write(&node_path, node)?;
         let locator_cert_path = dir.join("locator.pem");
         match certificate {
             LocatorCertificate::Matching => {}
@@ -2160,7 +2339,7 @@ client_key_file = "{path}/locator.key"
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
             Ok(path)
         };
-        if locator_key_readable {
+        if locator_key_file == LocatorKey::SeparateFile {
             write_key("locator.key", &locator_key)?;
         }
         let report_key = if shared_key {
@@ -2172,32 +2351,68 @@ client_key_file = "{path}/locator.key"
         let mut report = rcgen::CertificateParams::new(vec!["assignment.test".into()])?;
         report.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
         let report = report.self_signed(&report_key)?;
-        let report_chain = vec![report.der().clone()];
-        let report_key = PrivateKeyDer::from_pem_slice(&std::fs::read(report_key_file)?)?;
-        let result = scope_report_producer_leaves(
-            &platform,
-            secure_file::effective_uid(),
-            &report_chain,
-            Vec::new(),
-        )
-        .and_then(|leaves| {
-            let leaves = leaves.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            ScopeAssignmentDescriptor::new(
-                ("127.0.0.1".into(), 8443),
-                "source.test".into(),
-                vec![evidence.der().clone()],
-                report_chain,
-                report_key,
-                &leaves,
-            )
-            .map_err(|_| Failure::Input("--report-config client identity".into()))
-        });
+        std::fs::write(
+            dir.join("assignment.pem"),
+            pem("CERTIFICATE", report.der().as_ref()),
+        )?;
+        let public_certificates = if public_copy {
+            let copy = dir.join("locator-public.pem");
+            std::fs::write(&copy, pem("CERTIFICATE", locator.der().as_ref()))?;
+            std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644))?;
+            format!(r#"["{}"]"#, copy.display())
+        } else {
+            "[]".into()
+        };
+        let report_path = dir.join("report.toml");
+        std::fs::write(
+            &report_path,
+            format!(
+                r#"
+endpoint = "127.0.0.1:8443"
+peer_name = "source.test"
+trust_roots_file = "{path}/evidence.pem"
+client_certificate_file = "{path}/assignment.pem"
+client_key_file = "{path}/assignment.key"
+assignment_epoch = 1
+other_producer_certificate_files = {public_certificates}
+[node_certificate_files]
+"status.test" = "{path}/status-public.pem"
+[[scope]]
+world_id = "01890f4c-3b2a-7c01-8d11-9a321b7c0002"
+channel_id = "01890f4c-3b2a-7c01-8d11-9a321b7c0003"
+node_identities = ["status.test"]
+"#
+            ),
+        )?;
+        let owner = secure_file::effective_uid();
+        let service = if locator_key_file == LocatorKey::SharedPath {
+            owner ^ 1
+        } else {
+            owner
+        };
+        let result = reporter(
+            owner,
+            service,
+            Some(report_path.display().to_string()),
+            Some(node_path.display().to_string()),
+            |field, path, class, uid, max| {
+                // The test process owns the fixture files for both UIDs.
+                // Keep the real ownership check when service reads the operator key.
+                let fixture_owner = if path == report_key_file { uid } else { owner };
+                read_file(field, path, class, fixture_owner, max)
+            },
+        );
         if !shared_key {
-            assert!(result.is_ok(), "scope reporting uses its own certificate");
+            assert!(
+                matches!(result, Ok(Some(_))),
+                "scope reporting uses its own certificate: {:?}",
+                result.err()
+            );
         } else {
             assert!(
-                matches!(result, Err(Failure::Input(detail)) if detail == "--report-config client identity"),
-                "alternate certificate with the locator key must be rejected"
+                matches!(&result, Err(Failure::Input(detail)) if detail == "--report-config client identity"),
+                "alternate certificate with the locator key must be rejected: {:?}",
+                result.err()
             );
         }
         Ok(())
