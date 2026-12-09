@@ -2,10 +2,14 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::death_ml_loss_composed_fixtures::production_generation_with_source;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, CharacterLease, MovementLocalPosition, WorldId};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, FightModes};
-use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+use oteryn_protocol_oteryn::party_skull::encode_party_icons;
+use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, encode_expert_fight_modes};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 #[test]
@@ -225,10 +229,15 @@ async fn target_matrix(h: &Harness, world_type: i16) -> TestResult {
             },
             _ => requested,
         };
-        assert_eq!(
-            owner.observe_expert_modes(actor, session).await,
-            Some(expected)
-        );
+        let observed = owner
+            .observe_expert_modes(actor, session)
+            .await
+            .ok_or("expert mode observation")?;
+        assert_eq!(observed, expected);
+        if world_type == 1 && mode == ExpertMode::RedFist && !secure {
+            let payload = encode_expert_fight_modes(&observed);
+            eprintln!("S08_CAPTURE_MODE {payload:02x?}");
+        }
         assert_eq!(
             owner.attack_target(actor, session, command + 1, None).await,
             AttackIntentDisposition::Ok,
@@ -256,5 +265,52 @@ async fn target_matrix(h: &Harness, world_type: i16) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(harm, 0);
+    if world_type == 2 {
+        capture_skull_progression(h, &owner, deps.admitted, target_ref).await?;
+    }
+    Ok(())
+}
+
+async fn capture_skull_progression(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    target: EntityRef,
+) -> TestResult {
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 42, 134])
+            .ok_or("party skull capabilities")?;
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let (current, _) = store.current_session_at(admitted.game_session_id).await?;
+    admitted.item_fence = item_fence_of(current);
+    for (stored, expected) in [(0_i16, 3), (1, 4), (2, 5)] {
+        let mut stage = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *stage)
+            .await?;
+        let staged = sqlx::query(
+            "UPDATE game_character_pvp_state
+             SET skull = $2, revision = revision + 1,
+                 skull_until = CASE WHEN $2 > 0 THEN clock_timestamp() + interval '1 day' END,
+                 white_skull_until = clock_timestamp() + interval '15 minutes'
+             WHERE character_id = encode($1,'hex')::uuid",
+        )
+        .bind(id(101).as_slice())
+        .bind(stored)
+        .execute(&mut *stage)
+        .await?;
+        assert_eq!(staged.rows_affected(), 1);
+        stage.commit().await?;
+
+        let mut icons = owner.observe_party_icons(admitted).await.map_err(debug)?;
+        icons.sort_by_key(|icon| icon.entity);
+        let shown = icons
+            .iter()
+            .find(|icon| icon.entity == target)
+            .ok_or("target skull")?;
+        assert_eq!((shown.shield, shown.skull), (0, expected));
+        let payload = encode_party_icons(&icons).map_err(debug)?;
+        eprintln!("S08_CAPTURE_SKULL {expected} {target:?} {payload:02x?}");
+    }
     Ok(())
 }
