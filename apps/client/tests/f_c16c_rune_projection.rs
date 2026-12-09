@@ -19,6 +19,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 42, 461];
 const DEADLINE: Duration = Duration::from_secs(10);
 const RUNE: NonZeroU64 = NonZeroU64::MIN;
+const CORPSE: NonZeroU64 = NonZeroU64::MIN.saturating_add(2);
 const CASTER: ActorPosition = ActorPosition {
     x: 100,
     y: 100,
@@ -88,11 +89,31 @@ async fn scenario(animate: bool) -> Result<(), Error> {
         .await?;
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session, commands, outbox));
-        while link.inventory_panel().inventory.is_none() {
+        let mut view = PlayView::new(TileCoord::new(CASTER.x, CASTER.y), CASTER.floor, &[])?;
+        let mut map_ready = false;
+        while !map_ready || link.inventory_panel().inventory.is_none() {
+            if let Some(PlayEvent::Pushed(pushed)) = link.poll() {
+                if let Some(map) = &pushed.map {
+                    let target = map
+                        .tiles
+                        .iter()
+                        .find(|tile| tile.position.x == TARGET.x && tile.position.y == TARGET.y)
+                        .ok_or("initial target tile")?;
+                    assert_eq!(target.items, tile(animate).items);
+                    map_ready = true;
+                }
+                view.apply_pushed(&pushed)?;
+            }
             tokio::task::yield_now().await;
         }
-        let mut view = PlayView::new(TileCoord::new(CASTER.x, CASTER.y), CASTER.floor, &[])?;
-        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        let initial = link
+            .inventory_panel()
+            .inventory
+            .ok_or("initial inventory")?;
+        assert_eq!(
+            initial.entries,
+            [rune(NonZeroU32::new(3).ok_or("charge count")?)]
+        );
         assert_eq!(view.own(), TileCoord::new(CASTER.x, CASTER.y));
         assert!(link.inventory_select(RUNE));
         assert!(link.inventory_use_rune());
@@ -246,7 +267,7 @@ fn tile(corpse: bool) -> MapTile {
     }];
     if corpse {
         items.push(MapItem {
-            origin: MapOrigin::DisplayOnly,
+            origin: MapOrigin::Handle(CORPSE),
             appearance_id: 3994,
             ..items[0]
         });
