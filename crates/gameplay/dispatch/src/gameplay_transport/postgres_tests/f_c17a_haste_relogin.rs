@@ -310,6 +310,14 @@ async fn cast_and_relogin(
         return Ok(());
     }
 
+    // The composed fixture starts with an already positioned session. Install
+    // the same last-position tracking that first entry normally publishes.
+    assert!(owner.track_restored(
+        session,
+        actor,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        current_fence(&owner, session).await?,
+    ));
     apply_paralysis(&owner, admitted, base).await?;
     assert_eq!(observe(&owner, admitted, START).await?, (40, before_mana));
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -429,6 +437,13 @@ async fn cast_and_relogin(
     );
     let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
     assert_eq!(ends_in, duration - ELAPSED);
+    let saved_mana: Option<i32> = sqlx::query_scalar(
+        "SELECT mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(saved_mana, Some(i32::try_from(before_mana - mana)?));
 
     // Start a separate runtime with the activation still recorded in PostgreSQL.
     let mut fresh_deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
