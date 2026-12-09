@@ -1,6 +1,6 @@
-use super::super::super::{Dependencies, TestResult, prepare_current_session};
 use super::super::fixture::{Harness, debug, fence};
 use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;

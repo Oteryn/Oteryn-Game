@@ -1,5 +1,5 @@
-use super::super::super::{Dependencies, TestResult};
 use super::super::fixture::{debug, fence};
+use super::super::{Dependencies, TestResult};
 use crate::domain::forge_creature::{ForgeCreature, slivers};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 

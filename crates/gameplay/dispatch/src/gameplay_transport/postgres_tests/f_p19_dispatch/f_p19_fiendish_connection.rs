@@ -1,6 +1,6 @@
-use super::super::super::{Dependencies, TestResult, prepare_current_session};
 use super::super::fixture::{Harness, debug, id};
 use super::super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::forge_creature::ForgeCreature;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::{
