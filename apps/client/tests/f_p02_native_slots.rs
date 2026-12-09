@@ -139,7 +139,7 @@ fn native_bosstiary_replays_mastery_bonus_and_preserves_slot_selection_on_remova
             rt.block_on(async {
                 tokio::time::timeout(Duration::from_secs(10), async {
                     let (client, mut peer) = tokio::io::duplex(1 << 16);
-                    let session = admit(client, &mut peer, &[4, 6, 117]).await?;
+                    let session = admit(client, &mut peer, &[117]).await?;
                     let (link, incoming, outbox) = play_channel();
                     let task = tokio::spawn(run_session(session, incoming, outbox));
                     while !link.boss_encounter_panel().selected {
