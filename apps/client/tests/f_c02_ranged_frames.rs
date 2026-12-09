@@ -250,6 +250,7 @@ async fn replay_shot(wand: bool) -> Result<(), Error> {
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         tokio::task::yield_now().await;
     }
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert_eq!(view.attack_context(tile, &link), Some(false));
     link.battle_request(Action::Attack(TARGET));
     assert!(link.battle_panel().pending);
