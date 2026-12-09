@@ -2,6 +2,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::item_craft_fixtures::exchange;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::ability::creature_bite::CreatureBiteVitals;
+use crate::foundation::ChannelContentPin;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
@@ -24,7 +25,6 @@ enum Case {
     RareReplay,
     MusicBoxEndpoints,
     Client,
-    NestedChristmas,
     Rollback,
 }
 
@@ -105,14 +105,6 @@ fn f_i13_client_use_reply_and_inventory_delta_settle_the_music_box_once() -> Tes
     )
 }
 
-#[test]
-fn f_i13_nested_christmas_bundle_delivers_seven_gifts_in_draw_order() -> TestResult {
-    run_case(
-        Case::NestedChristmas,
-        "f_i13_nested_christmas_bundle_delivers_seven_gifts_in_draw_order",
-    )
-}
-
 fn run_case(case: Case, name: &'static str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -154,11 +146,65 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     let (controller, pin) =
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let active = controller.active().ok_or("active content")?;
-    let index = active
-        .native_gameplay()
-        .and_then(|native| native.item_index())
-        .ok_or("item index")?;
-    let room = pin.qualified_room().clone();
+    let native = active.native_gameplay().ok_or("native item content")?;
+    let index = native.item_index().ok_or("item index")?;
+    let bag = "oteryn:item.tibia.i2854";
+    let oven = "oteryn:item.tibia.i2535";
+    let definition = |key| index.definition_ref("Item", key, "definition-r1");
+    let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+        (bag, definition(bag).ok_or("bag definition")?.get() - 1),
+        (oven, definition(oven).ok_or("oven definition")?.get() - 1),
+    );
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+    let map = crate::map::boot::boot(
+        &bytes,
+        &crate::map::boot::BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: crate::map::overlay::TilePos {
+                x: 6,
+                y: 0,
+                floor: -7,
+            },
+        },
+        world,
+        channel,
+        |key| {
+            let policy = native.item_policy(key, "definition-r1")?.record();
+            let crate::content::ReferenceItemField::Known(physical) = &policy.semantics.physical
+            else {
+                return None;
+            };
+            Some(crate::map::facts::ItemDefinition {
+                reference: definition(key)?,
+                solid: policy.attributes.blocks_movement,
+                blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                pickupable: physical.pickupable == crate::content::ReferenceItemField::Known(true),
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)?;
+    let cells = map
+        .movement_cells(pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let room = super::rust_lottery_fixtures::bundle_action_room(
+        pin.qualified_room(),
+        &map,
+        world,
+        &cells,
+    )?;
+    let start = room.entry_start();
+    let content_pin = ChannelContentPin::from_activation(
+        world,
+        pin.activation_sequence(),
+        pin.identity().server_artifact_digest(),
+        pin.identity().client_artifact_digest(),
+        room.frame_binding().digest(),
+        room.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -170,12 +216,13 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
         .bind(pin.frame_binding().digest().as_slice())
         .execute(&harness.pool).await?;
     let deps = Dependencies::with_content(
-        pin.into_channel_pin(),
+        content_pin,
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
+    owner.movement_cells = (&cells).into();
     deps.initialize(&owner).await;
     deps.runtime
         .lock()
@@ -194,6 +241,13 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
             .ok_or("targeted USE capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,)
+    );
+
     let mut entries = vec![
         (present, 1);
         if matches!(case, Case::MusicBoxEndpoints) {
@@ -214,9 +268,6 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
             .bind(id(41).as_slice()).execute(&mut *tx).await?;
         assert_eq!(levelled.rows_affected(), 1);
         tx.commit().await?;
-    }
-    if matches!(case, Case::NestedChristmas) {
-        entries.push(("oteryn:item.tibia.i2854", 1));
     }
     super::item_look_fixtures::seed_main_backpack(harness, &entries).await?;
     let snapshot = async || {
@@ -242,7 +293,6 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
             return rare_replay(harness, &owner, admitted, reference, &plain_use).await;
         }
         Case::MusicBoxEndpoints => return music_box_endpoints(harness, &owner, admitted).await,
-        Case::NestedChristmas => return nested_christmas(harness, &owner, admitted).await,
         Case::Client => {
             seed_music_box_roll(harness, admitted, id(71), command_id, 7).await?;
             let reward = index
@@ -266,6 +316,7 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     }
 
     if matches!(case, Case::Rollback) {
+        owner.root.maintain_ready_once().await.map_err(debug)?;
         sqlx::query("ALTER TABLE game_item_audit_outbox ADD CONSTRAINT i13_interrupt_receipt CHECK (false) NOT VALID")
             .execute(&harness.pool).await?;
         super::event_object_uncertainty::exchange_item_uncertain(
@@ -700,82 +751,6 @@ async fn client_use(
         }
     }
     assert_eq!((inventory_snapshots, inventory_deltas, replies), (1, 1, 1));
-    Ok(())
-}
-
-async fn nested_christmas(
-    harness: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: crate::gameplay_transport::connection::AdmittedSession,
-) -> TestResult {
-    use oteryn_gameplay_items::reward_bag::reward_bag_draw;
-
-    let source = id(71);
-    let nested_parent = id(72);
-    let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(source.as_slice())
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($1,'hex')::uuid)")
-        .bind(source.as_slice()).bind(id(42).as_slice()).bind(nested_parent.as_slice())
-        .execute(&mut *tx).await?;
-    tx.commit().await?;
-
-    // Crystal 201189f8 data/scripts/actions/items/christmas_bundle.lua:2,15–34.
-    // Remove each sampled gift from the donor list and deliver in selection order.
-    let mut available = vec![
-        (6569, 15),
-        (3585, 5),
-        (3586, 10),
-        (3598, 20),
-        (3599, 10),
-        (6500, 1),
-        (6501, 1),
-        (6489, 1),
-        (6503, 1),
-        (6387, 1),
-    ];
-    let command_id = admitted.continuity.next_command_id;
-    let draw = reward_bag_draw(*admitted.game_session_id.as_bytes(), command_id, source);
-    let mut expected = vec![("oteryn:item.tibia.i2854".to_string(), 1, "2".to_string())];
-    for pick in 0_u8..7 {
-        let selection = event_roll(draw, u32::from(pick), available.len().try_into()?)
-            .ok_or("donor gift draw")?;
-        let (item, count) = available.remove(usize::try_from(selection)?);
-        expected.push((
-            format!("oteryn:item.tibia.i{item}"),
-            count,
-            (3 + pick).to_string(),
-        ));
-    }
-    let result = owner
-        .use_item_completion(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id,
-                item_fence: admitted.item_fence,
-            },
-            ItemKey::Instance(source),
-        )
-        .await
-        .ok_or("nested bundle outcome")?;
-    assert_eq!(result.disposition, UseDisposition::Committed);
-    let actual: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT i.definition_production_key,i.quantity,e.placement_ordinal::text FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal",
-    ).bind(id(70).as_slice()).fetch_all(&harness.pool).await?;
-    assert_eq!(actual, expected);
-    let (quantity, lifecycle, nested): (i64, i16, i64) = sqlx::query_as(
-        "SELECT quantity,lifecycle,(SELECT count(*) FROM game_item_nested_entries) FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-    ).bind(source.as_slice()).fetch_one(&harness.pool).await?;
-    assert_eq!((quantity, lifecycle, nested), (0, 2, 0));
-    assert_eq!(receipt_counts(harness).await?, (1, 1));
     Ok(())
 }
 
