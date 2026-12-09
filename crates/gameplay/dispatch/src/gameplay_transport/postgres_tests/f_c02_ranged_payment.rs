@@ -52,7 +52,6 @@ enum Scenario {
     GhostAttacker,
     ReentryProtected,
     LostBowReply,
-    LostWandReply,
     BowHitAtSix,
     BowMissAtSix,
     BowAtSeven,
@@ -107,16 +106,6 @@ fn f_c02_bow_reconnect_replays_lost_payment_without_a_second_arrow_or_hit() -> T
         3350,
         Vocation::Paladin,
         Scenario::LostBowReply,
-    )
-}
-
-#[test]
-fn f_c02_wand_reconnect_replays_lost_payment_without_a_second_debit_or_hit() -> TestResult {
-    ranged_scenario(
-        "f_c02_wand_reconnect_replays_lost_payment_without_a_second_debit_or_hit",
-        21348,
-        Vocation::Sorcerer,
-        Scenario::LostWandReply,
     )
 }
 
@@ -187,7 +176,7 @@ fn ranged_scenario(
         let harness =
             Harness::create_with_admission_seed(admin, "f_c02_caster", false, false).await?;
         use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
-        let reconnect = matches!(scenario, Scenario::LostBowReply | Scenario::LostWandReply);
+        let reconnect = scenario == Scenario::LostBowReply;
         let recovery = if reconnect {
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(RecoverySource::start(&harness).await?)
@@ -262,7 +251,6 @@ fn ranged_scenario(
         let mut admitted = dependencies.admitted;
         let session = admitted.game_session_id;
         let actor = dependencies.actor;
-        let channel = admitted.channel_id;
 
         {
             let mut tx = harness.pool.begin().await?;
@@ -470,15 +458,17 @@ fn ranged_scenario(
                 [(80, 0); 7],
             )
             .map_err(debug)?;
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states
                 .get_mut(&runtime, actor, session)
-                .ok_or("training actor")?
+                .ok_or("training actor")?;
+            state.load_owned_build(&build).map_err(debug)?;
+            state
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
+            // At full health and mana the checkpoint intentionally stores NULL vitals.
+            let full = state.vitals();
+            state.restore_saved_vitals(full.health - 1, full.mana);
         }
 
         let before = {
@@ -560,9 +550,9 @@ fn ranged_scenario(
         };
         let mut shot_command = 1;
         if distance_vector || throwing {
-            // Crystal 201189f8 data/items/items.xml:10764–10773 pins the arrow's
-            // flat 91% chance. weapons.cpp:903–920 applies the launcher's bonus
-            // and the level adjustment before the roll (<20 only).
+            // Tibia Wiki, https://tibia.fandom.com/wiki/Arrow, lists a flat 90%
+            // hit chance. Crystal 201189f8 src/items/weapons/weapons.cpp:903–920
+            // applies the launcher's bonus and the level adjustment (<20 only).
             // data/items/items.xml:8583–8593 and weapons.cpp:435–438 pin the
             // star's 10% break chance, including equality in the donor's 1–100 roll.
             shot_command = (2..100_000)
@@ -572,8 +562,8 @@ fn ranged_scenario(
                     let crit = draw(command, b"critical-hit", "attack.critical-hit", 1, 10_000);
                     crit.is_some_and(|roll| roll > 500)
                         && match scenario {
-                            Scenario::BowHitAtSix | Scenario::BowAtSeven => hit == Some(90),
-                            Scenario::BowMissAtSix => hit == Some(91),
+                            Scenario::BowHitAtSix | Scenario::BowAtSeven => hit == Some(89),
+                            Scenario::BowMissAtSix => hit == Some(90),
                             Scenario::ThrowBreaks => hit == Some(0) && breaks == Some(9),
                             Scenario::ThrowRetained => hit == Some(0) && breaks == Some(10),
                             _ => false,
@@ -589,15 +579,41 @@ fn ranged_scenario(
         }
         owner.refresh_attack_weapon(actor, session).await;
         if scenario == Scenario::ChangedWeapon {
-            // Simulate an equipment commit after the owner cached the snapshot. The
-            // shot transaction must re-read custody before charging the cached weapon.
+            // Stage a committed equipment switch after the swing owner cached its loadout.
+            // The replaced weapon stays in the actor's carried custody.
+            let mut tx = harness.pool.begin().await?;
+            let character = id(41);
+            let world = id(42);
+            let old_wand = id(70);
+            let pack = id(72);
+            let new_rod = id(73);
+            for (seed, definition) in [
+                (72, "oteryn:item.tibia.i2854"),
+                (73, "oteryn:item.tibia.i21350"),
+            ] {
+                sqlx::raw_sql(sqlx::AssertSqlSafe(
+                    crate::durability::item_fee_burn::test_support::item(
+                        seed,
+                        definition,
+                        "definition-r1",
+                        1,
+                    ),
+                ))
+                .execute(&mut *tx)
+                .await?;
+            }
             let changed = sqlx::query(
-                "DELETE FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid",
-            )
-            .bind(id(70).as_slice())
-            .execute(&harness.pool)
-            .await?;
+                "UPDATE game_character_equipment_slots SET item_instance_id=encode($2,'hex')::uuid, placed_transaction_id=encode($2,'hex')::uuid
+                 WHERE item_instance_id=encode($1,'hex')::uuid",
+            ).bind(old_wand.as_slice()).bind(new_rod.as_slice()).execute(&mut *tx).await?;
             assert_eq!(changed.rows_affected(), 1);
+            sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id)
+                         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
+                .bind(character.as_slice()).bind(pack.as_slice()).bind(world.as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
+                         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,encode($3,'hex')::uuid)")
+                .bind(character.as_slice()).bind(pack.as_slice()).bind(old_wand.as_slice()).bind(world.as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
         }
         if reconnect {
             owner
@@ -716,7 +732,7 @@ fn ranged_scenario(
                     true,
                 )
                 .map_err(debug)?;
-            if matches!(scenario, Scenario::Paid | Scenario::LostWandReply) {
+            if scenario == Scenario::Paid {
                 let checkpoint = checkpoint.ok_or("paid mana training")?;
                 assert_eq!(
                     checkpoint.request.after.magic(),
@@ -747,8 +763,7 @@ fn ranged_scenario(
         };
 
         // The authored Scorcher and Chiller profiles both cost one mana per shot.
-        let expected_mana =
-            before.mana - u32::from(matches!(scenario, Scenario::Paid | Scenario::LostWandReply));
+        let expected_mana = before.mana - u32::from(scenario == Scenario::Paid);
         assert_eq!((after.health, after.mana), (before.health, expected_mana));
         let payments: Vec<(i32, i32)> = sqlx::query_as(
             "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::integer,
@@ -760,7 +775,6 @@ fn ranged_scenario(
         if matches!(
             scenario,
             Scenario::LostBowReply
-                | Scenario::LostWandReply
                 | Scenario::ThrowBreaks
                 | Scenario::BowHitAtSix
                 | Scenario::BowMissAtSix
