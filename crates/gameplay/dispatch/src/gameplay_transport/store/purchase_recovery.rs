@@ -1,5 +1,6 @@
 //! Preserve a foreground purchase while its existing journal/outbox owns fulfilment.
 use super::*;
+use super::super::server_modal::store::Completion;
 use crate::durability::{DurabilityError, store::StoreDurabilityError};
 use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
 use std::sync::Mutex;
@@ -54,7 +55,7 @@ struct State {
     recovering: bool,
     delivery_refused: bool,
     restore_conflict: bool,
-    modal: Option<super::super::server_modal::store::Completion>,
+    modal: Option<Completion>,
 }
 
 tokio::task_local! {
@@ -165,7 +166,7 @@ pub(in crate::gameplay_transport) async fn execute(
     command_id: u64,
     command_type: u32,
     payload: &[u8],
-    modal: Option<super::super::server_modal::store::Completion>,
+    modal: Option<Completion>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
     let (Some(fence), Ok(id)) = (admitted.item_fence, CommandId::new(command_id)) else {
         return ReceiptOutcome::Committed(REJECTED);
@@ -209,13 +210,27 @@ async fn run_attempt(
             state.modal.clone(),
         )
     };
-    if terminal {
-        let outcome = classify_attempt(owner, recovery, REJECTED).await;
-        return match modal {
-            Some(modal) => outcome.map(|reply| modal.finish(owner, reply)),
-            None => outcome,
-        };
+    let outcome = if terminal {
+        classify_attempt(owner, recovery, REJECTED).await
+    } else {
+        checkout_attempt(owner, admitted, command, command_type, payload, recovery, modal.as_ref())
+            .await
+    };
+    match modal {
+        Some(modal) => modal.settle(owner, outcome),
+        None => outcome,
     }
+}
+
+async fn checkout_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    command_type: u32,
+    payload: &[u8],
+    recovery: &Recovery,
+    modal: Option<&Completion>,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
     let pending_noncommit_probe = {
         let Ok(mut state) = recovery.0.lock() else {
             return unresolved();
@@ -230,8 +245,7 @@ async fn run_attempt(
     if pending_noncommit_probe {
         return resolve_noncommit_probe(owner, recovery).await;
     }
-    let modal = recovery.0.lock().ok().and_then(|state| state.modal.clone());
-    let (execute_type, execute_payload) = match &modal {
+    let (execute_type, execute_payload) = match modal {
         Some(modal) => (wire::COMMAND_TYPE_STORE_PURCHASE, modal.purchase.as_slice()),
         None => (command_type, payload),
     };
@@ -251,11 +265,7 @@ async fn run_attempt(
             ),
         )
         .await;
-    let outcome = classify_attempt(owner, recovery, reply).await;
-    match modal {
-        Some(modal) => outcome.map(|reply| modal.finish(owner, reply)),
-        None => outcome,
-    }
+    classify_attempt(owner, recovery, reply).await
 }
 
 fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {

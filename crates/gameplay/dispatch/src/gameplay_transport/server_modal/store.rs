@@ -1,10 +1,10 @@
 //! Crystal 201189f hireling.lua:676-708; gamestore/init.lua:1914-2020.
 //! The modal selects an identity; the ordinary Store owner alone can buy the service.
 use super::{ComposedFreshAdmission, owner::Root};
-use crate::gameplay_transport::connection::AdmittedSession;
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::AdmittedSession};
 use oteryn_protocol_oteryn::{
     CommandStatus,
-    server_modal::{Answer, Dialog},
+    server_modal::{Answer, Dialog, Reply},
     store::{self as wire, StoreHirelingCustomization, StorePurchaseRequest},
 };
 
@@ -89,7 +89,7 @@ pub(super) async fn start(
     )
 }
 
-/// Outer None means an informational dialog; inner None preserves a retryable selection.
+/// Dispatch an answer only when this dialog belongs to Hireling checkout.
 pub(super) async fn answer(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -148,10 +148,11 @@ async fn complete(
     customization.hireling_id = Some(hireling);
     let purchase =
         wire::encode_hireling_purchase_request(&selection.request, &customization).ok()?;
-    let reply = owner.states.server_modals.finish_rule(root, answer)?;
+    let reply = Reply::Answered(answer).encode().ok()?;
     let completion = Completion {
         purchase,
         root,
+        answer,
         reply,
     };
     Some(super::ServerModalOutcome::Receipt(
@@ -167,19 +168,38 @@ async fn complete(
     ))
 }
 
-/// The selected identity and original modal reply survive connection teardown.
+/// The selected identity and answer survive connection teardown for receipt recovery.
 #[derive(Clone)]
 pub(in crate::gameplay_transport) struct Completion {
     pub(in crate::gameplay_transport) purchase: Vec<u8>,
     root: Root,
+    answer: Answer,
     reply: Vec<u8>,
 }
 impl Completion {
-    pub(in crate::gameplay_transport) fn finish(
+    pub(in crate::gameplay_transport) fn settle(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
+    ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+        match outcome {
+            ReceiptOutcome::NotIssued
+            | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable) => {
+                // Checkout proved it did not issue. Keep the dialog available for another answer.
+                owner.states.server_modals.release_store_submission(self.root, self.answer);
+                outcome
+            }
+            _ => outcome.map(|result| self.finish(owner, result)),
+        }
+    }
+
+    fn finish(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         result: (CommandStatus, Vec<u8>),
     ) -> (CommandStatus, Vec<u8>) {
+        // A settled checkout consumes the dialog when the original connection is still live.
+        let _ = owner.states.server_modals.finish_rule(self.root, self.answer);
         let (status, bytes) = result;
         if status != CommandStatus::Accepted {
             return (status, Vec::new());
