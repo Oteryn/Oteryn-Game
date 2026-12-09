@@ -186,10 +186,15 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                 let task = tokio::spawn(run_session(session?, commands, outbox));
                 tokio::time::timeout(DEADLINE * 8, async {
                     wait_for(&link, "public chat admission", |link| {
-                        link.chat_public_panel().selected
+                        link.chat_public_panel().selected && link.chat_panel().selected
                     })
                     .await?;
                     link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
+                    assert!(
+                        link.chat_public_panel().pending,
+                        "Help open was not enqueued: {:?}",
+                        link.chat_panel().feedback
+                    );
                     respond(
                         &mut peer,
                         1,
