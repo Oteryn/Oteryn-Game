@@ -1,4 +1,5 @@
 //! W19: map harvesting uses the production object USE path and one durable map/value commit.
+use super::event_craft_recovery_fixtures::Fault;
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::item_craft_fixtures::exchange;
@@ -26,7 +27,7 @@ fn map_harvest_resumes_same_session_after_rollback() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(3699, true, None, true, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(3699, true, None, true, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "map harvest resume scenario panicked")??;
     eprintln!("POSTGRES_CASE_COMPLETED map_harvest_resumes_same_session_after_rollback");
@@ -40,10 +41,20 @@ fn map_harvest_sequences_rollback_and_recovers_unreadable_commit() -> TestResult
     }
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run("harvest-combined", || {
-        scenario(3699, true, None, false, true)
+        scenario(3699, true, None, false, Some(Fault::Combined))
     })?;
     eprintln!("HARVEST_PG elapsed={:?}", started.elapsed());
     Ok(())
+}
+
+#[test]
+fn map_harvest_sequences_a_prewrite_receipt_read_error_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("harvest-prewrite", || {
+        scenario(3699, true, None, false, Some(Fault::PrewriteRead))
+    })
 }
 
 #[test]
@@ -113,7 +124,7 @@ fn run_case_with_source(before: u16, yields: bool, source: Option<ThawingSource>
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(before, yields, source, false, false).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(before, yields, source, false, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "map harvest e2e panic")??;
     eprintln!(
@@ -128,8 +139,9 @@ fn scenario(
     yields: bool,
     source: Option<ThawingSource>,
     resume_after_rollback: bool,
-    combined_fault: bool,
+    fault: Option<Fault>,
 ) -> TestResult {
+    let combined_fault = fault.is_some();
     run(async move |admin| {
         let started = std::time::Instant::now();
         let harness =
@@ -426,6 +438,15 @@ fn scenario(
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if fault == Some(Fault::PrewriteRead) {
+            super::event_craft_recovery_fixtures::prewrite_read_refusal(
+                &harness, &owner, admitted, &payload, None, "game_terrain_tool_receipts",
+            ).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if combined_fault {
             use super::event_craft_recovery_fixtures::{ack_and_resume, definitive_rollback};
             eprintln!("HARVEST_PG fixture database created");

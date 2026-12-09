@@ -10,6 +10,36 @@ use oteryn_protocol_oteryn::world_object::{self as wire, UseDisposition};
 use sqlx::AssertSqlSafe;
 use std::{cell::Cell, num::NonZeroU32, time::Duration};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Fault {
+    Combined,
+    PrewriteRead,
+}
+
+pub(super) async fn prewrite_read_refusal(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    payload: &[u8],
+    source: Option<NonZeroU32>,
+    table: &'static str,
+) -> TestResult {
+    eprintln!("prewrite receipt fault fixture database created for {table}");
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_prewrite_receipts")))
+        .execute(&h.pool).await?;
+    let ordinal = admitted.continuity.next_command_id;
+    let result = exchange(owner, admitted, ordinal, payload, source).await;
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE unreadable_prewrite_receipts RENAME TO {table}")))
+        .execute(&h.pool).await?;
+    let (next, disposition, _) = result?;
+    assert_eq!(disposition, UseDisposition::Rejected);
+    assert_eq!(next.continuity.next_command_id, ordinal + 1);
+    assert!(owner.states.command_ingress.resumable(&next));
+    assert_eq!(sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(&h.pool).await?, 0);
+    Ok(())
+}
+
 pub(super) async fn definitive_rollback(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

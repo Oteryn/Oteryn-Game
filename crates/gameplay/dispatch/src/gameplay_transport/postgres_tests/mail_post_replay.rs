@@ -45,11 +45,27 @@ fn mail_text_sequences_a_source_read_error_postgres() -> TestResult {
     run(Some(MailRecovery::TextReadFailed))
 }
 
+#[test]
+fn mail_text_sequences_a_carried_item_read_error_postgres() -> TestResult {
+    run(Some(MailRecovery::TextCarriedReadFailed))
+}
+
 #[derive(Clone, Copy)]
 enum MailRecovery {
     Post,
     Text,
     TextReadFailed,
+    TextCarriedReadFailed,
+}
+
+impl MailRecovery {
+    fn unreadable_table(self) -> Option<&'static str> {
+        match self {
+            Self::TextReadFailed => Some("game_item_write_once_transforms"),
+            Self::TextCarriedReadFailed => Some("game_item_texts"),
+            Self::Text | Self::Post => None,
+        }
+    }
 }
 
 fn run(recover: Option<MailRecovery>) -> TestResult {
@@ -201,7 +217,7 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         ).ok_or("mail recovery capabilities")?;
         let items: &[(&str, i64)] = match recover {
             MailRecovery::Post => &[(LETTER, 1), (LETTER, 1)],
-            MailRecovery::Text | MailRecovery::TextReadFailed => &[(BOOK, 1)],
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => &[(BOOK, 1)],
         };
         super::item_look_fixtures::seed_main_backpack(&harness, items).await?;
         if matches!(recover, MailRecovery::Post) {
@@ -220,7 +236,7 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         }
         recover_mail(&harness, &owner, admitted, recover, reference(match recover {
             MailRecovery::Post => LETTER,
-            MailRecovery::Text | MailRecovery::TextReadFailed => BOOK,
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => BOOK,
         }).ok_or("carried mail source")?, reference(MAILBOX).ok_or("mailbox")?).await?;
         drop(owner);
         drop(authority);
@@ -380,6 +396,7 @@ async fn recover_mail(
     use std::time::Duration;
     use tokio::io::AsyncWriteExt;
 
+    let unreadable_table = recover.unreadable_table();
     let ingress = &owner.states.command_ingress;
     ingress.admit(admitted.game_session_id);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -419,10 +436,10 @@ async fn recover_mail(
         let item_handle = source.ok_or("mail source not in inventory snapshot")?;
         let intent = match recover {
             MailRecovery::Post => MailIntent::Post { item_handle, mailbox_handle: mailbox.ok_or("mailbox handle")? },
-            MailRecovery::Text | MailRecovery::TextReadFailed => MailIntent::WriteText { item_handle, text: "Rewrite recovered".into() },
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => MailIntent::WriteText { item_handle, text: "Rewrite recovered".into() },
         };
-        if matches!(recover, MailRecovery::TextReadFailed) {
-            sqlx::query("ALTER TABLE game_item_write_once_transforms RENAME TO unreadable_text_sources")
+        if let Some(table) = unreadable_table {
+            sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_text_sources")))
                 .execute(&harness.pool).await?;
         }
         let payload = encode_intent(&intent).map_err(debug)?;
@@ -437,7 +454,7 @@ async fn recover_mail(
                     let envelope = decode_wire_envelope(&frame)?;
                     if envelope.message_type() == MessageType::CommandResult {
                         let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-                        if matches!(recover, MailRecovery::TextReadFailed) {
+                        if unreadable_table.is_some() {
                             assert_eq!(result.command_id, admitted.continuity.next_command_id);
                             assert_eq!(result.payload, [MailOutcome::Rejected as u8]);
                             client.shutdown().await?;
@@ -450,7 +467,7 @@ async fn recover_mail(
                 Err(error) => return Err(error),
             }
         }
-        if matches!(recover, MailRecovery::TextReadFailed) {
+        if unreadable_table.is_some() {
             return Err("mail text source read ended the stream before a refusal".into());
         }
         Ok::<_, Box<dyn std::error::Error>>(payload)
@@ -460,8 +477,8 @@ async fn recover_mail(
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("mail recovery connection ended with {end:?}").into());
     };
-    if matches!(recover, MailRecovery::TextReadFailed) {
-        sqlx::query("ALTER TABLE unreadable_text_sources RENAME TO game_item_write_once_transforms")
+    if let Some(table) = unreadable_table {
+        sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE unreadable_text_sources RENAME TO {table}")))
             .execute(&harness.pool).await?;
         assert!(ingress.resumable(&lost));
         assert_eq!(lost.continuity.next_command_id, admitted.continuity.next_command_id + 1);
@@ -476,7 +493,7 @@ async fn recover_mail(
     assert_eq!(retained, payload);
     let (table, outcome) = match recover {
         MailRecovery::Post => ("game_mail_operations", MailOutcome::Posted),
-        MailRecovery::Text | MailRecovery::TextReadFailed => ("game_item_text_write_receipts", MailOutcome::TextWritten),
+        MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => ("game_item_text_write_receipts", MailOutcome::TextWritten),
     };
     use sqlx::AssertSqlSafe;
     let count = || sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM {table}")));

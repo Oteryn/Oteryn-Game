@@ -53,9 +53,21 @@ pub(super) fn lost_ack_scenario() -> TestResult {
     lost_ack_variant(ImbuementAction::Apply { slot: 1, imbuement: 0 })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImbuementFault {
+    LostAck,
+    Combined,
+    PrewriteRead,
+}
+
+pub(super) fn imbuement_prewrite_read_failure() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::PrewriteRead)))
+}
+
 pub(super) fn combined_imbuement_fault() -> TestResult {
     scenario_with_lost_ack_action(true, None, false, false,
-        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, true)))
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::Combined)))
 }
 
 pub(super) fn clear_lost_ack_scenario() -> TestResult {
@@ -68,7 +80,7 @@ pub(super) fn inscribe_lost_ack_scenario() -> TestResult {
         None,
         false,
         true,
-        Some((ImbuementAction::Apply { slot: 0, imbuement: 0 }, false)),
+        Some((ImbuementAction::Apply { slot: 0, imbuement: 0 }, ImbuementFault::LostAck)),
     )
 }
 
@@ -154,7 +166,7 @@ fn scenario_with_targeted_use_lost_ack(source: &'static str) -> TestResult {
 }
 
 fn lost_ack_variant(action: ImbuementAction) -> TestResult {
-    scenario_with_lost_ack_action(true, None, false, false, Some((action, false)))
+    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)))
 }
 
 pub(super) fn scenario(
@@ -164,7 +176,7 @@ pub(super) fn scenario(
     catalogue: bool,
     lost_ack: bool,
 ) -> TestResult {
-    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, false)))
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
 }
 
 fn scenario_with_lost_ack_action(
@@ -172,7 +184,7 @@ fn scenario_with_lost_ack_action(
     elapsed: Option<elapsed::Case>,
     details: bool,
     catalogue: bool,
-    lost_ack: Option<(ImbuementAction, bool)>,
+    lost_ack: Option<(ImbuementAction, ImbuementFault)>,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -509,12 +521,26 @@ async fn imbuement_lost_ack(
     mut admitted: AdmittedSession,
     action: ImbuementAction,
     inscribe: bool,
-    combined: bool,
+    fault: ImbuementFault,
 ) -> TestResult {
+    let combined = fault == ImbuementFault::Combined;
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::session_ingress::UseReceipt;
     use sha2::{Digest, Sha256};
 
+    if fault == ImbuementFault::PrewriteRead {
+        sqlx::query("ALTER TABLE game_item_imbuement_records RENAME TO unreadable_imbuement_records")
+            .execute(&harness.pool).await?;
+        let result = exchange(owner, sword_ref, admitted, 1, Some(action), true).await;
+        sqlx::query("ALTER TABLE unreadable_imbuement_records RENAME TO game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = result?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&next));
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records").fetch_one(&harness.pool).await?, 0);
+        return Ok(());
+    }
     if combined {
         sqlx::raw_sql("CREATE FUNCTION reject_imbuement_commit() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'test imbuement rollback' USING ERRCODE='25P04'; END $$;

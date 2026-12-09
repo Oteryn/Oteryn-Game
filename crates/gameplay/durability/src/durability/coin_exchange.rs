@@ -207,9 +207,9 @@ impl DurabilityRoot {
                     let commit = $transaction.commit(deadline);
                     #[cfg(any(test, feature = "test-support"))]
                     let commit = async {
-                        if $phase == "finalization" && STALL_COIN_FINALIZATION.try_with(|_| ()).is_ok() {
+                        if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
                             let (result, reached) = super::db::with_stalled_commit_response(commit).await;
-                            STALL_COIN_FINALIZATION.with(|state| state.set(reached));
+                            STALL_COIN_COMMIT.with(|(_, state)| state.set(reached));
                             result
                         } else {
                             commit.await
@@ -324,14 +324,24 @@ fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, Dur
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    static STALL_COIN_FINALIZATION: std::cell::Cell<bool>;
+    static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
 }
 
 #[cfg(any(test, feature = "test-support"))]
 pub async fn with_stalled_coin_finalization<F: std::future::Future>(operation: F) -> (F::Output, bool) {
-    STALL_COIN_FINALIZATION.scope(std::cell::Cell::new(false), async {
+    with_stalled_coin_commit("finalization", operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_lookup<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    with_stalled_coin_commit("retained_read", operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn with_stalled_coin_commit<F: std::future::Future>(phase: &'static str, operation: F) -> (F::Output, bool) {
+    STALL_COIN_COMMIT.scope((phase, std::cell::Cell::new(false)), async {
         let result = operation.await;
-        (result, STALL_COIN_FINALIZATION.with(std::cell::Cell::get))
+        (result, STALL_COIN_COMMIT.with(|(_, state)| state.get()))
     }).await
 }
 
