@@ -20,6 +20,11 @@
 | M04 | PARTIAL | PARTIAL | NONE | PARTIAL | FULL | M |
 | M05 | FULL | PARTIAL | NONE | PARTIAL | PARTIAL | M |
 | M06 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| M07 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| M08 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
+| M09 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| M10 | FULL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | L |
+| M11a | PARTIAL | PARTIAL | PARTIAL | PARTIAL | PARTIAL | M |
 
 Statuses describe coverage verified by source inspection at base 16fe2d513bddc44394352cf46b08283604893f45. PARTIAL indicates an asserted slice of the aspect. NONE indicates no qualifying evidence identified for that aspect. PG cases were inspected without execution. For cadence-driven events, the happy path starts at the triggering event and ends at client publication. In-memory features are assessed against their authoritative owner state. Synthetic client replies establish feature coverage, with recorded server traffic tracked as a separate requirement within the client aspect.
 
@@ -262,3 +267,137 @@ Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
 | client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m06.rs:64 applies captured live overlay from apps/game-server/src/qualification/client_phases/client_row_m06.rs:120 and checks placement, state and invalid atomicity. | Capture keyed USE and quest-door enter/auto-close with wrong-key and missing-storage replies -> correct native feedback plus synchronized collision and pose. |
 
 Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M07 Lina i wychodzenie z dziury
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1082 checks real USE outcomes through crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:242 → crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope.rs:88; :1162 verifies ascended position and :1306 verifies durable pulled stack location/count. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1076 checks Exhausted, :1137 interrupted control and :1146 ghost/reach refusals. crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_tests.rs:388 exercises stale/nonspot at the rope owner. | Unknown/lost custody or invalid pin, offered rope and blocked destination with all fallbacks exhausted -> no relocate or mint; assert route's exact refusal and correct fallback to other tool handlers. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:874 performs real resume after interrupted rope-item command and asserts retained reply/receipt and stable durable position. | Lose climb reply after local relocation, reconnect -> single floor change and cooldown; obsolete actor generation cannot republish a pulled player or close the door. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1162 and :1297 assert exact climb/pull cells, fallback and creature-first selection through production owner. | Use independent source order fixtures for stacked items, simultaneous actors and all candidate landings -> correct chosen occupant and directional fallback. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m07.rs:98 applies server-observed spatial output and asserts floor/position plus atomic invalid rejection. apps/game-server/src/qualification/client_phases/client_row_m07.rs:101 validates real USE and :148 writes a re-encoded spatial fixture. | Replay original rope USE replies and spatial frames for successful climb, pull and refusal -> native tool feedback and map state update once. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M08 Łopata, maczeta, kosa, sierp, łom i kilof
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/terrain_tool.rs:481 sends real tool USE, :530 asserts committed transform/revision/deadline in PG. Cases at :49–:105 supply concrete machete, scythe, sickle, crowbar and pick transforms. Caller crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:256 reaches crates/gameplay/dispatch/src/gameplay_transport/item_craft/terrain.rs:193. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/terrain_tool.rs:816 sends stale target revision and asserts StaleState and one prior receipt. | Missing/wrong tool, reserved item, unavailable inventory/index, stale fence, unsupported target and out-of-range tool -> assert exact refusal/fallback, no terrain/harvest mutation. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/terrain_tool.rs:642 replays a retained result with one receipt and :739 checks only one yield minted. :623 verifies receipt checkout blockage stays pending. | Lose USE ack between terrain commit and projection then resume with higher generation -> stable one transform/yield and old intent unable to mutate another cell. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/terrain_tool.rs:49 pins exact tool/item IDs in the common scenario; :773 advances durable staged regrowth through the production clock. | Pinned source tool/target and cooldown matrix, including shared multi-tool modes and seasonal harvest -> exact transforms, durations, yields and ordering. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m08.rs:91 applies actual map snapshot/delta payloads and checks expected tile change. apps/game-server/src/qualification/client_phases/client_row_m08.rs:334 validates live use and transform and :411 records payloads. | Capture harvest and invalid tool cases -> native action consumes one result and shows matching inventory yield and tile state. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M09 Łowienie ryb, skórowanie i zbieractwo
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:199 sends real fishing USE and :251 verifies exact durable bait, rod and fish. :1119 runs gathering and :1133 asserts reply plus PG/visible transformation/yield through crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:200 and craft dispatch. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:233 asserts failed catch preserves bait and writes no craft; :1098 rejects trade-reserved sculpture input without a receipt. | Missing bait or skill, water out of season/depleted, already skinned corpse, invalid ownership, stale handle/fence, capacity/landing unavailable -> per-route code and no unauthorized yield/consumption. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:264 replays catch and asserts one fish/one receipt; :1073 injects lost sculpting ack and :1089 replays exact committed result. | Disconnect during catch and skin settlement after commit -> original outcome, one debit/yield/progression; old-generation retry and competing corpse action cannot reward twice. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:291 and :1133 drive literal corpse appearance/yield cases. :1362 checks sewer reset interval and nail consumption via PG. | Pin fishing skill-to-catch cutoffs, rare weights and bait priority plus knife/stake eligibility and each harvest tier -> exact deterministic draws, transformations and spending. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m09.rs:52 exercises production session inventory decode and accepted/refused flow. apps/game-server/src/qualification/client_phases/client_row_m09.rs:407 checks actual fishing reply and matching counts, then re-encodes inventory at :344. | Replay original fishing, skinning and gathering frames into inventory/map UI -> correct matched transform and yield with no phantom award. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M10 Pływanie, tonięcie, pułapki i pola
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | FULL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/underwater_drowning.rs:275 drives production STEP, :384 checks swim and restore spatial views, :764 checks underwater state and :811 trap hit, through crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:293. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:144 runs routed field contact. apps/game-server/src/qualification/client_phases/client_row_m10.rs:76 asserts wire step and exactly 20 HP lost. | — |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/underwater_drowning.rs:357 asserts ghost-mode Blocked, unchanged cell/outfit and feedback; :779 checks helmet suppresses drowning. | Refused movement callback, full occupied trap destination, blocked field and safe/no-PvP condition suppression -> unchanged position/HP or specified allowed effect with no unexpected resource spend. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:156 injects real field-owner commit interruption through field_case and checks hook reached. crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/underwater_drowning.rs:855 checks held trap state before retry in the movement owner. | Lose apply/publication ack after trap or drown tick then resume -> one committed damage and transform; stale generation cannot process prior callback, dry successor cannot keep drowning and repeated field tick cannot spend a second charge. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/underwater_drowning.rs:764 tests explicit water IDs, permanent outfit 267, water-to-water carry and exit; qualification asserts 20 HP drowning. | Pin all trap IDs/damage/decay and field step/periodic order, PvP immunity and diving equipment cases against source fixtures -> exact state, tick cadence and transforms. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m10.rs:182 drives production ActorVitals client event and asserts HP/mana/revision and malformed rejection; qualification re-encodes observed vitals at apps/game-server/src/qualification/client_phases/client_row_m10.rs:49. | Replay original wet/dry outfit, trap transform and field/drowning frames -> native UI applies current effects exactly once and restores dry appearance. |
+
+Gap size: L · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+### M11a Levitate: zmiana piętra czarem
+
+| aspect | status | evidence (file:line of the test, and the production path it reaches) | missing tests (concrete: scenario -> expected outcome) |
+|---|---|---|---|
+| happy path end to end (client intent -> server route -> durable state/PG -> reply) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1381 drives real spoken and parameter cast owners through crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:694, checks opposite floor moves at :1449 and mana at :1462. apps/game-server/src/qualification/client_phases/client_row_m11a.rs:19 captures live chat and published deltas. | Wire parameter cast both directions -> authoritative destination and paid mana match receipt, PG/relogin state and decoded reply. |
+| refusals (every refusal code/branch of the route) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1403 tests blocked relocation with Rejected, Poff, same cell and zero mana debit. | Bad direction, floor bound/occupancy/blocker, missing target tile, insufficient mana/cooldown and unavailable relocation authority -> expected response/feedback, unchanged position and no spend. |
+| hard cases (reconnect mid-action, replay/duplicate intent, lost ack, charge-once / no double reward, session-generation fence) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1472 retries the same parameter cast and asserts identical result, vitals and destination. | Interrupt after relocation/payment commit then resume -> one floor change and 50 mana charged once. Older generation with retained proof -> cannot install or publish. |
+| parity with Crystal 201189f8 / current Tibia (values, formulas, order) | PARTIAL | crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs:1434 pins up/down destination vectors and exact 50 mana; :1418 checks feedback and effect. | Pinned Crystal/current samples for floor-change-allowed cells, projectile/solid blockers and edge floors -> exact accept/refuse geometry and cue/cost order. |
+| client side (feature test, wire-recorded fixture) | PARTIAL | crates/session/src/tests/e2e_m11a.rs:49 applies re-encoded server-observed up/down spatial and vitals via real Session reducer, and checks invalid atomicity. apps/game-server/src/qualification/client_phases/client_row_m11a.rs:67 writes observations. | Replay original parameter cast and movement/vitals envelopes -> native panel shows failed direction feedback and accepted floor change without prediction residue. |
+
+Gap size: M · `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/`
+
+## Owner exclusions
+
+### P23a Prey Hunting Tasks: wybór potwora
+
+EXCLUDED (owner)
+
+### P23b Prey Hunting Tasks: zabicia
+
+EXCLUDED (owner)
+
+### P23c Prey Hunting Tasks: nagrody
+
+EXCLUDED (owner)
+
+### S17a Transmisja: ustawienia nadawcy
+
+EXCLUDED (owner)
+
+### S17b Transmisja: widzowie i obraz
+
+EXCLUDED (owner)
+
+### S17c Transmisja: czat i moderacja
+
+EXCLUDED (owner)
+
+### S16d Dawnport: pokoje, drzwi i ekwipunek
+
+EXCLUDED (owner)
+
+### W14a Konfigurowalne mnożniki i etapy XP
+
+EXCLUDED (owner)
+
+### W14b Przełączniki autoloot i autobank
+
+EXCLUDED (owner)
+
+### W14c Płatny system VIP OT
+
+EXCLUDED (owner)
+
+### W14d Komendy wygody OT
+
+EXCLUDED (owner)
+
+### W14e Aury, shadery i skrzydła OTC
+
+EXCLUDED (owner)
+
+### X01 Utrata skilli i ML po śmierci
+
+EXCLUDED (owner)
+
+### X02 Dokładny wzór melee dawcy
+
+EXCLUDED (owner)
+
+### X03 Dokładny wzór czarów dawcy
+
+EXCLUDED (owner)
+
+### X04 Obrażenia własnych summonów przez AoE
+
+EXCLUDED (owner)
+
+### X05 Uniwersalny decay przedmiotów na ziemi
+
+EXCLUDED (owner)
+
+### X06 Lua i administracyjne API dawcy
+
+EXCLUDED (owner)
