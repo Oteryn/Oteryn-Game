@@ -73,7 +73,7 @@ fn play(animate: bool) -> Result<(), Error> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            runtime.block_on(tokio::time::timeout(DEADLINE, scenario(animate)))?
+            runtime.block_on(async { tokio::time::timeout(DEADLINE, scenario(animate)).await? })
         })?
         .join()
         .map_err(|_| "native play replay panicked")?
