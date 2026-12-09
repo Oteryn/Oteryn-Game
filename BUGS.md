@@ -1,0 +1,3 @@
+# M11b Magic Rope
+
+- **NOT FIXED — Crystal Premium parity.** Expected a free account on a rope spot to receive `NotAvailable` without moving or paying, per Crystal `201189f8:data/scripts/spells/support/magic_rope.lua:36`. The PostgreSQL test received `Cast`. The active Magic Rope definition at `content/abilities/definitions/player-spells.json:1` sets `requirements.premium` to `false` under S15, citing the official Tibia spell library. The gate at `crates/gameplay/spell/src/spell/owned_cast_facts.rs:415` follows that authored rule. Enforcing the Crystal override would reverse the current-Tibia content decision.

@@ -36,7 +36,6 @@ enum Case {
     Parameter,
     Mana,
     Cooldown,
-    Premium,
     Level,
     Occupied,
     SolidLandings,
@@ -126,14 +125,6 @@ fn magic_rope_during_cooldown_rejects_without_second_payment() -> TestResult {
 }
 
 #[test]
-fn magic_rope_without_premium_rejects_without_payment() -> TestResult {
-    run(
-        Case::Premium,
-        stringify!(magic_rope_without_premium_rejects_without_payment),
-    )
-}
-
-#[test]
 fn magic_rope_below_level_nine_rejects_without_payment() -> TestResult {
     run(
         Case::Level,
@@ -199,79 +190,47 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let original_source = include_bytes!(
-        "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
-    );
-    let blocked_source = match case {
-        Case::SolidLandings => Some(block_rope_landings(original_source)?),
-        Case::MissingLanding => Some(rope_spot_below_air(original_source)?),
-        _ => None,
-    };
     let (controller, pin) = production_generation_with_source(
         world,
         "content-1",
-        Some(blocked_source.as_deref().unwrap_or(original_source)),
+        Some(include_bytes!(
+            "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+        )),
     )?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
-    let (start, landing, room) = if case == Case::MissingLanding {
-        (
-            MovementLocalPosition {
-                x: -12,
-                y: -3,
-                floor: -6,
-            },
-            MovementLocalPosition {
-                x: -12,
-                y: -2,
-                floor: -5,
-            },
-            pin.qualified_room().clone(),
-        )
-    } else if case == Case::SolidLandings {
-        (
-            MovementLocalPosition {
-                x: 7,
-                y: 14,
-                floor: -8,
-            },
-            MovementLocalPosition {
-                x: 7,
-                y: 15,
-                floor: -7,
-            },
-            pin.qualified_room().clone(),
-        )
-    } else {
-        let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
-        let bundle = crate::map::spell_tiles::tests::vertical_movement::world(world, channel);
-        let start = MovementLocalPosition {
-            x: 10,
-            y: 10,
-            floor: if case == Case::NoSpot { 6 } else { 8 },
-        };
-        let landing = MovementLocalPosition {
-            x: 10,
-            y: 11,
-            floor: 7,
-        };
-        let room = pin
-            .qualified_room()
-            .bundle_view(
-                bundle
-                    .movement_cells(pin.qualified_room().movement_cells())
-                    .map_err(debug)?,
-                bundle.frame_binding_digest(world),
-                bundle.map_revision_digest(),
-                crate::content::NativeEntryStart {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
-            )
-            .ok_or("bundle room")?;
-        (start, landing, room)
+    let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+    let bundle = match case {
+        Case::SolidLandings | Case::MissingLanding => {
+            refusal_bundle(world, channel, case == Case::SolidLandings)?
+        }
+        _ => crate::map::spell_tiles::tests::vertical_movement::world(world, channel),
     };
+    let start = MovementLocalPosition {
+        x: 10,
+        y: 10,
+        floor: if case == Case::NoSpot { 6 } else { 8 },
+    };
+    let landing = MovementLocalPosition {
+        x: 10,
+        y: 11,
+        floor: 7,
+    };
+    let room = pin
+        .qualified_room()
+        .bundle_view(
+            bundle
+                .movement_cells(pin.qualified_room().movement_cells())
+                .map_err(debug)?,
+            bundle.frame_binding_digest(world),
+            bundle.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("bundle room")?;
     let channel_pin = ChannelContentPin::from_activation(
         world,
         1,
@@ -281,48 +240,27 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
+    let deps = Dependencies::with_content_and_capacity(
+        channel_pin,
+        room.clone(),
+        native.spell_book().clone(),
+        4,
+    )?;
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
-    let premium = if case != Case::Premium {
-        use crate::gameplay_transport::spell_premium_coordinator::{
-            SpellPremiumCoordinator, purchase_fixture,
-        };
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-        h.root
-            .latch_premium_activation(
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await
-            .map_err(debug)?;
-        Some(SpellPremiumCoordinator::new(
-            consumer,
-            Some(clock),
-            Some(activation),
-            Some(h.root.clone()),
-        ))
-    } else {
-        None
-    };
     let mut owner = deps.owner(&h, &authority);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
     }
     owner.active_generation = Some(active);
-    owner.premium_coordinator = premium.as_ref();
     owner.movement_cells = (room.movement_cells()).into();
     // No qualified room: the same accessor path a bundle World uses.
     owner.rooms = SeamRooms::new(None, Some(&room));
     let mut admitted = deps.admitted;
     owner.admit_progression_session(&mut admitted).await;
-    if case != Case::Premium {
-        owner.admit_premium(id(40), session);
-        owner
-            .states
-            .chat
-            .admit(session, "Movement", owner.owner_now());
-    }
+    owner
+        .states
+        .chat
+        .admit(session, "Movement", owner.owner_now());
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -457,7 +395,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         }
         Case::NoSpot | Case::Parameter | Case::MissingLanding => SpellCastDisposition::Rejected,
         Case::Mana => SpellCastDisposition::NotEnoughMana,
-        Case::Premium | Case::Superseded => SpellCastDisposition::NotAvailable,
+        Case::Superseded => SpellCastDisposition::NotAvailable,
         Case::Level => SpellCastDisposition::LevelTooLow,
     };
     let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
@@ -824,53 +762,132 @@ async fn supersede_during_cast(
     Ok(())
 }
 
-// Crystal 201189f8 data/scripts/spells/support/magic_rope.lua:5,19-21
-// emits poff first and returns true even when teleportTo fails.
-fn block_rope_landings(source: &[u8]) -> TestResult<Vec<u8>> {
-    use serde_json::{Value, json};
-    let mut document: Value = serde_json::from_slice(source)?;
-    let tiles = document["tiles"].as_array_mut().ok_or("Thalom tiles")?;
-    let wall = tiles
-        .iter()
-        .find(|tile| tile["native_position"] == json!([6, 15, -7]))
-        .ok_or("Thalom wall")?
-        .clone();
-    let mut blocked = 0;
-    for tile in tiles {
-        let position = &tile["native_position"];
-        if position[2] == -7
-            && position[0].as_i64().is_some_and(|x| (6..=8).contains(&x))
-            && position[1].as_i64().is_some_and(|y| (13..=15).contains(&y))
-            && position != &json!([7, 14, -7])
-        {
-            let native = position.clone();
-            let source = tile["source_position"].clone();
-            *tile = wall.clone();
-            tile["native_position"] = native;
-            tile["source_position"] = source;
-            blocked += 1;
-        }
-    }
-    assert_eq!(blocked, 8, "all eight neighbouring landing cells are solid");
-    Ok(serde_json::to_vec(&document)?)
-}
+// Crystal 201189f8 data/scripts/spells/support/magic_rope.lua:5,13-21
+// emits poff first, rejects an absent fallback and pays when teleportTo fails.
+fn refusal_bundle(
+    world: crate::foundation::WorldId,
+    channel: crate::foundation::ChannelId,
+    solid: bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use crate::map::boot::{BootPins, boot};
+    use crate::map::facts::ItemDefinition;
+    use crate::map::overlay::TilePos;
+    use oteryn_world_bundle::sector::{Attrs, Item, Tile};
+    use oteryn_world_bundle::writer::{
+        self as bundle, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
+        Terrain, TerrainKind,
+    };
 
-// Crystal 201189f8 data/scripts/spells/support/magic_rope.lua:13-16
-// returns NOTENOUGHROOM when moveUpstairs supplies an absent fallback tile.
-fn rope_spot_below_air(source: &[u8]) -> TestResult<Vec<u8>> {
-    use serde_json::{Value, json};
-    let mut document: Value = serde_json::from_slice(source)?;
-    let tiles = document["tiles"].as_array_mut().ok_or("Thalom tiles")?;
-    let rope = tiles
-        .iter()
-        .find(|tile| tile["native_position"] == json!([7, 14, -8]))
-        .ok_or("Thalom rope spot")?
-        .clone();
-    let below_air = tiles
-        .iter_mut()
-        .find(|tile| tile["native_position"] == json!([-12, -3, -6]))
-        .ok_or("walkable Thalom tile below verified source air")?;
-    below_air["items"] = rope["items"].clone();
-    below_air["semantics"] = rope["semantics"].clone();
-    Ok(serde_json::to_vec(&document)?)
+    const ROPE_SPOT: &str = "oteryn:item.tibia.i386";
+    const WATER: &str = "oteryn:item.tibia.i598";
+    let manifest = Manifest {
+        format: bundle::FORMAT.into(),
+        min_reader_version: bundle::VERSION,
+        projection_class: "server".into(),
+        compiler_version: "engineering".into(),
+        build_class: BuildClass::Production,
+        identity: Identity {
+            project_format_version: "OTERYN_WORLD_PROJECT/v2".into(),
+            world_schema_version: "world-schema-1".into(),
+            content_revision: "rev-1".into(),
+            ..Identity::default()
+        },
+        world: Extent {
+            min_x: 0,
+            min_y: 0,
+            max_x: 32,
+            max_y: 32,
+            floors: vec![-8, -7],
+        },
+        palette: [(0, ROPE_SPOT, true, 120), (1, WATER, false, 0)]
+            .map(|(id, key, walkable, speed)| PaletteEntry {
+                key: key.into(),
+                family: Family::Item,
+                id,
+                terrain: Some(Terrain {
+                    kind: TerrainKind::Ground,
+                    walkable: Some(walkable),
+                    ground_speed: Some(speed),
+                    blocks_projectile: None,
+                }),
+            })
+            .into(),
+        draft_areas: Vec::new(),
+        skipped_provisional_keys: Vec::new(),
+        dropped_teleports: Vec::new(),
+        spawns: Default::default(),
+        npcs: Default::default(),
+        subareas: Default::default(),
+    };
+    let tile = |x, y, palette| Tile {
+        x,
+        y,
+        flags: 0,
+        house: 0,
+        zones: Vec::new(),
+        items: vec![Item {
+            palette,
+            depth: 0,
+            attrs: Attrs::default(),
+        }],
+    };
+    let upstairs = if solid {
+        (9..=11)
+            .flat_map(|y| (9..=11).map(move |x| (x, y)))
+            .filter(|&position| position != (10, 10))
+            .map(|(x, y)| tile(x, y, 1))
+            .collect()
+    } else {
+        // Keep the upstairs sector present, with all eight landing cells absent.
+        vec![tile(14, 14, 1)]
+    };
+    let sectors = [
+        Sector {
+            floor: -8,
+            sx: 0,
+            sy: 0,
+            tiles: vec![tile(10, 10, 0)],
+        },
+        Sector {
+            floor: -7,
+            sx: 0,
+            sy: 0,
+            tiles: upstairs,
+        },
+    ];
+    let bytes = bundle::write(&manifest, &sectors, &Default::default())?;
+    let digest = bundle::read(&bytes)?.digest;
+    let map_revision = format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let pins = BootPins {
+        bundle: crate::map::BundlePins {
+            digest,
+            project_format_version: "OTERYN_WORLD_PROJECT/v2".into(),
+            world_schema_version: "world-schema-1".into(),
+            content_revision: "rev-1".into(),
+            production: false,
+        },
+        map_revision,
+        start: TilePos {
+            x: 10,
+            y: 10,
+            floor: -8,
+        },
+    };
+    boot(&bytes, &pins, world, channel, |key| {
+        let solid = key == WATER;
+        Some(ItemDefinition {
+            reference: NonZeroU32::new(if solid { 598 } else { 386 })?,
+            solid: Some(solid),
+            blocks_projectile: false,
+            pickupable: false,
+            door: false,
+        })
+    })
+    .map_err(|error| debug(error).into())
 }
