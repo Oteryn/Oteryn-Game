@@ -1,7 +1,6 @@
 use super::prey_fixtures::exchange;
 use super::*;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, TakeOutcome};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
