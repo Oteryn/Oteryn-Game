@@ -331,7 +331,11 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             assert_eq!(snapshot().await?, after);
             let progress: i64 = sqlx::query_scalar("SELECT progress::bigint FROM game_character_achievement_progress WHERE achievement_key=$1")
                 .bind(key).fetch_one(&harness.pool).await?;
-            assert_eq!(progress, 100000);
+            assert_eq!(progress, 100_000);
+            let grants: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_account_achievement_grant_requests WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2 AND source_kind='oteryn:item-use'",
+            ).bind(id(40).as_slice()).bind(key).fetch_one(&harness.pool).await?;
+            assert_eq!(grants, 1);
             (1, 1)
         }
         Case::Gourmet => {
@@ -474,6 +478,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             (0, 0)
         }
         Case::Vocation | Case::Level | Case::FoodLimit => {
+            // Crystal 201189f8 data/scripts/actions/items/foods.lua:144-154
+            // refuses a serving that brings remaining regeneration to 1,200 seconds.
             let expected = if matches!(case, Case::FoodLimit) {
                 UseDisposition::Full
             } else {
@@ -588,6 +594,8 @@ async fn check_keg(
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
 
+    // Crystal 201189f8 data/scripts/actions/objects/cask_and_kegs.lua:14,33-54
+    // spends at most the remaining charges and removes the keg at zero.
     let last = matches!(case, Case::LastCharge);
     let mut tx = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
