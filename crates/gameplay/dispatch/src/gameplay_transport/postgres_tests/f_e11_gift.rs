@@ -16,6 +16,10 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the coin market peer is private and the two cases can build in different shards"
+)]
 #[path = "coin_market/peer.rs"]
 mod peer;
 
