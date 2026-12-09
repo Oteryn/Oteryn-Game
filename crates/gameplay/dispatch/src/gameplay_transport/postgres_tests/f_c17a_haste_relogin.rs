@@ -1,8 +1,6 @@
 //! C17a Haste and Strong Haste through native cast completion and PostgreSQL relogin.
 use super::autowalk_fixtures::{read, send};
-use super::death_ml_loss_composed_fixtures::{
-    current_fence, production_generation_with_source, production_input_with_source,
-};
+use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::house_transfer_fixtures::{
     RecoveryIdentifiers, RecoverySource, prepare_owned_session, resume_same_session,
 };
@@ -52,7 +50,6 @@ const NEW_START: u64 = 2_000_000;
 enum Access {
     Eligible,
     WrongVocation,
-    LearningRequired,
     LostReply,
 }
 
@@ -71,13 +68,10 @@ fn haste_and_strong_haste_replace_paralysis_and_keep_exact_duration_on_relogin()
 }
 
 #[test]
-fn haste_gates_vocation_and_learning_without_payment_or_speed_change() -> TestResult {
+fn strong_haste_refuses_knight_without_payment_or_speed_change() -> TestResult {
     run_cases(
-        "haste_gates_vocation_and_learning_without_payment_or_speed_change",
-        &[
-            ("Strong Haste", 100, 1.7, 22_000_000, Access::WrongVocation),
-            ("Haste", 60, 1.3, 30_000_000, Access::LearningRequired),
-        ],
+        "strong_haste_refuses_knight_without_payment_or_speed_change",
+        &[("Strong Haste", 100, 1.7, 22_000_000, Access::WrongVocation)],
     )
 }
 
@@ -130,11 +124,7 @@ async fn cast_and_relogin(
     let source = include_bytes!(
         "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
     );
-    let (controller, pin) = if access == Access::LearningRequired {
-        learning_generation(world, source)?
-    } else {
-        production_generation_with_source(world, "content-1", Some(source))?
-    };
+    let (controller, pin) = production_generation_with_source(world, "content-1", Some(source))?;
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native")?;
     let room = pin.qualified_room();
@@ -185,6 +175,7 @@ async fn cast_and_relogin(
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &recovery.evidence;
     owner.active_generation = Some(active);
+    owner.test_step_wait_receipts = Some(true);
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), session);
     let clock = NativeOwnerClock::new(&owner);
@@ -259,6 +250,15 @@ async fn cast_and_relogin(
                 .is_some_and(|s| s.name == name)
         })
         .ok_or("authored spell")?;
+    // Native content qualification fixes learning_required to false for both
+    // supported spells. Neither can enter the unlearned refusal branch.
+    assert!(
+        !native
+            .spell_book()
+            .indexed(spell)
+            .ok_or("authored spell")?
+            .learning_required
+    );
     let (base, before_mana) = observe(&owner, admitted, START).await?;
     let intent = SpellCastIntent {
         spell,
@@ -280,7 +280,7 @@ async fn cast_and_relogin(
         )
         .await;
     }
-    if access != Access::Eligible {
+    if access == Access::WrongVocation {
         use super::parameter_spell_fixtures::exchange;
         let (results, _) = exchange(
             &owner,
@@ -871,38 +871,4 @@ async fn status_bytes(
     )
     .and_then(|status| status.encode())
     .ok_or_else(|| "condition status payload".into())
-}
-
-// The live spells are automatic. Activate a test catalogue with the same haste
-// implementation and an explicit learning gate to exercise the separate refusal.
-fn learning_generation(
-    world: WorldId,
-    source: &[u8],
-) -> TestResult<(
-    crate::content::ContentActivationController,
-    crate::content::NativeEntryContentPin,
-)> {
-    use sha2::{Digest, Sha256};
-    let mut input = production_input_with_source("content-1", Some(source))?;
-    let mut catalog: serde_json::Value = serde_json::from_slice(&input.catalog.bytes)?;
-    let row = catalog["bundles"]
-        .as_array_mut()
-        .ok_or("spell bundles")?
-        .iter_mut()
-        .find(|row| row["bundle"]["spell"]["name"] == "Haste")
-        .ok_or("haste spell")?;
-    row["bundle"]["spell"]["requirements"]["learning_required"] = true.into();
-    input.catalog.bytes = serde_json::to_vec(&catalog)?;
-    input.catalog.sha256 = Sha256::digest(&input.catalog.bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let mut selection: serde_json::Value = serde_json::from_slice(&input.source_selection.bytes)?;
-    selection["catalog_sha256"] = input.catalog.sha256.clone().into();
-    input.source_selection.bytes = serde_json::to_vec(&selection)?;
-    input.source_selection.sha256 = Sha256::digest(&input.source_selection.bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
