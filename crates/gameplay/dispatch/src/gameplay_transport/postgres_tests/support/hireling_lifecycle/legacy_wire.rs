@@ -28,30 +28,8 @@ struct Recorded {
 pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthority<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>, mut admitted: AdmittedSession,
     actor: ExactActorRef) -> TestResult<Replay> {
-    let current = admitted.item_fence.ok_or("legacy wire House fence")?;
+    let summon = seed_lamp(h, authority, owner, admitted, actor).await?;
     let hireling = id(141);
-    let lamp = id(142);
-    let definition = {
-        let runtime = owner.runtime.lock().await;
-        let index = crate::gameplay_transport::item_ref_admission::pinned_index(&runtime,
-            owner.active_generation).ok_or("native item index")?;
-        TypedDefinitionRef { family: "Item".into(), production_key: HIRELING_LAMP_KEY.into(),
-            revision_ref: index.revision(HIRELING_LAMP_KEY).ok_or("canonical lamp")?.into() }
-    };
-    let native = owner.active_generation.and_then(crate::content::ActiveGeneration::native_gameplay)
-        .ok_or("native gameplay")?;
-    let item = crate::gameplay_transport::item_ref_admission::generation_inbox_item_facts(native, &definition)
-        .map_err(debug)?;
-    let source = super::inbox_source(current, admitted.channel_id, 101, 143, vec![lamp])?;
-    let mut mint = super::mint_request(vec![RewardClaimInboxMintOutput {
-        source_line: 0, item, quantity: 1, key_number: None,
-    }]);
-    mint.claim = definition;
-    super::native_mint(h, authority, current, &source, mint).await?;
-    super::seed_identity(h, hireling, lamp).await?;
-    let state = owner.runtime.lock().await.house_actor_state(actor, admitted.game_session_id).map_err(debug)?;
-    let summon = wire::Request::Summon { x: u16::try_from(state.position.x)?,
-        y: u16::try_from(state.position.y)?, floor: i8::try_from(state.position.floor)? };
     let initial = admitted;
     let mut records = Vec::new();
     for (request, expected) in original_requests(summon) {
@@ -129,4 +107,38 @@ async fn assert_state(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
     let entities = owner.runtime.lock().await.house_hireling_entities(actor, admitted.game_session_id).map_err(debug)?;
     assert_eq!(entities.len(), usize::from(active), "NPC projection follows current custody, not replayed booleans");
     Ok(())
+}
+
+pub(super) async fn seed_lamp(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> TestResult<wire::Request> {
+    let current = admitted.item_fence.ok_or("legacy wire House fence")?;
+    let hireling = id(141);
+    let lamp = id(142);
+    let definition = {
+        let runtime = owner.runtime.lock().await;
+        let index = crate::gameplay_transport::item_ref_admission::pinned_index(&runtime,
+            owner.active_generation).ok_or("native item index")?;
+        TypedDefinitionRef { family: "Item".into(), production_key: HIRELING_LAMP_KEY.into(),
+            revision_ref: index.revision(HIRELING_LAMP_KEY).ok_or("canonical lamp")?.into() }
+    };
+    let native = owner.active_generation.and_then(crate::content::ActiveGeneration::native_gameplay)
+        .ok_or("native gameplay")?;
+    let item = crate::gameplay_transport::item_ref_admission::generation_inbox_item_facts(native, &definition)
+        .map_err(debug)?;
+    let source = super::inbox_source(current, admitted.channel_id, 101, 143, vec![lamp])?;
+    let mut mint = super::mint_request(vec![RewardClaimInboxMintOutput {
+        source_line: 0, item, quantity: 1, key_number: None,
+    }]);
+    mint.claim = definition;
+    super::native_mint(h, authority, current, &source, mint).await?;
+    super::seed_identity(h, hireling, lamp).await?;
+    let state = owner.runtime.lock().await.house_actor_state(actor, admitted.game_session_id).map_err(debug)?;
+    let summon = wire::Request::Summon { x: u16::try_from(state.position.x)?,
+        y: u16::try_from(state.position.y)?, floor: i8::try_from(state.position.floor)? };
+    Ok(summon)
 }

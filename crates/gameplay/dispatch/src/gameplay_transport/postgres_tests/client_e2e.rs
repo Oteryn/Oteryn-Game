@@ -12,6 +12,8 @@ mod e01;
 mod e02;
 #[path = "client_e2e/e03.rs"]
 mod e03;
+#[path = "client_e2e/e04.rs"]
+mod e04;
 #[path = "client_e2e/e05.rs"]
 mod e05;
 #[path = "client_e2e/e06.rs"]
@@ -26,6 +28,8 @@ mod e09;
 mod e10;
 #[path = "client_e2e/e11.rs"]
 mod e11;
+#[path = "client_e2e/e12.rs"]
+mod e12;
 #[path = "client_e2e/hireling.rs"]
 mod hireling;
 #[path = "client_e2e/hotkey_equip.rs"]
@@ -36,6 +40,8 @@ mod i01;
 mod i04;
 #[path = "client_e2e/i05.rs"]
 mod i05;
+#[path = "client_e2e/i06.rs"]
+mod i06;
 #[path = "client_e2e/i07.rs"]
 mod i07;
 #[path = "client_e2e/i08.rs"]
