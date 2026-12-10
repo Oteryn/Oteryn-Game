@@ -40,6 +40,8 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 mod c04;
 #[path = "client_e2e/c11.rs"]
 mod c11;
+#[path = "client_e2e/c17d.rs"]
+mod c17d;
 
 struct NonPremiumAccess;
 
@@ -107,6 +109,7 @@ fn secondary_special_group_blocks_a_different_strike_after_attack_group_expires(
 enum Case {
     Client,
     ClientFocus,
+    ClientChallenge,
     Payment,
     Deadline,
     LostReply,
@@ -120,6 +123,10 @@ pub(super) fn client_case(name: &'static str) -> TestResult {
 
 fn client_focus(name: &'static str) -> TestResult {
     pg_case(name, Case::ClientFocus)
+}
+
+fn client_challenge(name: &'static str) -> TestResult {
+    pg_case(name, Case::ClientChallenge)
 }
 
 fn pg_case(name: &'static str, case: Case) -> TestResult {
@@ -178,7 +185,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let room = pin.qualified_room().clone();
     let secondary = matches!(case, Case::Secondary);
     let focus = matches!(case, Case::ClientFocus);
-    let premium_cast = secondary || focus;
+    let challenge = matches!(case, Case::ClientChallenge);
+    let premium_cast = secondary || focus || challenge;
     let level = match case {
         Case::ClientFocus => 150,
         Case::Secondary => 80,
@@ -192,7 +200,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        if secondary { (2, 11, -7) } else { (12, 14, -7) },
+        if secondary || challenge {
+            (2, 11, -7)
+        } else {
+            (12, 14, -7)
+        },
     );
     let book = native.spell_book();
     let mut deps = Dependencies::with_content_and_capacity(
@@ -251,8 +263,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .minimum_experience;
     let formula = native.training_formula().ok_or("training formula")?;
     let initial = DurableBuildState::default();
-    let druid =
-        convert_vocation(formula, &initial, if focus { "monk" } else { "druid" }).map_err(debug)?;
+    let vocation = match case {
+        Case::ClientFocus => "monk",
+        Case::ClientChallenge => "knight",
+        _ => "druid",
+    };
+    let caster_build = convert_vocation(formula, &initial, vocation).map_err(debug)?;
     let fence = current_fence(&owner, session).await?;
     h.root
         .commit_character_build(
@@ -263,7 +279,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                 cause: BuildCause::VocationChoice,
                 before: initial,
-                after: druid.clone(),
+                after: caster_build.clone(),
                 pruned_stance: None,
             },
             formula,
@@ -309,7 +325,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .map_err(debug)?,
             )
             .map_err(debug)?;
-        let target = if secondary {
+        let target = if secondary || challenge {
             let origin = runtime
                 .read_actor_position(actor)
                 .map_err(debug)?
@@ -324,7 +340,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .maximum_health;
             runtime
                 .realize_activation_spawns(vec![(
-                    vec![(origin.x + 1, origin.y, origin.floor)],
+                    vec![(
+                        origin.x + if challenge { -1 } else { 1 },
+                        origin.y,
+                        origin.floor,
+                    )],
                     60_000,
                     5_000,
                     creature.into(),
@@ -365,10 +385,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .initialize(&runtime, actor, session, facts, (0, 0), owner.owner_now())
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &druid));
+        assert!(states.load_owned_build(&runtime, actor, session, &caster_build));
         let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
         state
-            .enable_owned_training(&druid, formula)
+            .enable_owned_training(&caster_build, formula)
             .map_err(debug)?;
         if premium_cast {
             // Seed the already-admitted entitlement before projecting the initial
@@ -427,6 +447,30 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         assert_eq!(
             owner.load_monk_state(fence.character_id).await,
             Some((5, 7_000_000))
+        );
+        return Ok(());
+    }
+    if challenge {
+        let spell = (1..=u32::try_from(book.source_len())?)
+            .filter_map(NonZeroU32::new)
+            .find(|index| {
+                book.indexed(*index)
+                    .is_some_and(|spell| spell.name == "Challenge")
+            })
+            .ok_or("Challenge index")?;
+        let (rat, _) = target.ok_or("Challenge target")?;
+        c17d::exercise(&owner, admitted, spell, rat).await?;
+        let [(_, cost, operations)]: [(i64, String, i32); 1] =
+            paid_receipts(h)
+                .await?
+                .try_into()
+                .map_err(|_| "one Challenge receipt")?;
+        let cost: serde_json::Value = serde_json::from_str(&cost)?;
+        assert_eq!(operations, 0);
+        assert_eq!(
+            cost["mana_before"].as_u64().ok_or("mana before")?
+                - cost["mana_after"].as_u64().ok_or("mana after")?,
+            40
         );
         return Ok(());
     }
@@ -863,6 +907,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             }
             Case::Client
             | Case::ClientFocus
+            | Case::ClientChallenge
             | Case::LostReply
             | Case::Refusals
             | Case::Secondary => {
@@ -1028,7 +1073,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .read_character_build_state(&authority, fence.character_id)
                 .await
                 .map_err(debug)?,
-            druid,
+            caster_build,
         );
     }
     Ok(())

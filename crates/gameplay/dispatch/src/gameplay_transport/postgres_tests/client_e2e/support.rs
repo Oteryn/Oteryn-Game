@@ -90,7 +90,12 @@ async fn join<T>(
             Admission {
                 appearance_items: None,
                 schema_revision: 1,
-                character_id: wire::CharacterId::decode(&id(41)).map_err(debug)?,
+                character_id: wire::CharacterId::decode(
+                    &admitted
+                        .item_fence
+                        .map_or_else(|| id(41), |fence| *fence.character_id.as_bytes()),
+                )
+                .map_err(debug)?,
                 admission_material: b"client e2e fixture",
                 client_build_id: "client-e2e",
                 supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
@@ -247,6 +252,44 @@ pub(super) async fn death_report(
         let report = reply.0.ok_or("committed death report")?;
         assert_eq!(report.protection.occurrence, occurrence);
         Ok(report)
+    })
+    .await
+}
+
+// Hunting stamina uses the shared party kill fixture.
+pub(super) async fn stamina_page(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: u16,
+) -> TestResult {
+    use oteryn_client_runtime::{cyclopedia_character::CharacterTab, raw_feature};
+    use oteryn_client_ui::cyclopedia_character::{
+        CyclopediaCharacterPanel, Intent, apply_result, request,
+    };
+    use oteryn_session::CommandStatus;
+
+    play(owner, admitted, async move |mut client| {
+        let mut panel = CyclopediaCharacterPanel {
+            selected: true,
+            ..CyclopediaCharacterPanel::default()
+        };
+        let tab = Intent::SelectTab(CharacterTab::GeneralStats);
+        let command = request(&mut panel, tab).ok_or("General Stats refresh")?;
+        let result = raw_feature::send(&mut client, &command).await?;
+        assert_eq!(result.status, CommandStatus::Accepted);
+        assert!(apply_result(&mut panel, &result));
+        assert_eq!(
+            panel.general.ok_or("client stamina")?.stamina_minutes,
+            expected
+        );
+
+        let mut malformed = request(&mut panel, tab).ok_or("second General Stats refresh")?;
+        malformed.payload.push(0xff);
+        let result = raw_feature::send(&mut client, &malformed).await?;
+        assert_eq!(result.status, CommandStatus::Rejected);
+        assert!(!apply_result(&mut panel, &result));
+        assert!(panel.feedback.is_some());
+        Ok(())
     })
     .await
 }
