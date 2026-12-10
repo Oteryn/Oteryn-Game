@@ -15,7 +15,9 @@
 
 #[path = "door/key_use_observation.rs"]
 mod key_use_observation;
-pub use key_use_observation::KeyDoorOpening;
+
+const KEY_OPENING_PENDING: u64 = 3;
+pub use key_use_observation::{KeyDoorOpening, KeyDoorOpeningDecision};
 
 pub use super::door_registry::open_of;
 use super::overlay::TilePos;
@@ -84,10 +86,10 @@ impl Door {
     }
 
     fn solid(&self) -> bool {
-        if self.state.load(Ordering::Acquire) & 3 == 1 {
-            self.open_solid
-        } else {
-            self.closed_solid
+        match self.state.load(Ordering::Acquire) & 3 {
+            1 => self.open_solid,
+            KEY_OPENING_PENDING => true,
+            _ => self.closed_solid,
         }
     }
 }
@@ -343,8 +345,9 @@ impl DoorBook {
                     } else {
                         door.close_pose.unwrap_or(entry)
                     };
-                    door.key_forms
-                        .map_or(closed, |forms| forms[usize::from(state & 3 == 2)])
+                    door.key_forms.map_or(closed, |forms| {
+                        forms[usize::from(matches!(state & 3, 2 | KEY_OPENING_PENDING))]
+                    })
                 };
                 EntryFacts {
                     definition: face.definition,
@@ -439,7 +442,7 @@ impl DoorBook {
         if current >> 2 != expected_revision {
             return Some(DoorUse::Stale);
         }
-        if current & 3 == 2
+        if matches!(current & 3, 2 | KEY_OPENING_PENDING)
             || (current & 3 == 0
                 && door.required_level.is_none()
                 && door.required_storage.is_none()
@@ -481,7 +484,9 @@ impl DoorBook {
     /// Applies a Crystal key action id to a key door. A matching key toggles the lock and the
     /// visible open state in one revision; a wrong key changes nothing.
     pub fn use_key(&self, key: u64, expected_revision: u64, action: u16) -> Option<DoorUse> {
-        self.use_key_if(key, expected_revision, action, |_| true)
+        self.use_key_if(key, expected_revision, action, |_| {
+            KeyDoorOpeningDecision::Open
+        })
     }
 
     fn use_key_if(
@@ -489,14 +494,15 @@ impl DoorBook {
         key: u64,
         expected_revision: u64,
         action: u16,
-        before_open: impl FnOnce(KeyDoorOpening) -> bool,
+        before_open: impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
     ) -> Option<DoorUse> {
         let door = self.find(key)?;
         let current = door.state.load(Ordering::Acquire);
         if current >> 2 != expected_revision {
             return Some(DoorUse::Stale);
         }
-        if action == 0
+        if current & 3 == KEY_OPENING_PENDING
+            || action == 0
             || door.action != Some(action)
             || door.required_level.is_some()
             || door.required_storage.is_some()
@@ -508,10 +514,16 @@ impl DoorBook {
             .checked_add(1)
             .filter(|r| *r <= u64::MAX >> 2)?;
         let opening = current & 3 == 2;
-        if opening && !before_open(KeyDoorOpening::new(key, action, revision)) {
-            return Some(DoorUse::Stale);
-        }
-        let next = (revision << 2) | if opening { 1 } else { 2 };
+        let pose = if opening {
+            match before_open(KeyDoorOpening::new(key, action, revision)) {
+                KeyDoorOpeningDecision::Open => 1,
+                KeyDoorOpeningDecision::Hold => KEY_OPENING_PENDING,
+                KeyDoorOpeningDecision::Refuse => return Some(DoorUse::Stale),
+            }
+        } else {
+            2
+        };
+        let next = (revision << 2) | pose;
         Some(
             match door
                 .state

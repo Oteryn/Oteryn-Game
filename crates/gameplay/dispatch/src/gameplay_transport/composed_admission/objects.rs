@@ -132,7 +132,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 opening,
                             );
                         }
-                        prepared.is_ok()
+                        use crate::map::door::KeyDoorOpeningDecision;
+                        match &prepared {
+                            Ok(None) => KeyDoorOpeningDecision::Open,
+                            Ok(Some(_)) => KeyDoorOpeningDecision::Hold,
+                            Err(()) => KeyDoorOpeningDecision::Refuse,
+                        }
                     },
                 ),
             )

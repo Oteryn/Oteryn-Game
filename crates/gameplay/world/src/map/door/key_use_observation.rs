@@ -1,5 +1,12 @@
 //! Successful key openings exposed without introducing another door-state owner.
-use super::{DoorBook, DoorUse, Ordering};
+use super::{DoorBook, DoorUse, KEY_OPENING_PENDING, Ordering};
+
+/// Whether a matching key can publish a verified opening immediately.
+pub enum KeyDoorOpeningDecision {
+    Open,
+    Hold,
+    Refuse,
+}
 
 /// An opening produced only by a successful native key-door transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +25,7 @@ impl KeyDoorOpening {
         }
     }
 
-    pub const fn can_rollback(self) -> bool {
+    pub const fn can_settle(self) -> bool {
         self.revision < u64::MAX >> 2
     }
 
@@ -45,7 +52,9 @@ impl DoorBook {
         expected_revision: u64,
         action: u16,
     ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
-        self.use_key_with_opening(key, expected_revision, action, |_| true)
+        self.use_key_with_opening(key, expected_revision, action, |_| {
+            KeyDoorOpeningDecision::Open
+        })
     }
 
     /// Authorize the exact opening while the previous door state is still live.
@@ -54,7 +63,7 @@ impl DoorBook {
         key: u64,
         expected_revision: u64,
         action: u16,
-        before_open: impl FnOnce(KeyDoorOpening) -> bool,
+        before_open: impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
     ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
         let outcome = self.use_key_if(key, expected_revision, action, before_open);
         let opening = match outcome {
@@ -71,19 +80,18 @@ impl DoorBook {
         (outcome, opening)
     }
 
-    /// Close only the opening this command produced. Advance the revision so
-    /// a client that already saw the open pose also sees the correction.
-    pub fn rollback_key_opening(&self, opening: KeyDoorOpening) {
+    /// Settle the exact held opening and publish its verified pose at a new revision.
+    pub fn settle_key_opening(&self, opening: KeyDoorOpening, committed: bool) {
         let Some(door) = self.find(opening.placement_key) else {
             return;
         };
-        if opening.can_rollback()
+        if opening.can_settle()
             && door.action == Some(opening.key_number)
             && door
                 .state
                 .compare_exchange(
-                    (opening.revision << 2) | 1,
-                    ((opening.revision + 1) << 2) | 2,
+                    (opening.revision << 2) | KEY_OPENING_PENDING,
+                    ((opening.revision + 1) << 2) | if committed { 1 } else { 2 },
                     Ordering::AcqRel,
                     Ordering::Acquire,
                 )

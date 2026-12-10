@@ -18,10 +18,16 @@ pub(super) struct Receipt {
 }
 
 impl Receipt {
-    pub(super) fn rollback(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) -> Option<()> {
+    pub(super) fn settle(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        committed: bool,
+    ) -> Option<()> {
         let map = owner.bundle_map()?;
         if &self.durable.placement[..32] == map.overlay.base().digest().as_slice() {
-            map.facts.doors().rollback_key_opening(self.opening);
+            map.facts
+                .doors()
+                .settle_key_opening(self.opening, committed);
         }
         Some(())
     }
@@ -54,7 +60,7 @@ pub(super) fn prepare(
     };
     let key = match keys.as_slice() {
         [] => return Ok(None),
-        [key] if opening.can_rollback() => key,
+        [key] if opening.can_settle() => key,
         _ => return Err(()),
     };
     let hash = catalogue
@@ -95,7 +101,7 @@ pub(super) async fn after_opening(
         owner.quest_catalogue.as_ref(),
         CommandId::new(command.command_id),
     ) else {
-        captured.rollback(owner);
+        captured.settle(owner, false);
         return UseDisposition::Rejected;
     };
     let reference = CommandRef::new(command.game_session_id, ordinal);
@@ -114,6 +120,7 @@ pub(super) async fn after_opening(
     drop(slot);
     match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+            captured.settle(owner, true);
             owner
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -133,7 +140,7 @@ pub(super) async fn after_opening(
             UseDisposition::Rejected
         }
         refused => {
-            captured.rollback(owner);
+            captured.settle(owner, false);
             super::operator_event(&format!(
                 "quest_door_observation_refused reason={refused:?}"
             ));

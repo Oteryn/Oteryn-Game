@@ -1783,7 +1783,7 @@ async fn key_door_recovery(
     let (lost, immediate, actual) = exchanged?;
     assert!(reached, "actual numbered-door quest COMMIT response held");
     assert_eq!(immediate, None);
-    assert!(walkable(owner, door));
+    assert!(!walkable(owner, door), "the shared movement index must block other players before quest receipt recovery");
     super::maintain_ready(owner.root).await?;
     if fault == KeyDoorFault::RollbackAtGrace {
         super::seed_control_loss(&h.pool, &owner.runtime, lost.runtime_actor.ok_or("door actor")?, lost.game_session_id, -1).await?;
@@ -1801,6 +1801,7 @@ async fn key_door_recovery(
         .execute(&h.pool).await?;
     assert_eq!(unavailable, None);
     assert!(ingress.pending_reconciliation(original));
+    assert!(!walkable(owner, door), "the shared movement index must block other players while the receipt is unreadable");
     if fault == KeyDoorFault::RollbackAtGrace {
         use crate::gameplay_transport::connection::GraceExpiryResult;
         assert_eq!(

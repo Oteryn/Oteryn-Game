@@ -15,7 +15,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 use crate::map::boot::BundleMap;
-use crate::map::door::{DoorUse, KeyDoorOpening};
+use crate::map::door::{DoorUse, KeyDoorOpening, KeyDoorOpeningDecision};
 use crate::map::facts::BundleFacts;
 use crate::map::overlay::ChannelOverlay;
 use crate::map::overlay::TilePos;
@@ -379,7 +379,7 @@ pub(super) fn use_key_observed(
         actor,
         key_action,
         target,
-        (admit, |_| true),
+        (admit, |_| KeyDoorOpeningDecision::Open),
     )
 }
 
@@ -390,7 +390,10 @@ pub(super) fn use_key_checked(
     actor: TilePos,
     key_action: u16,
     target: &WorldObjectTarget,
-    (admit, before_open): (impl FnOnce() -> bool, impl FnOnce(KeyDoorOpening) -> bool),
+    (admit, before_open): (
+        impl FnOnce() -> bool,
+        impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
+    ),
 ) -> (UseOutcome, Option<KeyDoorOpening>) {
     let mut opening = None;
     let result = use_resolved_door(
