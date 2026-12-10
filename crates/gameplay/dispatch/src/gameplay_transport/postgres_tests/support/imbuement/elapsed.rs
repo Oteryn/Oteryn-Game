@@ -195,9 +195,30 @@ pub(super) async fn exercise(
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,1,19,'oteryn:imbuement.slash','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
+    let death_armor = id(190);
     if matches!(case, Case::DeathProtection) {
-        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,2,2,'oteryn:imbuement.lich_shroud','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
-            .bind(id(71).as_slice()).execute(&mut *tx).await?;
+        // Lich Shroud belongs on eligible armor. The sword's two slots
+        // already contain the shared Snake Skin and Slash setup.
+        sqlx::query(
+            "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3358','definition-r1',1,1,game_character_uuid_v7())",
+        )
+        .bind(death_armor.as_slice())
+        .bind(id(42).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id)
+             VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,game_character_uuid_v7())",
+        )
+        .bind(id(41).as_slice())
+        .bind(EquipmentSlot::Armor as i16)
+        .bind(death_armor.as_slice())
+        .bind(id(42).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,2,'oteryn:imbuement.lich_shroud','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
+            .bind(death_armor.as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     // The real imbuement dispatch reads the fixture lifetime before it enters equipment.
@@ -327,7 +348,7 @@ pub(super) async fn exercise(
             owner.tick_timed_items().await;
             assert_eq!(protection(owner, admitted, actor, Kind::Death).await?, None);
             let expired: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND category=2)")
-                .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+                .bind(death_armor.as_slice()).fetch_one(&h.pool).await?;
             assert!(expired, "expiry frees the Lich Shroud slot");
             return Ok(());
         }
