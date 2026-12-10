@@ -51,6 +51,9 @@ use oteryn_simulation_determinism::{DecisionOccurrenceId, ExactI64, GameplayDeci
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "client_e2e/c16b.rs"]
+mod c16b;
+
 const CAPS: &[u32] = &[4, 6, 15, 22];
 const CASTER: MovementLocalPosition = at(2, 11);
 const fn at(x: i32, y: i32) -> MovementLocalPosition {
@@ -59,6 +62,7 @@ const fn at(x: i32, y: i32) -> MovementLocalPosition {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
+    ClientPlayer,
     Player,
     PlayerDispel,
     Immune,
@@ -148,7 +152,7 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
     prepare_current_session(harness).await?;
     let player = matches!(
         case,
-        Scenario::Player | Scenario::PlayerDispel | Scenario::LostResult
+        Scenario::ClientPlayer | Scenario::Player | Scenario::PlayerDispel | Scenario::LostResult
     );
     if player {
         harness.seed_pvp_target().await?;
@@ -253,7 +257,7 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     seed_experience(&owner, session, 92, 2_347_900, 54).await?;
     let formula = native.training_formula().ok_or("training formula")?;
-    if matches!(case, Scenario::Player | Scenario::LostResult) {
+    if matches!(case, Scenario::ClientPlayer | Scenario::Player | Scenario::LostResult) {
         use crate::gameplay_transport::spell_character_facts::{
             CastFactsLoad, load_character_cast_facts,
         };
@@ -376,7 +380,7 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
     super::tutorial_vitals_fixture::publish_native_activation(harness, &pin).await?;
     if player {
         super::tutorial_vitals_fixture::native_asset_revisions(harness, active).await?;
-        if case == Scenario::Player {
+        if matches!(case, Scenario::Player | Scenario::ClientPlayer) {
             publish_open_pvp(harness).await?;
         } else {
             prepare_target_state(&owner, harness, victim, Case::ParalyzePlayer).await?;
@@ -390,7 +394,7 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
         None
     };
     let _login_clock = login_decision.map(|decided_at| {
-        login_protection_clock::at(if case == Scenario::Player {
+        login_protection_clock::at(if matches!(case, Scenario::Player | Scenario::ClientPlayer) {
             decided_at
         } else {
             decided_at + 10
@@ -402,6 +406,17 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
             .retry_until(async || owner.ensure_source_map_initialized().await)
             .await
     );
+    if case == Scenario::ClientPlayer {
+        c16b::exercise(
+            harness,
+            &owner,
+            admitted,
+            victim,
+            login_decision.ok_or("login protection time")?,
+        )
+        .await?;
+        return Ok(());
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;

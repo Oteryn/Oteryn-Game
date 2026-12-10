@@ -122,3 +122,28 @@ pub(super) async fn target(
     );
     Ok(())
 }
+
+// Some shards carry no rune cases.
+#[allow(dead_code)]
+pub(super) async fn use_rune(
+    client: &mut oteryn_session::Session<tokio::io::DuplexStream>,
+    source: oteryn_session::ItemHandle,
+    target: oteryn_client_runtime::world_interaction::Target,
+    position: oteryn_session::ActorPosition,
+    raw_wire: bool,
+) -> TestResult<String> {
+    use oteryn_client_runtime::world_interaction::{Action, Command, Selection, send_framed};
+    Ok(send_framed(
+        client,
+        &Command {
+            target,
+            action: Action::UseOn(source),
+            selection: Some(Selection {
+                position,
+                binding: None,
+            }),
+        },
+        raw_wire,
+    )
+    .await?)
+}
