@@ -418,8 +418,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
             Some(h.root.clone()),
         );
     owner.premium_coordinator = Some(&premium);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
-    assert!(owner.ensure_source_map_initialized().await);
+    super::party_buffs_fixtures::initialize_party_source_map(&mut owner, &room).await;
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
