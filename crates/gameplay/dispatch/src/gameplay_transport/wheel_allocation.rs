@@ -2,6 +2,8 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 
 use oteryn_gameplay_progression::atelier::vessels as gem_vessels;
+use oteryn_gameplay_progression::wheel::WheelRefusal;
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::wheel as wire;
 
 #[derive(Debug)]
@@ -14,9 +16,9 @@ pub enum WheelAllocationReply {
 /// The outcome of one fenced Wheel write: a rule refusal or a commit is a reply; anything
 /// else ends the request without one.
 pub(super) enum FencedWheelChange {
-    Done { refused: bool },
-    RecordedRefusal(Vec<u8>),
-    Rejected,
+    Done(Option<WheelRefusal>),
+    RecordedRefusal(Vec<u8>, WheelRefusal),
+    Rejected(RefusalDetail),
     Unavailable,
 }
 
@@ -27,8 +29,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         change: bool,
-    ) -> Option<crate::durability::item_transfer::CurrentCharacterItemFence> {
-        let item_fence = admitted.item_fence?;
+    ) -> Result<crate::durability::item_transfer::CurrentCharacterItemFence, RefusalDetail> {
+        let item_fence = admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?;
+        let actor = admitted
+            .runtime_actor
+            .ok_or(RefusalDetail::AuthorityChanged)?;
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         if item_fence.game_session_id != admitted.game_session_id
@@ -38,33 +43,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || item_fence.runtime_scope != binding.runtime_scope()
             || item_fence.scope_ownership_generation != binding.scope_generation()
             || runtime.owner_fence().is_err()
-            || !admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-                    && runtime
-                        .bound_attacker_lease(actor, admitted.game_session_id)
-                        .is_ok_and(|lease| {
-                            lease.character_id().as_bytes() == item_fence.character_id.as_bytes()
-                                && lease.generation() == item_fence.character_lease_generation
-                        })
-                    && (!change || runtime.assert_actor_spell_unreserved(actor).is_ok())
-            })
+            || !runtime
+                .player_control_facts(actor, admitted.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            || !runtime
+                .bound_attacker_lease(actor, admitted.game_session_id)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == item_fence.character_id.as_bytes()
+                        && lease.generation() == item_fence.character_lease_generation
+                })
         {
-            return None;
+            return Err(RefusalDetail::AuthorityChanged);
         }
         let states = self.states.spell_states.lock().await;
-        if change
-            && admitted.runtime_actor.is_none_or(|actor| {
-                states.has_pending_spell_commit(actor, admitted.game_session_id)
-                    || states
-                        .get(&runtime, actor, admitted.game_session_id)
-                        .is_none_or(|state| state.health == 0)
-            })
-        {
-            return None;
+        if change {
+            if runtime.assert_actor_spell_unreserved(actor).is_err()
+                || states.has_pending_spell_commit(actor, admitted.game_session_id)
+            {
+                return Err(RefusalDetail::Busy);
+            }
+            if states
+                .get(&runtime, actor, admitted.game_session_id)
+                .is_none_or(|state| state.health == 0)
+            {
+                return Err(RefusalDetail::AuthorityChanged);
+            }
         }
-        Some(item_fence)
+        Ok(item_fence)
     }
 
     /// Commits one Wheel change through the durable Wheel writer under the gate's fence.
@@ -74,8 +79,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         request: crate::durability::character_wheel::WheelChangeRequest,
     ) -> FencedWheelChange {
+        use crate::durability::character_progression::CharacterProgressionError as Error;
+        use crate::durability::character_wheel::WheelCommitOutcome;
         let Some(actor) = admitted.runtime_actor else {
-            return FencedWheelChange::Rejected;
+            return FencedWheelChange::Rejected(RefusalDetail::AuthorityChanged);
         };
         // Oteryn owner decision (2026-11-05), diverging from Crystal
         // player_wheel.cpp:2151: removal/reset is allowed anywhere logout's combat
@@ -87,26 +94,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::atelier::GemBuildCommand::Wheel(Box::new(request)),
                 removal_permitted,
                 Some(item_fence),
+                None,
             )
             .await;
         match change {
             Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
-                crate::durability::character_wheel::WheelCommitOutcome::Refused(_) => {
-                    FencedWheelChange::Done { refused: true }
-                }
-                crate::durability::character_wheel::WheelCommitOutcome::RecordedVesselRefusal { reply, .. } => {
-                    reply.map_or(FencedWheelChange::Rejected, FencedWheelChange::RecordedRefusal)
-                }
-                _ => FencedWheelChange::Done { refused: false },
+                WheelCommitOutcome::Refused(reason) => FencedWheelChange::Done(Some(reason)),
+                WheelCommitOutcome::RecordedVesselRefusal { reason, reply } => reply.map_or(
+                    FencedWheelChange::Rejected(RefusalDetail::Unavailable),
+                    |bytes| FencedWheelChange::RecordedRefusal(bytes, reason),
+                ),
+                _ => FencedWheelChange::Done(None),
             },
-            Err(
-                crate::durability::character_progression::CharacterProgressionError::InvalidInput
-                | crate::durability::character_progression::CharacterProgressionError::AuthorityRejected
-                | crate::durability::character_progression::CharacterProgressionError::ConflictingOccurrence
-                | crate::durability::character_progression::CharacterProgressionError::MissingProgressionState,
-            ) => FencedWheelChange::Rejected,
-            Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))
-                if error.is_holder_unavailable() => FencedWheelChange::Rejected,
+            Err(Error::InvalidInput | Error::ConflictingOccurrence) => {
+                FencedWheelChange::Rejected(RefusalDetail::InvalidRequest)
+            }
+            Err(Error::AuthorityRejected) => {
+                FencedWheelChange::Rejected(RefusalDetail::AuthorityChanged)
+            }
+            Err(Error::MissingProgressionState) => {
+                FencedWheelChange::Rejected(RefusalDetail::Unavailable)
+            }
+            Err(Error::Unavailable(error)) if error.is_holder_unavailable() => {
+                FencedWheelChange::Rejected(RefusalDetail::Busy)
+            }
             _ => FencedWheelChange::Unavailable,
         }
     }
@@ -131,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return WheelAllocationReply::Rejected;
         };
-        let Some(item_fence) = self.wheel_change_gate(admitted, request.action != 0).await else {
+        let Ok(item_fence) = self.wheel_change_gate(admitted, request.action != 0).await else {
             return WheelAllocationReply::Rejected;
         };
         let session = admitted.game_session_id;
@@ -156,16 +167,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         occurrence,
                         expected_wheel_revision: request.expected_revision,
                         slots,
-                        vessels: request
-                            .vessels
-                            .map(crate::durability::character_wheel::WheelVesselIntent::LegacyCells),
+                        vessels: request.vessels.map(
+                            crate::durability::character_wheel::WheelVesselIntent::LegacyCells,
+                        ),
                     },
                 )
                 .await
             {
-                FencedWheelChange::Done { refused } => refused,
-                FencedWheelChange::Rejected => return WheelAllocationReply::Rejected,
-                FencedWheelChange::Unavailable | FencedWheelChange::RecordedRefusal(_) => {
+                FencedWheelChange::Done(refusal) => refusal.is_some(),
+                FencedWheelChange::Rejected(_) => return WheelAllocationReply::Rejected,
+                FencedWheelChange::Unavailable | FencedWheelChange::RecordedRefusal(..) => {
                     return WheelAllocationReply::Unavailable;
                 }
             }

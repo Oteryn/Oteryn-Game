@@ -41,7 +41,15 @@ impl PlayLink {
             mailbox.discovery.history.open = true;
             true
         });
-        self.purchase_history(false);
+        use crate::play::activity_scope::PanelRead;
+        lock(&self.mailbox).request_panel_read(PanelRead::StoreHistory, &self.commands, |mailbox, commands| {
+            if let Some(command) = oteryn_client_ui::purchase_history::protocol::request(&mut mailbox.discovery.history, false)
+                && commands.send(PlayCommand::ServerMechanic(command)).is_err()
+            {
+                mailbox.discovery.history.pending = false;
+                mailbox.discovery.history.feedback = tr!("Session ended").into();
+            }
+        });
     }
 
     fn store_change_open(&self, open: impl FnOnce(&mut crate::play::mailbox::Mailbox) -> bool) {
@@ -60,29 +68,39 @@ impl PlayLink {
             if !open {
                 store.gift_open = false;
                 store.name_input = None;
+                mailbox.discovery.history.open = false;
+                #[cfg(bevy_shell)]
+                mailbox.cancel_panel_read(crate::play::activity_scope::PanelRead::StoreHistory);
             } else if !has_pending_load && store.confirmed_purchase.is_none() {
-                if store.home_supported {
-                    self.store_home_locked(store);
-                } else {
-                    self.store_refresh_products_locked(store);
-                }
+                mailbox.request_panel_read(crate::play::activity_scope::PanelRead::Store, &self.commands, |mailbox, commands| {
+                    let store = &mut mailbox.store;
+                    if store.pending || store.confirmed_purchase.is_some() {
+                        return;
+                    }
+                    if store.home_supported {
+                        Self::store_home_locked(store, commands);
+                    } else {
+                        Self::store_refresh_products_locked(store, commands);
+                    }
+                });
             }
         }
     }
 
     #[cfg(bevy_shell)]
     pub(crate) fn store_home(&self) -> bool {
-        self.store_home_locked(&mut lock(&self.mailbox).store)
+        Self::store_home_locked(&mut lock(&self.mailbox).store, &self.commands)
     }
 
-    fn store_home_locked(&self, store: &mut oteryn_client_ui::store::StorePanel) -> bool {
-        let Some(commands) = oteryn_client_ui::store::home(store) else {
+    fn store_home_locked(
+        store: &mut oteryn_client_ui::store::StorePanel,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    ) -> bool {
+        let Some(home) = oteryn_client_ui::store::home(store) else {
             return false;
         };
-        for command in commands {
-            if self
-                .commands
-                .send(PlayCommand::ServerMechanic(command))
+        for command in home {
+            if commands.send(PlayCommand::ServerMechanic(command))
                 .is_err()
             {
                 store.abandon_browse();
@@ -201,10 +219,13 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn store_refresh_products(&self) {
-        self.store_refresh_products_locked(&mut lock(&self.mailbox).store);
+        Self::store_refresh_products_locked(&mut lock(&self.mailbox).store, &self.commands);
     }
 
-    fn store_refresh_products_locked(&self, store: &mut oteryn_client_ui::store::StorePanel) {
+    fn store_refresh_products_locked(
+        store: &mut oteryn_client_ui::store::StorePanel,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    ) {
         let (category, search, sort) = (
             store.browser.category.clone(),
             store.browser.search.clone(),
@@ -212,9 +233,7 @@ impl PlayLink {
         );
         if let Some(command) =
             oteryn_client_ui::store::browse_products(store, &category, &search, sort)
-            && self
-                .commands
-                .send(PlayCommand::ServerMechanic(command))
+            && commands.send(PlayCommand::ServerMechanic(command))
                 .is_err()
         {
             store.abandon_browse();

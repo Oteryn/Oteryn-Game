@@ -10,4 +10,7 @@ mod types;
 
 pub(super) use decode::decode_xp_slot;
 pub use draw::PreyCatalogue;
-pub use types::{PreyCheckpoint, PreyExpansionError, PreyMutation, PreyStoreDelivery};
+pub use types::{
+    PreyCheckpoint, PreyCheckpointBatch, PreyCommandError, PreyExpansionError, PreyMutation,
+    PreyRefusal, PreyStoreDelivery,
+};

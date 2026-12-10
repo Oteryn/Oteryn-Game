@@ -32,7 +32,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(controller) = admitted.controller else {
             return self.recorded_activity_control_loss(admitted).await;
         };
-        tokio::time::sleep(wait).await;
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
         let current = self.activity_runtimes.current_connection(admitted);
         if current.game_session_id != admitted.game_session_id
             || current.item_fence != admitted.item_fence

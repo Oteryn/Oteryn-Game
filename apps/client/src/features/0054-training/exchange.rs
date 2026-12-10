@@ -49,12 +49,31 @@ impl ExchangeProjection for TrainingExchange {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
+    fn ends_before_drain(&self, mailbox: &Mailbox, reply: &ExchangeReply) -> bool {
+        if let ExchangeReply::Feature(reply) = reply {
+            return oteryn_client_ui::training::apply(
+                &mut mailbox.properties.training.clone(),
+                &self.command,
+                reply,
+            );
+        }
+        false
+    }
+
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
         let ExchangeReply::Feature(reply) = reply else {
             return ExchangeReduction::Applied;
         };
         if super::super::protocol::apply_to_mailbox(mailbox, &self.command, &reply) {
-            return ExchangeReduction::Terminal(TerminalDisposition::Ended);
+            return ExchangeReduction::Terminal(TerminalDisposition::Training);
+        }
+        use oteryn_client_runtime::raw_feature::{loop_training as training, training_result};
+        if self.command.kind == training::COMMAND_TYPE_EXERCISE_TRAINING
+            && !matches!(training::decode_exercise_training(&self.command.payload), Ok(training::ExerciseIntent::Status))
+            && training_result(&reply.payload).is_some_and(|result| matches!(result.disposition, 1 | 2))
+            && matches!(reply.status, oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay)
+        {
+            mailbox.connection.notices.confirm(ExchangeSlot::Training, &mailbox.properties.training.feedback);
         }
         ExchangeReduction::Applied
     }

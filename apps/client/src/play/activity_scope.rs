@@ -114,7 +114,13 @@ impl Outbox {
             && (mailbox.scope_session.is_some() || scope.is_some());
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
+            let admission_reads = if reset_modal {
+                Default::default()
+            } else {
+                mailbox.take_open_panel_reads()
+            };
             reset_scope(&mut mailbox, binding, scope, session);
+            mailbox.restore_panel_reads(admission_reads);
             mailbox.scope_reset_modal = reset_modal;
         }
         mailbox.scope_session = binding.or(mailbox.scope_session);
@@ -345,6 +351,16 @@ mod tests {
         mailbox.scope_pending = true;
         mailbox.activity_reset_commands = true;
         session
+    }
+
+    #[test]
+    fn s6fu1_house_scope_reset_preserves_confirmed_raid_subscription() {
+        let (link, _, _) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.properties.raid_schedule.announcements = Some(false);
+        assert!(mailbox.commit_exchange_handoff(None));
+        mailbox.reset_scope_state();
+        assert_eq!(mailbox.properties.raid_schedule.announcements, Some(false));
     }
 
     #[test]

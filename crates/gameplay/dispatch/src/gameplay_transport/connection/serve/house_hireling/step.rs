@@ -160,6 +160,52 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn house_lookahead_does_not_publish_a_held_envelope_failure()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let now = tokio::time::Instant::now();
+        let period = std::time::Duration::from_secs(1);
+        let due = now + period;
+        let mut cadence = tokio::time::interval_at(due + period, period);
+        let mut services = tokio::time::interval_at(due + period, period);
+        let (mut server, mut client) = tokio::io::duplex(4096);
+        let mut queue = Queue::default();
+        let house = b"oteryn:content.house.lookahead";
+        let mut exit = vec![8, 2, 18, u8::try_from(house.len())?];
+        exit.extend_from_slice(house);
+        let original = encode_client_command(
+            1,
+            &ClientCommandValue {
+                command_id: 1,
+                command_type: oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+                payload: &exit,
+            },
+        )?;
+        queue.buffer(
+            original.clone(),
+            due,
+            now,
+            due + period,
+            FrameAdmission::new(now, now, false),
+        );
+        let malformed = vec![0xff];
+        write_frame(&mut client, &malformed).await?;
+        let (event, failure) = crate::gameplay_transport::listener::capture_transport_failure(
+            queue.next(&mut server, 1, &mut cadence, &mut services, None, None),
+        )
+        .await;
+        assert!(matches!(event, Ok(Event::Input(input)) if input.frame == original));
+        assert!(
+            failure.is_none(),
+            "a held envelope cannot publish loss during the transfer turn"
+        );
+        let event = queue
+            .next(&mut server, 1, &mut cadence, &mut services, None, None)
+            .await;
+        assert!(matches!(event, Ok(Event::Input(input)) if input.frame == malformed));
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn paced_house_step_has_execution_time_when_it_wakes() -> Result<(), &'static str> {
         let now = tokio::time::Instant::now();
         let due = now + std::time::Duration::from_millis(50);
@@ -710,6 +756,8 @@ impl Queue {
                     if self.buffered.is_some() || self.podium_successor.is_some() {
                         let retry =
                             retry_before.is_some_and(|next| held.precedes(generation, next));
+                        // A held frame can cross a committed House transfer.
+                        // Inspect it here without publishing a terminal failure.
                         let ack = matches!(decode_wire_envelope(&held.frame),
                             Ok(envelope) if envelope.connection_generation() == generation
                                 && envelope.message_type() == MessageType::LivenessAck);

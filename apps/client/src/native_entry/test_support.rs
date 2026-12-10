@@ -14,6 +14,15 @@ use tokio_rustls::TlsAcceptor;
 const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
 pub(super) const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 pub(super) const CHANNEL: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
+type GameScript = Box<
+    dyn Fn(
+            tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+            usize,
+            Vec<u8>,
+        ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>>
+        + Send,
+>;
+
 type LoginRefusal = Option<(u16, &'static str)>;
 const JWS: &str = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";
 
@@ -59,12 +68,34 @@ impl Stack {
         Self::start_with_account(refusals, admitted_frames, false)
     }
 
+    pub(crate) fn start_with_game_script(
+        script: GameScript,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_variant(
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            (false, Some(script)),
+            None,
+        )
+    }
+
     pub(super) fn start_with_account(
         refusals: Vec<u32>,
         admitted_frames: Vec<Vec<u8>>,
         empty: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(refusals, admitted_frames, empty, false, false, false, None)
+        Self::start_variant(
+            refusals,
+            admitted_frames,
+            empty,
+            false,
+            false,
+            (false, None),
+            None,
+        )
     }
 
     pub(super) fn start_with_challenge() -> Result<Self, Box<dyn std::error::Error>> {
@@ -74,7 +105,7 @@ impl Stack {
             false,
             true,
             false,
-            false,
+            (false, None),
             None,
         )
     }
@@ -86,14 +117,22 @@ impl Stack {
             false,
             false,
             true,
-            false,
+            (false, None),
             None,
         )
     }
 
     /// chsw: one World with two Channels behind one Gateway and one scripted node.
     pub(crate) fn start_two_channels() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), Vec::new(), false, false, false, true, None)
+        Self::start_variant(
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            (true, None),
+            None,
+        )
     }
 
     pub(super) fn start_with_stalled_world_probe(
@@ -105,7 +144,7 @@ impl Stack {
             false,
             false,
             false,
-            false,
+            (false, None),
             Some(probe),
         )
     }
@@ -116,7 +155,7 @@ impl Stack {
         empty: bool,
         challenge: bool,
         hold_joined: bool,
-        two_channels: bool,
+        (two_channels, script): (bool, Option<GameScript>),
         stalled_probe: Option<Arc<StalledWorldProbe>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let servers = ClientRuntime::new()?;
@@ -178,6 +217,10 @@ impl Stack {
                     continue;
                 }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
+                if let Some(script) = &script {
+                    script(stream, index, frame).await;
+                    continue;
+                }
                 let code = refusals
                     .get(index)
                     .or(refusals.last())
@@ -580,4 +623,138 @@ pub(crate) async fn authorize_through_gateway(
             }
         };
     Ok((authorized.character_id, Some(grant.channel_id)))
+}
+
+/// Runs the fresh or signed-resume wire handshake for a receipt client test.
+pub(crate) async fn receipt_join(
+    stream: &mut tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    index: usize,
+    first: &[u8],
+    capabilities: &[u32],
+    signed: bool,
+    ordinal: u64,
+) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_protocol_oteryn::{self as wire, world_spatial as spatial};
+    use oteryn_session::{read_frame, write_frame};
+
+    const PROOF: &[u8] = b"fixture original reconnect proof";
+    const SUCCESSOR: &[u8] = b"fixture successor reconnect proof";
+    let world =
+        oteryn_platform_client::native_login::parse_uuid_v7("01890a5d-ac96-774b-bcce-b302099a8059")
+            .ok_or("fixture world")?;
+    let channel =
+        oteryn_platform_client::native_login::parse_uuid_v7("01890a5d-ac96-774b-bcce-b302099a805a")
+            .ok_or("fixture channel")?;
+    let mut id = [9; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let id = wire::GameSessionId::decode(&id)?;
+    let sequence = ordinal - 1;
+    let generation = if index == 0 { 1 } else { 2 };
+    if index == 0 {
+        let envelope = wire::decode_wire_envelope(first)?;
+        let hello = envelope.client_bootstrap()?;
+        assert!(
+            capabilities
+                .iter()
+                .all(|cap| hello.supported_capabilities.contains(cap))
+        );
+        write_frame(
+            stream,
+            &wire::encode_server_accepted_with_reconnect_material(
+                &wire::ServerAcceptedValue {
+                    game_session_id: id,
+                    world_id: wire::WorldId::decode(&world)?,
+                    channel_id: wire::ChannelId::decode(&channel)?,
+                    connection_generation: generation,
+                    current_server_sequence: 0,
+                    next_command_id: 1,
+                    schema_revision: 1,
+                    selected_capabilities: capabilities,
+                },
+                None,
+                signed.then_some(PROOF),
+            )?,
+        )
+        .await?;
+    } else {
+        assert!(signed);
+        assert_eq!(index, 1);
+        let envelope = wire::decode_wire_envelope(first)?;
+        let resume = envelope.client_resume()?;
+        assert_eq!(resume.game_session_id, id);
+        assert_eq!(resume.reconnect_material, PROOF);
+        assert_eq!(resume.last_applied_server_sequence, sequence);
+        assert_eq!(resume.supported_capabilities, capabilities);
+        write_frame(
+            stream,
+            &wire::recovery::encode_resume_prepared(&wire::recovery::ServerResumePrepared {
+                game_session_id: id,
+                reconnect_attempt_ref: 7,
+                candidate_generation: generation,
+                reconnect_material: SUCCESSOR,
+            })?,
+        )
+        .await?;
+        let frame = read_frame(stream).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let confirmation = envelope.client_resume()?;
+        assert_eq!(confirmation.game_session_id, id);
+        assert_eq!(confirmation.last_applied_server_sequence, sequence);
+        assert_eq!(confirmation.reconnect_material, SUCCESSOR);
+        write_frame(
+            stream,
+            &wire::encode_server_resume_accepted_with_reconnect_material(
+                &wire::ServerResumeAcceptedValue {
+                    game_session_id: id,
+                    connection_generation: generation,
+                    current_server_sequence: ordinal,
+                    next_command_id: ordinal + 1,
+                    schema_revision: 1,
+                    selected_capabilities: capabilities,
+                },
+                Some(SUCCESSOR),
+            )?,
+        )
+        .await?;
+    }
+    let spatial = spatial::encode_world_spatial(&spatial::WorldSpatialObservation {
+        content_generation: [1; 32],
+        actor_position: spatial::ActorPosition {
+            x: 100,
+            y: 200,
+            floor: 7,
+        },
+    });
+    let mut domains = vec![
+        wire::DomainSnapshot {
+            domain_id: 1,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &spatial,
+        },
+        wire::DomainSnapshot {
+            domain_id: 2,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &[],
+        },
+    ];
+    if capabilities.contains(&wire::analyser::CAPABILITY_ANALYSER_V1) {
+        domains.push(wire::DomainSnapshot {
+            domain_id: wire::analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            revision: 1,
+            snapshot_type: wire::analyser::SNAPSHOT_TYPE_ANALYSER_V1,
+            payload: &[],
+        });
+    }
+    for frame in wire::encode_single_chunk_snapshot(
+        generation,
+        1,
+        if index == 0 { 0 } else { ordinal },
+        &domains,
+    )? {
+        write_frame(stream, &frame).await?;
+    }
+    Ok(generation)
 }

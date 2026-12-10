@@ -437,10 +437,18 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
-            SpellCastDisposition::Rejected
+        let (disposition, refusal_detail) = if result.status == CommandStatus::Rejected
+            && result.payload.is_empty()
+        {
+            (SpellCastDisposition::Rejected, None)
+        } else if self.is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+        {
+            actor_spell::decode_spell_cast_result_with_detail(&result.payload)?
         } else {
-            actor_spell::decode_spell_cast_result(&result.payload)?
+            (
+                actor_spell::decode_spell_cast_result(&result.payload)?,
+                None,
+            )
         };
         check_status_pairing(
             result.command_id,
@@ -469,6 +477,7 @@ impl<S: SessionStream> Session<S> {
             command_id: result.command_id,
             status: result.status,
             disposition,
+            refusal_detail,
             result_server_sequence: result.server_sequence,
             actor_vitals_delta,
         })
@@ -483,6 +492,24 @@ impl<S: SessionStream> Session<S> {
         self.ensure_usable()?;
         self.ensure_item_view()?;
         let selected = self.selected_capabilities();
+        let selection = item_movement::selection(selected);
+        let missing = match request.destination {
+            ItemMoveDestination::Equipment(_) if !selection.equip_drop => {
+                Some(item_view::CAPABILITY_ITEM_EQUIP_DROP_V1)
+            }
+            ItemMoveDestination::Ground(_)
+                if !selection.equip_drop && !selection.world_interaction =>
+            {
+                Some(item_view::CAPABILITY_ITEM_EQUIP_DROP_V1)
+            }
+            ItemMoveDestination::Container(..) if !selection.container_tree => {
+                Some(oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1)
+            }
+            _ => None,
+        };
+        if let Some(capability) = missing {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
         let destination = match request.destination {
             ItemMoveDestination::Container(handle, Some(_)) if !selected.contains(&510) => {
                 ItemMoveDestination::Container(handle, None)
@@ -494,7 +521,7 @@ impl<S: SessionStream> Session<S> {
                 source: request.source,
                 destination,
             },
-            item_movement::selection(selected),
+            selection,
         )
         .map_err(SessionError::ItemView)?;
         if let Some(count) = request.count {

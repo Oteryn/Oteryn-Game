@@ -744,6 +744,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) fn owner_ms(&self) -> u64 {
+        #[cfg(test)]
+        {
+            let fixed = self
+                .states
+                .test_owner_time
+                .load(std::sync::atomic::Ordering::Relaxed);
+            // The injected clock stores semantic microseconds plus one.
+            if let Some(micros) = fixed.checked_sub(1) {
+                return micros / 1_000;
+            }
+        }
         u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 

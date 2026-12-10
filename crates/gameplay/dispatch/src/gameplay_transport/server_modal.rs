@@ -92,6 +92,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(ServerModalOutcome::Reply(reply.encode()))
     }
 
+    pub(super) fn server_modal_dialog_pending(&self, admitted: AdmittedSession, dialog_id: u32) -> bool {
+        self.states.server_messages.connection_root(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ).is_some_and(|root| self.states.server_modals.pending_dialog(root, dialog_id))
+    }
+
     pub(super) async fn server_modal_page(
         &self,
         admitted: AdmittedSession,
@@ -199,6 +206,13 @@ macro_rules! authority_methods {
         fn server_modal_available(&self) -> bool {
             false
         }
+        fn server_modal_dialog_is_pending(
+            &self,
+            _admitted: $crate::gameplay_transport::AdmittedSession,
+            _dialog_id: u32,
+        ) -> bool {
+            false
+        }
         fn server_modal_execute(
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
@@ -227,6 +241,13 @@ macro_rules! composed_methods {
             self.active_generation
                 .and_then(|active| active.native_gameplay())
                 .is_some()
+        }
+        fn server_modal_dialog_is_pending(
+            &self,
+            admitted: connection::AdmittedSession,
+            dialog_id: u32,
+        ) -> bool {
+            self.server_modal_dialog_pending(admitted, dialog_id)
         }
         async fn server_modal_execute(
             &self,

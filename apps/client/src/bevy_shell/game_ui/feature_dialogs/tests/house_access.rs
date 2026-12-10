@@ -729,6 +729,7 @@ fn house_window_action_with_map(
             let payload = house::encode_house_acl_snapshot(&house::HouseAclSnapshot {
                 revision: 8,
                 members: vec![],
+                guild_selectors: None,
             })
             .map_err(|e| format!("{e:?}"))?;
             outbox.bevy_properties_result(

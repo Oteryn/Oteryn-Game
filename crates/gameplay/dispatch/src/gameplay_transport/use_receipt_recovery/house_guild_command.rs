@@ -5,6 +5,7 @@ use crate::durability::{
     house_ownership::HouseBidRequest, house_scope_handoff::HouseId,
     item_transfer::CurrentCharacterItemFence,
 };
+use crate::foundation::ControlLossEpochRefV1;
 use oteryn_gameplay_housing::house_move_out::HouseMoveOutCommand;
 use oteryn_protocol_oteryn::{guild_war, house, house_move_out};
 
@@ -43,6 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         fence: CurrentCharacterItemFence,
         request: &HouseGuildCommandReceipt,
+        loss_epoch: Option<ControlLossEpochRefV1>,
     ) -> Option<Option<Vec<u8>>> {
         use HouseGuildCommandReceipt as Receipt;
         let authority = self.character;
@@ -101,7 +103,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Receipt::Management(request) => {
                 let revision = self
                     .root
-                    .read_house_management_receipt(authority, node, fence, request.clone())
+                    .read_house_management_receipt(
+                        authority,
+                        node,
+                        fence,
+                        request.clone(),
+                        loss_epoch,
+                    )
                     .await
                     .ok()?;
                 Some(revision.map(|revision| {

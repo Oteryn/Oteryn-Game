@@ -247,6 +247,8 @@ use crate::foundation::{
     GameSessionId, MessageType, ServerResumeAcceptedValue, WorldId, decode_wire_envelope,
     encode_protocol_error, encode_protocol_error_with_trace,
 };
+#[cfg(test)]
+pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
@@ -1471,12 +1473,7 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = join_leaf_wait(
-        ADMISSION_REFUSAL_WRITE_BOUND,
-        send_error(stream, error, admitted.continuity.connection_generation),
-    )
-    .await;
-    ConnectionEnd::AdmittedThenClosed(admitted, error)
+    close_admitted(stream, admitted, error).await
 }
 
 /// ARCH-PROGRESSION-SOURCE-0 §1.5: an admitted session that is not playable but holds a runtime
@@ -1632,17 +1629,27 @@ fn world_weather_delta(
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn serve_admitted<S, A>(
-    stream: &mut S,
+pub fn serve_admitted<'a, S, A>(
+    stream: &'a mut S,
     admitted: AdmittedSession,
-    authority: &A,
+    authority: &'a A,
     policy: LivenessPolicy,
-) -> ConnectionEnd
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + 'a>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    serve_admitted_by(stream, admitted, authority, policy, None).await
+    Box::pin(serve_admitted_by(stream, admitted, authority, policy, None))
+}
+
+#[cfg(test)]
+fn start_test_authority_ready<A: FreshAdmissionAuthority>(
+    authority: &A,
+) -> std::pin::Pin<Box<impl Future<Output = ()>>> {
+    // Construct the readiness coroutine outside the serving future's stack frame.
+    Box::pin(super::monk_save::postgres_tests::maintain_authority_ready(
+        authority,
+    ))
 }
 
 pub(super) async fn serve_admitted_by<S, A>(
@@ -1659,13 +1666,14 @@ where
     #[cfg(test)]
     {
         // Deadline fixtures may deliberately hold the root until serving ends.
-        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        let ready = start_test_authority_ready(authority);
         if let Some(deadline) = deadline {
             let _ = tokio::time::timeout_at(deadline, ready).await;
         } else {
             ready.await;
         }
     }
+    super::listener::transport_owner(admitted);
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     #[cfg(test)]
     if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
@@ -1688,6 +1696,9 @@ where
         _ => admitted,
     };
     let ended = authority.current_activity_connection(ended);
+    super::listener::transport_owner(ended);
+    #[cfg(test)]
+    super::listener::reconnect_checkpoint(super::listener::ReconnectCheckpoint::ServeEnded).await;
     let (actor, session) = (ended.runtime_actor, ended.game_session_id);
     // CHASE-1 (`RANGED0-RL-03`): the ended connection drives no more chase, so its waiting
     // search leaves the Channel's ordering now rather than holding a place through the grace.
@@ -1700,7 +1711,7 @@ where
             .await;
     }
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    start_test_authority_ready(authority).await;
     end
 }
 
@@ -2068,7 +2079,10 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
-    let _ = join_leaf_wait(
+    super::listener::transport_owner(admitted);
+    super::tcp_tls::record_protocol_failure(&error);
+    let _ = bounded_leaf_wait(
+        None,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(stream, error, admitted.continuity.connection_generation),
     )
@@ -2095,8 +2109,15 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     .await
     {
         Some(Ok(())) => Ok(()),
-        None if !started => Err(join_unavailable(stream, admitted, generation).await),
-        Some(Err(_)) | None => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        Some(Err(_)) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        None => {
+            super::tcp_tls::record_write_timeout();
+            if started {
+                Err(ConnectionEnd::AdmittedThenDisconnected(admitted))
+            } else {
+                Err(join_unavailable(stream, admitted, generation).await)
+            }
+        }
     }
 }
 
@@ -2215,7 +2236,7 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
     generation: u64,
     join: Option<tokio::time::Instant>,
 ) {
-    let _ = bounded_leaf_wait(
+    if bounded_leaf_wait(
         join,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
@@ -2224,7 +2245,11 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(
             generation,
         ),
     )
-    .await;
+    .await
+    .is_none()
+    {
+        super::tcp_tls::record_write_timeout();
+    }
 }
 
 /// `AdmittedThenDisconnected` after [`send_join_unavailable`].

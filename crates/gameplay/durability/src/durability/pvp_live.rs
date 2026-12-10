@@ -11,6 +11,32 @@ use sqlx::{Postgres, Row, Transaction};
 #[path = "pvp_live_ledger.rs"]
 mod ledger;
 
+/// Only the admission-window read uses the injected clock in PostgreSQL tests.
+#[cfg(feature = "test-support")]
+pub mod login_protection_clock {
+    use std::cell::Cell;
+
+    thread_local! {
+        static NOW: Cell<Option<i64>> = const { Cell::new(None) };
+    }
+
+    pub struct Guard(Option<i64>);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            NOW.set(self.0);
+        }
+    }
+
+    pub fn at(unix_seconds: i64) -> Guard {
+        Guard(NOW.replace(Some(unix_seconds)))
+    }
+
+    pub(super) fn sample() -> Option<i64> {
+        NOW.get()
+    }
+}
+
 type Result<T> = std::result::Result<T, SpellItemError>;
 fn refused() -> SpellItemError {
     SpellItemError::Rejected("current PvP facts unavailable")
@@ -125,10 +151,9 @@ pub async fn read_prepared_live_pvp(
     actors: &LivePvpActors,
 ) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let scope = authority.scope_authority();
-    let attacker = actors.attacker.current_character_in_transaction(tx, root, &scope)
+    let attacker = actors.attacker.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
-    let target_id = actors.target.current_character_in_transaction(tx, root, &scope)
+    let target_id = actors.target.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
         .await?.ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, actors.target_session).await?;
@@ -183,8 +208,12 @@ pub async fn read_prepared_live_pvp(
     .bind(&actors.placements)
     .fetch_one(&mut **tx)
     .await?;
-    let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")
-        .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    #[cfg(feature = "test-support")]
+    let login_clock = login_protection_clock::sample();
+    #[cfg(not(feature = "test-support"))]
+    let login_clock = None::<i64>;
+    let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>COALESCE($4, floor(extract(epoch FROM clock_timestamp()))::bigint)-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")
+        .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).bind(login_clock).fetch_one(&mut **tx).await?;
     let war_between = war_between_in_transaction(tx, &attacker, &target_id).await?;
     Ok(LivePvpFacts {
         world,
@@ -360,14 +389,14 @@ pub async fn live_pvp_receipt_matches_in_transaction(
     }
 }
 
-/// The target's fresh sealed read fences reconciliation without turning the
-/// creator's old lease into current authority for a new hit.
+/// The cycle records the outcome under the victim's live lane and session.
 pub async fn record_field_cycle_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
-    read: &super::spell_item_transaction::StandingTileRead,
+    write: &super::spell_item_transaction::StandingTileWrite<'_>,
     occurrence: [u8; 32],
     binding: [u8; 32],
 ) -> Result<()> {
+    let read = write.read();
     read.check_transaction(tx).await?;
     sqlx::query("INSERT INTO game_player_field_cycles(occurrence,binding,victim,game_session_id) VALUES($1,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
         .bind(occurrence.as_slice()).bind(binding.as_slice()).bind(read.fence().character_id.as_bytes().as_slice()).bind(read.fence().game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;

@@ -162,6 +162,7 @@ fn scenario() -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(current.item_fence());
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             &crate::gameplay_transport::character_info::offered(&[], true),
             &[97],

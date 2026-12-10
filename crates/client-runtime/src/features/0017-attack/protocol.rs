@@ -48,7 +48,10 @@ pub(crate) async fn attack<S: SessionStream>(
     if outcome.disposition == AttackIntentDisposition::Ok {
         settle_state(session, |state| state.target == Some(target)).await?;
     }
-    Ok(CombatReport::Attack(outcome.disposition))
+    Ok(outcome.refusal_detail.map_or(
+        CombatReport::Attack(outcome.disposition),
+        CombatReport::Refused,
+    ))
 }
 
 #[cfg(test)]
@@ -58,11 +61,14 @@ mod tests;
 pub(crate) async fn stop<S: SessionStream>(
     session: &mut Session<S>,
 ) -> Result<CombatReport, SessionError> {
-    let disposition = session.attack_target(None).await?.disposition;
-    if disposition == AttackIntentDisposition::Ok {
+    let outcome = session.attack_target(None).await?;
+    if outcome.disposition == AttackIntentDisposition::Ok {
         settle_state(session, |state| state.target.is_none()).await?;
     }
-    Ok(CombatReport::Stop(disposition))
+    Ok(outcome.refusal_detail.map_or(
+        CombatReport::Stop(outcome.disposition),
+        CombatReport::Refused,
+    ))
 }
 
 pub(crate) async fn modes<S: SessionStream>(

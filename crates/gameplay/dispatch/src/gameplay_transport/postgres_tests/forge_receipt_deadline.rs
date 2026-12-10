@@ -51,13 +51,16 @@ async fn exercise(h: &Harness, phase: ForgeCommitPhase) -> TestResult {
     let generation = controller.active().ok_or("active generation")?;
     let room = pin.qualified_room().clone();
     let frame_digest = pin.frame_binding().digest();
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    let (channel_pin, cells) = super::item_forge_fixtures::support::forge_world(&pin, native)?;
     let deps = Dependencies::with_content(
-        pin.into_channel_pin(),
+        channel_pin,
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
     deps.initialize(&owner).await;
     let mut admitted = deps.admitted;
     let current =

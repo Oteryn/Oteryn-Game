@@ -1,4 +1,7 @@
 use super::{CommandStatus, PickConfirmation, PreyPanel, PreyResponse, prey};
+use oteryn_client_runtime::cui3::refusal_detail::{
+    REFUSAL_DETAIL_FIELD, split_command_refusal_detail,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -101,14 +104,24 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
     }
     panel.pending = None;
     panel.confirmation = None;
-    let accepted = matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    );
+    let detailed_refusal = (!response.payload.is_empty()
+        && response.status == CommandStatus::Rejected)
+        || (response.status == CommandStatus::DuplicateReplay
+            && response.payload.first() == Some(&((REFUSAL_DETAIL_FIELD as u8) << 3)));
+    let accepted = !detailed_refusal
+        && matches!(
+            response.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        );
     let operation = accepted
         .then(|| prey::decode_reply(&response.payload).ok())
         .flatten();
-    panel.feedback = if accepted {
+    panel.feedback = if detailed_refusal {
+        Some(match split_command_refusal_detail(&response.payload) {
+            Ok(([], Some(reason))) => crate::localization::tr(reason.reference_message()),
+            _ => tr!("The server returned an invalid Prey reply."),
+        })
+    } else if accepted {
         operation.as_ref().map_or(
             Some(tr!("The server returned an invalid Prey reply.")),
             |reply| status_text(reply.status),

@@ -163,9 +163,27 @@ fn submit_query(
     Some(command)
 }
 pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
+    use oteryn_client_runtime::cui3::refusal_detail::{
+        MAX_REFUSAL_DETAIL_BYTES, split_command_refusal_detail,
+    };
+    let refusal = match r.status {
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+            if r.payload.len() == MAX_REFUSAL_DETAIL_BYTES =>
+        {
+            split_command_refusal_detail(&r.payload)
+                .ok()
+                .and_then(|(base, detail)| if base.is_empty() { detail } else { None })
+                .map(|detail| crate::localization::tr(detail.reference_message()))
+        }
+        _ => None,
+    };
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;
+        if let Some(message) = refusal {
+            p.feedback = Some(message.into());
+            return;
+        }
         if !matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -196,6 +214,10 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
         return;
     };
     p.pending = false;
+    if let Some(message) = refusal {
+        refuse_query(p, message);
+        return;
+    }
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

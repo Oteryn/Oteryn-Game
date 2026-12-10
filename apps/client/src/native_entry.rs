@@ -321,7 +321,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         self.terminal_refusal = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
         let counted = std::sync::Arc::clone(&traffic);
-        let session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
+        let mut session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
             &self.grant.endpoint.host,
             self.grant.endpoint.port,
             &self.grant.endpoint.tls_server_name,
@@ -359,6 +359,32 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 refusal.code
             })
         })?;
+        let endpoint = self.grant.endpoint.clone();
+        let root = self.root.clone();
+        let reconnect_traffic = std::sync::Arc::clone(&traffic);
+        session.configure_receipt_resume(
+            SCHEMA_REVISION,
+            self.config.client_build.clone(),
+            move || {
+                let endpoint = endpoint.clone();
+                let root = root.clone();
+                let reconnect_traffic = reconnect_traffic.clone();
+                async move {
+                    let addresses: Vec<_> =
+                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
+                            .await?
+                            .collect();
+                    let stream = oteryn_session_tcp::connection::connect_any(
+                        &addresses,
+                        &endpoint.tls_server_name,
+                        &root,
+                    )
+                    .await
+                    .ok_or(std::io::ErrorKind::NotConnected)?;
+                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                }
+            },
+        );
         Ok(AdmittedSession {
             character_id: self.login.character_id.to_owned(),
             preference_character_id: self.character_id,

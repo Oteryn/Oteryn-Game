@@ -1,5 +1,6 @@
 //! Private, bounded Guild reads under the native recovery/session/root/Guild lock order.
 use crate::durability::db::commit_semantic_read;
+use crate::durability::house_hireling::fence::active_house_session_account;
 use super::*;
 use oteryn_protocol_oteryn::guild::{
     GuildInvitation, GuildMember, GuildQuery, GuildQueryResult, GuildRosterCursor, GuildSummary,
@@ -27,9 +28,18 @@ impl DurabilityRoot {
                     let result = async {
                         // Validates/locks the root even when it finds no membership. A membership
                         // read also holds its Guild lock before projecting any private fields.
-                        let member =
-                            read_current_guild_chat_data(&mut tx, &recovery, &node, &fence, None)
-                                .await?;
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        let account = match active_house_session_account(&mut tx, &node, &fence).await? {
+                            Some(account) => account,
+                            None => assert_session_fence(&mut tx, &fence, &node)
+                                .await?
+                                .map_err(|_| GuildError::NotCurrent)?,
+                        };
+                        let member = super::chat_membership::read_guild_membership(
+                            &mut tx, &fence, None, &account,
+                        )
+                        .await?;
                         answer(&mut tx, fence, member, query).await
                     }
                     .await;

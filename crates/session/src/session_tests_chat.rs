@@ -170,6 +170,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
     // The Task Board daily claim status extends capability 72 with capability 741.
     // Death occurrence correlation extends lethal actor vitals with capability 742.
     // S4 adds 736 (weapon proficiency receipt lookup, command 6476) and 738 (Cyclopedia achievement filter, command 6478).
+    // Command refusal details (744), Quick Loot filter snapshots (747), leader monster killed
+    // banners (748) and house guild ACL snapshots (752) extend the native advertisement.
     assert_eq!(
         CLIENT_SUPPORTED_CAPABILITIES,
         &[
@@ -188,12 +190,15 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             745,
             // Bed sleep receipt lookup adds 746.
             746,
+            747,
+            748,
             // Guild bank entry sources add 749.
             749,
             // Independent guild war stakes add 750.
             750,
             // Exact depot search locations add 751.
             751,
+            752,
         ]
     );
 }

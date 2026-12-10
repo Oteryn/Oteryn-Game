@@ -215,15 +215,32 @@ impl FreshAdmissionAuthority for CommandAuthority {
         Some(37)
     }
 
+    fn set_raid_subscription(&self, _: AdmittedSession, subscribed: bool) -> Option<bool> {
+        Some(subscribed)
+    }
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        _: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        Some(revision == Some(7))
+    }
+
     async fn server_info_query(&self, _: AdmittedSession, payload: &[u8]) -> Option<Vec<u8>> {
         use oteryn_protocol_oteryn::server_info::{Query, Reply};
         assert_eq!(Query::decode(payload), Some(Query::Quests));
         Reply::Quests(vec![(1, "A House quest".into())]).encode()
     }
 
-    async fn mount(&self, _: ExactActorRef, _: UseCommand, riding: bool) -> Option<bool> {
+    async fn mount(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        riding: bool,
+    ) -> Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
         assert!(riding);
-        Some(true)
+        Ok(())
     }
 
     async fn item_inscription_read(
@@ -401,6 +418,39 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
                 read.as_slice(),
                 expected_text,
             ),
+        ] {
+            let command = oteryn_protocol_oteryn::ClientCommandView {
+                command_type,
+                command_id: 1,
+                payload,
+            };
+            assert!(matches!(state.route(&owner, &mut admitted, command).await,
+                Ok(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn house_raid_subscribe_and_ack_reach_the_raid_owner() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::raid_schedule::{
+            COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
+        };
+        // Capability 149 with the capability 92 server-message stream, no hireling service.
+        let (mut admitted, actor) = command_fixture(&[92, 149])?;
+        let owner = CommandAuthority {
+            reserved: false,
+            move_seen: Cell::new(None),
+            ..CommandAuthority::default()
+        };
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let revision = 7_u64.to_be_bytes();
+        for (command_type, payload, expected) in [
+            (COMMAND_TYPE_RAID_SUBSCRIBE, &[0_u8][..], vec![0]),
+            (COMMAND_TYPE_RAID_NOTICE_ACK, &revision[..], vec![1]),
         ] {
             let command = oteryn_protocol_oteryn::ClientCommandView {
                 command_type,
@@ -3135,5 +3185,82 @@ fn house_boundary_malformed_podium(expire_guard: bool) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
         result
+    })
+}
+
+#[test]
+fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{
+            actor_motion::{COMMAND_TYPE_MOUNT, encode_mount},
+            refusal_detail::{
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+                append_command_refusal_detail,
+            },
+        };
+        for detailed in [true, false] {
+            let mut caps = vec![4, CAPABILITY_REFUSAL_DETAIL_V1, 502];
+            if detailed {
+                caps.push(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+            }
+            let (admitted, _) = command_fixture(&caps)?;
+            let owner = CommandAuthority {
+                framed: true,
+                ..CommandAuthority::default()
+            };
+            owner.commands.admit(admitted.game_session_id);
+            let (mut server, client) = tokio::io::duplex(1 << 16);
+            let serving = async {
+                let _ = serve(
+                    &mut server,
+                    admitted,
+                    &owner,
+                    &owner,
+                    &mut None,
+                    Join {
+                        policy: IDLE_LIVENESS,
+                        integrity: &mut integrity::Integrity::default(),
+                        require_session_binding: true,
+                        deadline: None,
+                        repaired_io: None,
+                    },
+                )
+                .await;
+                drop(server);
+            };
+            let driving = async move {
+                let mut client = client;
+                boundary_message(&mut client, MessageType::SnapshotCommit).await?;
+                let mut expected = Vec::new();
+                append_command_refusal_detail(&mut expected, &caps, RefusalDetail::InvalidRequest);
+                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                    boundary_send(&mut client, admitted, 1, COMMAND_TYPE_MOUNT, &[8, 2]).await?;
+                    assert_eq!(
+                        boundary_result(&mut client).await?,
+                        (1, status, expected.clone())
+                    );
+                }
+                boundary_send(
+                    &mut client,
+                    admitted,
+                    2,
+                    COMMAND_TYPE_MOUNT,
+                    &encode_mount(true),
+                )
+                .await?;
+                assert_eq!(
+                    boundary_result(&mut client).await?,
+                    (2, CommandStatus::Accepted, Vec::new())
+                );
+                Ok::<_, String>(())
+            };
+            let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(serving, driving)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            result?;
+        }
+        Ok(())
     })
 }

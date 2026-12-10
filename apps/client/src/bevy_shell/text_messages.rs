@@ -89,6 +89,7 @@ impl ScreenMessages {
             {
                 continue;
             }
+            self.last_sequence = Some(message.server_sequence);
             use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
                 ServerMessage::StatusText(text) => {
@@ -103,9 +104,9 @@ impl ScreenMessages {
                     Cow::Owned(oteryn_client_ui::boss_defeated::defeat_text(creature)),
                     [255; 3],
                 ),
+                ServerMessage::LeaderMonsterKilled { .. } => continue,
             };
             self.show(area, &text, colour, now);
-            self.last_sequence = Some(message.server_sequence);
         }
     }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {
@@ -250,6 +251,13 @@ fn project(
         let feedback = play.view.take_minimap_feedback();
         if !feedback.is_empty() {
             state.show(Area::Bottom, &feedback, [255; 3], now);
+        }
+        if banners && owner.settings.preferences.game_window.messages {
+            if let Some(receipts) = play.link.take_live_receipt_results() {
+                state.show(Area::Bottom, &receipts, [255; 3], now);
+            }
+        } else {
+            play.link.present_receipt_results_in_chat();
         }
         (banners, popups)
     } else {

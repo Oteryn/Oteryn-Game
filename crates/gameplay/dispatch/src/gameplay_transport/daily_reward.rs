@@ -11,12 +11,18 @@ use crate::durability::daily_reward_claim::{
 use crate::durability::daily_reward_delivery::DailyRewardDeliveryPlan;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::daily_reward as wire;
+use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_command_refusal_detail};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 // Catalog revisions can change rewards while the same claim intent remains replayable.
 const DAILY_CLAIM_BINDING_REVISION: &[u8] = b"oteryn:daily-rewards.r3";
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static DAILY_CLAIM_WRITE_GENERATION: crate::foundation::ConnectionGeneration;
+}
 
 #[derive(Default)]
 pub(super) struct DailyRewardSessions(
@@ -30,6 +36,7 @@ pub(super) async fn dispatch(
     command: UseCommand,
     command_type: u32,
     payload: &[u8],
+    selected_capabilities: &[u32],
 ) -> Option<Vec<u8>> {
     if matches!(command_type, wire::returner::QUERY | wire::returner::CLAIM) {
         if command_type == wire::returner::QUERY && !payload.is_empty() {
@@ -60,8 +67,15 @@ pub(super) async fn dispatch(
     if wire::decode_daily_reward_query(payload).is_err() {
         return if is_claim { refusal(3) } else { None };
     }
-    authority.daily_reward(actor, command, command_type).await
+    authority.daily_reward(actor, command, command_type, selected_capabilities).await
 }
+
+fn claim_refusal(selected_capabilities: &[u32], detail: RefusalDetail) -> Option<Vec<u8>> {
+    let mut bytes = refusal(7)?;
+    append_command_refusal_detail(&mut bytes, selected_capabilities, detail);
+    Some(bytes)
+}
+
 fn refusal(disposition: u8) -> Option<Vec<u8>> {
     wire::DailyRewardResult {
         disposition,
@@ -264,6 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         kind: u32,
+        selected_capabilities: &[u32],
     ) -> Option<Vec<u8>> {
         let (_, content) = self.daily_content()?;
         let fence = command.item_fence?;
@@ -279,15 +294,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let remote_query = kind == wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY;
         if remote {
-            let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-                || self.states.spell_states.lock().await.is_dead(actor)
-                || super::item_ref_admission::pinned_index(&runtime, self.active_generation)
-                    .is_none()
-            {
-                return if remote_query { None } else { refusal(7) };
+            let (controlled, has_pinned_index) = {
+                let runtime = self.runtime.lock().await;
+                (
+                    runtime.player_control_facts(actor, command.game_session_id)
+                        .is_ok_and(|facts| facts.control_loss.is_none()),
+                    super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                        .is_some(),
+                )
+            };
+            if !controlled || self.states.spell_states.lock().await.is_dead(actor) {
+                return if remote_query { None } else {
+                    claim_refusal(selected_capabilities, RefusalDetail::NoPlayerControl)
+                };
+            }
+            if !has_pinned_index {
+                return if remote_query { None } else {
+                    claim_refusal(selected_capabilities, RefusalDetail::ContentUnavailable)
+                };
             }
         }
         let reachable = self
@@ -376,7 +400,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let states = self.states.spell_states.lock().await;
             if states.has_pending_spell_commit(actor, command.game_session_id) {
-                return refusal(7);
+                return claim_refusal(selected_capabilities, RefusalDetail::PendingAction);
             }
         }
         let plan = plan(content, view.lane_day, remote)?;
@@ -387,6 +411,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             transaction_id,
             request_binding: binding,
         };
+        #[cfg(test)]
+        let fence = DAILY_CLAIM_WRITE_GENERATION
+            .try_with(|generation| crate::durability::item_transfer::CurrentCharacterItemFence {
+                connection_generation: *generation,
+                ..fence
+            })
+            .unwrap_or(fence);
         match self
             .root
             .commit_daily_reward_claim(
@@ -415,7 +446,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(DailyRewardClaimOutcome::AlreadyClaimed(_)) => refusal(2),
             Err(DailyRewardClaimError::BindingMismatch) => refusal(6),
             Err(DailyRewardClaimError::InvalidRequest) => refusal(3),
-            Err(DailyRewardClaimError::AuthorityRejected) => refusal(7),
+            Err(DailyRewardClaimError::AuthorityRejected) => {
+                claim_refusal(selected_capabilities, RefusalDetail::AuthorityChanged)
+            }
             Err(DailyRewardClaimError::InstantAccessUnavailable) => refusal(4),
             Err(_) => refusal(5),
         }
@@ -459,6 +492,7 @@ macro_rules! authority_methods {
             _actor: crate::foundation::ExactActorRef,
             _command: $crate::gameplay_transport::connection::UseCommand,
             _kind: u32,
+            _selected_capabilities: &[u32],
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { None }
         }
@@ -492,8 +526,9 @@ macro_rules! composed_methods {
             actor: ExactActorRef,
             command: connection::UseCommand,
             kind: u32,
+            selected_capabilities: &[u32],
         ) -> Option<Vec<u8>> {
-            self.daily_command(actor, command, kind).await
+            self.daily_command(actor, command, kind, selected_capabilities).await
         }
     };
 }

@@ -202,6 +202,10 @@ fn unselected_gated_commands_and_domains_are_refused() -> Result<(), BoxError> {
 
 #[test]
 fn a_resume_never_changes_the_selected_set() {
+    use oteryn_protocol_oteryn::house::{
+        CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1, CAPABILITY_HOUSE_GUILD_ACL_V1, CAPABILITY_HOUSE_V1,
+    };
+
     assert!(check_resume_selection(&[7, 13], &[13, 7]).is_ok());
     assert!(check_resume_selection(&[], &[]).is_ok());
     assert!(matches!(
@@ -210,6 +214,17 @@ fn a_resume_never_changes_the_selected_set() {
     ));
     assert!(matches!(
         check_resume_selection(&[7, 13], &[13]),
+        Err(SessionError::ResumeSelectionChanged)
+    ));
+    let legacy = [CAPABILITY_HOUSE_V1, CAPABILITY_HOUSE_GUILD_ACL_V1];
+    let extended = [
+        CAPABILITY_HOUSE_V1,
+        CAPABILITY_HOUSE_GUILD_ACL_V1,
+        CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+    ];
+    assert!(check_resume_selection(&extended, &extended).is_ok());
+    assert!(matches!(
+        check_resume_selection(&legacy, &extended),
         Err(SessionError::ResumeSelectionChanged)
     ));
 }

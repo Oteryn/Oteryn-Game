@@ -101,6 +101,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     session.sequence = sequence;
     if let Some(next) = next {
         session.admitted = next;
+        crate::gameplay_transport::listener::transport_owner(session.admitted);
     }
     write_frame(stream, &result)
         .await
@@ -128,6 +129,30 @@ pub(super) struct Join<'a> {
 }
 
 /// House custody serves commands within the admitted House scope.
+// Keep the House coroutine's construction out of the Channel poll frame.
+#[inline(never)]
+pub(super) fn start<'a, 'root: 'a, S, A>(
+    stream: &'a mut S,
+    admitted: AdmittedSession,
+    authority: &'a A,
+    root_authority: &'root A,
+    server_messages: &'a mut Option<ServerMessageConnection<'root, A>>,
+    join: Join<'a>,
+) -> std::pin::Pin<Box<impl Future<Output = Result<AdmittedSession, Box<ConnectionEnd>>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve(
+        stream,
+        admitted,
+        authority,
+        root_authority,
+        server_messages,
+        join,
+    ))
+}
+
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
@@ -169,6 +194,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await?;
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
+        crate::gameplay_transport::quick_loot::append_filter_snapshot(
+            authority,
+            staged,
+            &mut item_domains,
+        )
+        .await
+        .map_err(|()| ServeEnd::Disconnected)?;
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,
@@ -1217,6 +1249,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             admitted.continuity.next_command_id = commands.next_command_id();
             if let Some(next) = next {
                 admitted = next;
+                crate::gameplay_transport::listener::transport_owner(admitted);
             }
             if gameplay_activity {
                 admission.record_activity(&mut admitted.continuity);

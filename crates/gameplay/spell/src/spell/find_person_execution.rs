@@ -198,16 +198,17 @@ pub async fn plan_find_person_in_transaction(
         effect: "magic_blue",
     })
 }
-/// P7 offsets are caster minus target on every axis, the floor included (Canary find_person.lua
-/// `creature.z - target.z`): a target on a smaller floor number is on a higher level.
+/// P7 offsets are caster minus target. Normalize native and bundle positions to Tibia z
+/// before comparing floors, where a smaller floor number is higher.
 fn locate_target(
     source: MovementLocalPosition,
     target: MovementLocalPosition,
 ) -> Result<oteryn_gameplay_spell_rules::locate::Located, Error> {
+    let tibia_floor = |floor| crate::movement::interest::tibia_floor(floor).ok_or(Error::Overflow);
     Ok(oteryn_gameplay_spell_rules::locate::locate(
         source.x.checked_sub(target.x).ok_or(Error::Overflow)?,
         source.y.checked_sub(target.y).ok_or(Error::Overflow)?,
-        i32::from(source.floor) - i32::from(target.floor),
+        i32::from(tibia_floor(source.floor)?) - i32::from(tibia_floor(target.floor)?),
     ))
 }
 #[cfg(test)]

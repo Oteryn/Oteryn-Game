@@ -23,7 +23,7 @@ fn prey_store_restart_recovers_retired_expansion_under_a_new_request_id() -> Tes
 }
 
 #[test]
-fn prey_store_restart_recovers_retired_expansion_on_store_open() -> TestResult {
+fn prey_store_restart_recovers_on_store_open_after_balance_preflight() -> TestResult {
     run_case(EXPANSION, true)
 }
 
@@ -298,6 +298,15 @@ fn scenario(offer: &str, browse: bool) -> TestResult {
                 page_cursor: String::new(),
             })
             .map_err(debug)?;
+            ledger.lock().map_err(|_| "Platform ledger")?.fail_balance = true;
+            let command = [(wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE, page.clone())];
+            let reply = serve(&owner, &mut admitted, &command).await?;
+            assert_eq!(reply, [(CommandStatus::Rejected, Vec::new())]);
+            let delivered: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_prey_expansions",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(delivered, 0);
+            ledger.lock().map_err(|_| "Platform ledger")?.fail_balance = false;
             for _ in 0..2 {
                 let result = serve(
                     &owner,

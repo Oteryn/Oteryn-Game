@@ -104,6 +104,11 @@ pub(super) fn unavailable_payload(
                 .ok_or(ServeEnd::Disconnected)?
                 .1
         }
+        oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY => {
+            oteryn_protocol_oteryn::server_modal::Reply::None
+                .encode()
+                .map_err(|_| ServeEnd::Disconnected)?
+        }
         oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
             encode_npc_intent_result(NpcIntentDisposition::Rejected)
         }
@@ -257,7 +262,18 @@ pub(super) fn encode(
             } else {
                 CommandStatus::Accepted
             },
-            encode_spell_cast_result(outcome.disposition),
+            if session
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+            {
+                oteryn_protocol_oteryn::actor_spell::encode_spell_cast_result_with_detail(
+                    outcome.disposition,
+                    outcome.refusal_detail,
+                )
+                .map_err(|_| ServeEnd::Disconnected)?
+            } else {
+                encode_spell_cast_result(outcome.disposition)
+            },
         ),
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {

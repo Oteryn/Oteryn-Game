@@ -52,20 +52,23 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
             .extension()
             .is_some_and(|extension| extension == "mechanic")
         {
-            let source = std::fs::read_to_string(path)?;
+            let source = std::fs::read_to_string(&path)?;
             let mechanic = source
                 .lines()
                 .find_map(|line| line.strip_prefix("name="))
                 .ok_or("mechanic name")?;
-            let commands = source
+            let Some(commands) = source
                 .lines()
                 .take_while(|line| *line != "[route]")
-                .find_map(|line| line.strip_prefix("commands="));
-            let Some(commands) = commands else {
-                if source.lines().any(|line| line == "[route]") {
-                    return Err("mechanic commands".into());
+                .find_map(|line| line.strip_prefix("commands="))
+            else {
+                // Offer-only fragments have no commands or route to inventory.
+                if source.lines().any(|line| line.starts_with("offer="))
+                    && !source.lines().any(|line| line == "[route]")
+                {
+                    continue;
                 }
-                continue;
+                return Err(format!("{}: mechanic commands", path.display()).into());
             };
             for id in commands.split(',') {
                 assert!(production.insert((mechanic.to_owned(), id.parse::<u32>()?)));

@@ -51,8 +51,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .read_current_content_activation(world_id, channel_id)
                 .await
         })
-        .await
-        .map_err(|_| ActivityRefusal::AuthorityRejected)?
+        .await?
         .ok_or(ActivityRefusal::ContentUnavailable)?;
         if issued.activation_sequence != active.activation_sequence()
             || issued.server_artifact_digest != active.identity().server_artifact_digest()
@@ -68,8 +67,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .ready_allocations(self.character, self.holder, world_id, after)
                     .await
             })
-            .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?;
+            .await?;
             for allocation in &candidates {
                 if let Some(existing) = self
                     .activity_runtimes
@@ -84,8 +82,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     continue;
                 }
                 let Some(assignment) = read_with_budget(retry, async || {
-                    self.root
-                        .read_runtime_scope_assignment(allocation.scope)
+                    self.read_activity_assignment(allocation.scope)
                         .await
                         .map_err(|error| match error {
                             crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(error) => error,
@@ -94,8 +91,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                             _ => crate::durability::DurabilityError::Unavailable,
                         })
                 })
-                .await
-                .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                .await?
                 else {
                     continue;
                 };
@@ -178,8 +174,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     },
                     None,
                 )
-                .await
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .await?;
                 return Ok(());
             }
             if candidates.len() < 15 {

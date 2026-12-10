@@ -26,7 +26,7 @@ pub(super) fn apply_feature_result(
             outbox.soulseal_result(command, result)
         }
         72 | 474 | oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1 => {
-            outbox.task_board_full_result(result)
+            outbox.task_board_feature_result(command, result)
         }
         14 => outbox.player_trade_container_result(result),
         25 | 67 | 87 | CAPABILITY_HOUSE_FURNITURE_ROTATION_V1 => {

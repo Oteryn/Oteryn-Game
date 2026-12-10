@@ -540,13 +540,15 @@ impl TradeSightRead {
         let record = recovery
             .record_for(root)
             .map_err(|_| DurabilityError::CommitRejected)?;
-        let mut context = (self, root, node, room, fence);
+        let mut context = (self, node, room, fence);
         root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
-                let (sight, root, node, room, fence) = context;
+                let (sight, node, room, fence) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = storage::assert_locked_spell_item_authority(
-                    &mut tx, root, &record, node, fence, command, sight.pin.server,
+                // This detached inspection only checks the fenced tile rows and returns
+                // sight as a boolean. It issues no Item authority and writes no durable state.
+                storage::assert_current_spell_item_fence(
+                    &mut tx, &record, node, fence, command, sight.pin.server,
                 ).await.map_err(trade_sight_storage_error)?;
                 for &(position, exempt) in &sight.probes {
                     let tile = initialized_tile_for_scope::<std::convert::Infallible>(
@@ -560,8 +562,10 @@ impl TradeSightRead {
                     };
                     let target = crate::durability::native_world_items::SpellGroundTarget::for_captured_tile_read(room, sight.pin, position)
                         .map_err(|_| DurabilityError::CommitRejected)?;
-                    let actual = storage::read_spell_tile_in_transaction(&mut tx, &authority, &target)
+                    let rows = storage::scoped_tile_rows(&mut tx, sight.scope, sight.generation, &target, true)
                         .await.map_err(trade_sight_storage_error)?;
+                    let actual = storage::decode_tile_rows(rows, sight.generation, &target)
+                        .map_err(trade_sight_storage_error)?;
                     if !exempt && (tile.flags().block_projectile || actual.items.iter().any(|item| item.blocks_projectile)) {
                         return Ok(false);
                     }

@@ -374,6 +374,11 @@ impl crate::play::PlayLink {
             .collect()
     }
     pub fn spell_slot_labels(&self) -> Vec<String> {
+        self.spell_slot_labels_at(std::time::Instant::now())
+    }
+
+    /// Sample cooldown labels from the live bar at one instant.
+    pub fn spell_slot_labels_at(&self, now: std::time::Instant) -> Vec<String> {
         let mut mailbox = crate::play::mailbox::lock(&self.mailbox);
         crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
         if mailbox.local_preferences.action_bar.auto_insert {
@@ -407,9 +412,10 @@ impl crate::play::PlayLink {
                 }
             }
         }
-        let mut labels = oteryn_client_ui::spell_action_bar::slot_labels(
+        let mut labels = oteryn_client_ui::spell_action_bar::slot_labels_at(
             &mailbox.spell_bar,
             &mailbox.spell_catalog.catalog,
+            now,
         );
         for (slot, label) in labels.iter_mut().enumerate() {
             if !mailbox.local_preferences.action_bar.amounts {
@@ -441,9 +447,10 @@ impl crate::play::PlayLink {
         let timers =
             if prefs.cooldowns && prefs.cooldown_numbers && !mailbox.bar_actions.saved.0.is_empty()
             {
-                oteryn_client_ui::spell_action_bar::cooldown_icons(
+                oteryn_client_ui::spell_action_bar::cooldown_icons_at(
                     &mailbox.spell_bar,
                     &mailbox.spell_catalog.catalog,
+                    now,
                 )
             } else {
                 Vec::new()
@@ -508,19 +515,29 @@ impl crate::play::PlayLink {
 
 impl crate::play::PlayLink {
     pub fn cooldown_bar_icons(&self) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
+        self.cooldown_bar_icons_at(std::time::Instant::now())
+    }
+
+    /// Sample cooldown icons from the live bar at one instant.
+    pub fn cooldown_bar_icons_at(
+        &self,
+        now: std::time::Instant,
+    ) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
-        cooldown_bar_icons(&mailbox)
+        cooldown_bar_icons(&mailbox, now)
     }
 }
-pub(in crate::play) fn cooldown_bar_icons(
+fn cooldown_bar_icons(
     mailbox: &crate::play::mailbox::Mailbox,
+    now: std::time::Instant,
 ) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
     if !mailbox.local_preferences.action_bar.cooldown_bar_enabled {
         return Vec::new();
     }
-    let mut icons = oteryn_client_ui::spell_action_bar::cooldown_icons(
+    let mut icons = oteryn_client_ui::spell_action_bar::cooldown_icons_at(
         &mailbox.spell_bar,
         &mailbox.spell_catalog.catalog,
+        now,
     );
     for icon in &mut icons {
         if !icon.group {

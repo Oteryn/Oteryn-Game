@@ -8,18 +8,22 @@ impl PlayLink {
     }
 
     pub fn open_imbue(&self) {
-        self.imbue_request(oteryn_client_ui::imbue::Intent::Refresh);
-        lock(&self.mailbox).imbue.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Imbue, &self.commands, |mailbox, commands| {
+            super::input::enqueue(mailbox, commands, oteryn_client_ui::imbue::Intent::Refresh);
+        });
     }
 }
 
 
 impl PlayLink {
     pub fn open_imbue_tracker(&self) {
-        if lock(&self.mailbox).imbue.tracker_open {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.imbue.tracker_open {
             return;
         }
-        lock(&self.mailbox).imbue.tracker_open = true;
-        self.imbue_tracker_refresh();
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::ImbueTracker, &self.commands, |mailbox, commands| {
+            super::input::tracker::enqueue(mailbox, commands, true);
+        });
     }
 }

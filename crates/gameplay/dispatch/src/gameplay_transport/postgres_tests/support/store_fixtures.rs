@@ -30,6 +30,8 @@ use sha2::{Digest, Sha256};
 #[derive(Default)]
 pub(super) struct Ledger {
     pub(super) balance: u64,
+    pub(super) fail_balance: bool,
+    pub(super) fail_balance_after_receipt: bool,
     pub(super) world: String,
     pub(super) purchases: usize,
     pub(super) debits: Vec<u64>,
@@ -77,6 +79,9 @@ impl StoreTransport for FakePlatform {
         if operation == Operation::PurchaseStoreOfferV1 { assert_eq!(request["world_id"], ledger.world); }
         let answer = match operation {
             Operation::ReadStoreBalanceV1 => {
+                if ledger.fail_balance || (ledger.fail_balance_after_receipt && ledger.receipts > 0) {
+                    return Box::pin(async { Err(TransportFailure::Unavailable) });
+                }
                 platform_balance(&request, ledger.balance)
             }
             Operation::PurchaseStoreOfferV1 => {
@@ -258,6 +263,15 @@ pub(super) async fn serve(
     admitted: &mut AdmittedSession,
     commands: &[(u32, Vec<u8>)],
 ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    serve_connection(owner, admitted, commands, true).await
+}
+
+pub(super) async fn serve_connection(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u32, Vec<u8>)],
+    close_input: bool,
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
     let mut input = Vec::new();
     for (command_id, (command_type, payload)) in
         (admitted.continuity.next_command_id..).zip(commands)
@@ -276,7 +290,9 @@ pub(super) async fn serve(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_all(&input).await?;
-    client.shutdown().await?;
+    if close_input {
+        client.shutdown().await?;
+    }
     let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
     drop(server);
     let mut output = Vec::new();

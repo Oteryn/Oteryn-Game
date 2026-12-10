@@ -473,6 +473,17 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     .collect()
             })
             .as_slice()
+    } else if matches!(case, Case::Store) {
+        static STORE_MODAL_OFFERS: std::sync::OnceLock<Vec<OfferedCapability>> = std::sync::OnceLock::new();
+        STORE_MODAL_OFFERS
+            .get_or_init(|| {
+                let mut offers = OFFERS.to_vec();
+                offers.extend(owner.offered_capabilities().iter().copied()
+                    .filter(|offer| [92, 450, 490].contains(&offer.id)));
+                offers.sort_by_key(|offer| offer.id);
+                offers
+            })
+            .as_slice()
     } else {
         OFFERS
     };
@@ -539,6 +550,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tiles)
         .await?;
+    if matches!(case, Case::Store) {
+        let digest = owner.runtime.lock().await.content_pin().server_artifact_digest();
+        sqlx::query("UPDATE game_house_properties SET content_digest=$3 WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
+            .bind(id(42).as_slice()).bind(HOUSE).bind(digest.as_slice()).execute(&mut *tiles).await?;
+    }
+
     sqlx::query(
         "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
     )
@@ -630,6 +647,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::BedRest) {
         supported.retain(|id| ![165, 250].contains(id));
         supported.extend([11, 18, 92, 450]);
+    } else if matches!(case, Case::Store) {
+        supported.extend([92, 450, 490]);
     }
     if shop_receipts {
         supported.extend([

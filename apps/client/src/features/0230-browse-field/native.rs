@@ -79,12 +79,17 @@ pub(super) fn result_text(panel: &BrowseFieldPanel) -> String {
 }
 
 // Uses displayed rows, never a user-supplied item handle. CL1's session lane owns moves.
+pub(super) enum ItemAction {
+    Move(oteryn_session::ItemMoveIntent),
+    Command(crate::combat_input::PlayCommand),
+}
+
 pub(super) fn item_command(
     panel: &mut BrowseFieldPanel,
     action: usize,
     field_row: &str,
     bag_row: &str,
-) -> Option<crate::combat_input::PlayCommand> {
+) -> Option<ItemAction> {
     use crate::combat_input::PlayCommand;
     use oteryn_session::{
         ItemMoveDestination,
@@ -99,14 +104,14 @@ pub(super) fn item_command(
         .iter()
         .find(|view| view.view_id == panel.view_id)?;
     let command = match action {
-        105 => PlayCommand::BrowseFieldMove(oteryn_session::ItemMoveIntent {
+        105 => ItemAction::Move(oteryn_session::ItemMoveIntent {
             source: view
                 .entries
                 .get(field_row.trim().parse::<usize>().ok()?)?
                 .handle,
             destination: ItemMoveDestination::MainBackpack,
         }),
-        106 => PlayCommand::BrowseFieldMove(oteryn_session::ItemMoveIntent {
+        106 => ItemAction::Move(oteryn_session::ItemMoveIntent {
             source: panel
                 .inventory
                 .entries
@@ -123,11 +128,11 @@ pub(super) fn item_command(
                     .entries
                     .get(bag_row.trim().parse::<usize>().ok()?)?
             };
-            PlayCommand::WorldContext(oteryn_client_runtime::world_interaction::Command {
+            ItemAction::Command(PlayCommand::WorldContext(oteryn_client_runtime::world_interaction::Command {
                 target: oteryn_client_runtime::world_interaction::Target::Item(source.handle),
                 action: oteryn_client_runtime::world_interaction::Action::Use,
                 selection: None,
-            })
+            }))
         }
         107 | 108 => {
             let intent = if action == 108 {
@@ -143,15 +148,15 @@ pub(super) fn item_command(
                     replace_view: Some(view.view_id),
                 }
             };
-            PlayCommand::ServerMechanic(ServerMechanicCommand {
+            ItemAction::Command(PlayCommand::ServerMechanic(ServerMechanicCommand {
                 capability: 14,
                 command_type: 21,
                 payload: encode_container_view_intent(&intent).ok()?,
-            })
+            }))
         }
         _ => return None,
     };
-    panel.pending = !matches!(&command, PlayCommand::WorldContext(_));
+    panel.pending = !matches!(&command, ItemAction::Command(PlayCommand::WorldContext(_)));
     panel.feedback = None;
     Some(command)
 }

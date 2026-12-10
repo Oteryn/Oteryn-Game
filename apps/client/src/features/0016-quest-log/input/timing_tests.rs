@@ -38,7 +38,7 @@ fn delayed_foreground_reply_defers_quest_poll() {
     {
         let mut mailbox = lock(&link.mailbox);
         mailbox.quest.tracker.defer_list_poll(started - Duration::from_secs(5));
-        assert!(link.enqueue_quest_request(&mut mailbox, &QuestLogQuery::ListOnly, started));
+        assert!(PlayLink::enqueue_quest_request(&link.commands, &mut mailbox, &QuestLogQuery::ListOnly, started));
     }
     assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
     acknowledge(&outbox);
@@ -58,7 +58,7 @@ fn delayed_poll_reply_reserves_only_one_foreground_quest_slot() {
     acknowledge(&outbox);
     {
         let mut mailbox = lock(&link.mailbox);
-        assert!(link.enqueue_quest_request(
+        assert!(PlayLink::enqueue_quest_request(&link.commands,
             &mut mailbox, &QuestLogQuery::List, Instant::now(),
         ));
     }

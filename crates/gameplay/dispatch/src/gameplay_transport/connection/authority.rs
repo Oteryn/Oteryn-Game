@@ -681,6 +681,10 @@ pub trait FreshAdmissionAuthority {
         ""
     }
 
+    fn leader_monster_killed_available(&self) -> bool {
+        false
+    }
+
     fn server_messages_joined(&self, _admitted: AdmittedSession) -> bool {
         true
     }
@@ -696,6 +700,20 @@ pub trait FreshAdmissionAuthority {
 
     fn server_messages_changed(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
         std::future::pending()
+    }
+
+    fn set_raid_subscription(&self, _admitted: AdmittedSession, _subscribed: bool) -> Option<bool> {
+        None
+    }
+
+    fn record_delivered_raid_notice(&self, _admitted: AdmittedSession) {}
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        _admitted: AdmittedSession,
+        _revision: Option<u64>,
+    ) -> Option<bool> {
+        None
     }
 
     /// Channel-local revision for deadline changes that may affect inventory.
@@ -2142,6 +2160,21 @@ pub trait FreshAdmissionAuthority {
         async { AttackIntentDisposition::Rejected }
     }
 
+    fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        target: Option<WireEntityRef>,
+    ) -> impl Future<
+        Output = Result<
+            AttackIntentDisposition,
+            oteryn_protocol_oteryn::refusal_detail::RefusalDetail,
+        >,
+    > {
+        async move { Ok(self.attack_target(actor, session, command_id, target).await) }
+    }
+
     /// ATTACK-1b: one `FIGHT_MODES_INTENT` (command 12) of the admitted actor.
     fn fight_modes(
         &self,
@@ -2161,6 +2194,25 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
     {
         async { Ok(AttackIntentDisposition::Rejected) }
+    }
+
+    fn expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> impl Future<
+        Output = Result<
+            Result<AttackIntentDisposition, oteryn_protocol_oteryn::refusal_detail::RefusalDetail>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async move {
+            self.expert_fight_modes(actor, session, command_id, modes)
+                .await
+                .map(Ok)
+        }
     }
 
     fn observe_expert_modes(

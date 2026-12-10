@@ -39,11 +39,11 @@ impl ExchangeRegistry {
         }
         if !mailbox.scope_pending && !mailbox.logout_pending() {
             Self::activate(mailbox);
-            if mailbox.exchanges.terminal_end {
+            if mailbox.terminal_claimed() {
                 return;
             }
             if commands.send(PlayCommand::Logout).is_err() {
-                Self::accepted(mailbox, true);
+                mailbox.claim_fault(super::super::PublicClass::SessionUnavailable, None);
                 return;
             }
             oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
@@ -88,7 +88,9 @@ impl ExchangeRegistry {
         mut entry: Exchange,
     ) -> Option<ExchangeReduction> {
         let current = entry.request.projection.current(mailbox, id);
-        if !current && !entry.request.kind.durable() {
+        if !current
+            && (entry.request.kind == ExchangeKind::Terminal || !entry.request.kind.durable())
+        {
             Self::release(mailbox, id, entry, Release::Stale);
             return None;
         }
@@ -106,11 +108,20 @@ impl ExchangeRegistry {
             outcome,
             entry.progress.command_id().is_some(),
         );
-        if outcome == ExchangeOutcome::Terminal(TerminalDisposition::Ended) {
-            mailbox.exchanges.seal_fence();
-            #[cfg(bevy_shell)]
-            mailbox.exchanges.training_logout_batch.clear();
-            mailbox.exchanges.terminal_end = true;
+        if let ExchangeOutcome::Terminal(disposition) = outcome
+            && !mailbox.terminal_claimed()
+        {
+            use crate::play::{PlayEnd, feature_0512_channel_switch::view::switch_target};
+            let mut report = crate::play::end::TerminalReport::new(PlayEnd::LoggedOut);
+            match disposition {
+                TerminalDisposition::Switch(target) => {
+                    report.switch = Some(switch_target(mailbox, target));
+                }
+                TerminalDisposition::Training => report.training = true,
+                TerminalDisposition::Ended => {}
+                TerminalDisposition::Refused | TerminalDisposition::Handoff => return None,
+            }
+            mailbox.claim_terminal(report, false);
         }
         current.then_some(reduction).filter(|reduction| {
             matches!(
@@ -125,7 +136,7 @@ impl ExchangeRegistry {
         reduction: ExchangeReduction,
         continuations: Continuations,
     ) -> Option<ExchangeId> {
-        if mailbox.exchanges.terminal_end {
+        if mailbox.terminal_claimed() {
             return None;
         }
         match reduction {
@@ -209,26 +220,19 @@ impl ExchangeRegistry {
         if matches!(transition, Retirement::Handoff) {
             mailbox.exchanges.epoch = mailbox.exchanges.epoch.wrapping_add(1);
         }
-        let mut follow_ups = Vec::new();
         for (id, mut entry) in entries {
             let kind = entry.request.kind;
-            if entry.held.is_some() && (kind.durable() || matches!(transition, Retirement::Refusal))
+            // A terminal claim can retire the exchange while the worker is still reading
+            // the destination snapshot.
+            if matches!(transition, Retirement::Acceptance | Retirement::Transport)
+                && entry.held.is_none()
+                && entry.request.projection.slot() == Some(ExchangeSlot::HouseTransfer)
             {
-                let continuations = match (transition, entry.continuations) {
-                    (Retirement::Refusal, Continuations::Any | Continuations::ReadOnly) => {
-                        Continuations::ReadOnly
-                    }
-                    _ => Continuations::None,
-                };
-                entry
-                    .request
-                    .projection
-                    .settling_retired_reply(!matches!(transition, Retirement::Refusal));
-                if let Some(reduction) = Self::apply(mailbox, id, entry)
-                    && continuations.allows(ExchangeKind::ReadContinuation)
-                {
-                    follow_ups.push(reduction);
-                }
+                entry.held = entry.progress.house_ack().map(ExchangeReply::Feature);
+            }
+            if entry.held.is_some() && kind.durable() {
+                entry.request.projection.settling_retired_reply(true);
+                Self::apply(mailbox, id, entry);
                 continue;
             }
             let sent = entry.progress.command_id().is_some();
@@ -279,26 +283,57 @@ impl ExchangeRegistry {
                 Self::release(mailbox, id, entry, reason);
             }
         }
-        for reduction in follow_ups {
-            Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
-        }
     }
 
     pub(super) fn refused(mailbox: &mut Mailbox, result: Option<LogoutResult>) {
+        if mailbox.terminal_claimed() {
+            return;
+        }
         // Hold the gate through the drain. Direct enqueues and deferred reads must
         // never become eligible for dispatch just because the server refused logout.
-        crate::play::activity_scope::discard_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
+        // Apply correlated results while their presentation bindings are still current.
+        let held: Vec<_> = mailbox
+            .exchanges
+            .entries
+            .iter()
+            .filter_map(|(&id, entry)| entry.held.is_some().then_some(id))
+            .collect();
+        let mut follow_ups = Vec::new();
+        for id in held {
+            let Some(mut entry) = mailbox.exchanges.entries.remove(&id) else {
+                return;
+            };
+            mailbox.exchanges.gate.revoke_exchanges([&entry.progress]);
+            let read_continuations = entry.continuations.allows(ExchangeKind::ReadContinuation);
+            entry.request.projection.settling_retired_reply(false);
+            if let Some(reduction) = Self::apply(mailbox, id, entry)
+                && read_continuations
+            {
+                follow_ups.push(reduction);
+            }
+        }
+        if mailbox.terminal_claimed() {
+            return;
+        }
+        crate::play::activity_scope::discard_commands(mailbox);
         mailbox.cancel_queued_requests(&owned);
-        mailbox.cancel_world_gameplay_requests();
+        mailbox.cancel_world_gameplay_requests_with_reservations(
+            owned.contains(&ExchangeSlot::ItemMove),
+            #[cfg(bevy_shell)]
+            owned.contains(&ExchangeSlot::ManagedMove),
+        );
         mailbox.use_with_pending = false;
         Self::retire(mailbox, Retirement::Refusal);
-        if !mailbox.exchanges.terminal_end {
+        for reduction in follow_ups {
+            Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
+        }
+        if !mailbox.terminal_claimed() {
             mailbox.exchanges.resume_fence();
         }
         #[cfg(bevy_shell)]
         mailbox.exchanges.training_logout_batch.clear();
-        if !mailbox.exchanges.terminal_end {
+        if !mailbox.terminal_claimed() {
             mailbox.logout_refused = Some(result);
         }
     }
@@ -352,8 +387,7 @@ impl ExchangeRegistry {
 
     pub(super) fn can_register(mailbox: &Mailbox, kind: ExchangeKind) -> bool {
         !mailbox.exchanges.registration_closed
-            && !mailbox.exchanges.terminal_end
-            && mailbox.ended.is_none()
+            && !mailbox.terminal_claimed()
             && (!(mailbox.logout_pending() || mailbox.scope_pending || mailbox.scope_initialize)
                 || matches!(kind, ExchangeKind::Support | ExchangeKind::AdmissionRead))
     }
@@ -394,14 +428,7 @@ impl ExchangeRegistry {
 
     pub(super) fn begin_admission(mailbox: &mut Mailbox) {
         mailbox.scope_initialize = true;
-        mailbox.pending_panel_reads.clear();
-        mailbox.connection.personal_map_marks_next = None;
-        if mailbox.exchanges.registration_closed {
-            mailbox.ended = None;
-            mailbox.exchanges.terminal_end = false;
-            mailbox.exchanges.resume_fence();
-            mailbox.exchanges.registration_closed = false;
-        }
+        mailbox.connection.marks_poll = Default::default();
         mailbox.exchanges.handoff_committed = false;
         mailbox.exchanges.gift_registered = false;
     }
@@ -425,7 +452,9 @@ impl ExchangeRegistry {
     }
 
     pub(super) fn handoff(mailbox: &mut Mailbox, destination: Option<[u8; 16]>) -> bool {
-        if destination.is_some() && mailbox.exchanges.destination == destination {
+        if mailbox.terminal_claimed()
+            || (destination.is_some() && mailbox.exchanges.destination == destination)
+        {
             return false;
         }
         mailbox.exchanges.destination = destination;
@@ -433,12 +462,13 @@ impl ExchangeRegistry {
         crate::play::activity_scope::discard_scope_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
         Self::retire(mailbox, Retirement::Handoff);
+        mailbox.connection.marks_poll.reset_scope();
         mailbox.exchanges.awaiting_presentation = !mailbox.exchanges.queue.is_empty();
         // Legacy cleanup still uses the pending projection to retire old window requests.
         mailbox.cancel_activity_requests_with_owned(&owned);
         #[cfg(bevy_shell)]
         mailbox.exchanges.training_logout_batch.clear();
-        if !mailbox.exchanges.terminal_end {
+        if !mailbox.terminal_claimed() {
             mailbox.exchanges.resume_fence();
         }
         true
@@ -470,12 +500,17 @@ impl ExchangeRegistry {
             let Some(entry) = mailbox.exchanges.entries.get(&id) else {
                 continue;
             };
-            if !entry.request.projection.current(mailbox, id) {
+            if (entry.request.projection.slot() == Some(ExchangeSlot::PersonalMapMarks)
+                && mailbox.world_input_blocked())
+                || !entry.request.projection.current(mailbox, id)
+            {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
                     Self::release(mailbox, id, entry, Release::Stale);
                 }
                 continue;
             }
+            let entry = mailbox.exchanges.entries.get_mut(&id)?;
+            entry.request.projection.ordered_dispatch_started();
             return Some(WireExchange {
                 id,
                 command: entry.request.command.clone(),
@@ -491,6 +526,21 @@ impl ExchangeRegistry {
         id: ExchangeId,
         result: Result<ExchangeReply, SessionError>,
     ) -> Result<(), SessionError> {
+        if let Err(SessionError::HouseDestination {
+            acknowledgement,
+            error,
+        }) = result
+        {
+            if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
+                && entry.request.projection.slot() == Some(ExchangeSlot::HouseTransfer)
+                && entry.progress.command_id() == Some(acknowledgement.command_id)
+                && entry.held.is_none()
+            {
+                entry.held = Some(ExchangeReply::Feature(acknowledgement));
+                Self::publish(mailbox, id);
+            }
+            return Err(*error);
+        }
         let reply = match result {
             Ok(ExchangeReply::Feature(reply)) if reply.command_id == 0 => {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
@@ -565,11 +615,18 @@ impl ExchangeRegistry {
                 return Err(error);
             }
         };
-        if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
+        if let Some(entry) = mailbox.exchanges.entries.get(&id)
             && entry.progress.command_id() == Some(reply.command_id())
             && entry.held.is_none()
         {
-            entry.held = Some(reply);
+            let terminal = entry.request.kind == ExchangeKind::Terminal
+                && entry.request.projection.ends_before_drain(mailbox, &reply);
+            if let Some(entry) = mailbox.exchanges.entries.get_mut(&id) {
+                entry.held = Some(reply);
+            }
+            if terminal {
+                Self::publish(mailbox, id);
+            }
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
 //! Logout requests and receipts, including the offline-training batch handoff.
-use super::{Mailbox, Outbox, PlayEvent, PlayLink, lock};
+use super::{Mailbox, Outbox, PlayLink, lock};
 use crate::combat_input::PlayCommand;
 use oteryn_session::LogoutResult;
 
@@ -81,6 +81,8 @@ pub(in crate::play) enum Release {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::play) enum TerminalDisposition {
+    Switch([u8; 16]),
+    Training,
     #[allow(dead_code, reason = "adapter policy for the consumer lanes")]
     Refused,
     Ended,
@@ -105,13 +107,18 @@ pub(in crate::play) enum ExchangeOutcome {
 )]
 pub(in crate::play) enum ExchangeSlot {
     AccountAchievements,
+    CastConsent,
     ChannelSwitch,
     CharacterAchievements,
     CyclopediaMap,
     Gift,
+    Guild,
+    HirelingCheckout,
     House,
+    HouseFurnitureWrap,
     HouseTransfer,
     Highscores,
+    Imbue,
     ItemMove,
     #[cfg(bevy_shell)]
     ManagedMove,
@@ -124,7 +131,10 @@ pub(in crate::play) enum ExchangeSlot {
     Spellbook,
     Stash,
     Subarea,
+    Support,
+    TaskBoard,
     Training,
+    Vip,
 }
 
 #[derive(Debug)]
@@ -513,7 +523,6 @@ pub(super) struct ExchangeRegistry {
     awaiting_presentation: bool,
     handoff_committed: bool,
     gift_registered: bool,
-    terminal_end: bool,
     registration_closed: bool,
     #[cfg(bevy_shell)]
     logout_generation: u64,
@@ -538,6 +547,10 @@ impl ExchangeRegistry {
 }
 
 impl Mailbox {
+    pub(in crate::play) fn receipt_progress(&self) -> ExchangeProgress {
+        self.exchanges.gate.new_exchange()
+    }
+
     pub(in crate::play) fn logout_gate(&self) -> LogoutGate {
         self.exchanges.gate.fence().clone()
     }
@@ -625,6 +638,10 @@ impl Mailbox {
         )
     }
 
+    pub(super) fn retire_terminal_exchanges(&mut self, keep_training_batch: bool) {
+        ExchangeRegistry::accepted(self, keep_training_batch);
+    }
+
     pub(super) fn terminate_exchanges(&mut self) {
         ExchangeRegistry::terminate(self);
     }
@@ -671,6 +688,7 @@ impl Outbox {
         self.flush_support_settlements();
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn logged_out(&self) {
         self.finish_logout(false);
     }
@@ -680,76 +698,16 @@ impl Outbox {
     }
 
     fn finish_logout(&self, requested: bool) {
-        self.market_details_end();
-        self.performance_reset();
-        {
+        use crate::play::end::TerminalReport;
+        let committed = {
             let mut mailbox = lock(&self.0);
-            ExchangeRegistry::accepted(&mut mailbox, requested);
-            crate::play::activity_scope::discard_commands(&mut mailbox);
+            let mut report = TerminalReport::new(crate::play::PlayEnd::LoggedOut);
+            report.training = !requested && mailbox.properties.training.offline_confirmed;
+            mailbox.claim_terminal(report, requested)
+        };
+        if committed {
+            self.clear_end_panels();
         }
-        self.flush_support_settlements();
-        self.inventory_end();
-        self.container_end();
-        let mut mailbox = lock(&self.0);
-        mailbox.end_custom_hotkeys();
-        if let Some(launcher) = &mailbox.connection.coin_shop {
-            launcher.end();
-        }
-        mailbox.arena.end();
-        mailbox.properties.end();
-        mailbox.task_board = Default::default();
-        mailbox.premium_game = Default::default();
-        mailbox.end_wheel_visuals();
-        mailbox.item_forge.resource_dialog.reset();
-        mailbox.weapon_proficiency = Default::default();
-        mailbox.imbue = Default::default();
-        mailbox.analyser = Default::default();
-        mailbox.capture_player_hits = Default::default();
-        mailbox.combat_capture = Default::default();
-        mailbox.cast_chat = Default::default();
-        mailbox.cast_control = Default::default();
-        mailbox.spellbook_details = Default::default();
-        mailbox.server_info = Default::default();
-        mailbox.quest_info_revision = None;
-        mailbox.spell_catalog = Default::default();
-        mailbox.hud_resource = Default::default();
-        mailbox.spell_bar = Default::default();
-        mailbox.bar_actions = Default::default();
-        mailbox.boss_encounter_end();
-        mailbox.player_trade = Default::default();
-        mailbox.battle_end();
-        mailbox.actor_live_state = Default::default();
-        mailbox.player_status = Default::default();
-        mailbox.stash_end();
-        mailbox.depot = Default::default();
-        mailbox.depot_shutdown = true;
-        mailbox.imbue_shutdown = true;
-        #[cfg(bevy_shell)]
-        mailbox.achievement_banners.clear();
-        mailbox.achievement_notices = Default::default();
-        mailbox.achievements = Default::default();
-        mailbox.highscores = Default::default();
-        mailbox.highscores_shutdown = true;
-        mailbox.sanctions = Default::default();
-        mailbox.tutorial_vocation = Default::default();
-        mailbox.chat.guild = Default::default();
-        mailbox.chat.guild_selected = false;
-        mailbox.chat.guild_open = false;
-        mailbox.npc_shop = Default::default();
-        mailbox.dialogue = Default::default();
-        mailbox.dialogue_shutdown = true;
-        mailbox.chat_public.speech_selected = false;
-        mailbox.chat_public.pending = false;
-        mailbox.animus = Default::default();
-        mailbox.loyalty_skills = Default::default();
-        mailbox.condition_status = Default::default();
-        mailbox.mechanics_status = Default::default();
-        mailbox.rest_status = Default::default();
-        mailbox.battle_instinct_status = Default::default();
-        mailbox.skill_progress = Default::default();
-        mailbox.party_effects = Default::default();
-        mailbox.potion_durations = Default::default();
-        mailbox.ended.get_or_insert(PlayEvent::LoggedOut);
     }
 }
 
@@ -780,12 +738,20 @@ impl PlayLink {
         &self,
         #[cfg(bevy_shell)] batch: Vec<crate::character_selection::TrainingSelection>,
     ) {
-        ExchangeRegistry::request_logout(
-            &mut lock(&self.mailbox),
-            &self.commands,
-            #[cfg(bevy_shell)]
-            batch,
-        );
+        let committed = {
+            let mut mailbox = lock(&self.mailbox);
+            let open = !mailbox.terminal_claimed();
+            ExchangeRegistry::request_logout(
+                &mut mailbox,
+                &self.commands,
+                #[cfg(bevy_shell)]
+                batch,
+            );
+            open && mailbox.terminal_claimed()
+        };
+        if committed {
+            Outbox(self.mailbox.clone()).clear_end_panels();
+        }
     }
 
     #[cfg(bevy_shell)]

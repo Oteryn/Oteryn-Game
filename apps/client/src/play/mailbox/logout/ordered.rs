@@ -23,6 +23,14 @@ impl ExchangeRegistry {
         mut request: ExchangeRequest<ExchangeCommand>,
         paced: bool,
     ) -> Option<ExchangeId> {
+        let slot = request.projection.slot();
+        let blocked = if !paced && slot == Some(ExchangeSlot::ItemMove) {
+            // Ordinary inventory gestures can queue while world input is blocked.
+            // Dispatch still retires the attempt before its first write.
+            Self::ordered_scope_blocked(mailbox)
+        } else {
+            Self::ordered_dispatch_blocked(mailbox, paced || world_fifo(slot))
+        };
         if paced
             && (request.kind != ExchangeKind::ActionContinuation
                 || request.recovery.is_some()
@@ -31,7 +39,7 @@ impl ExchangeRegistry {
                     .entries
                     .values()
                     .any(|entry| entry.order.as_ref().is_some_and(|route| route.paced)))
-            || Self::ordered_dispatch_blocked(mailbox, paced)
+            || blocked
             || !Self::can_register(mailbox, request.kind)
         {
             return None;
@@ -112,13 +120,17 @@ impl ExchangeRegistry {
         }
     }
 
-    fn ordered_dispatch_blocked(mailbox: &Mailbox, paced: bool) -> bool {
+    fn ordered_scope_blocked(mailbox: &Mailbox) -> bool {
         mailbox.scope_pending
             || mailbox.scope_initialize
             || mailbox.activity_reset_commands
-            || mailbox.death_reset_commands
             || mailbox.logout_pending()
-            || paced && mailbox.world_input_blocked()
+    }
+
+    fn ordered_dispatch_blocked(mailbox: &Mailbox, world_action: bool) -> bool {
+        Self::ordered_scope_blocked(mailbox)
+            || mailbox.death_reset_commands
+            || world_action && mailbox.world_input_blocked()
     }
 
     fn enqueue_eligible_ordered(mailbox: &mut Mailbox) {
@@ -134,7 +146,10 @@ impl ExchangeRegistry {
             .filter_map(|(&id, entry)| {
                 let order = entry.order.as_ref()?;
                 if order.marker != MarkerState::Dequeued
-                    && Self::ordered_dispatch_blocked(mailbox, order.paced)
+                    && Self::ordered_dispatch_blocked(
+                        mailbox,
+                        order.paced || world_fifo(entry.request.projection.slot()),
+                    )
                 {
                     Some((id, false))
                 } else if order.marker == MarkerState::Waiting && entry.request.command.is_ready() {
@@ -165,8 +180,10 @@ impl ExchangeRegistry {
         if mailbox.logout_pending() {
             return None;
         }
-        if Self::ordered_dispatch_blocked(mailbox, order.paced)
-            || !entry.request.projection.current(mailbox, id)
+        if Self::ordered_dispatch_blocked(
+            mailbox,
+            order.paced || world_fifo(entry.request.projection.slot()),
+        ) || !entry.request.projection.current(mailbox, id)
         {
             Self::release_ordered(mailbox, id, Release::Stale);
             return None;
@@ -184,6 +201,10 @@ impl ExchangeRegistry {
     }
 }
 
+fn world_fifo(slot: Option<ExchangeSlot>) -> bool {
+    matches!(slot, Some(ExchangeSlot::ItemMove | ExchangeSlot::Imbue))
+}
+
 impl Mailbox {
     pub(in crate::play) fn discard_blocked_world_exchange(
         &mut self,
@@ -196,7 +217,9 @@ impl Mailbox {
         let Some(entry) = self.exchanges.entries.get(&id) else {
             return true;
         };
-        if entry.order.as_ref().is_some_and(|order| order.paced) {
+        if entry.order.as_ref().is_some_and(|order| order.paced)
+            || world_fifo(entry.request.projection.slot())
+        {
             ExchangeRegistry::release_ordered(self, id, Release::Revoked);
             return true;
         }

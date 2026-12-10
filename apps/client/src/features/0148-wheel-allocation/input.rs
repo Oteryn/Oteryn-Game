@@ -31,10 +31,11 @@ impl PlayLink {
     }
 
     pub fn open_wheel(&self) {
-        self.wheel_request(Intent::Refresh);
         {
             let mut mailbox = lock(&self.mailbox);
-            mailbox.wheel.open = true;
+            mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Wheel, &self.commands, |mailbox, commands| {
+                enqueue(mailbox, commands, Intent::Refresh);
+            });
             if mailbox.shared_frontend {
                 mailbox.wheel.diagram.last = None;
             }

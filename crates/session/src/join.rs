@@ -55,8 +55,14 @@ impl<S: SessionStream> Session<S> {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
 
-        let assembled_body =
-            snapshot_transfer::read_body(&mut stream, deadline, session_generation, &begin).await?;
+        let assembled_body = snapshot_transfer::read_body(
+            &mut stream,
+            deadline,
+            session_generation,
+            &begin,
+            &selected_capabilities,
+        )
+        .await?;
 
         let projected_scope = activity_scope::current_projection(
             &assembled_body,
@@ -186,6 +192,8 @@ impl<S: SessionStream> Session<S> {
             events.push(SessionEvent::SpellParametersSelected);
         }
         Ok(Self {
+            reconnect_material: None,
+            receipt_reconnect: None,
             bulletin: None,
             admission_connection_trace: None,
             admission_channel_id: None,

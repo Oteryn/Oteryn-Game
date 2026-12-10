@@ -67,6 +67,7 @@ enum Case {
     SecurityLost,
     Entry,
     WideSelectionEntry,
+    RefusalDetail,
     Difficulty,
     RadiantScraps(summer_scraps::Fight),
     EssenceUse,
@@ -118,6 +119,11 @@ fn srx3_rotten_essence_activity_scope_real_handoff_postgres() -> TestResult {
 #[test]
 fn boss_activity_postgres_real_wire_native_entry_and_scope_barrier() -> TestResult {
     run_scenario(Case::Entry)
+}
+
+#[test]
+fn boss_lever_busy_preflight_is_distinct_from_missing_content() -> TestResult {
+    run_scenario(Case::RefusalDetail)
 }
 
 #[test]
@@ -802,6 +808,43 @@ fn scenario(case: Case) -> TestResult {
                 ),
                 "the fresh room contains its exact authored living boss before entry"
             );
+        }
+        if case == Case::RefusalDetail {
+            use super::daily_reward_fixtures::{results, serve, serve_from};
+            use crate::gameplay_transport::boss_activity::BOSS_ROOM_READ_DEADLINE;
+            let kind = wire::COMMAND_TYPE_BOSS_LEVER;
+            let unknown = wire::encode_boss_key("oteryn:boss.unpublished_room").map_err(debug)?;
+            let command = [(kind, unknown.as_slice())];
+            let legacy = admitted.continuity.selected_capabilities;
+            let (end, output) = serve(&owner, &mut admitted, &command).await?;
+            let missing = results(&output)?;
+            assert_eq!(missing.len(), 1, "{end}");
+            assert_eq!(missing[0].1, CommandStatus::Rejected);
+            assert_eq!(wire::decode_boss_activity_reply(&missing[0].2).map_err(debug)?,
+                BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable));
+
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
+            let busy_legacy = results(&output)?;
+            assert_eq!(busy_legacy.len(), 1, "{end}");
+            assert_eq!(busy_legacy[0].2, missing[0].2);
+            let mut supported = legacy.as_slice().to_vec();
+            supported.extend([66, 744]);
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported,
+            ).ok_or("arena refusal selection")?;
+            let id = admitted.continuity.next_command_id;
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
+            let busy_selected = results(&output)?;
+            assert_eq!(busy_selected.len(), 1, "{end}");
+            assert_eq!(busy_selected[0].1, CommandStatus::Rejected);
+            assert_eq!(busy_selected[0].2, wire::COMMAND_BUSY_REFUSAL);
+            let (_, replay) = serve_from(&owner, &mut admitted, id, &command).await?;
+            assert_eq!(results(&replay)?[0].2, busy_selected[0].2);
+            let (_, output) = serve(&owner, &mut admitted, &command).await?;
+            assert_eq!(results(&output)?[0].2, missing[0].2);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_activity_handoff_groups")
+                .fetch_one(&h.pool).await?, 0);
+            eprintln!("BOSS-LEVER-REFUSAL POSTGRES_CASE_COMPLETED");
         }
         if case == Case::WideSelectionEntry {
             use crate::gameplay_transport::{loop_training, store};

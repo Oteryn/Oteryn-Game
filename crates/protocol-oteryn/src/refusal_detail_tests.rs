@@ -334,3 +334,40 @@ fn refusal_detail_needs_capability_66() {
     append_refusal_detail(&mut bytes, WITH, None);
     assert_eq!(bytes, [0x08, 0x02]);
 }
+
+#[test]
+fn negotiated_refusal_detail_check_follows_the_selected_carrier() {
+    let native = [
+        CAPABILITY_REFUSAL_DETAIL_V1,
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    ];
+    let legacy = [CAPABILITY_REFUSAL_DETAIL_V1];
+    assert!(check_negotiated_refusal_detail(&[], &[]).is_ok());
+    assert!(check_negotiated_refusal_detail(&[0x08, 0x01], &[]).is_ok());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x1a], &native).is_ok());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x1a], &legacy).is_err());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x01], &legacy).is_ok());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x01], &[]).is_err());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x09], &legacy).is_err());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x7f], &native).is_err());
+    assert!(check_negotiated_refusal_detail(&[0x78, 0x1a, 0x08, 0x01], &native).is_err());
+    // Another wire type belongs to the command's own decoder.
+    assert!(check_negotiated_refusal_detail(&[0x0a, 0x01, 0x78], &[]).is_ok());
+}
+
+#[test]
+fn negotiated_refusal_check_rejects_truncated_field_15() {
+    for payload in [&[0x78][..], &[0x08, 0x03, 0x78, 0x82], &[0x7a, 0x00]] {
+        assert_eq!(
+            check_negotiated_refusal_detail(
+                payload,
+                &[
+                    CAPABILITY_REFUSAL_DETAIL_V1,
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1
+                ],
+            ),
+            Err(CyclopediaWireError::Malformed),
+            "{payload:02x?}"
+        );
+    }
+}

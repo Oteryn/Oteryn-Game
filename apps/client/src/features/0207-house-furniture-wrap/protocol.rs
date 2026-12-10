@@ -63,9 +63,9 @@ pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
     result: &GatedCommandResult,
-) {
+) -> bool {
     if !panel.pending || panel.pending_payload != command.payload {
-        return;
+        return false;
     }
     panel.pending = false;
     panel.pending_payload.clear();
@@ -100,14 +100,16 @@ pub(in crate::play) fn apply(
             panel.handles.clear();
             panel.feedback = tr!("Invalid furniture catalogue").into();
         }
-        return;
+        return false;
     }
+    let mut committed = false;
     panel.feedback = match wire::Reply::decode(&result.payload) {
         Some(wire::Reply::Committed(revision))
             if accepted
                 && (wire::Request::decode(&command.payload).is_some()
                     || wire::Request::decode_with_handle(&command.payload).is_some()) =>
         {
+            committed = true;
             panel.catalogue = None;
             panel.handles.clear();
             lfmt!(
@@ -137,6 +139,7 @@ pub(in crate::play) fn apply(
         }
         _ => tr!("Invalid furniture response").into(),
     };
+    committed
 }
 
 fn refusal_feedback(reason: wire::Refusal) -> &'static str {

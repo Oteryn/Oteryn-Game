@@ -77,12 +77,16 @@ impl State {
             oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
                 | oteryn_protocol_oteryn::house_podium::COMMAND_SET
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
         ) {
             self.stash_rows = None;
             return match routing::house_podium::route(authority, admitted, command).await {
                 Some(dispatch) => Ok(dispatch),
-                None if command.command_type
-                    == oteryn_protocol_oteryn::house_podium::COMMAND_SET =>
+                None if matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_SET
+                        | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
+                ) =>
                 {
                     Err(ServeEnd::Disconnected)
                 }
@@ -134,6 +138,7 @@ impl State {
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
                 | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
+                | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
         ) {
             return Ok(routing::server_modal::route(authority, admitted, command).await);
         }
@@ -153,6 +158,12 @@ impl State {
             )
             .await
             .map_or_else(unavailable, Ok);
+        }
+        if command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY
+            && oteryn_protocol_oteryn::house::decode_house_query(command.payload)
+                .is_ok_and(|query| query.acl.is_some())
+        {
+            return Ok(routing::house::route(authority, self.actor, admitted, command).await);
         }
         if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;
@@ -184,6 +195,20 @@ impl State {
                 .map_or_else(unavailable, Ok);
         }
         match command.command_type {
+            oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
+                self.stash_rows = None;
+                return routing::guild::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                self.stash_rows = None;
+                return Ok(routing::house::guild_acl(authority, self.actor, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => {
+                self.stash_rows = None;
+                return Ok(routing::house::auction_list(authority, self.actor, admitted, command).await);
+            }
             oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
                 return Ok(routing::weapon_proficiency_receipt::route(authority, admitted, command).await);
             }
@@ -220,6 +245,14 @@ impl State {
             }
             oteryn_protocol_oteryn::actor_motion::COMMAND_TYPE_MOUNT => {
                 return Ok(routing::mount::route(authority, self.actor, admitted, command).await);
+            }
+            // Raid notices reach a House connection too, so their subscription and
+            // acknowledgement stay with the raid owner, independently of hirelings.
+            oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+            | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK => {
+                return routing::raid_schedule::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
             }
             _ => {}
         }

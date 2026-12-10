@@ -418,11 +418,26 @@ async fn assert_paid_slot_binding(
     drop(revision);
     // The durability boundary intentionally retains only the typed commit outcome,
     // never the database's raw error text. The typed slot is the sole corrupted fact.
-    assert!(matches!(&error, crate::durability::character_progression::CharacterProgressionError::Unavailable(
-        crate::durability::DurabilityError::CommitRejected
-    )), "the action/slot mismatch must be a definite commit refusal: {error:?}");
+    assert!(
+        matches!(
+            &error,
+            crate::durability::prey::PreyCommandError::Progression(
+                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    crate::durability::DurabilityError::CommitRejected
+                )
+            )
+        ),
+        "the action/slot mismatch must be a definite commit refusal: {error:?}"
+    );
     assert_eq!(super::revision(h).await?, before);
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=12").fetch_one(&h.pool).await?, 0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=12"
+        )
+        .fetch_one(&h.pool)
+        .await?,
+        0
+    );
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_prey_receipts WHERE occurrence=encode($1,'hex')::uuid")
         .bind(id(199).as_slice()).fetch_one(&h.pool).await?, 0);
     sqlx::query("DROP TRIGGER prey_test_misbind_fee_slot ON game_character_prey_receipts").execute(&h.pool).await?;

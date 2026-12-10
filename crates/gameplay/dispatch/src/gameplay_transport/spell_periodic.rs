@@ -495,9 +495,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .tick_player_fields(actor, session, now, fence, target, lane, before, position)
                 .await;
         }
+        let permit = self.spell_lane.try_resume_read(&lane)?;
         let read = self
             .root
-            .observe_standing_player_tile(
+            .read_standing_player_tile(
+                &permit,
                 self.character,
                 self.holder,
                 fence,
@@ -505,7 +507,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
             )
             .await;
-        let _observation = self.spell_lane.try_observe_unchanged(&lane)?;
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
         if !still_current(&runtime, &states) {
@@ -565,8 +566,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Box::pin(async move {
                 let (owner, target, lane, before) = context;
                 let mut tx = storage::begin_field_owner_transaction(holder, deadline).await?;
-                let read = storage::read_detached_standing_player_tile(
+                let permit = owner
+                    .spell_lane
+                    .try_resume_read(lane)
+                    .ok_or(DurabilityError::Unavailable)?;
+                let read = storage::read_standing_player_tile_in_transaction(
                     &mut tx,
+                    &permit,
                     owner.root,
                     owner.character,
                     owner.holder,
@@ -577,11 +583,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
                 let position = origin.position();
-                let (next_lane, cycle, captured) = {
-                    let permit = owner
-                        .spell_lane
-                        .try_resume_read(lane)
-                        .ok_or(DurabilityError::Unavailable)?;
+                let (cycle, captured) = {
                     let mut runtime = owner
                         .runtime
                         .try_lock()
@@ -655,13 +657,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         before,
                         &cycle.combat_ticks,
                     )?;
-                    (permit.read_fence(), cycle, captured)
+                    (cycle, captured)
                 };
+                let write = read
+                    .authorize_write(&mut tx, &permit, owner.root)
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 let pending = owner
                     .stage_player_field_ticks(
                         &mut tx,
                         &captured,
-                        &read,
+                        &write,
                         actor,
                         session,
                         position,
@@ -673,10 +679,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                 let mut receipt = {
-                    let permit = owner
-                        .spell_lane
-                        .try_resume_read(&next_lane)
-                        .ok_or(DurabilityError::Unavailable)?;
                     let runtime = owner
                         .runtime
                         .try_lock()

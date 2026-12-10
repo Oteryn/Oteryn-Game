@@ -1,0 +1,13 @@
+{
+  "id": 748,
+  "name": "LEADER_MONSTER_KILLED_V1",
+  "owner_decision": "2026-12-08 coordinator allocation",
+  "owner": "Echo Warden kill settlement and server messages",
+  "requires": [
+    92
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Offer hook 741 requires the live Echo Warden notice producer. Selected with 92. Only the selected recipient receives field 7 of the existing server-message delta after a first-species kill commits."
+}

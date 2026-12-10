@@ -84,6 +84,7 @@ pub(super) struct HostOwner {
     pub(super) dialogs: super::gameplay_dialogs::Dialogs,
     /// chsw: the target Channel's row, shown as the arrival line after the fresh admission.
     arrival: Option<oteryn_client_ui::channel_switch::ChannelRow>,
+    arrival_advice: String,
     /// Counts ShowOptionsHotkeys requests; the options window turns to its hotkey page on a new one.
     pub(super) hotkey_options: u64,
 }
@@ -134,6 +135,7 @@ impl HostOwner {
             services: super::account_services::Services::new(),
             dialogs: Default::default(),
             arrival: None,
+            arrival_advice: String::new(),
             hotkey_options: 0,
         })
     }
@@ -164,7 +166,9 @@ impl HostOwner {
         let Some(character) = view.preference_character() else {
             // Never substitute a login hint, display name or invented identity.
             drop((view, link));
-            self.leave("Admission did not provide a character identity.");
+            let mut message = "Admission did not provide a character identity.".to_owned();
+            append_play_advice(&mut message, &self.arrival_advice);
+            self.leave(&message);
             return false;
         };
         self.retire_play();
@@ -176,6 +180,7 @@ impl HostOwner {
         if let Some(row) = self.arrival.take() {
             view.announce_channel_arrival(&row);
         }
+        view.announce_channel_switch_advice(&std::mem::take(&mut self.arrival_advice));
         self.play = Some(ActivePlay { view, link });
         self.phase = Phase::Playing;
         self.status = "Connected to Oteryn.".into();
@@ -183,6 +188,7 @@ impl HostOwner {
     }
     pub(super) fn leave(&mut self, message: &str) {
         self.arrival = None;
+        self.arrival_advice.clear();
         self.retire_play();
         self.change_scope(None);
         self.phase = Phase::Offline;
@@ -200,10 +206,14 @@ impl HostOwner {
     ) {
         self.login.load(path, lookup);
     }
+    pub(super) fn login_dialog_visible(&self) -> bool {
+        self.login.visible && self.phase != Phase::Playing
+    }
+
     pub fn modal_active(&self) -> bool {
         self.draft.is_some()
             || self.forget_intent.is_some()
-            || self.login.visible
+            || self.login_dialog_visible()
             || self.login.bulletin.visible
             || self.selection.pending().is_some()
             || self.selection.topology_pending().is_some()
@@ -422,21 +432,29 @@ impl HostOwner {
                 }
             }
             if end.is_some() {
-                switch = play.link.channel_switch_target();
+                switch = play
+                    .link
+                    .terminal_report()
+                    .and_then(|report| report.switch)
+                    .map(|target| (target, play.link.terminal_outcomes()));
             }
         }
-        if let Some(target) = switch.filter(|_| end.is_some()) {
-            // chsw: the server released the session for a switch; enter the target Channel.
-            self.leave(oteryn_client_ui::channel_switch::wait_text());
+        if let Some((target, advice)) = switch {
+            let mut status = oteryn_client_ui::channel_switch::wait_text().to_owned();
+            append_play_advice(&mut status, &advice);
+            self.leave(&status);
             self.arrival = target.row;
+            self.arrival_advice = advice;
             if self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);
                 entry.request_switch(target.character_id, target.channel_id)
             }) {
                 self.phase = Phase::Entering;
-                self.status = oteryn_client_ui::channel_switch::wait_text().into();
+                self.status = status;
             } else {
                 self.arrival = None;
+                self.arrival_advice.clear();
+                self.login.show();
             }
             return;
         }
@@ -459,9 +477,14 @@ impl HostOwner {
             self.close();
             return;
         }
-        self.login
-            .form
-            .finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        self.login.form.finish_with_advice(
+            result.as_ref().map(|_| ()).map_err(Clone::clone),
+            if result.is_err() {
+                self.arrival_advice.clone()
+            } else {
+                String::new()
+            },
+        );
         if result.is_ok() {
             self.login.visible = false;
         }
@@ -487,7 +510,9 @@ impl HostOwner {
                 }
             }
             Err(error) => {
-                self.leave(&error_text(error));
+                let mut message = error_text(error);
+                append_play_advice(&mut message, &self.arrival_advice);
+                self.leave(&message);
                 if !self.login.visible {
                     self.login.show();
                 }
@@ -563,3 +588,10 @@ mod admission_tests;
 
 #[cfg(test)]
 mod reentry_tests;
+
+pub(super) fn append_play_advice(message: &mut String, advice: &str) {
+    if !advice.is_empty() {
+        message.push('\n');
+        message.push_str(advice);
+    }
+}

@@ -48,7 +48,15 @@ pub(super) fn run_notices(admin: String) -> TestResult {
 #[derive(Clone, Copy)]
 pub(super) enum HuntCase {
     Reset,
+    ResetRecovery,
+    ResetPendingRead,
+    ResetLeaderExpiry,
     Valuation,
+    InlineRecovery(oteryn_protocol_oteryn::analyser_party::ValuationSource),
+    InlineResetRecovery,
+    BusyValuation,
+    BusySettingsFailure,
+    BusyReset,
     NpcPrices,
 }
 
@@ -619,7 +627,12 @@ async fn scenario(
     if notices {
         return check_notices(&owner, &mut admitted).await;
     }
-    for a in admitted.iter_mut().skip(1) {
+    let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_) | HuntCase::BusyValuation | HuntCase::BusySettingsFailure)) {
+        2
+    } else {
+        admitted.len()
+    };
+    for a in admitted[..initial_members].iter_mut().skip(1) {
         let results = roundtrip(&owner, a, &[Step::Query, Step::Accept]).await?;
         assert_eq!(results[0].invitations.len(), 1);
         assert_eq!(results[1].disposition, PartyDisposition::Ok);

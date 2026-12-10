@@ -58,7 +58,7 @@ fn move_up_menu_moves_the_clicked_stack_into_its_parent() -> Result {
         .map(|(_, parent)| parent.parent())
         .ok_or("Move up")?;
     app.world_mut().trigger(Activate { entity: button });
-    let PlayCommand::MoveItem(request) = commands.try_recv()? else {
+    let Some(request) = outbox.fixture_item_move(&commands.try_recv()?) else {
         return Err("move command".into());
     };
     assert_eq!(request.source, 11.try_into()?);

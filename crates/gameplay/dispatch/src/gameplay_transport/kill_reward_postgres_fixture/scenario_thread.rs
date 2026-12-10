@@ -31,3 +31,34 @@ where
         super::super::fixture::run(body)
     })
 }
+
+/// Run fixture cleanup after success, an error, or an assertion panic.
+pub(in crate::gameplay_transport) async fn with_fixture(
+    harness: super::super::fixture::Harness,
+    exercise: impl AsyncFnOnce(&super::super::fixture::Harness) -> TestResult,
+) -> TestResult {
+    use std::future::{Future, poll_fn};
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::task::Poll;
+
+    let result = {
+        let mut work = Box::pin(exercise(&harness));
+        poll_fn(
+            |cx| match catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx))) {
+                Ok(poll) => poll.map(Ok),
+                Err(panic) => Poll::Ready(Err(panic)),
+            },
+        )
+        .await
+    };
+    let cleanup = harness.cleanup().await;
+    match result {
+        Ok(result) => result.and(cleanup),
+        // The assertion panic is the primary failure; a cleanup error after it
+        // is dropped so the original panic payload reaches the test runner.
+        Err(panic) => {
+            drop(cleanup);
+            resume_unwind(panic)
+        }
+    }
+}

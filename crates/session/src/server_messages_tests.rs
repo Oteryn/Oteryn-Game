@@ -91,6 +91,111 @@ fn raids_global_server_message_decode_and_revision_failures_do_not_advance() -> 
 }
 
 #[test]
+fn leader_monster_killed_requires_selected_capability() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_LEADER_MONSTER_KILLED_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    };
+    const WITH: &[u32] = &[
+        CAPABILITY_ZONES_NOLOGOUT_V1,
+        CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    ];
+    const WITHOUT: &[u32] = &[CAPABILITY_ZONES_NOLOGOUT_V1];
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_LEADER_MONSTER_KILLED_V1));
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                WITH,
+                WITHOUT,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[(57, 0, 1, vec![8, 1])],
+            )
+            .await
+        });
+        let mut session = Session::admit(client, admission_with(WITH)?).await?;
+        peer.await??;
+        let banner = b"\x3a\x17\x0a\x13oteryn:creature.rat\x10\x02";
+        let frame = encode_state_delta(1, 41, 57, 0, 1, 1, banner)?;
+        let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
+        assert!(
+            matches!(
+                event,
+                Err(SessionError::CapabilityNotSelected { capability: 748 })
+            ),
+            "{event:?}"
+        );
+        assert_eq!(
+            session
+                .gated_revisions
+                .iter()
+                .find(|(id, _)| *id == 57)
+                .map(|(_, revision)| *revision),
+            Some(0)
+        );
+
+        let previous = session.disconnect();
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            let request = read_frame(&mut server).await?;
+            let envelope = decode_wire_envelope(&request)?;
+            let resume = envelope.client_resume()?;
+            assert_eq!(resume.supported_capabilities, WITHOUT);
+            let frame = oteryn_protocol_oteryn::encode_server_resume_accepted(
+                &oteryn_protocol_oteryn::ServerResumeAcceptedValue {
+                    game_session_id: resume.game_session_id,
+                    connection_generation: 2,
+                    current_server_sequence: 41,
+                    next_command_id: 7,
+                    schema_revision: 1,
+                    selected_capabilities: WITH,
+                },
+            )?;
+            write_frame(&mut server, &frame).await?;
+            Ok::<(), BoxError>(())
+        });
+        let resumed = Session::resume(
+            client,
+            previous,
+            Recovery {
+                reconnect_material: b"recovery",
+                schema_revision: 1,
+                client_build_id: "recovery-test",
+                deadline: DEADLINE,
+                appearance_items: None,
+            },
+        )
+        .await;
+        peer.await??;
+        assert!(matches!(resumed, Err(SessionError::ResumeSelectionChanged)));
+
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                WITH,
+                WITH,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[(57, 0, 1, vec![8, 1])],
+            )
+            .await
+        });
+        let mut session = Session::admit(client, admission_with(WITH)?).await?;
+        peer.await??;
+        assert!(matches!(
+            session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload())?,
+            SessionEvent::ServerMessage(delta)
+                if delta.new_revision == 1 && delta.value == ServerMessage::LeaderMonsterKilled {
+                    creature: "oteryn:creature.rat".into(), charm_points: 2,
+                }
+        ));
+        Ok(())
+    })?
+}
+
+#[test]
 fn party_membership_notices_share_the_domain_57_revision_only_when_selected() -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::party::{
         CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1, PartyMembershipChange, PartyMembershipNotice,
@@ -153,4 +258,50 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
         })??;
     }
     Ok(())
+}
+
+#[test]
+fn raid_subscribe_and_ack_require_the_server_message_stream() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::raid_schedule::{
+        CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_NOTICE_ACK, COMMAND_TYPE_RAID_SUBSCRIBE,
+    };
+    use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1;
+    const SUPPORTED: &[u32] = &[CAPABILITY_ZONES_NOLOGOUT_V1, CAPABILITY_RAID_SCHEDULE_V1];
+    const SELECTED: &[u32] = &[CAPABILITY_RAID_SCHEDULE_V1];
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                SUPPORTED,
+                SELECTED,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[],
+            )
+            .await
+        });
+        let mut session = Session::admit(client, admission_with(SUPPORTED)?).await?;
+        // The peer closes its end after the join: a command that is sent fails on the stream.
+        peer.await??;
+        for (command_type, payload) in [
+            (COMMAND_TYPE_RAID_SUBSCRIBE, &[0_u8][..]),
+            (COMMAND_TYPE_RAID_NOTICE_ACK, &7_u64.to_be_bytes()[..]),
+        ] {
+            let result = session
+                .gated_command(CAPABILITY_RAID_SCHEDULE_V1, command_type, payload)
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(SessionError::CapabilityNotSelected {
+                        capability: CAPABILITY_ZONES_NOLOGOUT_V1
+                    })
+                ),
+                "{result:?}"
+            );
+            assert!(session.is_usable());
+        }
+        Ok::<(), BoxError>(())
+    })?
 }

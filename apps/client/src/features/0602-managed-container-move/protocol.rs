@@ -12,6 +12,7 @@ use crate::play::{
     },
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use crate::play::mailbox::outcome_notices::{Family, Receipt};
 use oteryn_session::container_batch::{self as wire, Reply, Request};
 use oteryn_session::{CommandStatus, GatedCommandResult, ItemHandle};
 use std::num::NonZeroU64;
@@ -23,6 +24,7 @@ pub(crate) enum Status {
     Confirming,
     Moved(u32),
     Refused,
+    Uncertain,
 }
 
 #[derive(Debug, Default)]
@@ -46,6 +48,10 @@ impl Outbox {
 }
 
 impl State {
+    pub(in crate::play) fn confirming(&self) -> bool {
+        matches!(self.active, Some((_, Status::Confirming)))
+    }
+
     fn settle(&mut self, result: &GatedCommandResult) {
         let state = self;
         let Some((id, phase @ (Status::Previewing | Status::Confirming))) = state.active else {
@@ -63,7 +69,7 @@ impl State {
                 Some(Reply::Preview(stacks)),
                 Some(command),
             ) => Status::Preview { command, stacks },
-            (Status::Confirming, CommandStatus::Accepted, Some(Reply::Committed(stacks)), _) => {
+            (Status::Confirming, CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(Reply::Committed(stacks)), _) => {
                 Status::Moved(stacks)
             }
             _ => Status::Refused,
@@ -103,6 +109,7 @@ impl PlayLink {
             || mailbox.containers.pending
             || mailbox.containers.bulk.pending
             || mailbox.item_movement.pending
+            || mailbox.owns_exchange_slot(ExchangeSlot::ItemMove)
             || !mailbox.containers.views.as_ref().is_some_and(|views| {
                 views
                     .views
@@ -185,8 +192,21 @@ impl ExchangeProjection for ManagedMove {
         reply: ExchangeReply,
         current: bool,
     ) -> ExchangeReduction {
-        if current && let ExchangeReply::Feature(reply) = reply {
-            mailbox.managed_move.settle(&reply);
+        if let ExchangeReply::Feature(reply) = reply {
+            if self.phase == Status::Confirming {
+                match (reply.status, Reply::decode(&reply.payload)) {
+                    (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(Reply::Committed(stacks))) => {
+                        Receipt::report(mailbox, lfmt!("Moved {}. {} remaining.", stacks, 0));
+                    }
+                    _ => mailbox.connection.notices.confirm(
+                        ExchangeSlot::ManagedMove,
+                        tr!("The server refused the request"),
+                    ),
+                }
+            }
+            if current {
+                mailbox.managed_move.settle(&reply);
+            }
         }
         ExchangeReduction::Applied
     }
@@ -194,13 +214,19 @@ impl ExchangeProjection for ManagedMove {
     fn resolved(
         &mut self,
         mailbox: &mut Mailbox,
-        _: ExchangeId,
+        id: ExchangeId,
         outcome: ExchangeOutcome,
-        _: bool,
+        sent: bool,
     ) {
+        let uncertain = sent && self.phase == Status::Confirming
+            && outcome == ExchangeOutcome::Released(Release::Uncertain);
+        if uncertain {
+            mailbox.connection.notices.record(Family::ItemMove, id, None);
+        }
         if mailbox.managed_move.active == Some((self.id, self.phase)) {
             mailbox.managed_move.active = match outcome {
                 ExchangeOutcome::Released(Release::QueueClosed) => self.previous,
+                ExchangeOutcome::Released(Release::Uncertain) if uncertain => Some((self.id, Status::Uncertain)),
                 ExchangeOutcome::Released(Release::Unavailable) => Some((self.id, Status::Refused)),
                 _ => None,
             };

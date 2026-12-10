@@ -9,7 +9,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
-use std::time::Duration;
+use std::{sync::atomic::Ordering, time::Duration};
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -115,6 +115,9 @@ fn i14_gourmet_health_restore_preserves_the_prior_haste_without_returning_a_flas
 }
 
 fn potion_case(case: Case, name: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("potions", move || {
         let admin =
             crate::bestiary_postgres_harness::configured_admin().ok_or("PostgreSQL admin route")?;
@@ -181,15 +184,14 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     if let Some(source) = &recovery_source {
         owner.evidence = &source.evidence;
     }
-    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&deps.room));
-    let origin = std::time::Instant::now();
-    owner.clock_origin = if matches!(case, Case::Cooldown | Case::Endpoints) {
-        // Instant::elapsed saturates to zero until this origin is reached.
-        origin.checked_add(Duration::from_secs(3600))
-    } else {
-        origin.checked_sub(Duration::from_secs(60))
+    owner.rooms =
+        crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&deps.room));
+    owner.clock_origin = std::time::Instant::now()
+        .checked_sub(Duration::from_secs(60))
+        .ok_or("clock")?;
+    if matches!(case, Case::Cooldown | Case::Endpoints) {
+        owner.states.test_owner_time.store(1, Ordering::Relaxed);
     }
-    .ok_or("clock")?;
     let key = match case {
         Case::Vocation | Case::Level => "oteryn:item.tibia.i236",
         Case::FoodLimit => "oteryn:item.tibia.i3577",
@@ -545,7 +547,12 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             assert_eq!(use_item(low).await, UseDisposition::Committed);
             assert_eq!(snapshot().await?, (225, before.1, None));
             assert_eq!(owner.owner_ms(), 0);
-            owner.clock_origin = origin.checked_sub(Duration::from_secs(60)).ok_or("clock")?;
+            // The shared potion cooldown ends at exactly one second.
+            owner
+                .states
+                .test_owner_time
+                .store(1_000_001, Ordering::Relaxed);
+            assert_eq!(owner.owner_ms(), 1_000);
             let second = owner
                 .use_item(
                     actor,

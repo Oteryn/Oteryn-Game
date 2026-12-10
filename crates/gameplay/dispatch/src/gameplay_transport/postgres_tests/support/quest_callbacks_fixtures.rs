@@ -438,6 +438,10 @@ pub(super) async fn wire_use_targets_retained(
     let peer = async {
         let mut results = Vec::new();
         for &(command_id, target) in commands {
+            if admitted.runtime_actor.is_some() {
+                super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted)
+                    .await?;
+            }
             let payload =
                 oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -470,8 +474,6 @@ pub(super) async fn wire_use_targets_retained(
                     break;
                 }
             }
-            // Respect the real 200ms world_action cooldown before another USE.
-            tokio::time::sleep(std::time::Duration::from_millis(210)).await;
         }
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(results)
@@ -694,6 +696,7 @@ pub(super) fn scenario_with_definition_ready_claim(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let key = oteryn_world_bundle::bundle::placement_key(chest.2, chest.0, chest.1, 1)
             .ok_or("key")?;
         let mut placement = world.base().digest().to_vec();

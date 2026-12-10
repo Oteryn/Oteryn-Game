@@ -572,6 +572,7 @@ mod tests {
                         SpellCastDisposition::Cast
                     };
                     Ok(CastOutcome {
+                        refusal_detail: None,
                         command_id: commands.len() as u64,
                         status: CommandStatus::Accepted,
                         disposition,

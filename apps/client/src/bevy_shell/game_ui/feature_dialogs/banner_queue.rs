@@ -18,6 +18,8 @@ struct Banner;
 #[derive(Resource, Default)]
 struct Queue {
     generation: Option<u64>,
+    message_namespace: u64,
+    leader_kill_sequence: Option<u64>,
     learned_spells: Option<BTreeSet<u32>>,
     earned_titles: Option<Vec<CharacterTitle>>,
     next_title_refresh: Option<Duration>,
@@ -117,8 +119,8 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
     }
     if let Some(play) = &owner.play {
         let mut notices = play.link.take_achievement_banners();
-        let banners_enabled =
-            owner.settings.preferences.game_window.banner && play.view.screen_message_controls().0;
+        let (screen_banners, _, _, namespace) = play.view.screen_message_controls();
+        let banners_enabled = owner.settings.preferences.game_window.banner && screen_banners;
         let existing_notices = notices.len();
         let titles = play.link.character_info_panel();
         if titles.selected {
@@ -142,6 +144,26 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
             .filter(|board| board.refusal == 0)
         {
             queue.observe_tasks(board, &mut notices);
+        }
+        if queue.message_namespace != namespace {
+            queue.message_namespace = namespace;
+            queue.leader_kill_sequence = None;
+        }
+        for notice in play.view.server_messages() {
+            if let oteryn_session::ServerMessage::LeaderMonsterKilled {
+                creature,
+                charm_points,
+            } = &notice.value
+                && queue
+                    .leader_kill_sequence
+                    .is_none_or(|last| notice.server_sequence > last)
+            {
+                let name = oteryn_client_ui::prey::creature_label(creature);
+                notices.push_back(format!(
+                    "Echo Warden Killed — {name}. You received {charm_points} Charm Points."
+                ));
+                queue.leader_kill_sequence = Some(notice.server_sequence);
+            }
         }
         let spells = play.link.spell_catalog_panel();
         if spells.selected {
@@ -222,6 +244,9 @@ fn project(
 }
 
 #[cfg(test)]
+mod leader_monster_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::play::{PlayView, play_channel};
@@ -230,9 +255,10 @@ mod tests {
         AppliedDelta, SessionEvent,
         achievement_notices::{AchievementEarned, AchievementWatermark},
     };
-    type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+    pub(super) type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
-    fn app() -> std::result::Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
+    pub(super) fn app()
+    -> std::result::Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
         let (app, outbox, _) = app_with_commands()?;
         Ok((app, outbox))
     }
@@ -420,7 +446,7 @@ mod tests {
         );
         Ok(())
     }
-    fn send(outbox: &crate::play::Outbox, count: u32) {
+    pub(super) fn send(outbox: &crate::play::Outbox, count: u32) {
         outbox.push(vec![SessionEvent::AchievementEarned(AppliedDelta {
             server_sequence: count.into(),
             base_revision: (count - 1).into(),
@@ -435,13 +461,13 @@ mod tests {
             },
         })]);
     }
-    fn advance(app: &mut App, millis: u64) {
+    pub(super) fn advance(app: &mut App, millis: u64) {
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_millis(millis));
         app.update();
     }
-    fn text(app: &mut App) -> String {
+    pub(super) fn text(app: &mut App) -> String {
         app.world_mut()
             .query_filtered::<&Text, With<Banner>>()
             .iter(app.world())

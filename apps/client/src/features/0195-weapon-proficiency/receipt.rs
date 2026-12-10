@@ -539,6 +539,7 @@ fn complete(
     finish_recovery(mailbox, outstanding, false);
     entry.remove();
     if let Some(outcome) = historical.result {
+        mailbox.connection.notices.confirm(crate::play::mailbox::logout::ExchangeSlot::Proficiency, &outcome);
         retained.record_recovery(character, outstanding, Some(&result.payload), outcome);
     }
     true

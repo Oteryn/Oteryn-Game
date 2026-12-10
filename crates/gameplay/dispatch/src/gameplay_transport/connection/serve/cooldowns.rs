@@ -128,11 +128,29 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     }
     tokio::time::timeout(IDLE_LIVENESS.interval, async {
         use tokio::io::AsyncWriteExt;
+        #[cfg(test)]
+        if crate::gameplay_transport::tcp_tls::FAIL_FRAME_WRITE
+            .try_with(|fail| frames.iter().any(|frame| fail(frame)))
+            .unwrap_or(false)
+        {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        #[cfg(test)]
+        if crate::gameplay_transport::tcp_tls::STALL_FRAME_WRITE
+            .try_with(|stall| frames.iter().any(|frame| stall(frame)))
+            .unwrap_or(false)
+        {
+            std::future::pending::<()>().await;
+        }
         stream.write_all(&bytes).await?;
         stream.flush().await
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
+    .map_err(|_| {
+        crate::gameplay_transport::tcp_tls::record_write_timeout();
+        ServeEnd::Disconnected
+    })?
+    .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
     .map_err(|_| ServeEnd::Disconnected)
 }
 

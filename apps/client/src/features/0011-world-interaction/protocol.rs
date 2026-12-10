@@ -48,6 +48,13 @@ impl Outbox {
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {
+            Ok(Response::FishingRefusal(reason)) => {
+                mailbox.world_context.set_feedback(
+                    oteryn_client_ui::localization::tr(reason.reference_message()).into(),
+                    std::time::Instant::now(),
+                );
+                Ok(())
+            }
             Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
@@ -308,3 +315,7 @@ impl Outbox {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "tests/fishing_refusals.rs"]
+mod fishing_refusals;

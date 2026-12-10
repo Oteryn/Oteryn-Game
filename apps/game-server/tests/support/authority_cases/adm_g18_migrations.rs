@@ -79,7 +79,7 @@ async fn exercise(url: &str, prior: i64, second: i64, last: i64) -> TestResult {
         Err(MigrationBatchError::LedgerMismatch)
     ));
     sqlx::query("UPDATE _sqlx_migrations SET checksum = $1 WHERE version = $2")
-        .bind(checksum.checksum.as_ref())
+        .bind::<&[u8]>(checksum.checksum.as_ref())
         .bind(prior)
         .execute(&pool)
         .await?;

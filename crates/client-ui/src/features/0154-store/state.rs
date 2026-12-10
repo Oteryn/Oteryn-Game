@@ -31,6 +31,7 @@ pub struct StorePanel {
     pub selected: bool,
     pub paid_awaiting_delivery_supported: bool,
     pub hireling_modal_selected: bool,
+    pub hireling_modal_input_selected: bool,
     pub hireling_modal_id: Option<u32>,
     /// Server proof for the current selector, invalidated when Select is queued.
     pub hireling_modal_unsubmitted: bool,

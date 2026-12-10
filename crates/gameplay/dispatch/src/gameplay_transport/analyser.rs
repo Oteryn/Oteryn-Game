@@ -1,9 +1,13 @@
 //! ANALYSER-EMIT-1: bounded advisory facts, derived only from committed outcomes.
 //! Rules never read these facts. Only selected, exact actor/session bindings have queues.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::{Arc, Mutex};
 
+use super::analyser_party::{
+    Totals,
+    shared::{Boundary, LocalMember},
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::analyser::{
@@ -44,17 +48,22 @@ fn entity_ref(actor: ExactActorRef) -> oteryn_protocol_oteryn::world_spatial_ent
 }
 
 #[derive(Debug)]
+struct PendingHuntBoundary {
+    receipt: [u8; 16],
+    boundary: Boundary,
+    totals: Totals,
+}
+
+#[derive(Debug)]
 struct Stream {
     actor: ExactActorRef,
     generation: u64,
     /// Capability 486 selected: damage input may carry the attacker.
     attributed: bool,
     pending: AnalyserPendingQueue,
-    totals: super::analyser_party::Totals,
-    hunt: Option<(
-        super::analyser_party::shared::Boundary,
-        super::analyser_party::Totals,
-    )>,
+    totals: Totals,
+    hunt: Option<(Boundary, Totals)>,
+    pending_hunt_boundary: Option<PendingHuntBoundary>,
     started: std::time::Instant,
     items: Option<Arc<crate::content::item_ref::ItemDefinitionIndex>>,
 }
@@ -103,6 +112,7 @@ impl AnalyserStreams {
                 pending: AnalyserPendingQueue::default(),
                 totals: Default::default(),
                 hunt: None,
+                pending_hunt_boundary: None,
                 started: std::time::Instant::now(),
                 items,
             },
@@ -135,6 +145,9 @@ impl AnalyserStreams {
             held.totals.observe(&fact);
             if let Some((_, totals)) = &mut held.hunt {
                 totals.observe(&fact);
+            }
+            if let Some(candidate) = &mut held.pending_hunt_boundary {
+                candidate.totals.observe(&fact);
             }
             let attacker = attacker
                 .filter(|attacker| held.attributed && *attacker != actor)
@@ -190,9 +203,50 @@ impl AnalyserStreams {
         Some((totals, held.items.clone()))
     }
 
-    pub(super) fn set_hunt_boundaries(
+    pub(super) fn set_hunt_boundaries(&self, members: &[LocalMember]) -> Option<()> {
+        let mut streams = self.0.lock().ok()?;
+        for member in members {
+            if let Some(held) = streams
+                .get_mut(&member.session)
+                .filter(|held| held.actor == member.actor)
+                && held
+                    .hunt
+                    .as_ref()
+                    .is_none_or(|(boundary, _)| *boundary != member.boundary)
+            {
+                held.hunt = Some((member.boundary, Totals::missing_history()));
+            }
+        }
+        Some(())
+    }
+
+    pub(super) fn pending_hunt_receipts<'a>(
         &self,
-        members: &[super::analyser_party::shared::LocalMember],
+        members: impl Iterator<Item = &'a LocalMember>,
+    ) -> Option<BTreeSet<[u8; 16]>> {
+        let mut streams = self.0.lock().ok()?;
+        Some(
+            members
+                .filter_map(|member| {
+                    let held = streams
+                        .get_mut(&member.session)
+                        .filter(|held| held.actor == member.actor)?;
+                    let candidate = held.pending_hunt_boundary.as_ref()?;
+                    if member.boundary.same_membership(candidate.boundary) {
+                        Some(candidate.receipt)
+                    } else {
+                        held.pending_hunt_boundary = None;
+                        None
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn stage_hunt_boundaries(
+        &self,
+        members: &[LocalMember],
+        receipt: [u8; 16],
         reset: bool,
     ) -> Option<()> {
         let mut streams = self.0.lock().ok()?;
@@ -205,12 +259,45 @@ impl AnalyserStreams {
                     .as_ref()
                     .is_none_or(|(boundary, _)| *boundary != member.boundary)
             {
-                let totals = if reset {
-                    super::analyser_party::Totals::default()
-                } else {
-                    super::analyser_party::Totals::missing_history()
-                };
-                held.hunt = Some((member.boundary, totals));
+                held.pending_hunt_boundary = Some(PendingHuntBoundary {
+                    receipt,
+                    boundary: member.boundary,
+                    totals: if reset {
+                        Totals::default()
+                    } else {
+                        Totals::missing_history()
+                    },
+                });
+            }
+        }
+        Some(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn hunt_reset_pending(&self, session: GameSessionId) -> Option<bool> {
+        let streams = self.0.lock().ok()?;
+        Some(streams.get(&session)?.pending_hunt_boundary.is_some())
+    }
+
+    pub(super) fn settle_hunt_boundary<'a>(
+        &self,
+        members: impl Iterator<Item = &'a LocalMember>,
+        receipt: [u8; 16],
+        committed: bool,
+    ) -> Option<()> {
+        let mut streams = self.0.lock().ok()?;
+        for member in members {
+            let Some(held) = streams
+                .get_mut(&member.session)
+                .filter(|held| held.actor == member.actor)
+            else {
+                continue;
+            };
+            let candidate = held.pending_hunt_boundary.take_if(|candidate| {
+                candidate.receipt == receipt && member.boundary.same_membership(candidate.boundary)
+            });
+            if committed && let Some(candidate) = candidate {
+                held.hunt = Some((candidate.boundary, candidate.totals));
             }
         }
         Some(())

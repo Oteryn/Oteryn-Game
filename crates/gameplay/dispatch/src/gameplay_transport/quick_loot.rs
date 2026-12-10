@@ -1,12 +1,66 @@
 //! QUICKLOOT-1: manual commands delegate to the existing durable item loop.
 use super::{
     ComposedFreshAdmission,
-    connection::{AdmittedSession, UseCommand},
+    capabilities::OfferedCapability,
+    connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand},
+    item_view::ItemViewSnapshotDomain,
 };
 use crate::durability::item_loop_move::QuickLootCommand;
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::foundation::CommandStatus;
 use crate::foundation::{CommandId, CommandRef};
+use oteryn_protocol_oteryn::quick_loot as wire;
+
+pub(super) fn offer_filter_snapshot(
+    base: &[OfferedCapability],
+    available: bool,
+) -> Vec<OfferedCapability> {
+    let id = wire::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1;
+    let mut offers: Vec<_> = base
+        .iter()
+        .copied()
+        .filter(|offer| offer.id != id)
+        .collect();
+    if available
+        && offers
+            .iter()
+            .any(|offer| offer.id == wire::CAPABILITY_QUICK_LOOT_V1)
+    {
+        let position = offers.partition_point(|offer| offer.id < id);
+        offers.insert(
+            position,
+            OfferedCapability {
+                id,
+                requires: &[wire::CAPABILITY_QUICK_LOOT_V1],
+            },
+        );
+    }
+    offers
+}
+
+pub(super) async fn append_filter_snapshot<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: AdmittedSession,
+    domains: &mut Vec<ItemViewSnapshotDomain>,
+) -> Result<(), ()> {
+    if admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
+    {
+        let (revision, payload) = authority
+            .quick_loot_filter_snapshot(admitted)
+            .await
+            .ok_or(())?;
+        domains.push(ItemViewSnapshotDomain {
+            domain_id: wire::STATE_DOMAIN_QUICK_LOOT,
+            revision,
+            snapshot_type: wire::SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1,
+            payload,
+        });
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 tokio::task_local! {
@@ -15,6 +69,15 @@ tokio::task_local! {
 
 macro_rules! authority_methods {
     () => {
+        fn quick_loot_filter_snapshot_available(&self) -> bool {
+            false
+        }
+        fn quick_loot_filter_snapshot(
+            &self,
+            _admitted: AdmittedSession,
+        ) -> impl std::future::Future<Output = Option<(u64, Vec<u8>)>> {
+            async { None }
+        }
         fn quick_loot_destinations(
             &self,
             _admitted: AdmittedSession,
@@ -43,6 +106,18 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        fn quick_loot_filter_snapshot_available(&self) -> bool {
+            self.active_generation
+                .and_then(crate::content::ActiveGeneration::native_gameplay)
+                .and_then(|native| native.item_index())
+                .is_some_and(|index| !index.is_empty())
+        }
+        async fn quick_loot_filter_snapshot(
+            &self,
+            admitted: connection::AdmittedSession,
+        ) -> Option<(u64, Vec<u8>)> {
+            self.read_quick_loot_filter_snapshot(admitted).await
+        }
         async fn quick_loot_destinations(
             &self,
             admitted: connection::AdmittedSession,
@@ -91,6 +166,56 @@ macro_rules! composed_methods {
 pub(super) use composed_methods;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn read_quick_loot_filter_snapshot(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, Vec<u8>)> {
+        let fence = admitted.item_fence?;
+        if fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return None;
+        }
+        let index = {
+            let runtime = self.runtime.lock().await;
+            super::item_ref_admission::pinned_index(&runtime, self.active_generation)?
+        };
+        let (revision, settings) = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("quick_loot_filter_snapshot", || {
+                self.root.read_quick_loot_settings(
+                    self.character,
+                    self.holder,
+                    fence,
+                    admitted.channel_id,
+                )
+            })
+            .await
+            .ok()?;
+        let resolve = |keys: std::collections::BTreeSet<String>| {
+            keys.iter()
+                .filter_map(|key| {
+                    let revision = index.revision(key)?;
+                    index
+                        .definition_ref(crate::content::item_ref::ITEM_FAMILY, key, revision)
+                        .map(std::num::NonZeroU32::get)
+                })
+                .collect()
+        };
+        let snapshot = wire::QuickLootFilterSnapshot {
+            active_mode: if settings.accept_only {
+                wire::QuickLootFilterMode::Accept
+            } else {
+                wire::QuickLootFilterMode::Skip
+            },
+            skipped_definition_refs: resolve(settings.skipped_items),
+            accepted_definition_refs: resolve(settings.accepted_items),
+        };
+        Some((
+            revision,
+            wire::encode_quick_loot_filter_snapshot(&snapshot).ok()?,
+        ))
+    }
+
     pub(in crate::gameplay_transport) async fn execute_quick_loot(
         &self,
         admitted: AdmittedSession,

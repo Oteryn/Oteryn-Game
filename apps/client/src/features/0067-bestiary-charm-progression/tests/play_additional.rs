@@ -215,21 +215,21 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                     assert!(ended.summary.is_empty());
                     assert!(ended.fields.iter().all(String::is_empty));
                     assert!(ended.feedback.contains("ended"));
-                    // Re-admit on this mailbox with a fresh peer. No old selection/confirmation survives.
-                    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+                    // Start a new play lifetime. No old selection or confirmation survives.
+                    let (link, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
                             snapshot: bytes,
                         },
                         receiver,
-                        outbox.clone(),
+                        outbox,
                     ));
                     ready(&link).await.checked()?;
                     assert!(!link.charm_progression_panel().open);
                     assert!(!link.charm_progression_panel().pending);
                     assert!(link.charm_progression_panel().reply.is_none());
-                    drop(sender);
+                    drop(link);
                     reconnect.await.checked()?;
                     Ok::<(), Error>(())
                 })

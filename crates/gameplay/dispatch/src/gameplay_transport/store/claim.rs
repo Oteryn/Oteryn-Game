@@ -1,5 +1,5 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, receipt_outbox, uuid_text, wire};
+use super::{ComposedFreshAdmission, gameplay_fence, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
@@ -56,15 +56,16 @@ pub(in crate::gameplay_transport) async fn execute(
         probe.refused.notify_one();
         probe.continue_refused.notified().await;
     }
-    let (delivery, operation, item) = if let Some(binding) = lookup
+    let (delivery, operation, item, discovered) = if let Some(binding) = lookup
         .inspect_err(super::flag_claim_checkout)
         .map_err(|_| read_failed())?
     {
-        binding
+        let (delivery, operation, item) = binding;
+        (delivery, operation, item, false)
     } else {
         // The outbox worker discovers claims across all pages. A command can
         // find a newly issued claim on the first page within its remaining budget.
-        let account = uuid_text(&account);
+        let account_text = uuid_text(&account);
         let intent = timeout_at(deadline, async {
             let page = platform
                 .lock()
@@ -84,7 +85,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 else {
                     continue;
                 };
-                if intent.account_id == account
+                if intent.account_id == account_text
                     && intent.entitlement_id == request.fulfilment_unit_id
                 {
                     return Some(intent);
@@ -95,14 +96,17 @@ pub(in crate::gameplay_transport) async fn execute(
         .await
         .map_err(|_| WriteState::ReceiptReadFailed(ReceiptReadFailure::Deadline))?
         .ok_or_else(read_failed)?;
-        receipt_outbox::remember_claim(owner.root, &intent)
-            .await
-            .ok_or_else(read_failed)?;
-        read()
-            .await
-            .inspect_err(super::flag_claim_checkout)
-            .map_err(|_| read_failed())?
-            .ok_or_else(not_issued)?
+        if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
+            return Err(not_issued());
+        }
+        let delivery = super::uuid_bytes(intent.delivery_operation_id.as_deref().ok_or_else(not_issued)?)
+            .ok_or_else(not_issued)?;
+        let operation = super::uuid_bytes(&intent.operation_id).ok_or_else(not_issued)?;
+        let item = owner.root
+            .read_store_claim_item(account, character, world, request.fulfilment_unit_id.clone(), delivery, operation)
+            .await.inspect_err(super::flag_claim_checkout).map_err(|_| read_failed())?
+            .ok_or_else(not_issued)?;
+        (delivery, operation, item, true)
     };
     if owner
         .root
@@ -124,6 +128,7 @@ pub(in crate::gameplay_transport) async fn execute(
         .await
         .inspect_err(super::flag_claim_checkout)
         .map_err(|_| read_failed())?;
+    let bind_existing = source.is_some() && discovered;
     let (receipt, unit) = if let Some(source) = source {
         owner
             .states
@@ -193,6 +198,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 item,
                 delivery,
                 payload,
+                operation,
             ),
         );
         #[cfg(test)]
@@ -205,6 +211,14 @@ pub(in crate::gameplay_transport) async fn execute(
         };
         #[cfg(not(test))]
         let outcome = outcome.await;
+        #[cfg(test)]
+        let outcome = if matches!(&outcome, Ok(Ok(Some(_))))
+            && super::LOSE_INBOX_CLAIM_COMMIT_ACK.try_with(|()| ()).is_ok()
+        {
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        } else {
+            outcome
+        };
         match outcome {
             Ok(Ok(Some(source))) => source,
             Ok(_)
@@ -215,9 +229,21 @@ pub(in crate::gameplay_transport) async fn execute(
                 return Err(not_issued());
             }
             Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
-                return Err(
+                super::super::command_write::record_unresolved();
+                let unresolved = || {
                     super::super::command_write::unresolved_write().unwrap_or_else(read_failed)
-                );
+                };
+                #[cfg(test)]
+                if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
+                    || LOSE_RETRIEVAL_ACK.try_with(|()| ()).is_ok()
+                {
+                    return Err(unresolved());
+                }
+                owner.root
+                    .recover_store_inbox_claim(owner.character, fence.item_fence(), command, delivery, operation, item)
+                    .await.inspect_err(super::super::flag_checkout_ref)
+                    .map_err(|_| unresolved())?
+                    .ok_or_else(unresolved)?
             }
             Err(error) => {
                 super::super::flag_checkout_ref(&error);
@@ -230,6 +256,14 @@ pub(in crate::gameplay_transport) async fn execute(
     // The worker republishes from the durable move when this attempt runs out
     // of time or the original generation needs reconciliation.
     let _ = timeout_at(deadline, async {
+        if bind_existing {
+            owner.root.remember_store_claim_operation(
+                delivery, operation, receipt.account_id.clone(), request.fulfilment_unit_id.clone(),
+            ).await.ok()?;
+            if read().await.ok()?? != (delivery, operation, item) {
+                return None;
+            }
+        }
         let intent = platform
             .lock()
             .await
@@ -256,20 +290,23 @@ pub(in crate::gameplay_transport) async fn execute(
     })
     .await;
 
-    Ok(wire::StoreClaimReceipt {
+    committed_receipt(operation, request, &receipt).ok_or_else(read_failed)
+}
+
+pub(in crate::gameplay_transport) fn committed_receipt(
+    operation: [u8; 16],
+    request: wire::StoreInboxClaimRequest,
+    receipt: &crate::durability::store::DeliveryReceipt,
+) -> Option<wire::StoreClaimReceipt> {
+    if request.fulfilment_unit_id != receipt.fulfilment_unit_id {
+        return None;
+    }
+    Some(wire::StoreClaimReceipt {
         operation_id: operation,
         fulfilment_unit_id: request.fulfilment_unit_id,
         result: wire::StoreClaimCode::Committed,
-        recovery_generation: receipt
-            .recovery_generation
-            .parse()
-            .map_err(|_| read_failed())?,
-        decided_at_unix_ms: receipt
-            .decided_at
-            .parse::<u64>()
-            .map_err(|_| read_failed())?
-            .checked_mul(1_000)
-            .ok_or_else(read_failed)?,
+        recovery_generation: receipt.recovery_generation.parse().ok()?,
+        decided_at_unix_ms: receipt.decided_at.parse::<u64>().ok()?.checked_mul(1_000)?,
     })
 }
 
@@ -324,13 +361,11 @@ pub(in crate::gameplay_transport) async fn recover(
             None
         };
     };
-    let reply = wire::StoreClaimReceipt {
-        operation_id: recovery.operation,
-        fulfilment_unit_id: recovery.fulfilment.clone(),
-        result: wire::StoreClaimCode::Committed,
-        recovery_generation: receipt.recovery_generation.parse().ok()?,
-        decided_at_unix_ms: receipt.decided_at.parse::<u64>().ok()?.checked_mul(1_000)?,
-    };
+    let request = wire::decode_inbox_claim_request(wire).ok()?;
+    if request.fulfilment_unit_id != recovery.fulfilment {
+        return None;
+    }
+    let reply = committed_receipt(recovery.operation, request, &receipt)?;
     ingress.complete_reconciled(command, false, &wire::encode_claim_receipt(&reply).ok()?)
 }
 

@@ -106,7 +106,9 @@ pub fn slot_labels(
 ) -> Vec<String> {
     slot_labels_at(panel, catalog, std::time::Instant::now())
 }
-fn slot_labels_at(
+/// Project the current bar at the given cooldown clock sample.
+#[must_use]
+pub fn slot_labels_at(
     panel: &super::ActionBarPanel,
     catalog: &oteryn_client_runtime::spell_catalog::CatalogState,
     now: std::time::Instant,

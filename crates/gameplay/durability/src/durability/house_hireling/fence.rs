@@ -8,7 +8,7 @@ use crate::foundation::RuntimeScopeRefV1;
 use sqlx::{Postgres, Row, Transaction};
 
 /// Recheck the authenticated loss under the original House item fence.
-/// The calling receipt owner holds its command lock before taking this lock.
+/// Call under the recovery and admission relation locks, in the receipt owner's lock order.
 pub(crate) async fn assert_house_loss_fence(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
@@ -42,6 +42,41 @@ pub(crate) async fn assert_house_custody_fence(
     origin_channel: [u8; 16],
 ) -> Result<Option<HouseId>, DurabilityError> {
     check_house_custody_fence(tx, node, fence, origin_channel, true).await
+}
+
+/// Authenticate an active House controller for a remote World service.
+pub(crate) async fn active_house_session_account(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+) -> Result<Option<String>, DurabilityError> {
+    if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(None);
+    }
+    let session = sqlx::query(
+        "SELECT account_id::text, uuid_send(origin_channel_id) AS origin
+         FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_kind=2
+           AND runtime_scope_house_key IS NOT NULL
+           AND session_state=2 AND current_transport_ref IS NOT NULL FOR SHARE",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(session) = session else {
+        return Ok(None);
+    };
+    let origin: Vec<u8> = session.try_get("origin")?;
+    let origin = origin
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(session.try_get("account_id")?))
 }
 
 /// The same named-House facts from a consistent read-only snapshot.

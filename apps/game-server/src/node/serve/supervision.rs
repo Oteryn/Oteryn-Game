@@ -8,6 +8,7 @@ pub(super) struct Serving<'a, 'f, 's> {
     pub(super) owners: GameplaySeamOwners<'a, 'f, 's>,
     pub(super) material: &'a Material,
     pub(super) journal: Option<journal_worker::PreparedJournal>,
+    pub(super) worker_coins: Option<crate::native_admission_source::coins::CoinClient>,
     pub(super) readiness: &'a Readiness<'a>,
     pub(super) reporter: Option<super::super::runtime_status::Reporter<SystemClock>>,
     pub(super) shutdown: &'a CancellationToken,
@@ -40,6 +41,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         owners,
         material,
         journal,
+        worker_coins,
         readiness,
         reporter,
         shutdown,
@@ -160,7 +162,14 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             online_statistics_retention_loop(root, authority, &loops_stop),
         ),
         both(
-            coin_worker::run(root, authority, proof, material.world, &loops_stop),
+            coin_worker::run(
+                root,
+                authority,
+                proof,
+                material.world,
+                worker_coins,
+                &loops_stop,
+            ),
             journal_worker::run(root, authority, journal, &loops_stop),
         ),
     )));

@@ -55,7 +55,7 @@ pub async fn answer_session_highscores(
     {
         return HighscoresReply::Rejected;
     }
-    answer_highscores(root, world, current.commit().character_id(), query).await
+    legacy_reply(answer_highscores(root, world, current.commit().character_id(), query).await)
 }
 
 /// `HighscoresQueryV1.vocation` (`highscores_v1.proto`): 0 all, 1 knight, 2 paladin, 3 sorcerer,
@@ -144,7 +144,14 @@ pub fn highscores_reply(
     page: Result<SnapshotPage, SnapshotError>,
     character: CharacterId,
 ) -> HighscoresReply {
-    highscores_reply_with_details(page, Some(character), None)
+    legacy_reply(highscores_reply_with_details(page, Some(character), None))
+}
+
+fn legacy_reply(reply: HighscoresReply) -> HighscoresReply {
+    match reply {
+        HighscoresReply::Refused(_) => HighscoresReply::Rejected,
+        reply => reply,
+    }
 }
 
 fn highscores_reply_with_details(
@@ -160,19 +167,17 @@ fn highscores_reply_with_details(
         Err(SnapshotError::SnapshotExpired) => {
             return HighscoresReply::Terminal(FoundationProtocolError::SnapshotExpired);
         }
-        Err(
-            SnapshotError::InvalidQuery
-            | SnapshotError::RetryableConflict
-            | SnapshotError::CapacityExceeded
-            | SnapshotError::Unavailable(_),
-        ) => return HighscoresReply::Rejected,
+        Err(SnapshotError::Unavailable(error)) if error.is_holder_unavailable() => {
+            return HighscoresReply::Refused(RefusalDetail::Busy);
+        }
+        Err(_) => return HighscoresReply::Refused(RefusalDetail::Unavailable),
     };
     if page
         .own_row
         .as_ref()
         .is_some_and(|own| character.is_some_and(|character| own.character_id != character))
     {
-        return HighscoresReply::Rejected;
+        return HighscoresReply::Refused(RefusalDetail::Unavailable);
     }
     let result = HighscoresResult {
         world,
@@ -190,7 +195,7 @@ fn highscores_reply_with_details(
         Err(HighscoresWireError::LimitExceeded) => {
             HighscoresReply::Terminal(FoundationProtocolError::PayloadLimitExceeded)
         }
-        Err(HighscoresWireError::Malformed) => HighscoresReply::Rejected,
+        Err(HighscoresWireError::Malformed) => HighscoresReply::Refused(RefusalDetail::Unavailable),
     }
 }
 
@@ -203,4 +208,23 @@ fn wire_row(row: SnapshotRow) -> HighscoreRow {
         level: row.level,
         value: row.value.0,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn snapshot_reply_distinguishes_checkout_contention_from_other_read_failure() {
+    use super::super::DurabilityError;
+
+    let replies = [
+        DurabilityError::RootNotReady,
+        DurabilityError::InvalidStoredState,
+    ]
+    .map(|error| highscores_reply_with_details(Err(SnapshotError::Unavailable(error)), None, None));
+    assert_eq!(
+        replies,
+        [
+            HighscoresReply::Refused(RefusalDetail::Busy),
+            HighscoresReply::Refused(RefusalDetail::Unavailable),
+        ]
+    );
 }

@@ -15,8 +15,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod activity_scope;
 mod diagonal;
+mod end_state;
 mod events;
 pub(super) mod logout;
+pub(in crate::play) mod outcome_notices;
 mod own_identity;
 
 /// What the session task reports to the shell.
@@ -43,6 +45,8 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 /// Admission inputs shared across activity scopes on this connection.
 #[derive(Debug, Default)]
 pub(super) struct ConnectionInputs {
+    terminal: Option<end_state::TerminalLatch>,
+    pub(super) notices: outcome_notices::Journal,
     pub(super) store_receipt_required: bool,
     pub(super) store_receipt: Option<store_receipt::Record>,
     pub(super) recovering_hireling_purchase: bool,
@@ -54,7 +58,9 @@ pub(super) struct ConnectionInputs {
     // Captured when the admitted play channel is created.
     pub(super) proficiency_character: Option<Character>,
     pub(super) proficiency_receipts_selected: bool,
-    pub(super) personal_map_marks_next: Option<std::time::Instant>,
+    pub(super) marks_poll: super::feature_0451_personal_map_marks::protocol::Poll,
+    pub(super) imbue_reservation: Option<logout::ExchangeId>,
+    pub(super) move_reservation: Option<logout::ExchangeId>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -107,7 +113,9 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
-    pub(super) pending_panel_reads: Vec<super::activity_scope::PendingPanelRead>,
+    pub(super) pending_panel_reads:
+        std::collections::VecDeque<super::activity_scope::PendingPanelRead>,
+    pub(super) cyclopedia_panel_read_id: u64,
     pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
     pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
@@ -209,7 +217,6 @@ pub(super) struct Mailbox {
     /// chsw (capability 512): the Change Channel window, and the target once the server
     /// released the session for a switch.
     pub(super) channel_switch: oteryn_client_ui::channel_switch::ChannelSwitchPanel,
-    pub(super) channel_switch_target: Option<[u8; 16]>,
     /// client-channel-probe-v1: the active refresh and its measured pings by Channel.
     pub(super) channel_probe_cancel: Option<oteryn_foundation::CancellationToken>,
     pub(super) channel_probe_refreshed: Option<std::time::Instant>,
@@ -265,7 +272,6 @@ pub(super) struct Mailbox {
     exchanges: logout::ExchangeRegistry,
     /// The latest refused logout not yet polled.
     logout_refused: Option<Option<LogoutResult>>,
-    ended: Option<PlayEvent>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,
     pub(super) dialogue: oteryn_client_ui::npc_dialogue::DialoguePanel,
     #[cfg(test)]
@@ -348,6 +354,7 @@ impl Mailbox {
             },
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
+            cyclopedia_panel_read_id: self.cyclopedia_panel_read_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
             cyclopedia_commands: self.cyclopedia_commands.take(),
             #[cfg(bevy_shell)]
@@ -363,6 +370,8 @@ impl Mailbox {
             self.cyclopedia_character.inbox_items.open;
         destination.cyclopedia_character.blessings.open = self.cyclopedia_character.blessings.open;
         destination.properties.appearance.open = self.properties.appearance.open;
+        destination.properties.raid_schedule.announcements =
+            self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
         self.carry_exchanges_to(&mut destination);
@@ -390,11 +399,8 @@ impl Mailbox {
     }
 
     pub(super) fn combat_report(&mut self, report: CombatReport) {
-        if let CombatReport::Cast(disposition) = &report {
-            self.spell_bar.feedback = oteryn_client_ui::localization::tr(
-                oteryn_client_runtime::spell::feedback_text(*disposition),
-            )
-            .into();
+        if let Some(feedback) = report.spell_feedback() {
+            self.spell_bar.feedback = oteryn_client_ui::localization::tr(feedback).into();
         }
         if self.combat.len() == MAX_COMBAT_REPORTS {
             self.combat.pop_front();
@@ -411,8 +417,7 @@ impl Mailbox {
         {
             self.before.server_messages = ServerMessageInbox::default();
             self.pushed.server_messages = ServerMessageInbox::default();
-            self.ended
-                .get_or_insert(PlayEvent::Ended(PublicClass::SessionUnavailable));
+            self.claim_fault(PublicClass::SessionUnavailable, None);
         }
     }
 }

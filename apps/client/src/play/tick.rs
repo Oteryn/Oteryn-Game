@@ -3,7 +3,11 @@ use super::{
     Input, PlayEnd, PlayEvent, PlayLink, PlayView, feature_0011_world_interaction,
     feature_local_cursor_spells, feature_local_spell_action_bar,
 };
-use oteryn_platform_client::native_login::PublicClass;
+
+enum TickError {
+    Terminal(PlayEnd),
+    Render,
+}
 
 impl PlayView {
     #[cfg(bevy_shell)]
@@ -16,10 +20,17 @@ impl PlayView {
     /// its public class, a committed logout to character selection; a view error is a render
     /// failure.
     pub fn tick(&mut self, link: &PlayLink) -> Result<(), PlayEnd> {
+        match self.tick_frame(link) {
+            Ok(()) => Ok(()),
+            Err(TickError::Terminal(end)) => Err(end),
+            Err(TickError::Render) => link.render_failure().map_or(Ok(()), Err),
+        }
+    }
+
+    fn tick_frame(&mut self, link: &PlayLink) -> Result<(), TickError> {
         self.poll_ui_sounds(link);
-        const UNAVAILABLE: PlayEnd = PlayEnd::Ended(PublicClass::SessionUnavailable);
         self.sync_outfit_palette(link)
-            .map_err(|_error| UNAVAILABLE)?;
+            .map_err(|_| TickError::Render)?;
         if link.logout_pending() {
             self.cancel_logout_step();
         }
@@ -27,7 +38,7 @@ impl PlayView {
             match event {
                 PlayEvent::ActionFeedback(line) => self.action_line = line,
                 PlayEvent::Stepped(outcome) => {
-                    self.apply(&outcome).map_err(|_error| UNAVAILABLE)?;
+                    self.apply(&outcome).map_err(|_| TickError::Render)?;
                     #[cfg(bevy_shell)]
                     {
                         self.last_step = Some(super::StepReceipt {
@@ -42,7 +53,7 @@ impl PlayView {
                     }
                 }
                 PlayEvent::Pushed(pushed) => {
-                    self.apply_pushed(&pushed).map_err(|_error| UNAVAILABLE)?;
+                    self.apply_pushed(&pushed).map_err(|_| TickError::Render)?;
                     if let Some(session) = pushed
                         .scope_session
                         .or_else(|| pushed.activity_scope.as_ref().map(|scope| scope.session))
@@ -55,11 +66,12 @@ impl PlayView {
                 }
                 PlayEvent::Combat(report) => self.apply_combat(report),
                 PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
-                PlayEvent::LoggedOut => return Err(PlayEnd::LoggedOut),
-                PlayEvent::Ended(_) if link.logout_pending() => {
-                    return Err(PlayEnd::LogoutUnconfirmed);
+                PlayEvent::LoggedOut => return Err(TickError::Terminal(PlayEnd::LoggedOut)),
+                PlayEvent::Ended(class) => {
+                    return Err(TickError::Terminal(
+                        link.delivered_end(PlayEnd::Ended(class)),
+                    ));
                 }
-                PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
             }
         }
         if link.logout_pending() {
@@ -71,19 +83,20 @@ impl PlayView {
         link.cyclopedia_atlas_pump();
         self.present_cyclopedia_discovery(link);
         self.project_arena_hazards(link, std::time::Instant::now())
-            .map_err(|_error| UNAVAILABLE)?;
+            .map_err(|_| TickError::Render)?;
         link.arena_refresh(std::time::Instant::now());
         let marks_changed = super::feature_local_minimap::state::lock(&self.minimap)
             .replace_quest_markers(&link.quest_panel().state.log.map_marks);
         if marks_changed {
-            self.rebuild().map_err(|_error| UNAVAILABLE)?;
+            self.rebuild().map_err(|_| TickError::Render)?;
         }
         self.present_vip_channel_notices(link);
-        self.apply_target_turn(link).map_err(|_error| UNAVAILABLE)?;
-        self.advance_presentation(std::time::Instant::now())
-            .map_err(|_error| UNAVAILABLE)?;
+        self.apply_target_turn(link)
+            .map_err(|_| TickError::Render)?;
+        self.advance_presentation(tokio::time::Instant::now().into_std())
+            .map_err(|_| TickError::Render)?;
         self.world_context_feedback = link.world_context_feedback();
-        self.project_death(link).map_err(|_error| UNAVAILABLE)?;
+        self.project_death(link).map_err(|_| TickError::Render)?;
         self.vitals = link.actor_vitals();
         self.sync_resource_hud(link);
         let party = link.party_skull_panel();
@@ -126,8 +139,8 @@ impl PlayView {
             .and_then(|combat| combat.target);
         self.party_summons = super::mailbox::lock(&link.mailbox).party_summons.clone();
         self.sync_spell_words(link);
-        self.project_presentation(std::time::Instant::now())
-            .map_err(|_| UNAVAILABLE)?;
+        self.project_presentation(tokio::time::Instant::now().into_std())
+            .map_err(|_| TickError::Render)?;
         let battle = link.battle_instinct_status_panel();
         self.battle_instinct = if battle.selected && battle.error.is_none() {
             battle.snapshot
@@ -175,7 +188,7 @@ impl PlayView {
                     }
                 }
                 Input::Arrow(_) if link.death_reset_pending() => break,
-                Input::Arrow(_) => match self.send_step().map_err(|_error| UNAVAILABLE)? {
+                Input::Arrow(_) => match self.send_step().map_err(|_| TickError::Render)? {
                     Some(direction) => {
                         self.cancel_chase_for_walk(link);
                         if !link.try_ordered_step(direction) {
@@ -192,7 +205,7 @@ impl PlayView {
             }
         }
         if self.inputs.is_empty()
-            && let Some(direction) = self.send_step().map_err(|_error| UNAVAILABLE)?
+            && let Some(direction) = self.send_step().map_err(|_| TickError::Render)?
         {
             self.cancel_chase_for_walk(link);
             if !link.try_ordered_step(direction) {
