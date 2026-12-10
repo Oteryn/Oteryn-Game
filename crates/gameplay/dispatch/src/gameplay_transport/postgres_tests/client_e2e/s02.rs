@@ -8,9 +8,13 @@ use oteryn_client_runtime::{
     raw_feature::{self, CommandStatus, FeatureCommand},
 };
 use oteryn_session::SessionEvent;
+use std::time::Duration;
 
 #[test]
 fn party_skull_projection_uses_durable_facts_and_rejects_bad_query_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::S02)
 }
 
@@ -50,12 +54,17 @@ pub(super) async fn exercise(
                 raw_feature::send(&mut client, &request).await?.status,
                 CommandStatus::Rejected
             );
-            client
-                .service_liveness(std::time::Duration::from_millis(300))
-                .await?;
-            assert!(client.take_events().into_iter().any(
-                |event| matches!(event, SessionEvent::PartyIcons(delta) if delta.value == expected)
-            ));
+            // The query replies immediately. Visibility publishes its own icon update.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                assert!(!remaining.is_zero(), "waiting for the matching party icon update");
+                if client.wait_for_events(remaining).await?.into_iter().any(
+                    |event| matches!(event, SessionEvent::PartyIcons(delta) if delta.value == expected)
+                ) {
+                    break;
+                }
+            }
             Ok(())
         },
     )
