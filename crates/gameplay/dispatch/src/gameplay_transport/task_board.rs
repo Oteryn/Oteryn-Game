@@ -18,6 +18,8 @@ use oteryn_protocol_oteryn::task_board as wire;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TASK_BOARD_LOST_ACK: ();
+    pub(super) static TASK_BOARD_FEE_READ:
+        (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 }
 
 #[path = "bounty_talisman.rs"]
@@ -238,7 +240,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             markers_selected
-                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .is_some()
         };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
@@ -280,6 +283,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(backpack) => backpack,
                 Err(_) => return TaskBoardReply::Rejected,
             };
+            #[cfg(test)]
+            if let Ok((read, bind)) =
+                TASK_BOARD_FEE_READ.try_with(|(read, bind)| (Arc::clone(read), Arc::clone(bind)))
+            {
+                read.notify_one();
+                bind.notified().await;
+            }
             let runtime = self.runtime.lock().await;
             super::charm_progression::fee_change(
                 self,
@@ -402,8 +412,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     wire::full::Markers::default()
                 };
-                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
-                    .ok()
+                wire::full::encode_reply_with_extensions(
+                    &reply,
+                    markers,
+                    include_daily_bounty_claimed,
+                )
+                .ok()
             })
         };
         encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
@@ -471,7 +485,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
+        self.credit_task_board_kill_durable(fence, race, occurrence)
+            .await
+            .is_ok()
     }
 
     pub(super) async fn credit_task_board_kill_durable(

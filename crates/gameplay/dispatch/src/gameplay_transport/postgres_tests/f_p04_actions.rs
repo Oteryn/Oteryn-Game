@@ -824,8 +824,15 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
         )
         .map_err(debug)?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let fee_read = Arc::new(tokio::sync::Notify::new());
+        let bind = Arc::new(tokio::sync::Notify::new());
         let serving = async {
-            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+            let end = crate::gameplay_transport::task_board::TASK_BOARD_FEE_READ
+                .scope(
+                    (Arc::clone(&fee_read), Arc::clone(&bind)),
+                    serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+                )
+                .await;
             drop(server);
             end
         };
@@ -838,32 +845,14 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
                     break;
                 }
             }
-            let mut blocker = h.pool.begin().await?;
-            let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-                .fetch_one(&mut *blocker)
-                .await?;
-            sqlx::query("LOCK TABLE game_item_container_slots IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *blocker)
-                .await?;
             write_frame(&mut client, &frame).await?;
-            // The fee preread is after the route has remembered the wire and
-            // before the receipt owner binds it. Retire only this ingress record.
-            loop {
-                let waiting: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                     AND $1=ANY(pg_blocking_pids(pid))
-                     AND query LIKE 'SELECT s.item_instance_id::text, i.definition_family,%game_item_container_slots s%')"
-                ).bind(pid).fetch_one(&h.pool).await?;
-                if waiting {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
+            // Drop the remembered command after a successful fee read and before binding.
+            fee_read.notified().await;
             owner
                 .states
                 .command_ingress
                 .forget(admitted.game_session_id);
-            blocker.rollback().await?;
+            bind.notify_one();
             loop {
                 let frame = read_frame(&mut client).await?;
                 let env = decode_wire_envelope(&frame).map_err(debug)?;
