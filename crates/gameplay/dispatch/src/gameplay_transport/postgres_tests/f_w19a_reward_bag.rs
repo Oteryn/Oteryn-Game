@@ -16,6 +16,9 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::{item_fence_of, item_view::ItemKey};
 
+#[path = "client_e2e/w19a.rs"]
+mod client_e2e;
+
 const BOX: &str = "oteryn:item.tibia.i39704";
 const MUSIC_BOX: &str = "oteryn:item.tibia.i12045";
 const BACKPACK: &str = "oteryn:item.tibia.i2854";
@@ -128,6 +131,14 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 }
 
 fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult {
+    run_cases_with_client(name, cases, false)
+}
+
+fn run_cases_with_client<const N: usize>(
+    name: &'static str,
+    cases: [Case; N],
+    client: bool,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -138,7 +149,7 @@ fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult
                 for case in cases {
                     tokio::time::timeout(
                         std::time::Duration::from_secs(120),
-                        scenario(admin.clone(), case),
+                        scenario(admin.clone(), case, client),
                     )
                     .await??;
                 }
@@ -152,7 +163,7 @@ fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult
     Ok(())
 }
 
-async fn scenario(admin: String, case: Case) -> TestResult {
+async fn scenario(admin: String, case: Case, client: bool) -> TestResult {
     let (key, expected) = match case {
         Case::NonReward => (SWORD, UseDisposition::NothingToUse),
         Case::Missing => (BOX, UseDisposition::NothingToUse),
@@ -332,90 +343,105 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         item_fence: Some(fence),
     };
     let item = ItemKey::Instance(source_id);
-    let result = match case {
-        Case::Stale => {
-            let mut stale = fence;
-            stale.connection_generation =
-                ConnectionGeneration::new(fence.connection_generation.get() + 1).map_err(debug)?;
-            owner
-                .use_item_completion(
-                    deps.actor,
-                    UseCommand {
-                        item_fence: Some(stale),
-                        ..command
-                    },
-                    item,
-                )
-                .await
-                .ok_or("stale generation disposition")?
-                .disposition
-        }
-        Case::Changed => {
-            let (_, result, _) = exchange(&owner, admitted, 1, &payload, Some(source)).await?;
-            let other = ItemKey::Instance(id(72));
-            let changed = owner
-                .use_item_completion(deps.actor, command, other)
-                .await
-                .ok_or("changed gift disposition")?;
-            assert_eq!(changed.disposition, UseDisposition::Rejected);
-            let unchanged: (i64, i16) = sqlx::query_as(
+    let result = if client {
+        let Case::Weighted {
+            item: reward,
+            count,
+            ..
+        } = case
+        else {
+            return Err("expected weighted reward fixture".into());
+        };
+        let reward = reference(reward).ok_or("reward definition")?;
+        client_e2e::exercise(&owner, admitted, source, &[(reward, count)]).await?;
+        UseDisposition::Committed
+    } else {
+        match case {
+            Case::Stale => {
+                let mut stale = fence;
+                stale.connection_generation =
+                    ConnectionGeneration::new(fence.connection_generation.get() + 1)
+                        .map_err(debug)?;
+                owner
+                    .use_item_completion(
+                        deps.actor,
+                        UseCommand {
+                            item_fence: Some(stale),
+                            ..command
+                        },
+                        item,
+                    )
+                    .await
+                    .ok_or("stale generation disposition")?
+                    .disposition
+            }
+            Case::Changed => {
+                let (_, result, _) = exchange(&owner, admitted, 1, &payload, Some(source)).await?;
+                let other = ItemKey::Instance(id(72));
+                let changed = owner
+                    .use_item_completion(deps.actor, command, other)
+                    .await
+                    .ok_or("changed gift disposition")?;
+                assert_eq!(changed.disposition, UseDisposition::Rejected);
+                let unchanged: (i64, i16) = sqlx::query_as(
                 "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
-            assert_eq!(unchanged, (1, 1));
-            result
-        }
-        Case::Concurrent => {
-            let (first, second) = tokio::join!(
-                owner.use_item_completion(deps.actor, command, item),
-                owner.use_item_completion(deps.actor, command, item),
-            );
-            assert_eq!(
-                first.ok_or("first gift disposition")?.disposition,
-                UseDisposition::Committed
-            );
-            second.ok_or("duplicate gift disposition")?.disposition
-        }
-        Case::LostReply => {
-            let (lost, original, last_applied) =
-                lose_terminal_reply(&owner, admitted, source, &harness.pool).await?;
-            let output_ids = || {
-                sqlx::query_scalar::<_, Vec<u8>>(
+                assert_eq!(unchanged, (1, 1));
+                result
+            }
+            Case::Concurrent => {
+                let (first, second) = tokio::join!(
+                    owner.use_item_completion(deps.actor, command, item),
+                    owner.use_item_completion(deps.actor, command, item),
+                );
+                assert_eq!(
+                    first.ok_or("first gift disposition")?.disposition,
+                    UseDisposition::Committed
+                );
+                second.ok_or("duplicate gift disposition")?.disposition
+            }
+            Case::LostReply => {
+                let (lost, original, last_applied) =
+                    lose_terminal_reply(&owner, admitted, source, &harness.pool).await?;
+                let output_ids = || {
+                    sqlx::query_scalar::<_, Vec<u8>>(
                 "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_craft_records) ORDER BY item_instance_id",
             ).fetch_all(&harness.pool)
-            };
-            let before = output_ids().await?;
-            assert_eq!(before.len(), 8);
-            owner.root.await_ready().await?;
-            assert_eq!(
-                owner
-                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
-                    .await,
-                ControlLossResult::Recorded
-            );
-            let reference =
-                CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
-            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
-                &owner,
-                lost,
-                reference,
-                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-                &original,
-                last_applied,
-            )
-            .await?;
-            assert_eq!(resumed.continuity.next_command_id, 2);
-            assert_eq!(output_ids().await?, before);
-            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?
-        }
-        Case::Malformed => {
-            payload.pop();
-            exchange(&owner, admitted, 1, &payload, None).await?.1
-        }
-        Case::Missing => exchange(&owner, admitted, 1, &payload, None).await?.1,
-        _ => {
-            exchange(&owner, admitted, 1, &payload, Some(source))
-                .await?
-                .1
+                };
+                let before = output_ids().await?;
+                assert_eq!(before.len(), 8);
+                owner.root.await_ready().await?;
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                        .await,
+                    ControlLossResult::Recorded
+                );
+                let reference =
+                    CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+                let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                    &owner,
+                    lost,
+                    reference,
+                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    &original,
+                    last_applied,
+                )
+                .await?;
+                assert_eq!(resumed.continuity.next_command_id, 2);
+                assert_eq!(output_ids().await?, before);
+                oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?
+            }
+            Case::Malformed => {
+                payload.pop();
+                exchange(&owner, admitted, 1, &payload, None).await?.1
+            }
+            Case::Missing => exchange(&owner, admitted, 1, &payload, None).await?.1,
+            _ => {
+                exchange(&owner, admitted, 1, &payload, Some(source))
+                    .await?
+                    .1
+            }
         }
     };
     assert_eq!(result, expected);

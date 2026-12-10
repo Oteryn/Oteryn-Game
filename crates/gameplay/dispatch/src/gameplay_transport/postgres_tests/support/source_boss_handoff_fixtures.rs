@@ -61,13 +61,21 @@ pub(super) async fn with_step_peer<T>(
     admitted: super::AdmittedSession,
     drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
 ) -> TestResult<T> {
+    with_client_peer(owner, admitted, drive).await.map(|(_, result)| result)
+}
+
+pub(super) async fn with_client_peer<T>(
+    owner: &impl crate::gameplay_transport::connection::FreshAdmissionAuthority,
+    admitted: super::AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
     use crate::gameplay_transport::{
         connection::{IDLE_LIVENESS, serve_admitted},
         tcp_tls::{read_frame, write_frame},
     };
     use oteryn_protocol_oteryn::{MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted};
 
-    let fence = admitted.item_fence.ok_or("STEP peer fence")?;
+    let fence = admitted.item_fence.ok_or("client peer fence")?;
     let (mut server, client) = tokio::io::duplex(256 * 1024);
     let serving = async move {
         let bootstrap = read_frame(&mut server).await?;
@@ -93,8 +101,8 @@ pub(super) async fn with_step_peer<T>(
             appearance_items: None,
             schema_revision: 1,
             character_id: oteryn_protocol_oteryn::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-            admission_material: b"source boss party STEP peer",
-            client_build_id: "source-boss-step",
+            admission_material: b"committed fixture admission",
+            client_build_id: "dispatch-client-e2e",
             supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
             deadline: Duration::from_secs(5),
         }).await?;
@@ -104,8 +112,7 @@ pub(super) async fn with_step_peer<T>(
         Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     ).await?;
-    served?;
-    result
+    Ok((served?, result?))
 }
 
 pub(super) struct PaidWireLeverFixture {
