@@ -531,7 +531,7 @@ async fn fresh_appearance(
         let snapshot = client
             .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
             .ok_or("appearance snapshot after fresh admission")?;
-        appearance::Snapshot::decode(&snapshot.payload).map_err(|error| debug(error).into())
+        appearance::Snapshot::decode(&snapshot.payload).map_err(debug)
     };
     tokio::try_join!(serving, receiving)
 }
