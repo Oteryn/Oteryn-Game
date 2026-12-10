@@ -13,6 +13,7 @@ use std::collections::HashSet;
 #[derive(Debug)]
 pub(super) enum ClockCheckpointError {
     Equipment(EquipmentError),
+    WornImbuementRead(DurabilityError),
     Timed(TimedWriteError),
     Proficiency(CharacterProgressionError),
 }
@@ -43,6 +44,7 @@ impl ClockCheckpointError {
     fn durability(&self) -> Option<&DurabilityError> {
         match self {
             Self::Equipment(EquipmentError::Durability(error))
+            | Self::WornImbuementRead(error)
             | Self::Timed(TimedWriteError::Unavailable(error))
             | Self::Proficiency(CharacterProgressionError::Unavailable(error)) => Some(error),
             Self::Equipment(_) | Self::Timed(_) | Self::Proficiency(_) => None,
@@ -66,7 +68,7 @@ impl ClockCheckpointError {
             Self::Equipment(EquipmentError::Database(error)) => {
                 super::report_checkout_failure(&error.into());
             }
-            Self::Equipment(EquipmentError::Durability(error)) => {
+            Self::Equipment(EquipmentError::Durability(error)) | Self::WornImbuementRead(error) => {
                 super::report_checkout_failure(&error);
             }
             Self::Equipment(EquipmentError::Rejected(stage)) => {

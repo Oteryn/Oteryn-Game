@@ -82,7 +82,9 @@ async fn command_frames<'a>(
     with_ledger: bool,
 ) -> TestResult<(AdmittedSession, Vec<u8>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut expected_results = 0;
     for (command_id, payload) in commands {
+        expected_results += 1;
         let frame = oteryn_protocol_oteryn::encode_client_command(
             admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
@@ -96,23 +98,64 @@ async fn command_frames<'a>(
             .await?;
         client.write_all(&frame).await?;
     }
-    client.shutdown().await?;
-    let end = crate::gameplay_transport::connection::serve_admitted(
-        &mut server,
-        admitted,
-        &WireOwner(owner, with_ledger),
-        crate::gameplay_transport::connection::IDLE_LIVENESS,
-    )
-    .await;
+    if !with_ledger {
+        client.shutdown().await?;
+    }
+    let wire_owner = WireOwner(owner, with_ledger);
+    let serving = async {
+        let end = crate::gameplay_transport::connection::serve_admitted(
+            &mut server,
+            admitted,
+            &wire_owner,
+            crate::gameplay_transport::connection::IDLE_LIVENESS,
+        )
+        .await;
+        drop(server);
+        end
+    };
+    let receiving = async move {
+        let mut output = Vec::new();
+        // A retained command may park while resolving its receipt. Closing the
+        // write half before its reply can cancel the parked transport turn.
+        if with_ledger {
+            for _ in 0..expected_results {
+                loop {
+                    let first = match client.read_u8().await {
+                        Ok(first) => first,
+                        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                            return Ok(output);
+                        }
+                        Err(error) => return Err(error.into()),
+                    };
+                    let mut prefix = [first, 0, 0, 0];
+                    client.read_exact(&mut prefix[1..]).await?;
+                    let mut frame = vec![0; usize::try_from(u32::from_be_bytes(prefix))?];
+                    client.read_exact(&mut frame).await?;
+                    let envelope = crate::foundation::decode_wire_envelope(&frame)?;
+                    output.extend_from_slice(&prefix);
+                    output.extend_from_slice(&frame);
+                    if envelope.message_type() == crate::foundation::MessageType::CommandResult {
+                        break;
+                    }
+                }
+            }
+        }
+        if with_ledger {
+            client.shutdown().await?;
+        }
+        client.read_to_end(&mut output).await?;
+        Ok::<_, Box<dyn std::error::Error>>(output)
+    };
+    let (end, output) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, receiving)
+    })
+    .await?;
     let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(retained) =
         end
     else {
         return Err(format!("{end:?}").into());
     };
-    drop(server);
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
-    Ok((retained, output))
+    Ok((retained, output?))
 }
 
 pub(super) async fn item_cooldown(

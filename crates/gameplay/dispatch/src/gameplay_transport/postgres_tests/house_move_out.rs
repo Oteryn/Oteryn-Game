@@ -822,7 +822,12 @@ fn dr710_reclaim_custody_for_retired_bazaar_refused_and_corrupt_cross_world() ->
                 let (mut h, recipient) =
                     dr710_house(&admin, label, 1, retire || attempt_bazaar_lock, world).await?;
                 if retire {
+                    // Deletion requires a Character without housing obligations.
+                    // Keep the real placement receipts and model the historical
+                    // retired ownership only after the lifecycle writer succeeds.
+                    seed::set_historical_house_owner(&h, id(41)).await?;
                     seed::retire_recipient(&h, recipient).await?;
+                    seed::set_historical_house_owner(&h, recipient).await?;
                 }
                 if world != WORLD {
                     // This binding deliberately routes the corrupt provenance to the other

@@ -3399,10 +3399,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
     /// Settle earlier deaths before a Task Board or EXTRA equipment mutation can
     /// change active tasks or talisman eligibility. The returned lane closes the gap:
-    /// a death appended during that gap leaves the command unavailable until retried.
+    /// a death appended during that gap defers the command before it can write.
     pub(super) async fn task_board_lane_after_kills(
         &self,
-    ) -> super::CheckoutOutcome<crate::durability::spell_owner_commit::SpellLanePermit> {
+    ) -> super::CheckoutOutcome<Option<crate::durability::spell_owner_commit::SpellLanePermit>>
+    {
         use crate::durability::{CheckoutOutcome, DurabilityError};
         let Some(principals) = self.states.attack.lock().await.kills().pending_principals() else {
             return CheckoutOutcome::Failed(DurabilityError::Unavailable);
@@ -3412,7 +3413,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(DrainOutcome::Drained) => {}
                 Err(busy) => return CheckoutOutcome::Busy(busy),
                 Ok(DrainOutcome::Deferred) => {
-                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                    return CheckoutOutcome::Acquired(None);
                 }
             }
         }
@@ -3422,9 +3423,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
         };
         if self.states.attack.lock().await.kills().has_pending() {
-            return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+            return CheckoutOutcome::Acquired(None);
         }
-        CheckoutOutcome::Acquired(permit)
+        CheckoutOutcome::Acquired(Some(permit))
     }
 
     fn kill_reward_deferred(&self, stage: &str, target: Option<ExactActorRef>) -> DrainOutcome {

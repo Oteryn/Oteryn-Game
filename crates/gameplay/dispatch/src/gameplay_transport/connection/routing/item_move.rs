@@ -13,7 +13,7 @@ use oteryn_protocol_oteryn::{
     ClientCommandView, container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
 };
 
-async fn retry_sql_until(deadline: tokio::time::Instant) -> bool {
+async fn retry_item_move_until(deadline: tokio::time::Instant) -> bool {
     let due = tokio::time::Instant::now() + transport::HOLDER_RETRY_FLOOR;
     if due >= deadline {
         return false;
@@ -68,7 +68,7 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
         match Box::pin(item_move::replay(authority, actor, use_command, view, named_house)).await {
             Ok(ReceiptOutcome::NotIssued) => return ReceiptOutcome::not_issued(),
             Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql))
-                if retry_sql_until(deadline).await => {}
+                if retry_item_move_until(deadline).await => {}
             Ok(ReceiptOutcome::ReceiptReadFailed(failure)) => {
                 return ReceiptOutcome::ReceiptReadFailed(failure);
             }
@@ -213,7 +213,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 } else {
                     None
                 };
-                let sql_retry_until = transport::item_command_retry_deadline();
+                let retry_deadline = transport::item_command_retry_deadline();
                 let mut holder_budget = None;
                 let step = loop {
                     let result = Box::pin(item_move::item_move_with_house_capacity(
@@ -236,7 +236,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             };
                             let budget = holder_budget.get_or_insert_with(|| {
                                 transport::AdmissionRetryBudget {
-                                    deadline: sql_retry_until,
+                                    deadline: retry_deadline,
                                     ..transport::AdmissionRetryBudget::for_command(root)
                                 }
                             });
@@ -247,8 +247,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                                 break result;
                             }
                         }
-                        ItemMoveStep::RetryPrecommitSql | ItemMoveStep::RetryReceiptSql
-                            if retry_sql_until(sql_retry_until).await => {}
+                        ItemMoveStep::Deferred
+                        | ItemMoveStep::RetryPrecommitSql
+                        | ItemMoveStep::RetryReceiptSql
+                            if retry_item_move_until(retry_deadline).await => {}
                         _ => break result,
                     }
                 };
@@ -290,7 +292,9 @@ async fn finish<A: FreshAdmissionAuthority>(
             Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
         }
         ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
-        ItemMoveStep::RetryPrecommitSql => Dispatch::Interrupted(WriteState::not_issued()),
+        ItemMoveStep::Deferred | ItemMoveStep::RetryPrecommitSql => {
+            Dispatch::Interrupted(WriteState::not_issued())
+        }
         ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => Dispatch::Interrupted(
             WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
         ),

@@ -347,11 +347,35 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
                 }
                 _ => forged.item_fence = None,
             }
-            assert_eq!(
-                exchange(&negative, &mut forged, &[(1, &[])]).await?,
-                [(CommandStatus::Rejected, Vec::new())],
-                "negative fence {which} at epoch {epochs}"
-            );
+            if matches!(which, 0 | 4 | 5) {
+                // The connection rejects a controller whose generation or scope
+                // disagrees with the actor. Exercise the query's own refusal too.
+                assert_eq!(
+                    crate::gameplay_transport::world_event::query(
+                        &negative,
+                        crate::gameplay_transport::connection::UseCommand {
+                            game_session_id: forged.game_session_id,
+                            command_id: 1,
+                            item_fence: forged.item_fence,
+                        },
+                    )
+                    .await,
+                    Some(Err(())),
+                    "negative fence {which} at epoch {epochs}"
+                );
+                assert!(
+                    exchange_with_end(&negative, &mut forged, &[(1, &[])], true)
+                        .await?
+                        .is_empty(),
+                    "invalid controller {which} emitted a result at epoch {epochs}"
+                );
+            } else {
+                assert_eq!(
+                    exchange(&negative, &mut forged, &[(1, &[])]).await?,
+                    [(CommandStatus::Rejected, Vec::new())],
+                    "negative fence {which} at epoch {epochs}"
+                );
+            }
         }
         // Stale boot epoch and zero CommandId fail closed at their owning boundaries.
         let mut stale_boot = deps.owner(&h, &authority);
@@ -469,6 +493,15 @@ async fn exchange(
     admitted: &mut AdmittedSession,
     commands: &[(u64, &[u8])],
 ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    exchange_with_end(owner, admitted, commands, false).await
+}
+
+async fn exchange_with_end(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u64, &[u8])],
+    expect_control_loss: bool,
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
     let mut input = Vec::new();
     for (command_id, payload) in commands {
         let frame = encode_client_command(
@@ -492,8 +525,17 @@ async fn exchange(
     )
     .await?;
     match end {
+        ConnectionEnd::AdmittedThenControlLost(current) if expect_control_loss => {
+            assert_eq!(
+                current.continuity.next_command_id,
+                admitted.continuity.next_command_id
+            );
+            *admitted = current;
+        }
         ConnectionEnd::AdmittedThenDisconnected(current)
-        | ConnectionEnd::AdmittedThenClosed(current, _) => *admitted = current,
+        | ConnectionEnd::AdmittedThenClosed(current, _) if !expect_control_loss => {
+            *admitted = current;
+        }
         other => return Err(format!("world event connection ended {other:?}").into()),
     }
     drop(server);

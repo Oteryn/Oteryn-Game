@@ -864,10 +864,17 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             }
         };
         if retro {
+            // Seed starting holdings as a fixture. The death transaction below
+            // still runs with the purchase and consumption guards enabled.
+            let mut seed = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *seed)
+                .await?;
             sqlx::query("INSERT INTO game_character_blessings(character_id, blessing_key, provenance)
                 VALUES (encode($1,'hex')::uuid, 'oteryn:blessing.spiritual_shielding', 'fixture'),
                        (encode($1,'hex')::uuid, 'oteryn:blessing.twist_of_fate', 'fixture')")
-                .bind(id(101).as_slice()).execute(&h.pool).await?;
+                .bind(id(101).as_slice()).execute(&mut *seed).await?;
+            seed.commit().await?;
         }
         if retro || matches!(mode, 15 | 19) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;

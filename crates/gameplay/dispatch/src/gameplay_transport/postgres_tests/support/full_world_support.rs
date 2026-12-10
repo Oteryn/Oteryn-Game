@@ -296,13 +296,18 @@ pub(super) async fn relogin_from(
         crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::ExistingCommitted(_)
     ));
     let next_session = GameSessionId::decode(&successor).map_err(debug)?;
+    let predecessor_lease = next
+        .operation()
+        .authorization
+        .current_facts
+        .character_lease_generation;
     assert_eq!(
         store
             .current_session(next_session)
             .await?
             .current_character_lease()
             .generation(),
-        3
+        predecessor_lease + 1
     );
     Ok((next_session, next))
 }
@@ -350,7 +355,14 @@ pub(super) async fn successor_request(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or("refreshed current publications")?;
-    source.current.character_lease_generation = 2;
+    source.current.character_lease_generation = source
+        .rows
+        .iter()
+        .find_map(|row| match &row.state {
+            State::Character { lease_generation, .. } => Some(*lease_generation),
+            _ => None,
+        })
+        .ok_or("current Character lease generation")?;
     // Bind the successor to the exact current runtime publication, including
     // the policy used by native Trade and the generation used by other Channels.
     for row in &source.rows {

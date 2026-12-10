@@ -1070,8 +1070,7 @@ async fn recover_dead_archer(
             ControlLossResult::Recorded
         );
         if generation == 2 {
-            // The receipt can be recovered before the reconnect itself succeeds.
-            // A refused reconnect must leave its quest effect for the valid successor.
+            // Reject unauthenticated reconnects before reconciling the original command.
             assert!(matches!(
                 owner
                     .resume(ResumeAttempt {
@@ -1087,7 +1086,7 @@ async fn recover_dead_archer(
                     .await,
                 Err(AdmissionRefusal::Rejected)
             ));
-            assert!(ingress.original_terminalized(reference));
+            assert!(ingress.pending_reconciliation(reference));
             assert_eq!(
                 track_value().await?,
                 0,
@@ -1118,6 +1117,7 @@ async fn recover_dead_archer(
             )
             .await?;
             let resumed = resumed.map_err(debug)?;
+            assert!(ingress.original_terminalized(reference));
             assert_eq!(track_value().await?, 0, "the quest effect is still pending");
             let returned = held?
                 .return_to_pool_observed_until(

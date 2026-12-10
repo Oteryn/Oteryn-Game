@@ -280,7 +280,24 @@ pub(super) fn finish(
     result: Dispatch,
     write: WriteState,
     item_view: Option<&mut SessionItemView>,
+    commands: Option<&crate::gameplay_transport::session_ingress::SessionCommandStream>,
 ) -> Result<Dispatch, ServeEnd> {
+    if command.command_type == COMMAND_TYPE_USE_INTENT
+        && match write {
+            WriteState::IssuedUnknown(pending) => {
+                pending.matches(admitted.game_session_id, command)
+            }
+            WriteState::ReceiptReadFailed(_) => true,
+            _ => false,
+        }
+        && let Dispatch::Use(ref outcome) = result
+        && commands
+            .is_some_and(|commands| commands.has_proven_item_use(command, outcome.disposition))
+    {
+        // The owner handed this exact original's result to the live ingress.
+        // The earlier issuance marker no longer requires command recovery.
+        return Ok(result);
+    }
     match result {
         Dispatch::Interrupted(state) => {
             resolve(admitted, command, write.observe(state), false, item_view)

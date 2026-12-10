@@ -1307,11 +1307,18 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let fence = if item_moves.is_empty() {
                 None
             } else {
-                let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
-                let Ok(Some(fence)) = self.current_quest_fence_within(&retry, session).await else {
-                    return DoorClose::Done;
-                };
-                Some(fence.item_fence())
+                match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(Some(fence)) => Some(fence.item_fence()),
+                    CheckoutOutcome::Busy(busy) => return DoorClose::Busy(busy),
+                    CheckoutOutcome::Failed(error) if loop_move::retryable_move_error(&error) => {
+                        return DoorClose::RetrySql;
+                    }
+                    CheckoutOutcome::Acquired(None) | CheckoutOutcome::Failed(_) => {
+                        return DoorClose::Done;
+                    }
+                }
             };
             for (item, to) in item_moves {
                 let mut hasher = Sha256::new()
@@ -1357,10 +1364,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 use crate::gameplay_transport::item_move::LoopMoveResult;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
-                    Ok(LoopMoveResult::HolderBusy(busy)) => {
-                        crate::gameplay_transport::flag_busy(busy);
-                        return DoorClose::Done;
-                    }
+                    Ok(LoopMoveResult::HolderBusy(busy)) => return DoorClose::Busy(busy),
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
                     Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
                     Ok(
