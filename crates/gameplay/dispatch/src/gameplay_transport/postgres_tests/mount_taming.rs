@@ -278,6 +278,9 @@ async fn quantity(h: &Harness) -> TestResult<i64> {
 enum Cases {
     Construction,
     Outcomes,
+    CreatureRecovery,
+    CreatureGrace,
+    CreatureReadFailed,
     Items,
     MusicBox,
 }
@@ -296,6 +299,21 @@ fn mount_taming_postgres_construction_hotkeys_use_production_catalogue() -> Test
     // replay and refusal. The separate S06 case exercises the key and loco.
     super::item_cosmetics_fixtures::run_stock_glider(false, false)?;
     super::item_cosmetics_fixtures::run_stock_glider(false, true)
+}
+
+#[test]
+fn creature_taming_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
+    run_pairs(Cases::CreatureRecovery)
+}
+
+#[test]
+fn creature_taming_settles_the_reserved_bear_on_grace_expiry_postgres() -> TestResult {
+    run_pairs(Cases::CreatureGrace)
+}
+
+#[test]
+fn creature_taming_sequences_an_initial_receipt_error_postgres() -> TestResult {
+    run_pairs(Cases::CreatureReadFailed)
 }
 
 #[test]
