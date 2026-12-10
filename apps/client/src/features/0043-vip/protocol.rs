@@ -87,17 +87,25 @@ pub(in crate::play) async fn send_vip<T: crate::play::Stepper>(
     outbox: &Outbox,
     command: &oteryn_client_runtime::vip::VipCommand,
 ) -> Result<(), oteryn_session::SessionError> {
+    use oteryn_client_runtime::vip::vip::{self, Operation};
     let response = session.vip(command).await?;
-    if matches!(response.status,
+    if matches!(
+        response.status,
         oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay
     ) && response.result.code == 1
-        && oteryn_client_runtime::vip::vip::decode_request(command.kind, &command.payload)
-            .is_ok_and(|request| request.operation == oteryn_client_runtime::vip::vip::Operation::Add)
+        && let Ok(request) = vip::decode_request(command.kind, &command.payload)
     {
-        lock(&outbox.0).connection.notices.confirm(
-            crate::play::mailbox::logout::ExchangeSlot::Vip,
-            tr!("VIP contact added."),
-        );
+        let message = match request.operation {
+            Operation::Add => Some(tr!("VIP contact added.")),
+            Operation::Remove => Some(tr!("VIP contact removed.")),
+            _ => None,
+        };
+        if let Some(message) = message {
+            lock(&outbox.0).connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::Vip,
+                message,
+            );
+        }
     }
     let refresh = refresh_after(command, &response);
     if let Some(refresh) = &refresh {
