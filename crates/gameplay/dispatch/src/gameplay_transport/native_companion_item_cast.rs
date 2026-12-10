@@ -117,7 +117,7 @@ pub(super) async fn prepare_direct(
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     use crate::spell::combat_batch::{OwnerCombatChange, OwnerCombatEffect};
     use crate::spell::companion_lifecycle::{
-        AcquisitionSource, prepare_direct_acquisition_excluding,
+        AcquisitionSource, DirectAcquisitionError, reserve_direct_acquisition,
     };
     if !direct_applicable(spell)
         || book.indexed(intent.spell) != Some(spell)
@@ -343,7 +343,7 @@ pub(super) async fn prepare_direct(
             }
         }
     }
-    let reservation = prepare_direct_acquisition_excluding(
+    let reservation = reserve_direct_acquisition(
         runtime,
         room.movement_cells(),
         b.actor,
@@ -355,7 +355,10 @@ pub(super) async fn prepare_direct(
         &restrictions,
         &excluded,
     )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    .map_err(|error| match error {
+        DirectAcquisitionError::InsufficientMana(_) => SpellCastDisposition::NotEnoughMana,
+        DirectAcquisitionError::Other(_) => SpellCastDisposition::TargetIllegal,
+    })?;
     if reservation.consume_rune_charge() == named {
         return reject();
     }

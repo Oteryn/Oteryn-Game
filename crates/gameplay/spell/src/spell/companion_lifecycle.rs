@@ -6,7 +6,8 @@ use super::native::{CompiledNativeSpell, Facts, Plan};
 use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
 use crate::spell::native::CompiledNativeSpellPlanExt;
 use oteryn_gameplay_spell_rules::native_companions::{
-    AcquisitionFacts, AcquisitionKind, AcquisitionPlan, CompanionFacts,
+    AcquisitionError, AcquisitionFacts, AcquisitionKind, AcquisitionPlan, CompanionFacts,
+    plan_acquisition,
 };
 use {
     crate::foundation::{
@@ -30,6 +31,34 @@ pub enum CompanionExecutionError {
 impl From<CarrierError> for CompanionExecutionError {
     fn from(value: CarrierError) -> Self {
         Self::Actor(value)
+    }
+}
+
+/// Failure while preparing a named summon or Convince Creature.
+#[derive(Debug)]
+pub enum DirectAcquisitionError {
+    InsufficientMana(CompanionExecutionError),
+    Other(CompanionExecutionError),
+}
+
+impl From<CompanionExecutionError> for DirectAcquisitionError {
+    fn from(error: CompanionExecutionError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<CarrierError> for DirectAcquisitionError {
+    fn from(error: CarrierError) -> Self {
+        Self::Other(error.into())
+    }
+}
+
+impl From<DirectAcquisitionError> for CompanionExecutionError {
+    fn from(error: DirectAcquisitionError) -> Self {
+        match error {
+            DirectAcquisitionError::InsufficientMana(error)
+            | DirectAcquisitionError::Other(error) => error,
+        }
     }
 }
 
@@ -251,6 +280,27 @@ pub fn prepare_direct_acquisition_excluding(
     current: &AcquisitionOwnerFacts,
     excluded: &[MovementLocalPosition],
 ) -> Result<DirectCompanionReservation, CompanionExecutionError> {
+    reserve_direct_acquisition(
+        runtime, cells, owner, session, character, spell, source, current, excluded,
+    )
+    .map_err(CompanionExecutionError::from)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the owner turn binds every independently resolved fact explicitly"
+)]
+pub fn reserve_direct_acquisition(
+    runtime: &ChannelRuntimeV1,
+    cells: &NativeEntryMovementCells,
+    owner: ExactActorRef,
+    session: GameSessionId,
+    character: crate::domain::CharacterId,
+    spell: &CompiledNativeSpell,
+    source: AcquisitionSource,
+    current: &AcquisitionOwnerFacts,
+    excluded: &[MovementLocalPosition],
+) -> Result<DirectCompanionReservation, DirectAcquisitionError> {
     let p = parameters(spell, "acquire_summon")?;
     if p["refuse_black_skull"] != false
         || !matches!(
@@ -259,7 +309,7 @@ pub fn prepare_direct_acquisition_excluding(
                 | (Some("target_creature"), AcquisitionSource::Target(_))
         )
     {
-        return Err(CompanionExecutionError::UnqualifiedProfile);
+        return Err(CompanionExecutionError::UnqualifiedProfile.into());
     }
     let prepared = prepare_acquisition_excluding(
         runtime, cells, owner, session, spell, source, current, excluded,
@@ -467,6 +517,7 @@ pub fn prepare_acquisition(
     current: &AcquisitionOwnerFacts,
 ) -> Result<PreparedAcquisition, CompanionExecutionError> {
     prepare_acquisition_excluding(runtime, cells, owner, session, spell, source, current, &[])
+        .map_err(CompanionExecutionError::from)
 }
 #[allow(
     clippy::too_many_arguments,
@@ -481,7 +532,7 @@ fn prepare_acquisition_excluding(
     source: AcquisitionSource,
     current: &AcquisitionOwnerFacts,
     excluded: &[MovementLocalPosition],
-) -> Result<PreparedAcquisition, CompanionExecutionError> {
+) -> Result<PreparedAcquisition, DirectAcquisitionError> {
     let p = parameters(spell, "acquire_summon")?;
     let owned = owned_ids(runtime, owner, session)?;
     let (kind, policy, target, position) = match &source {
@@ -537,21 +588,14 @@ fn prepare_acquisition_excluding(
         has_infinite_mana: current.has_infinite_mana,
         spawn_room: position.is_some(),
     };
-    let plan = match spell
-        .plan(
-            Facts::Companion(&CompanionFacts::Acquisition(facts)),
-            &mut |min, _| min,
-        )
-        .map_err(|e| CompanionExecutionError::Refused(e.0))?
-    {
-        Plan::Companion(plan) => match *plan {
-            oteryn_gameplay_spell_rules::native_companions::CompanionPlan::Acquisition(plan) => {
-                plan
-            }
-            _ => return Err(CompanionExecutionError::UnqualifiedProfile),
-        },
-        _ => return Err(CompanionExecutionError::UnqualifiedProfile),
-    };
+    let plan = plan_acquisition(p, &facts).map_err(|error| match error {
+        AcquisitionError::InsufficientMana(error) => DirectAcquisitionError::InsufficientMana(
+            CompanionExecutionError::Refused(format!("{error:?}")),
+        ),
+        AcquisitionError::Other(error) => {
+            DirectAcquisitionError::Other(CompanionExecutionError::Refused(format!("{error:?}")))
+        }
+    })?;
     Ok(PreparedAcquisition {
         owner,
         session,

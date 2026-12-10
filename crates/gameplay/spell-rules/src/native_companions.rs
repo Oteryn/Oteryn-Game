@@ -688,15 +688,44 @@ fn haste(p: &Value, f: &HasteFacts) -> Result<HastePlan, CompanionError> {
         attacks_and_casts_allowed: flag(p, "/attacks_and_casts_allowed")?,
     })
 }
+/// The acquisition gate that refused a source-qualified plan.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AcquisitionError {
+    InsufficientMana(CompanionError),
+    Other(CompanionError),
+}
+
+impl From<CompanionError> for AcquisitionError {
+    fn from(error: CompanionError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<AcquisitionError> for CompanionError {
+    fn from(error: AcquisitionError) -> Self {
+        match error {
+            AcquisitionError::InsufficientMana(error) | AcquisitionError::Other(error) => error,
+        }
+    }
+}
+
 fn acquire(p: &Value, f: &AcquisitionFacts) -> Result<AcquisitionPlan, CompanionError> {
+    plan_acquisition(p, f).map_err(CompanionError::from)
+}
+
+/// Plan acquisition while retaining the cause of a mana refusal for the command owner.
+pub fn plan_acquisition(
+    p: &Value,
+    f: &AcquisitionFacts,
+) -> Result<AcquisitionPlan, AcquisitionError> {
     let kind = match text(p, "/source")? {
         "named_creature" => AcquisitionKind::NamedCreature,
         "corpse_tile" => AcquisitionKind::CorpseTile,
         "target_creature" => AcquisitionKind::TargetCreature,
-        _ => return Err(CompanionError::InvalidParameters("acquisition source")),
+        _ => return Err(CompanionError::InvalidParameters("acquisition source").into()),
     };
     if kind != f.kind {
-        return Err(CompanionError::InvalidFacts("acquisition source binding"));
+        return Err(CompanionError::InvalidFacts("acquisition source binding").into());
     }
     let bypass = match kind {
         AcquisitionKind::NamedCreature => f.can_summon_all,
@@ -718,12 +747,12 @@ fn acquire(p: &Value, f: &AcquisitionFacts) -> Result<AcquisitionPlan, Companion
         }
     };
     if invalid {
-        return Err(refuse(p, "/failure_messages/invalid_source"));
+        return Err(refuse(p, "/failure_messages/invalid_source").into());
     }
     let cap =
         usize::try_from(number(p, "/summon_cap")?).map_err(|_| CompanionError::ArithmeticBounds)?;
     if (!bypass && f.owned_summons >= cap) || (flag(p, "/refuse_black_skull")? && f.black_skull) {
-        return Err(refuse(p, "/failure_messages/summon_cap"));
+        return Err(refuse(p, "/failure_messages/summon_cap").into());
     }
     let cost = if kind == AcquisitionKind::CorpseTile {
         0
@@ -731,10 +760,16 @@ fn acquire(p: &Value, f: &AcquisitionFacts) -> Result<AcquisitionPlan, Companion
         f.creature_mana_cost
     };
     if f.mana < u64::from(cost) && !f.has_infinite_mana {
-        return Err(refuse(p, "/failure_messages/mana"));
+        let message = text(p, "/failure_messages/mana")?.to_owned();
+        return Err(AcquisitionError::InsufficientMana(
+            CompanionError::Refused {
+                message,
+                poff: true,
+            },
+        ));
     }
     if kind != AcquisitionKind::TargetCreature && !f.spawn_room {
-        return Err(refuse(p, "/failure_messages/spawn_room"));
+        return Err(refuse(p, "/failure_messages/spawn_room").into());
     }
     let mut actions = Vec::new();
     match kind {
