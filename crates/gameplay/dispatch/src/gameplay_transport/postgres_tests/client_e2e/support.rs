@@ -488,3 +488,65 @@ pub(super) async fn events(
     }
     Ok(frames)
 }
+
+pub(super) async fn with_client<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(Client) -> TestResult<T>,
+) -> TestResult<T> {
+    super::super::source_boss_handoff_fixtures::with_step_peer(owner, admitted, drive).await
+}
+pub(super) use oteryn_dev_client::client_runtime as runtime;
+
+pub(super) type Client = oteryn_session::Session<tokio::io::DuplexStream>;
+
+pub(super) async fn browse_open(
+    client: &mut Client,
+    position: runtime::inventory::WorldTilePosition,
+) -> TestResult<oteryn_client_ui::browse_field::BrowseFieldPanel> {
+    use oteryn_client_ui::browse_field::{BrowseFieldPanel, apply_result, open};
+
+    let mut panel = BrowseFieldPanel {
+        selected: client.is_selected(wire::browse_field::CAPABILITY_BROWSE_FIELD_V1),
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+        ..Default::default()
+    };
+    let command = open(&mut panel).ok_or("client browse command")?;
+    let reply = client
+        .gated_command(command.capability, command.command_type, &command.payload)
+        .await?;
+    apply_result(&mut panel, &reply);
+    Ok(panel)
+}
+
+pub(super) async fn wait_views(
+    client: &mut Client,
+    ready: impl Fn(&runtime::container_tree::ContainerViews) -> bool,
+) -> TestResult<runtime::container_tree::ContainerViews> {
+    loop {
+        if let Some(views) = client.container_views()
+            && ready(views)
+        {
+            return Ok(views.clone());
+        }
+        client.wait_for_events(std::time::Duration::from_secs(5)).await?;
+    }
+}
+
+pub(super) async fn move_for_player(
+    client: &mut Client,
+    source: runtime::inventory::ItemHandle,
+    destination: runtime::inventory::ItemMoveDestination,
+) -> TestResult<&'static str> {
+    use runtime::inventory::{self, MoveRequest};
+    Ok(inventory::feedback(
+        inventory::send(client, MoveRequest { source, destination, count: None }).await?,
+    ))
+}
+
+
+pub(super) async fn count_for_item(h: &Harness, sql: &'static str, seed: u8) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(sql).bind(id(seed).as_slice()).fetch_one(&h.pool).await?)
+}
