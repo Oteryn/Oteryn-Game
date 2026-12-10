@@ -50,6 +50,8 @@ on:
         value: ${{ jobs.durability_postgres.outputs.lib_3_sha256 }}
       lib_4_sha256:
         value: ${{ jobs.durability_postgres.outputs.lib_4_sha256 }}
+      lib_5_sha256:
+        value: ${{ jobs.durability_postgres.outputs.lib_5_sha256 }}
 
 permissions:
   contents: read
@@ -77,6 +79,7 @@ jobs:
       lib_2_sha256: ${{ steps.digest.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.digest.outputs.lib_3_sha256 }}
       lib_4_sha256: ${{ steps.digest.outputs.lib_4_sha256 }}
+      lib_5_sha256: ${{ steps.digest.outputs.lib_5_sha256 }}
       workspace: ${{ steps.workspace.outputs.path }}
     steps:
       - name: Check out exact pull request head
@@ -351,12 +354,12 @@ jobs:
               --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
               --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"
           else
-            [[ "$ARCHIVE" =~ ^lib-([1-4])$ ]]
+            [[ "$ARCHIVE" =~ ^lib-([1-5])$ ]]
             shard="${BASH_REMATCH[1]}"
             (( shard <= PG_SHARDS ))
             export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
             unset OTERYN_DISPATCH_PG_UNITS
-            if [[ "$PG_SHARDS" == 4 ]]; then export OTERYN_DISPATCH_PG_UNITS=separate; fi
+            if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
             # Keep the existing watchdog for the local dispatch archive build.
             status=0
             timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
@@ -444,6 +447,7 @@ jobs:
       lib_2_sha256: ${{ steps.receipt.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.receipt.outputs.lib_3_sha256 }}
       lib_4_sha256: ${{ steps.receipt.outputs.lib_4_sha256 }}
+      lib_5_sha256: ${{ steps.receipt.outputs.lib_5_sha256 }}
     # Each partition runs a disjoint share; together they run every test once.
     # These jobs install no toolchain and restore no cache: they cannot compile.
     strategy:
@@ -664,6 +668,7 @@ jobs:
           LIB_2_SHA256: ${{ needs.build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
+          LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
@@ -701,6 +706,7 @@ jobs:
           LIB_2_SHA256: ${{ needs.build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
+          LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
@@ -715,6 +721,7 @@ jobs:
               lib-2) digest="$LIB_2_SHA256" ;;
               lib-3) digest="$LIB_3_SHA256" ;;
               lib-4) digest="$LIB_4_SHA256" ;;
+              lib-5) digest="$LIB_5_SHA256" ;;
               *) echo "Unexpected PostgreSQL archive: $archive" >&2; exit 1 ;;
             esac
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
@@ -785,8 +792,8 @@ jobs:
           # Copy the run output to a log so a failure step can list every failed test of this partition.
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
           status=0
-          archives=(pg-lib pg-lib-{1..3})
-          if [[ "$PG_SHARDS" == 4 ]]; then archives+=(pg-lib-4); fi
+          archives=(pg-lib)
+          for (( shard = 1; shard <= PG_SHARDS; shard++ )); do archives+=("pg-lib-$shard"); done
           for archive in "${archives[@]}"; do
             mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
             if (( ${#filters[@]} == 0 )); then continue; fi
@@ -842,7 +849,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SELECTED_ARCHIVE" in
-            e2e|lib|lib-1|lib-2|lib-3|lib-4) ;;
+            e2e|lib|lib-1|lib-2|lib-3|lib-4|lib-5) ;;
             *) echo 'unexpected PostgreSQL receipt archive' >&2; exit 1 ;;
           esac
           [[ "$ARCHIVE_DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo 'missing verified archive digest' >&2; exit 1; }

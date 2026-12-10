@@ -244,20 +244,23 @@ sudo() { echo "sudo $*"; }
                 ("lib-2", "unset", "2/4", ["--lib", "-E", dispatch]),
                 ("lib-3", "unset", "3/4", ["--lib", "-E", dispatch]),
                 ("lib-4", "unset", "4/4", ["--lib", "-E", dispatch]),
+                ("lib-5", "unset", "5/5", ["--lib", "-E", dispatch]),
                 ("lib", "common", "unset", ["--lib", "-E", f"not {dispatch}"]),
                 ("dispatch-1", "dedicated", "1/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-2", "dedicated", "2/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-3", "dedicated", "3/3", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-4", "dedicated", "4/4", ["--test", "oteryn-gameplay-dispatch"]),
             ):
                 with self.subTest(mode=mode, role=role, shard=shard), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     (root / "nextest-bin").mkdir()
                     (root / "nextest-bin/cargo-nextest").touch()
-                    separate = shard.endswith("/4")
-                    if separate:
+                    separate = role.startswith("lib-") and shard.endswith(("/4", "/5"))
+                    current = shard.endswith("/5") or role == "dispatch-4"
+                    if separate or current:
                         checker = root / "tools/repository/check_dispatch_pg_shards.py"
                         checker.parent.mkdir(parents=True)
-                        checker.write_text("--units-separate")
+                        checker.write_text(("DEFAULT_FAMILY_SHARDS = 4\n" if current else "") + "--units-separate")
                     env = dict(os.environ, ARCHIVE=role, OTERYN_DISPATCH_PG_SHARD="9/9",
                                OTERYN_DISPATCH_PG_UNITS="stale",
                                OTERYN_DISPATCH_TEST_ARCHIVE="stale",
@@ -271,12 +274,17 @@ sudo() { echo "sudo $*"; }
                         scope, shard, "separate" if separate else "unset", "+1.100.1", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
-        for role in ("dispatch-1", "dispatch-2", "dispatch-3"):
+        for role in ("dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4"):
             with self.subTest(shared_role=role), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 helper = root / "tools/ci/shared_dispatch_archive.py"
                 helper.parent.mkdir(parents=True)
                 helper.touch()
+                shards = 4 if role == "dispatch-4" else 3
+                if shards == 4:
+                    checker = root / "tools/repository/check_dispatch_pg_shards.py"
+                    checker.parent.mkdir(parents=True)
+                    checker.write_text("DEFAULT_FAMILY_SHARDS = 4\n")
                 # The build runs under a 25 min stall guard; the mock checks its arguments.
                 shared_script = ('python3() { printf "%s\\n" "$@"; }\n'
                                  'timeout() { [[ "$1" == --kill-after=60s && "$2" == 25m ]] || return 99; '
@@ -285,8 +293,8 @@ sudo() { echo "sudo $*"; }
                            RUST_SELECTION='{"mode":"packages","packages":["first","second"]}')
                 result = subprocess.run(["bash", "-c", shared_script], cwd=root, env=env,
                                         check=True, text=True, capture_output=True)
-                # The shard-layout guard runs first and receives only the role.
-                self.assertEqual(result.stdout.splitlines(), ["-", role, str(helper.relative_to(root)), "build",
+                # The shard-layout guard receives both the role and its expected partition.
+                self.assertEqual(result.stdout.splitlines(), ["-", role, f"{role[-1]}/{shards}", str(helper.relative_to(root)), "build",
                     str(root / "rust-fast-archive" / role), role])
                 # A head whose helper builds another shard count fails before the build.
                 rejecting = ('python3() { [[ "$1" == - ]] && return 1; printf "%s\\n" "$@"; }\n'
@@ -310,7 +318,9 @@ sudo() { echo "sudo $*"; }
             ("legacy", "workspace", [], [*old_roles, "bins"]),
             ("legacy", "packages", [dispatch], old_roles),
             ("separate", "packages", [dispatch], [*old_roles, "lib-4"]),
+            ("five-shard", "packages", [dispatch], [*old_roles, "lib-4", "lib-5"]),
             ("dedicated", "workspace", [], ["lib", *new_roles, "bins"]),
+            ("current-dedicated", "workspace", [], ["lib", *new_roles, "dispatch-4", "bins"]),
             ("dedicated", "packages", [dispatch], new_roles),
             ("dedicated", "packages", [dispatch, "binary"], [*new_roles, "bins"]),
             ("dedicated", "packages", ["other"], ["all"]),
@@ -327,8 +337,10 @@ sudo() { echo "sudo $*"; }
                         path.touch()
                     if support == "separate":
                         path.write_text("--units-separate")
+                    if support in ("five-shard", "current-dedicated"):
+                        path.write_text("DEFAULT_FAMILY_SHARDS = 4\n--units-separate")
                 dispatch_targets = [{"kind": ["lib"], "test": True}]
-                if support == "dedicated":
+                if support in ("dedicated", "current-dedicated"):
                     target = root / target_path
                     target.parent.mkdir()
                     target.touch()

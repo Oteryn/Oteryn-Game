@@ -162,8 +162,11 @@ jobs:
           set -euo pipefail
           if [[ -f tools/repository/check_dispatch_pg_shards.py ]] && \
               python3 tools/repository/check_dispatch_pg_shards.py --help 2>/dev/null | grep -q -- '--test'; then
-            shard="$(python3 tools/repository/check_dispatch_pg_shards.py 3 --test "$DISPATCH_TEST_NAME")"
-            [[ "$shard" =~ ^[123]/3$ ]]
+            shards=3
+            if grep -qx 'DEFAULT_FAMILY_SHARDS = 4' tools/repository/check_dispatch_pg_shards.py; then shards=4; fi
+            shard="$(python3 tools/repository/check_dispatch_pg_shards.py "$shards" --test "$DISPATCH_TEST_NAME")"
+            [[ "$shard" =~ ^([1-4])/$shards$ ]]
+            (( BASH_REMATCH[1] <= shards ))
             echo "OTERYN_DISPATCH_PG_SHARD=$shard" >> "$GITHUB_ENV"
           else
             # Older PR heads lack the exact-test resolver. Keep their complete
