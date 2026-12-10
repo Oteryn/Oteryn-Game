@@ -7,9 +7,7 @@ use super::super::{
 };
 use crate::domain::CharacterId;
 use crate::durability::{
-    fresh_admission::FreshAdmissionStore,
-    guild::{GuildCommand, GuildResult},
-    guild_chat_fixture as seed,
+    fresh_admission::FreshAdmissionStore, guild::GuildResult, guild_chat_fixture as seed,
 };
 use crate::foundation::GameSessionState;
 use crate::gameplay_transport::{
@@ -121,7 +119,8 @@ fn lost_disband() -> TestResult {
                  ORDER BY command_id LIMIT 2",
             )
             .bind(g.as_slice())
-            .bind(GuildCommand::Disband.code())
+            // GuildCommand::code is private to durability; 13 is its Disband action code.
+            .bind(13_i16)
             .fetch_all(&h.pool)
         };
         let expected_receipts = [(
