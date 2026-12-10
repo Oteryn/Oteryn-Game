@@ -11,3 +11,7 @@
 ## I03 item LOOK replay
 
 The PostgreSQL case replays LOOK before and after custody changes. The original response should replay while custody is current, and the retained inscription must be withheld once custody is stale.
+
+## I06 corpse expiry and map handles
+
+The lane observed StaleState from USE on the domain-17 corpse instance handle. The domain-1 corpse route used only entity keys, and retirement sent a map removal without clearing an open map corpse panel. CI must reproduce the original refusal and verify the subsequent open, retirement, and native replay assertions.
