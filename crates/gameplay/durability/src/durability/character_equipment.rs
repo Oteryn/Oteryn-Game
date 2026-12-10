@@ -1491,13 +1491,8 @@ impl DurabilityRoot {
                         content_digest,
                     )
                     .await
-                    .map_err(|error| {
-                        eprintln!("[DBG-STGPG] equip snapshot err={error:?}");
-                        DurabilityError::Unavailable
-                    })?;
-                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment)
-                        .await
-                        .inspect_err(|error| eprintln!("[DBG-STGPG] equip movement err={error:?}"))?;
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(movement)
                 })

@@ -160,11 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let current = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| {
-                        #[cfg(test)]
-                        eprintln!("[DBG-STGPG] equip current_session err");
-                        Unavailable
-                    })?
+                    .map_err(|_| Unavailable)?
                     .0;
                 if current.session_state() != GameSessionState::Active
                     && !(forced && current.session_state() == GameSessionState::Reconnectable)
@@ -189,15 +185,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .root
                     .read_movement_equipment(self.character, self.holder, &fence, digest)
                     .await
-                    .map_err(|error| {
-                        #[cfg(test)]
-                        eprintln!("[DBG-STGPG] equip read err={error:?}");
-                        match error {
-                            crate::durability::character_equipment::EquipmentError::Rejected(_) => {
-                                Rejected
-                            }
-                            _ => Unavailable,
+                    .map_err(|error| match error {
+                        crate::durability::character_equipment::EquipmentError::Rejected(_) => {
+                            Rejected
                         }
+                        _ => Unavailable,
                     })?;
                 if read.fence() != &fence
                     || read.equipment().character != *fence.character_id.as_bytes()
@@ -210,11 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let after = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| {
-                        #[cfg(test)]
-                        eprintln!("[DBG-STGPG] equip after_session err");
-                        Unavailable
-                    })?
+                    .map_err(|_| Unavailable)?
                     .0;
                 if (after.session_state() != GameSessionState::Active
                     && !(forced && after.session_state() == GameSessionState::Reconnectable))
