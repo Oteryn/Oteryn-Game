@@ -144,28 +144,38 @@ fn scenario(reply: Reply) -> TestResult {
         }
     });
 
-    let server =
-        std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn(move || -> TestResult {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(async {
-                        let platform = tokio::net::TcpListener::from_std(platform)?;
-                        let game = tokio::net::TcpListener::from_std(game)?;
-                        tokio::time::timeout(DEADLINE, async {
-                            serve_platform(platform, game_port, &selected).await?;
-                            let acceptor = TlsAcceptor::from(Arc::new(tls));
-                            serve_game(&game, &acceptor, reply).await?;
-                            if matches!(reply, Reply::FullQueue) {
-                                serve_game(&game, &acceptor, reply).await?;
+    let (finished, mut admission_finished) = tokio::sync::oneshot::channel();
+    let server = std::thread::Builder::new().stack_size(64 << 20).spawn(
+        move || -> Result<usize, Error> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let platform = tokio::net::TcpListener::from_std(platform)?;
+                    let game = tokio::net::TcpListener::from_std(game)?;
+                    tokio::time::timeout(DEADLINE, async {
+                        serve_platform(platform, game_port, &selected).await?;
+                        let acceptor = TlsAcceptor::from(Arc::new(tls));
+                        let mut attempts = 0;
+                        if matches!(reply, Reply::FullQueue) {
+                            // Each bootstrap is counted before sending its refusal. Keep
+                            // listening until admission ends or an extra retry arrives.
+                            while attempts < 3 {
+                                tokio::select! {
+                                    biased;
+                                    result = serve_game(&game, &acceptor, reply, || attempts += 1) => result?,
+                                    _ = &mut admission_finished => break,
+                                }
                             }
-                            Ok(())
-                        })
-                        .await?
+                        } else {
+                            serve_game(&game, &acceptor, reply, || {}).await?;
+                        }
+                        Ok(attempts)
                     })
-            })?;
+                    .await?
+                })
+        },
+    )?;
 
     let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));
     assert!(entry.request());
@@ -191,7 +201,11 @@ fn scenario(reply: Reply) -> TestResult {
         entry.poll().is_none(),
         "admission must publish exactly once"
     );
-    server.join().map_err(|_| "scripted peer panicked")??;
+    let _ = finished.send(());
+    let attempts = server.join().map_err(|_| "scripted peer panicked")??;
+    if matches!(reply, Reply::FullQueue) {
+        assert_eq!(attempts, 2, "one initial attempt and one capacity retry");
+    }
     assert!(form.pending());
     form.finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
     assert!(!form.pending());
@@ -356,6 +370,7 @@ async fn serve_game(
     listener: &tokio::net::TcpListener,
     acceptor: &TlsAcceptor,
     reply: Reply,
+    on_bootstrap: impl FnOnce(),
 ) -> TestResult {
     let (mut tls, request) = loop {
         let (stream, _) = listener.accept().await?;
@@ -385,6 +400,7 @@ async fn serve_game(
         parse_uuid_v7(CHARACTER)
     );
     assert_eq!(bootstrap.admission_material, GRANT.as_bytes());
+    on_bootstrap();
 
     let frames = match reply {
         Reply::Expired => vec![encode_protocol_error(
@@ -633,6 +649,7 @@ mod device {
                                         &game,
                                         &TlsAcceptor::from(Arc::new(game_tls)),
                                         Reply::Accepted,
+                                        || {},
                                     )
                                     .await?;
                                 }
