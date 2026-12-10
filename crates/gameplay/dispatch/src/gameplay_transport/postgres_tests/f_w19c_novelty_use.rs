@@ -37,6 +37,9 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "client_e2e/w19c.rs"]
+mod client_e2e;
+
 const ROCKET: &str = "oteryn:item.tibia.i6576";
 const VOODOO: &str = "oteryn:item.tibia.i3002";
 const PRESENT: &str = "oteryn:item.tibia.i906";
@@ -45,6 +48,7 @@ const TRUMPET: &str = "oteryn:item.tibia.i6572";
 
 #[derive(Clone, Copy)]
 enum Use {
+    RocketClient,
     Rocket,
     GroundRocket(u64),
     RocketReconnect,
@@ -325,7 +329,7 @@ fn scenario(case: Use) -> TestResult {
             .bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
         let (seeded, wanted, expected) = match case {
-            Use::Rocket | Use::GroundRocket(_) | Use::RocketReconnect => {
+            Use::Rocket | Use::RocketClient | Use::GroundRocket(_) | Use::RocketReconnect => {
                 (ROCKET, ROCKET, UseDisposition::Committed)
             }
             Use::PresentReconnect => (PRESENT, PRESENT, UseDisposition::Committed),
@@ -470,6 +474,14 @@ fn scenario(case: Use) -> TestResult {
                 .ok_or("USE and ITEM-EFFECTS capabilities")?;
         if matches!(case, Use::IllegalTarget) {
             assert!(admitted.continuity.selected_capabilities.contains(22));
+        }
+        if matches!(case, Use::RocketClient) {
+            let result = client_e2e::exercise(&harness, &owner, admitted, reference(ROCKET)?).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         let missing = matches!(case, Use::MissingTrumpet);
         let intent = UseIntent {
@@ -662,6 +674,7 @@ fn scenario(case: Use) -> TestResult {
             "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
         ).bind(source.as_slice()).fetch_one(&harness.pool).await?;
         match case {
+            Use::RocketClient => return Err("rocket client handled above".into()),
             Use::Rocket => {
                 // Crystal 201189f8 data/scripts/actions/items/fireworks_rocket.lua:3-15.
                 assert_eq!(quantity_and_lifecycle, (0, 2));

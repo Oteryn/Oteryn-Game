@@ -107,6 +107,9 @@ fn scenario(client: bool) -> TestResult {
         .ok_or("difficulty bundle capability not offered")?;
         if client {
             let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
             h.cleanup().await?;
             return result;
         }

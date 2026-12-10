@@ -16,6 +16,8 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::{item_fence_of, item_view::ItemKey};
 
+#[path = "client_e2e/w19e.rs"]
+mod anniversary_client_e2e;
 #[path = "client_e2e/w19a.rs"]
 mod client_e2e;
 
@@ -23,6 +25,18 @@ const BOX: &str = "oteryn:item.tibia.i39704";
 const MUSIC_BOX: &str = "oteryn:item.tibia.i12045";
 const BACKPACK: &str = "oteryn:item.tibia.i2854";
 const SWORD: &str = "oteryn:item.tibia.i3273";
+
+// Crystal 201189f8, data/scripts/actions/items/anniversary_reward_boxes.lua:2–10,65–70.
+const ANNIVERSARY: [(&str, u32); 8] = [
+    ("oteryn:item.tibia.i37533", 1),
+    ("oteryn:item.tibia.i37530", 1),
+    ("oteryn:item.tibia.i37531", 1),
+    ("oteryn:item.tibia.i37532", 1),
+    ("oteryn:item.tibia.i37461", 1),
+    ("oteryn:item.tibia.i37463", 1),
+    ("oteryn:item.tibia.i37467", 1),
+    ("oteryn:item.tibia.i37468", 1),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
@@ -343,105 +357,110 @@ async fn scenario(admin: String, case: Case, client: bool) -> TestResult {
         item_fence: Some(fence),
     };
     let item = ItemKey::Instance(source_id);
-    let result = if client {
-        let Case::Weighted {
-            item: reward,
-            count,
-            ..
-        } = case
-        else {
-            return Err("expected weighted reward fixture".into());
-        };
-        let reward = reference(reward).ok_or("reward definition")?;
-        client_e2e::exercise(&owner, admitted, source, &[(reward, count)]).await?;
-        UseDisposition::Committed
-    } else {
-        match case {
-            Case::Stale => {
-                let mut stale = fence;
-                stale.connection_generation =
-                    ConnectionGeneration::new(fence.connection_generation.get() + 1)
-                        .map_err(debug)?;
-                owner
-                    .use_item_completion(
-                        deps.actor,
-                        UseCommand {
-                            item_fence: Some(stale),
-                            ..command
-                        },
-                        item,
-                    )
-                    .await
-                    .ok_or("stale generation disposition")?
-                    .disposition
-            }
-            Case::Changed => {
-                let (_, result, _) = exchange(&owner, admitted, 1, &payload, Some(source)).await?;
-                let other = ItemKey::Instance(id(72));
-                let changed = owner
-                    .use_item_completion(deps.actor, command, other)
-                    .await
-                    .ok_or("changed gift disposition")?;
-                assert_eq!(changed.disposition, UseDisposition::Rejected);
-                let unchanged: (i64, i16) = sqlx::query_as(
+    let result = match case {
+        Case::Anniversary | Case::Weighted { .. } if client => {
+            let weighted;
+            let rewards = if let Case::Weighted { item, count, .. } = case {
+                weighted = [(item, count)];
+                weighted.as_slice()
+            } else {
+                ANNIVERSARY.as_slice()
+            };
+            let rewards = rewards
+                .iter()
+                .rev()
+                .map(|&(key, count)| {
+                    reference(key)
+                        .map(|definition| (definition, count))
+                        .ok_or("reward definition")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            client_e2e::exercise(&owner, admitted, source, &rewards).await?;
+            UseDisposition::Committed
+        }
+        Case::Stale => {
+            let mut stale = fence;
+            stale.connection_generation =
+                ConnectionGeneration::new(fence.connection_generation.get() + 1).map_err(debug)?;
+            owner
+                .use_item_completion(
+                    deps.actor,
+                    UseCommand {
+                        item_fence: Some(stale),
+                        ..command
+                    },
+                    item,
+                )
+                .await
+                .ok_or("stale generation disposition")?
+                .disposition
+        }
+        Case::Changed => {
+            let (_, result, _) = exchange(&owner, admitted, 1, &payload, Some(source)).await?;
+            let other = ItemKey::Instance(id(72));
+            let changed = owner
+                .use_item_completion(deps.actor, command, other)
+                .await
+                .ok_or("changed gift disposition")?;
+            assert_eq!(changed.disposition, UseDisposition::Rejected);
+            let unchanged: (i64, i16) = sqlx::query_as(
                 "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
-                assert_eq!(unchanged, (1, 1));
-                result
-            }
-            Case::Concurrent => {
-                let (first, second) = tokio::join!(
-                    owner.use_item_completion(deps.actor, command, item),
-                    owner.use_item_completion(deps.actor, command, item),
-                );
-                assert_eq!(
-                    first.ok_or("first gift disposition")?.disposition,
-                    UseDisposition::Committed
-                );
-                second.ok_or("duplicate gift disposition")?.disposition
-            }
-            Case::LostReply => {
-                let (lost, original, last_applied) =
-                    lose_terminal_reply(&owner, admitted, source, &harness.pool).await?;
-                let output_ids = || {
-                    sqlx::query_scalar::<_, Vec<u8>>(
+            assert_eq!(unchanged, (1, 1));
+            result
+        }
+        Case::Concurrent => {
+            let (first, second) = tokio::join!(
+                owner.use_item_completion(deps.actor, command, item),
+                owner.use_item_completion(deps.actor, command, item),
+            );
+            assert_eq!(
+                first.ok_or("first gift disposition")?.disposition,
+                UseDisposition::Committed
+            );
+            second.ok_or("duplicate gift disposition")?.disposition
+        }
+        Case::LostReply => {
+            let (lost, original, last_applied) =
+                lose_terminal_reply(&owner, admitted, source, &harness.pool).await?;
+            let output_ids = || {
+                sqlx::query_scalar::<_, Vec<u8>>(
                 "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_craft_records) ORDER BY item_instance_id",
             ).fetch_all(&harness.pool)
-                };
-                let before = output_ids().await?;
-                assert_eq!(before.len(), 8);
-                owner.root.await_ready().await?;
-                assert_eq!(
-                    owner
-                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
-                        .await,
-                    ControlLossResult::Recorded
-                );
-                let reference =
-                    CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
-                let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
-                    &owner,
-                    lost,
-                    reference,
-                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-                    &original,
-                    last_applied,
-                )
-                .await?;
-                assert_eq!(resumed.continuity.next_command_id, 2);
-                assert_eq!(output_ids().await?, before);
-                oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?
-            }
-            Case::Malformed => {
-                payload.pop();
-                exchange(&owner, admitted, 1, &payload, None).await?.1
-            }
-            Case::Missing => exchange(&owner, admitted, 1, &payload, None).await?.1,
-            _ => {
-                exchange(&owner, admitted, 1, &payload, Some(source))
-                    .await?
-                    .1
-            }
+            };
+            let before = output_ids().await?;
+            assert_eq!(before.len(), 8);
+            owner.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let reference =
+                CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                &original,
+                last_applied,
+            )
+            .await?;
+            assert_eq!(resumed.continuity.next_command_id, 2);
+            assert_eq!(output_ids().await?, before);
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?
+        }
+        Case::Malformed => {
+            payload.pop();
+            exchange(&owner, admitted, 1, &payload, None).await?.1
+        }
+        Case::Missing => exchange(&owner, admitted, 1, &payload, None).await?.1,
+        _ => {
+            exchange(&owner, admitted, 1, &payload, Some(source))
+                .await?
+                .1
         }
     };
     assert_eq!(result, expected);
@@ -472,23 +491,12 @@ async fn scenario(admin: String, case: Case, client: bool) -> TestResult {
             .fetch_all(&harness.pool)
             .await?;
     if expected == UseDisposition::Committed {
-        // Crystal 201189f8, data/scripts/actions/items/anniversary_reward_boxes.lua:2–10,65–70.
-        let anniversary = [
-            ("oteryn:item.tibia.i37533", 1),
-            ("oteryn:item.tibia.i37530", 1),
-            ("oteryn:item.tibia.i37531", 1),
-            ("oteryn:item.tibia.i37532", 1),
-            ("oteryn:item.tibia.i37461", 1),
-            ("oteryn:item.tibia.i37463", 1),
-            ("oteryn:item.tibia.i37467", 1),
-            ("oteryn:item.tibia.i37468", 1),
-        ];
         let weighted;
         let expected = if let Case::Weighted { item, count, .. } = case {
             weighted = [(item, count)];
             weighted.as_slice()
         } else {
-            anniversary.as_slice()
+            ANNIVERSARY.as_slice()
         };
         if case == Case::Changed {
             let position = entries
