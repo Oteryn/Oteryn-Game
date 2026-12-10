@@ -4,6 +4,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import check_dispatch_pg_shards as checker
 from check_dispatch_pg_shards import DISPATCH, check, inventory, verify_partition
@@ -47,13 +48,34 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 self.assertTrue(all(multiplicity == 1 for multiplicity in cases.values()))
 
     def test_repository_shards_cover_the_unsharded_inventory(self):
-        check(3)
+        for count in (3, 4):
+            with self.subTest(count=count):
+                check(count)
 
     def test_units_separate_covers_unsharded_inventory_and_keeps_static_owner_first(self):
         prefix = "gameplay_transport::monk_save::postgres_tests::"
         _, tests = inventory([checker.OWNER], True)
         static_case = next(name for name in tests if name[1] == "first_vocation_vitals")
-        self.assertEqual(check(4, units_separate=True, exact_test=prefix + "::".join(static_case[1:])), "1/4")
+        for count in (4, 5):
+            with self.subTest(count=count):
+                exact = prefix + "::".join(static_case[1:])
+                self.assertEqual(check(count, units_separate=True, exact_test=exact), f"1/{count}")
+
+    def test_four_family_shards_enforce_source_budget(self):
+        mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
+        original_stat = Path.stat
+
+        def oversized_stat(path, *args, **kwargs):
+            stat = original_stat(path, *args, **kwargs)
+            if path == mounted:
+                return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
+            return stat
+
+        for count, separate in ((4, False), (5, True)):
+            with self.subTest(count=count, separate=separate):
+                with patch.object(Path, "stat", oversized_stat):
+                    with self.assertRaisesRegex(ValueError, "exceeds the 5.5 MB test source budget"):
+                        check(count, units_separate=separate)
 
     def test_units_separate_requires_a_family_shard(self):
         with self.assertRaisesRegex(ValueError, "at least two shards"):

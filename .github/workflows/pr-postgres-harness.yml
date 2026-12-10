@@ -132,12 +132,16 @@ jobs:
         id: layout
         run: |
           checker=tools/repository/check_dispatch_pg_shards.py
-          if grep -q -- '--units-separate' "$checker" 2>/dev/null; then
-            shards=4
-            current_planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
-            current_affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
+          if grep -qFx 'DEFAULT_FAMILY_SHARDS = 4' "$checker" 2>/dev/null; then
+            shards=5
+            current_planner_sha=57b0aee88cf8929966768f81b3579e2a38c44e021dafdd87cbd47cd21c040526
+            current_affinity_sha=ab63962fd45b64f18063d0400895f7d9c9106bcd275a5bbf96af02688b2fb24c
             planner_sha="$current_planner_sha"
             affinity_sha="$current_affinity_sha"
+          elif grep -q -- '--units-separate' "$checker" 2>/dev/null; then
+            shards=4
+            planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
+            affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
           else
             shards=3
             planner_sha=0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188
@@ -170,10 +174,11 @@ jobs:
           if [[ ! -f "$output/plan_pg_partitions.py" ]] ||
              [[ "$(sha256sum "$output/plan_pg_partitions.py" | cut -d' ' -f1)" == "$LEGACY_PLANNER_SHA" ]]; then
             planner_ref="$BASE_SHA"
-            if [[ "$PG_SHARDS" == 3 ]]; then
-              # The PR base may already have switched to the four-shard planner.
-              planner_ref=c164aca68ab888803ff21fb238561bca5f796abb
-            fi
+            # The PR base may already use a newer layout than this head.
+            case "$PG_SHARDS" in
+              3) planner_ref=c164aca68ab888803ff21fb238561bca5f796abb ;;
+              4) planner_ref=43a8a6745bab34636d40e2e277ba282fba9277d0 ;;
+            esac
             [[ "$planner_ref" =~ ^[0-9a-f]{40}$ ]]
             if ! git cat-file -e "$planner_ref^{commit}" 2>/dev/null; then
               git fetch --depth=1 --filter=blob:none --no-tags origin "$planner_ref"
@@ -285,7 +290,7 @@ jobs:
           PG_SHARDS: ${{ steps.layout.outputs.shards }}
         run: |
           args=("$PG_SHARDS")
-          if [[ "$PG_SHARDS" == 4 ]]; then args+=(--units-separate); fi
+          if (( PG_SHARDS >= 4 )); then args+=(--units-separate); fi
           python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
   archive_lanes:
@@ -835,6 +840,7 @@ jobs:
           LIB_2_SHA256: ${{ needs.archive_lanes.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.archive_lanes.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.archive_lanes.outputs.lib_4_sha256 }}
+          LIB_5_SHA256: ${{ needs.archive_lanes.outputs.lib_5_sha256 }}
         run: |
           set -euo pipefail
           planner="$RUNNER_TEMP/pg-planner/plan_pg_partitions.py"

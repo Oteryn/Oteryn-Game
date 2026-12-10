@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "2f911f0804bb4a4a04563282557e8a0c09d40c82"
+APPROVED = "0265fab6dcafe57a50c1bad4bce3230d73c0a8ef"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -439,8 +439,9 @@ def main() -> int:
         checker = root / "tools/repository/check_dispatch_pg_shards.py"
         checker.parent.mkdir(parents=True)
         output = root / "outputs"
-        for count in (3, 4):
-            checker.write_text("--units-separate" if count == 4 else "legacy checker")
+        for count, source in ((3, "legacy checker"), (4, "--units-separate"),
+                              (5, "DEFAULT_FAMILY_SHARDS = 4\n--units-separate")):
+            checker.write_text(source)
             roles = [f"lib-{shard}" for shard in range(1, count + 1)]
             for pg in ("true", "false"):
                 output.write_text("")

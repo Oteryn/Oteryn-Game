@@ -798,17 +798,17 @@ jobs:
                   and pathlib.Path(target['src_path']).resolve() == target_path.resolve()
                   for target in packages[dispatch]['targets']
               )
+              checker = pathlib.Path('tools/repository/check_dispatch_pg_shards.py').read_text()
+              family_shards = 4 if 'DEFAULT_FAMILY_SHARDS = 4' in checker.splitlines() else 3
               if dedicated:
-                  archive_roles = ['dispatch-1', 'dispatch-2', 'dispatch-3']
+                  archive_roles = [f'dispatch-{shard}' for shard in range(1, family_shards + 1)]
                   if any(lib_kinds.intersection(target['kind'])
                          for name in selected if name != dispatch
                          for target in packages[name]['targets']):
                       archive_roles.insert(0, 'lib')
               else:
-                  archive_roles = ['lib-1', 'lib-2', 'lib-3']
-                  checker = pathlib.Path('tools/repository/check_dispatch_pg_shards.py')
-                  if '--units-separate' in checker.read_text():
-                      archive_roles.append('lib-4')
+                  lib_shards = family_shards + int('--units-separate' in checker)
+                  archive_roles = [f'lib-{shard}' for shard in range(1, lib_shards + 1)]
               if any('bin' in target['kind'] for name in selected for target in packages[name]['targets']):
                   archive_roles.append('bins')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -832,15 +832,16 @@ jobs:
           contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-1')
           || contains(fromJSON(steps.rust_selection.outputs.archives), 'dispatch-1')
         env:
-          LIB_UNITS_SEPARATE: ${{ contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-4') }}
+          ARCHIVES: ${{ steps.rust_selection.outputs.archives }}
         run: |
-          if [[ "$LIB_UNITS_SEPARATE" == true ]]; then
-            python3 tools/repository/check_dispatch_pg_shards.py 4 --units-separate
-          else
-            python3 tools/repository/check_dispatch_pg_shards.py 3
+          shards=$(jq '[.[] | select(test("^(lib|dispatch)-"))] | length' <<< "$ARCHIVES")
+          args=("$shards")
+          if (( shards >= 4 )) && jq -e 'index("lib-1") != null' <<< "$ARCHIVES" >/dev/null; then
+            args+=(--units-separate)
           fi
+          python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
-      # Plan all five ledger keys before scheduling the build, so a complete hit
+      # Plan all unit-test ledger keys before scheduling the build, so a complete hit
       # can still skip the archive. Only shards on this runner identity can reuse the hits.
       # Lookup requires binaries built and tested on this identity.
       # Cache versions depend on the original restore path. Move each ledger aside

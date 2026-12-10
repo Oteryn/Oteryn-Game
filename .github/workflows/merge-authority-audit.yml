@@ -26,9 +26,9 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "b483f462a850eef20163672ce3c907eaa190a7a6"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "0265fab6dcafe57a50c1bad4bce3230d73c0a8ef"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "ac873018cf16f890af021593cb631aa9f412e3e3"
+      EXPECTED_MERGE_GATE_BLOB: "cdd13af7c1d61c1f48211347ebe34e82451602c0"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash
@@ -298,7 +298,7 @@ jobs:
               '              verify_registered_target_binding "$name" "$path"\n',
               '              archived_targets+=(--test "$name")\n',
               '          cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
-              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3","lib-4"]\' || \'["e2e","lib","lib-1","lib-2","lib-3","lib-4"]\') }}\n',
+              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.builds) }}\n',
               "    if: needs.candidate.outputs.rust == 'true' && needs.candidate.outputs.postgres != 'false'\n",
               '          PG_REQUIRED: $' + '{{ needs.candidate.outputs.postgres }}\n',
               '            test "$DURABILITY_POSTGRES" = success\n',
@@ -311,7 +311,7 @@ jobs:
               f'          name: mq-postgres-test-inventory-{archive_matrix_expression}\n',
               '          pattern: mq-postgres-test-inventory-*\n',
               f'          name: mq-postgres-test-archives-{affinity_archive_expression}\n',
-              "          echo 'eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2  tools/ci/pg_archive_affinity.py' | sha256sum -c -\n",
+              '          echo "$PG_AFFINITY_SHA  tools/ci/pg_archive_affinity.py" | sha256sum -c -\n',
               '          python3 tools/ci/pg_archive_affinity.py route "$PG_ARCHIVES" "$JOB_INDEX" "$JOB_TOTAL"\n',
               '          python3 tools/ci/pg_archive_affinity.py verify "$RUNNER_TEMP" mq \\\n',
               '            "$PG_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$GITHUB_WORKSPACE" tools/ci/plan_pg_partitions.py\n',
