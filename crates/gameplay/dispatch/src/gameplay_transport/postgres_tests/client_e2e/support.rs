@@ -147,3 +147,64 @@ pub(super) async fn use_rune(
     )
     .await?)
 }
+
+// Some shards carry no player death cases.
+#[allow(dead_code)]
+pub(super) async fn lethal_hit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("death target")?;
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let hit = states
+        .apply_creature_damage_native(
+            &runtime,
+            actor,
+            admitted.game_session_id,
+            100_000,
+            owner.owner_now(),
+        )
+        .ok_or("lethal creature hit")?;
+    assert_eq!(hit.damage.health_after, 0);
+    Ok(())
+}
+
+// Some shards carry no player death cases.
+#[allow(dead_code)]
+pub(super) async fn death_report(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<oteryn_client_runtime::death_protection::DeathReport> {
+    use oteryn_client_runtime::raw_feature;
+    use oteryn_session::CommandStatus;
+
+    play(owner, admitted, async |mut client| {
+        let query = oteryn_client_ui::death_and_blessings::request_death_report();
+        let mut malformed = query.clone();
+        malformed.payload.push(1);
+        let refusal = raw_feature::send(&mut client, &malformed).await?;
+        assert_eq!(refusal.status, CommandStatus::Rejected);
+        assert!(refusal.payload.is_empty());
+
+        lethal_hit(owner, admitted).await?;
+        wait_for(&mut client, |client| {
+            client
+                .actor_vitals()
+                .is_some_and(|vitals| vitals.health == 0 && vitals.death_occurrence_id.is_some())
+        })
+        .await?;
+        let occurrence = client
+            .actor_vitals()
+            .and_then(|vitals| vitals.death_occurrence_id)
+            .ok_or("lethal occurrence")?;
+        let accepted = raw_feature::send(&mut client, &query).await?;
+        assert_eq!(accepted.status, CommandStatus::Accepted);
+        let (reply, _) = oteryn_client_ui::death_outcome::decode(&accepted.payload, false)
+            .ok_or("client death report")?;
+        let report = reply.0.ok_or("committed death report")?;
+        assert_eq!(report.protection.occurrence, occurrence);
+        Ok(report)
+    })
+    .await
+}

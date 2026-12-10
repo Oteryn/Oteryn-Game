@@ -25,6 +25,9 @@ new test is mounted under its existing PostgreSQL fixture's shard.
 | c17c | Covered, unverified, needs CI | `f_c17c_cast_gates::c17c::client_e2e_c17c_creature_illusion_changes_the_visible_outfit_after_refusal`. An empty name shows the private refusal and preserves the outfit. A valid donor changes the rendered look and writes one payment. |
 | c18a | Covered, unverified, needs CI | `f_c18a_held_target::c18a::client_e2e_c18a_scorch_aims_from_the_held_target_and_refuses_without_it`. Aimed Scorch first requires a target, then takes the held target's direction. The client sees the hit creature disappear and exactly eight mana is debited in the receipt. |
 | c18b | Covered, unverified, needs CI | `crosshair_spells::c18b::client_e2e_c18b_divine_barrage_uses_the_clicked_tile_after_target_selection`. A clicked tile cannot substitute for a required held target. The accepted click damages the target and creates a single durable mana debit. |
+| c20a | Covered, unverified, needs CI | `death_publication::c20a::client_e2e_c20a_death_report_shows_the_committed_experience_loss`. The client report rejects malformed input and shows the exact loss from the committed XP receipt. |
+| c20c | Covered, unverified, needs CI | `death_publication::c20c::client_e2e_c20c_death_notice_names_the_consumed_blessing`. A malformed report request refuses. The death notice names the blessing consumed in the receipt and removed from holdings. |
+| c20d | Covered, unverified, needs CI | `death_publication::c20d::client_e2e_c20d_temple_respawn_requires_a_committed_death`. The transport without a progression binding shows lethal vitals and no committed occurrence. A committed death moves the live client to the temple and consumes the pending respawn. |
 
 Run the exact test names in the dispatch PG harness with its PostgreSQL route
 configured, then again with `OTERYN_TEST_POSTGRES_ADMIN_URL` unset. Run
