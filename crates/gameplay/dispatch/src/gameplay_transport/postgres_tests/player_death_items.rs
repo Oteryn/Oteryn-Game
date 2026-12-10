@@ -597,10 +597,11 @@ async fn check_outcome_after_pickup(
     assert_eq!(items[0].instance, item);
     assert!(!items[0].backpack);
 
-    let (generation, _) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
+    let (generation, pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
         admitted.world_id,
         None,
     );
+    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let native = generation
         .active()
         .and_then(|active| active.native_gameplay())
