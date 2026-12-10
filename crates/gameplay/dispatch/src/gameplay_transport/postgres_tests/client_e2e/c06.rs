@@ -3,8 +3,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_client_runtime::spell::{SpellFeedback, cast_selected};
 use std::num::NonZeroU32;
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_c06_conjures_one_rune_and_refuses_a_second_cast() -> TestResult {
