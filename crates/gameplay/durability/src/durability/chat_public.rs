@@ -426,7 +426,7 @@ impl DurabilityRoot {
                     JOIN game_durability_reconnect_sessions s ON s.game_session_id=g.holder_game_session_id \
                     WHERE r.world_id=encode($1,'hex')::uuid AND r.lifecycle=1 AND r.name_key=$2 \
                     AND g.eligible AND g.world_id=r.world_id AND s.character_id=r.character_id AND s.world_id=r.world_id \
-                    AND s.session_state=2 AND s.current_transport_ref IS NOT NULL AND s.control_loss_epoch IS NULL \
+                    AND s.session_state=2 AND s.current_transport_ref IS NOT NULL \
                     LIMIT 1 FOR SHARE OF r,g,s")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&target_key)
                     .fetch_optional(&mut *tx).await?;

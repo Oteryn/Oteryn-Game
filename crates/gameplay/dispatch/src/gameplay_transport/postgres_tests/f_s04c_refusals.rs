@@ -132,7 +132,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .into_iter()
         .enumerate()
     {
-        if index == 2 && !matches!(case, Case::Delivery) {
+        if index == 2 && !matches!(case, Case::Delivery | Case::LostAcknowledgement) {
             break;
         }
         if index == 0 && matches!(case, Case::LostAcknowledgement) {
@@ -351,7 +351,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             h,
             &owner,
             admitted,
-            &target_name,
+            (
+                &target_name,
+                sessions
+                    .next()
+                    .and_then(|peer| peer.item_fence)
+                    .ok_or("fresh Help moderator fence")?,
+            ),
             &mut listener,
             &ring,
             &topic,
@@ -761,11 +767,15 @@ async fn lost_ack(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    target: &str,
+    target: (
+        &str,
+        crate::durability::item_transfer::CurrentCharacterItemFence,
+    ),
     listener: &mut sqlx::postgres::PgListener,
     ring: &RelayKeyRing,
     topic: &str,
 ) -> TestResult {
+    let (target, peer_fence) = target;
     let moderator = admitted.item_fence.ok_or("moderator fence")?.character_id;
     let name: String = sqlx::query_scalar(
         "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -973,7 +983,28 @@ async fn lost_ack(
         super::fixture::join_two(serving, replaying),
     )
     .await?;
-    result
+    result?;
+
+    // A fresh moderator addresses the replacement session with its retained loss epoch.
+    use crate::durability::chat_public::HelpAction;
+    issue_role(h, peer_fence.character_id, 0, 2, 94).await?;
+    for (command, action) in [(94, HelpAction::Mute), (95, HelpAction::Unmute)] {
+        let outcome = h
+            .root
+            .mutate_help_channel(
+                owner.character,
+                owner.holder,
+                peer_fence,
+                command,
+                action,
+                crate::domain::character_name::CharacterName::parse(&name).map_err(debug)?,
+            )
+            .await?
+            .ok_or("resumed Help target outcome")?;
+        assert_eq!(outcome.result.disposition, ChatDisposition::Ok);
+        assert!(outcome.applied);
+    }
+    Ok(())
 }
 
 async fn deadlines(h: &Harness, target: &str) -> TestResult<(i64, i64)> {
