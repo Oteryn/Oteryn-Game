@@ -17,16 +17,16 @@ pub(super) async fn exercise(
     support::with_client(owner, admitted, async |mut session| {
         let start = session.world_spatial().actor_position;
         let unreachable = ActorPosition { x: 1, ..start };
-        let inaccessible = support::door_use(&session, unreachable)?;
+        let inaccessible = support::object_use(&session, unreachable)?;
         assert_eq!(
             world_interaction::send(&mut session, &inaccessible).await?,
             "Use: move closer"
         );
         assert_eq!(session.world_spatial().actor_position, start);
-        assert_eq!(support::door_pose(&session, unreachable)?.1, 1629);
+        assert_eq!(support::object_pose(&session, unreachable)?.1, 1629);
 
         let reachable = ActorPosition { x: 4, ..start };
-        let use_door = support::door_use(&session, reachable)?;
+        let use_door = support::object_use(&session, reachable)?;
         assert_eq!(
             world_interaction::send(&mut session, &use_door).await?,
             "Use: completed"
@@ -34,7 +34,7 @@ pub(super) async fn exercise(
         session
             .service_liveness(std::time::Duration::from_millis(50))
             .await?;
-        assert_eq!(support::door_pose(&session, reachable)?.1, 1630);
+        assert_eq!(support::object_pose(&session, reachable)?.1, 1630);
         assert_eq!(
             session.world_spatial().actor_position,
             ActorPosition { x: 5, ..start }

@@ -24,10 +24,10 @@ pub(super) async fn exercise(
             y: 0,
             floor: 7,
         };
-        let (_, closed, revision) = support::door_pose(&session, door)?;
+        let (_, closed, revision) = support::object_pose(&session, door)?;
         assert_eq!((closed, revision), (1629, 0));
 
-        let command = support::door_use(&session, door)?;
+        let command = support::object_use(&session, door)?;
         assert_eq!(
             interaction::send(&mut session, &command).await?,
             "Use: completed"
@@ -35,7 +35,7 @@ pub(super) async fn exercise(
         session
             .service_liveness(std::time::Duration::from_millis(50))
             .await?;
-        let (_, opened, revision) = support::door_pose(&session, door)?;
+        let (_, opened, revision) = support::object_pose(&session, door)?;
         assert_eq!((opened, revision), (1630, 1));
 
         assert_eq!(

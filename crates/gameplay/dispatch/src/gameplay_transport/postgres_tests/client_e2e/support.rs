@@ -33,6 +33,9 @@ pub(super) enum Case {
     M02,
     M03,
     M05,
+    M06,
+    M08,
+    M09,
     P01,
     P02,
     P03,
@@ -142,6 +145,9 @@ fn body(case: Case, admin: String) -> TestResult {
         let fixture_object = match case {
             Case::M03 => "oteryn:item.tibia.i37001",
             Case::M02 | Case::M05 => super::super::autowalk_fixtures::DOOR,
+            Case::M06 => "oteryn:item.tibia.i1628",
+            Case::M08 => "oteryn:item.tibia.i867",
+            Case::M09 => "oteryn:item.tibia.i7236",
             _ => "oteryn:item.tibia.i2854",
         };
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -205,7 +211,8 @@ fn body(case: Case, admin: String) -> TestResult {
                     }
                 }
             }
-            Case::M05 => {}
+            Case::M06 => object.attrs.action = Some(4321),
+            Case::M05 | Case::M08 | Case::M09 => {}
             _ => object.attrs.depot = Some(0),
         }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
@@ -250,7 +257,8 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.channel_id,
             |key| {
                 if key == FORGE_KEY
-                    || key == fixture_object && matches!(case, Case::M02 | Case::M03 | Case::M05)
+                    || key == fixture_object
+                        && matches!(case, Case::M02 | Case::M03 | Case::M05 | Case::M06)
                 {
                     return crate::map::boot::native_item_definition(Some(native), key);
                 }
@@ -410,7 +418,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
-            Case::M02 | Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 => {
+                wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1
+            }
             Case::P01 => wire::charm_progression::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
             Case::P02 => wire::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             Case::P03 => wire::prey::CAPABILITY_PREY_V1,
@@ -435,10 +445,16 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             vec![capability]
         };
-        if matches!(case, Case::M01 | Case::M02 | Case::M03 | Case::M05) {
+        if matches!(
+            case,
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06
+        ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(case, Case::M02 | Case::M05) {
+        if matches!(
+            case,
+            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09
+        ) {
             supported.extend([11, 13, 15]);
         }
         if matches!(case, Case::P09) {
@@ -518,6 +534,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M02 => super::m02::exercise(&h, &owner, admitted).await?,
             Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
             Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
+            Case::M06 => super::m06::exercise(&h, &owner, admitted).await?,
+            Case::M08 => super::m08::exercise(&h, &owner, admitted).await?,
+            Case::M09 => super::m09::exercise(&h, &owner, admitted).await?,
             Case::P01 => super::p01::exercise(&h, &owner, admitted).await?,
             Case::P02 => super::p02::exercise(&h, &owner, admitted).await?,
             Case::P03 => super::p03::exercise(&h, &owner, admitted).await?,
@@ -770,7 +789,7 @@ pub(super) async fn task_board(
     Ok(ui::apply_full_result(panel, &result))
 }
 
-pub(super) fn door_pose(
+pub(super) fn object_pose(
     session: &ClientSession,
     position: oteryn_session::ActorPosition,
 ) -> TestResult<(oteryn_session::world_map::MapViewHeader, u16, u64)> {
@@ -779,25 +798,25 @@ pub(super) fn door_pose(
         .tiles
         .iter()
         .find(|tile| tile.position == position)
-        .ok_or("door tile")?;
-    let door = tile.items.get(1).ok_or("door item")?;
+        .ok_or("object tile")?;
+    let object = tile.items.get(1).ok_or("object item")?;
     let oteryn_session::world_map::MapOrigin::BaseOrdinal {
         ordinal: 1,
         object_revision,
-    } = door.origin
+    } = object.origin
     else {
-        return Err("door lost its stable map ordinal".into());
+        return Err("object lost its stable map ordinal".into());
     };
-    Ok((map.header, door.appearance_id, object_revision))
+    Ok((map.header, object.appearance_id, object_revision))
 }
 
-pub(super) fn door_use(
+pub(super) fn object_use(
     session: &ClientSession,
     position: oteryn_session::ActorPosition,
 ) -> TestResult<client::world_interaction::Command> {
     use super::super::autowalk_fixtures;
     use client::world_interaction as interaction;
-    let (header, _, revision) = door_pose(session, position)?;
+    let (header, _, revision) = object_pose(session, position)?;
     let target = autowalk_fixtures::object(
         header.bundle_digest,
         autowalk_fixtures::pos(u16::try_from(position.x)?, u16::try_from(position.y)?),
@@ -889,4 +908,21 @@ fn spell_feedback(
             _ => None,
         })
         .ok_or_else(|| "parameter spell was not projected to the client".into())
+}
+
+pub(super) fn use_tool(
+    session: &ClientSession,
+    position: oteryn_session::ActorPosition,
+    appearance: u16,
+) -> TestResult<client::world_interaction::Command> {
+    let mut command = object_use(session, position)?;
+    let tool = session
+        .inventory()
+        .ok_or("tool inventory")?
+        .entries
+        .iter()
+        .find(|entry| entry.appearance_id == appearance)
+        .ok_or("carried tool")?;
+    command.action = client::world_interaction::Action::UseOn(tool.handle);
+    Ok(command)
 }
