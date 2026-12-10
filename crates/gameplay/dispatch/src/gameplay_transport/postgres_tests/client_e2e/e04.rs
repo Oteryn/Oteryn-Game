@@ -111,7 +111,7 @@ async fn exercise(
         state.phase == 1 && state.partner == Some(targets[0]) && !state.message.is_empty()
     })
     .await?;
-    assert!(invitation.trade_id.is_some());
+    assert_eq!(invitation.trade_id, None, "an invitation has no paired trade id");
     assert_eq!((invitation.own, invitation.counter), (None, None));
     second.state = Some(invitation);
     trade(
@@ -123,8 +123,17 @@ async fn exercise(
         },
     )
     .await?;
-    first.state =
-        Some(wait_trade(&mut a, "trade counteroffer", |state| state.phase == 2 && state.counter.is_some()).await?);
+    let paired = wait_trade(&mut a, "trade counteroffer", |state| {
+        state.phase == 2 && state.counter.is_some()
+    })
+    .await?;
+    let trade_id = paired.trade_id.ok_or("paired trade id")?;
+    let counterparty = wait_trade(&mut b, "paired trade projection", |state| {
+        state.phase == 2 && state.counter.is_some()
+    })
+    .await?;
+    assert_eq!(counterparty.trade_id, Some(trade_id));
+    first.state = Some(paired);
 
     trade(&mut a, &mut first, Intent::Accept).await?;
     assert!(first.state.as_ref().is_some_and(|state| state.accepted[0]));
