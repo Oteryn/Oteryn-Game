@@ -1005,18 +1005,25 @@ async fn snowman_unwraps(
 
     let wrap = wire::Request { expected_revision: 5, ..wrap };
     assert_eq!(exchange(owner, admitted, 6, wrap).await?.1, wire::Reply::Committed(6));
-    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    use crate::content::{CollisionClass, LogicalCell};
+    use crate::foundation::{LocalPosition, MovementFacing};
     let actor = admitted.runtime_actor.ok_or("House actor")?;
-    let (step, _) = owner
-        .house_paced_step(actor, admitted.game_session_id, StepDirection::East)
-        .await;
-    assert_eq!(step.disposition, StepDisposition::Moved);
-    let state = owner
-        .runtime
-        .lock()
-        .await
-        .house_actor_state(actor, admitted.game_session_id)
-        .map_err(debug)?;
+    let [x, y, z] = unwrap.position;
+    let cells = owner.movement_cells();
+    assert_eq!(
+        cells.index().lookup(cells.scope(), LogicalCell { x, y, z }),
+        Ok(CollisionClass::Walkable),
+    );
+    let state = {
+        let mut runtime = owner.runtime.lock().await;
+        let before = runtime.read_house_movement(actor, admitted.game_session_id).map_err(debug)?;
+        let after = runtime.compare_move_house(
+            &before,
+            LocalPosition { x, y, floor: z.try_into()? },
+            MovementFacing::East,
+        ).map_err(debug)?;
+        after.state().clone()
+    };
     assert_eq!(
         [state.position.x, state.position.y, i32::from(state.position.floor)],
         unwrap.position
