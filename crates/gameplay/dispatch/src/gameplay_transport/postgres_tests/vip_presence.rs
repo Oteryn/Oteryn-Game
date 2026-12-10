@@ -28,7 +28,11 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    std::thread::Builder::new().name("vip-presence-world".into()).stack_size(64 << 20)
+    // The cross-node scenario polls nested listener and admission futures together.
+    let thread = std::thread::Builder::new()
+        .name("vip-presence-world".into())
+        .stack_size(256 << 20);
+    thread
         .spawn(|| run(async |admin| {
             reset();
             let h = Harness::create_with_admission_seed(admin, "vip_presence_world", true, false).await?;
