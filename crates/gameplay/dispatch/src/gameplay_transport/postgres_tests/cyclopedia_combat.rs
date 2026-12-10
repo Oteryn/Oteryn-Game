@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::cyclopedia_character::{
 };
 use sqlx::Row;
 
+const WAND_OF_INFERNO: &str = "oteryn:item.tibia.i3071";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ElementalMeleeCase {
     BlockBudget,
@@ -608,6 +610,19 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 let states = owner.states.spell_states.lock().await;
                 let state = states.get(&runtime, deps.actor, admitted.game_session_id).ok_or("player state")?;
                 assert!(state.vitals().mana < state.facts.max_mana, "the wand shot committed its mana cost");
+                let wand = native
+                    .item_policy(WAND_OF_INFERNO, "definition-r1")
+                    .ok_or("Wand of Inferno policy")?;
+                let Some(crate::content::ProjectV2RangedWeapon::Wand(profile)) =
+                    &wand.record().authoring.ranged
+                else {
+                    return Err("Wand of Inferno has no wand profile".into());
+                };
+                assert_eq!(
+                    state.facts.max_mana - state.vitals().mana,
+                    u32::from(profile.mana_per_shot),
+                    "the wand debits its authored mana cost once"
+                );
                 assert!(health > starting_health, "the fire shot heals the Lava Lurker");
             } else {
                 owner.states.attack.lock().await.test_creature_blocks(creature).ok_or("melee swing reached block settlement")?;
@@ -1067,6 +1082,11 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         if elemental.is_some() && slot == 6 {
             continue;
         }
+        if elemental == Some(ElementalMeleeCase::WandDamageHealing) && slot == 4 {
+            // These fixture boots add Perfect Shot damage after elemental resistance.
+            // Their mana leech can refill the wand's entire debit on that same hit.
+            continue;
+        }
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
             .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
@@ -1088,7 +1108,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
             Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
-            ElementalMeleeCase::WandDamageHealing => "oteryn:item.tibia.i3071",
+            ElementalMeleeCase::WandDamageHealing => WAND_OF_INFERNO,
             _ => "oteryn:item.tibia.i47368",
         };
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
