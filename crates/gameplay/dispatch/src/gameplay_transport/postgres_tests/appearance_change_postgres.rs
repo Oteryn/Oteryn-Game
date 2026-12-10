@@ -285,7 +285,6 @@ async fn lost_appearance_ack(
     command: UseCommand,
     change: &appearance::Change,
 ) -> TestResult {
-    use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::{
         capabilities::SelectedCapabilities,
         connection::{ControlLossResult, FirstEntryOutcome},
@@ -303,29 +302,31 @@ async fn lost_appearance_ack(
         owner.offered_capabilities(),
         &[appearance::CAPABILITY_APPEARANCE_V1],
     ).ok_or("Appearance capability")?;
-    let commands = [(appearance::COMMAND_TYPE_APPEARANCE_CHANGE, change.encode().map_err(debug)?)];
-    let reference = CommandRef::new(
-        admitted.game_session_id,
-        CommandId::new(command.command_id).map_err(debug)?,
-    );
+    let actor = admitted.runtime_actor.ok_or("Appearance actor")?;
+    let payload = change.encode().map_err(debug)?;
+    let (stream, reference) = super::item_mutation_receipt::reserve(owner, &admitted, &payload)?;
+    assert_eq!(reference.command_id().get(), command.command_id);
     let serving = async {
-        let mut operation = std::pin::pin!(super::store_fixtures::serve(owner, &mut admitted, &commands));
+        let mut operation = std::pin::pin!(crate::gameplay_transport::connection::appearance_change::dispatch(owner, actor, command, &payload));
         let before_commit = poll_fn(|cx| match operation.as_mut().poll(cx) {
             Poll::Ready(result) => Poll::Ready(Some(result)),
             Poll::Pending if owner.states.appearance_commands.prepared_for_test(reference.game_session_id()) => Poll::Ready(None),
             Poll::Pending => Poll::Pending,
         }).await;
-        assert!(before_commit.is_none(), "reach the real Appearance writer");
-        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+        if let Some(result) = before_commit {
+            return Err(format!("Appearance completed before preparing its write: {result:?}").into());
+        }
+        let (reply, stalled) = crate::durability::with_stalled_commit_response(operation).await;
         assert!(stalled, "the actual Appearance COMMIT must lose its acknowledgement");
-        assert!(replies?.is_empty());
+        assert!(reply.is_none());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), serving).await??;
+    drop(stream);
     assert_eq!(revision(harness).await?, 2);
     let ingress = &owner.states.command_ingress;
     assert!(ingress.pending_reconciliation(reference));
-    super::maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     assert_eq!(
         owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await,
         ControlLossResult::Recorded,
@@ -337,6 +338,7 @@ async fn lost_appearance_ack(
     );
     assert!(!armed.load(Ordering::Acquire), "exercise the actual Appearance receipt read");
     assert!(ingress.pending_reconciliation(reference));
+    owner.root.await_ready().await?;
     let (_, bytes) = super::item_mutation_receipt::recover(owner, admitted, reference).await?;
     assert_eq!(
         appearance::ChangeResult::decode(&bytes).map_err(debug)?,
