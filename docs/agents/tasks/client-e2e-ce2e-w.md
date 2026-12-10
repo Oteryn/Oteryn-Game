@@ -14,3 +14,6 @@ Base `6b1ab3d8ea7fcce052221075f289ea1d6731a564`. The client cases use the native
 | w03 | Covered, unverified, needs CI | `client_e2e_w03_reward_collection_and_full_backpack_refusal` browses and collects durable personal rewards, then checks the visible capacity refusal and the remaining reward row. |
 | w08 | Covered, unverified, needs CI | `client_e2e_w08_completed_species_xp_and_read_refusal` displays a persisted mastery and its XP bonus, then preserves the visible list when the durable reader fails. |
 | w23 | Covered, unverified, needs CI | `client_e2e_w23_citizenship_and_svargrond_quest_refusal` checks temple arrival, durable town, and the Barbarian Test refusal. |
+| w05b | Covered, unverified, needs CI | `client_e2e_w05b_grimvale_draw_and_stale_reset_refusal` checks the world-event panel against the durable daily draw observation and refuses a stale reset epoch. |
+| w05d | Covered, unverified, needs CI | `client_e2e_w05d_halloween_and_stale_reset_refusal` checks the Halloween announcement from a real reset and its durable observation, plus a stale-epoch refusal. |
+| w16 | Covered, unverified, needs CI | `client_e2e_w16_radiant_expedition_registration_and_early_return_refusal` checks Mira's refusal before briefing and Arden's dialogue after the durable registration. |
