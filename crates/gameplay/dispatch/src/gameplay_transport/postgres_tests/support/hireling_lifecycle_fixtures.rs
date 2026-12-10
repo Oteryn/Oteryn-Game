@@ -104,6 +104,7 @@ pub(super) enum Case {
     Wire,
     OutfitAckLost,
     LegacyWire,
+    LegacyClient,
     Trader,
     MaximumSellAll,
     ShopReceipt,
@@ -835,6 +836,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             &[],crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id,deps.admitted.channel_id),1,"policy-1",OFFERS,
         ).map_err(debug)?;
         return wire::replay(h, &restarted, replay).await;
+    }
+    if matches!(case, Case::LegacyClient) {
+        return legacy_wire::client_scenario(h, &authority, &owner, admitted, deps.actor).await;
     }
     if matches!(case, Case::LegacyWire) {
         let replay = legacy_wire::scenario(h, &authority, &owner, admitted, deps.actor).await?;

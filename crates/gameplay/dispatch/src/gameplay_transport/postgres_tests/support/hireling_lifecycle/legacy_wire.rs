@@ -28,6 +28,36 @@ struct Recorded {
 pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthority<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>, mut admitted: AdmittedSession,
     actor: ExactActorRef) -> TestResult<Replay> {
+    let (hireling, summon) = seed_legacy_lamp(h, authority, owner, admitted, actor).await?;
+    let initial = admitted;
+    let mut records = Vec::new();
+    for (request, expected) in original_requests(summon) {
+        let original = admitted;
+        let answer = command(owner, &mut admitted, request).await
+            .map_err(|error| format!("legacy initial sequence: {error}"))?;
+        assert_eq!(answer, expected, "native command220 action {request:?}");
+        records.push(Recorded { admitted: original, request, answer });
+    }
+    assert_state(h, owner, &admitted, actor, hireling, false, 1, 1, 2).await?;
+    // Every fresh transition, including resummoning, is admitted before the
+    // owner loses its real SessionCommands. No new direct command follows loss.
+    for (request, expected) in [(wire::Request::Query, false), (summon, true), (wire::Request::Query, true)] {
+        let original = admitted;
+        let answer = command(owner, &mut admitted, request).await?;
+        assert_eq!(answer, expected);
+        records.push(Recorded { admitted: original, request, answer });
+    }
+    assert_state(h, owner, &admitted, actor, hireling, true, 2, 0, 3).await?;
+    Ok(Replay { initial, records, hireling, actor })
+}
+
+async fn seed_legacy_lamp(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> TestResult<([u8; 16], wire::Request)> {
     let current = admitted.item_fence.ok_or("legacy wire House fence")?;
     let hireling = id(141);
     let lamp = id(142);
@@ -52,26 +82,60 @@ pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthori
     let state = owner.runtime.lock().await.house_actor_state(actor, admitted.game_session_id).map_err(debug)?;
     let summon = wire::Request::Summon { x: u16::try_from(state.position.x)?,
         y: u16::try_from(state.position.y)?, floor: i8::try_from(state.position.floor)? };
-    let initial = admitted;
-    let mut records = Vec::new();
-    for (request, expected) in original_requests(summon) {
-        let original = admitted;
-        let answer = command(owner, &mut admitted, request).await
-            .map_err(|error| format!("legacy initial sequence: {error}"))?;
-        assert_eq!(answer, expected, "native command220 action {request:?}");
-        records.push(Recorded { admitted: original, request, answer });
-    }
-    assert_state(h, owner, &admitted, actor, hireling, false, 1, 1, 2).await?;
-    // Every fresh transition, including resummoning, is admitted before the
-    // owner loses its real SessionCommands. No new direct command follows loss.
-    for (request, expected) in [(wire::Request::Query, false), (summon, true), (wire::Request::Query, true)] {
-        let original = admitted;
-        let answer = command(owner, &mut admitted, request).await?;
-        assert_eq!(answer, expected);
-        records.push(Recorded { admitted: original, request, answer });
-    }
-    assert_state(h, owner, &admitted, actor, hireling, true, 2, 0, 3).await?;
-    Ok(Replay { initial, records, hireling, actor })
+    Ok((hireling, summon))
+}
+
+pub(super) async fn client_scenario(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> TestResult {
+    use oteryn_client_ui::hireling::{HirelingPanel, Intent, apply_result, panel_text, request};
+    use oteryn_dev_client::client_runtime::hireling;
+
+    let (identity, summon) = seed_legacy_lamp(h, authority, owner, admitted, actor).await?;
+    let wire::Request::Summon { x, y, floor } = summon else {
+        return Err("summon target".into());
+    };
+    let first = admitted.continuity.next_command_id;
+    let binding = crate::durability::house_hireling::legacy_query_binding();
+    super::super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
+        let mut panel = HirelingPanel {
+            selected: peer.is_selected(wire::CAPABILITY_HIRELING_V1),
+            target: Some((x, y, floor)),
+            ..Default::default()
+        };
+        for (intent, active, feedback) in [
+            (Intent::Refresh, false, "Banker hireling: dismissed"),
+            (Intent::Summon, true, "Banker hireling: summoned"),
+            (Intent::Refresh, true, "Banker hireling: summoned"),
+        ] {
+            let command = request(&mut panel, intent).ok_or("hireling control")?;
+            let result = hireling::send(&mut peer, &command).await?;
+            assert_eq!(result.status, CommandStatus::Accepted);
+            assert!(apply_result(&mut panel, &result));
+            assert_eq!(panel.active, Some(active));
+            assert!(panel_text(&panel).starts_with(feedback));
+            assert_eq!(super::active(h, identity).await?, active);
+        }
+        panel.target = Some((0, 0, floor));
+        let command = request(&mut panel, Intent::Summon).ok_or("remote summon request")?;
+        let result = hireling::send(&mut peer, &command).await?;
+        assert_eq!((result.status, result.active), (CommandStatus::Accepted, Some(false)));
+        assert!(!apply_result(&mut panel, &result));
+        assert_eq!(panel.active, Some(true));
+        assert_eq!(panel.feedback, Some("The server refused the hireling request"));
+        assert_state(h, owner, &admitted, actor, identity, true, 1, 0, 2).await?;
+        let reads: Vec<String> = sqlx::query_scalar(
+            "SELECT command_id::text FROM game_house_hireling_receipts WHERE game_session_id=encode($1,'hex')::uuid AND request_binding=$2 ORDER BY command_id",
+        ).bind(admitted.game_session_id.as_bytes().as_slice()).bind(binding.as_slice())
+            .fetch_all(&h.pool).await?;
+        assert_eq!(reads, [first.to_string(), (first + 2).to_string()]);
+        Ok(())
+    }).await?;
+    Ok(())
 }
 
 /// A new owner cannot admit the started stream from its counters. Retry only
