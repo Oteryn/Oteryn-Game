@@ -1744,6 +1744,15 @@ impl DurabilityRoot {
         })
     }
 
+    /// Close the pools shared by every clone of a fixture root before dropping its database.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close_test_pools(&self) {
+        self.pool.close().await;
+        if let Some(pool) = self.retained_receipt_publisher_pool.get_or_init(|| None) {
+            pool.close().await;
+        }
+    }
+
     /// Close the pools of a PostgreSQL test fixture before dropping its database.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn close_test_pools(&self) {
