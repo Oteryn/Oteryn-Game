@@ -50,7 +50,8 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
             let (_, definition) = migration.split_once(declaration).ok_or("portfolio lock function")?;
             let (definition, _) = definition.split_once("$$;").ok_or("portfolio lock function body")?;
             let definition = definition.replace("SET search_path=pg_catalog,public,pg_temp", "SET search_path FROM CURRENT");
-            sqlx::raw_sql(&format!("{declaration}{definition}$$;")).execute(&mut admin).await?;
+            // Only compile-time migration text and fixture literals form this statement.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("{declaration}{definition}$$;"))).execute(&mut admin).await?;
             let mut worker = sqlx::PgConnection::connect(&url).await?;
             sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}"))).execute(&mut worker).await?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut worker).await?;
