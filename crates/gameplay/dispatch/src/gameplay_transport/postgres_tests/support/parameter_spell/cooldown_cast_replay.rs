@@ -45,6 +45,17 @@ pub(super) async fn check(
         }
     };
     let beam = index("exevo vis lux")?;
+    let decode_cast = |payload: &[u8]| {
+        if presentation_negotiated {
+            actor_spell::decode_spell_cast_result_with_detail(payload)
+        } else {
+            actor_spell::decode_spell_cast_result(payload).map(|disposition| (disposition, None))
+        }
+    };
+    let pz_refusal = (
+        actor_spell::SpellCastDisposition::Rejected,
+        presentation_negotiated.then_some(actor_spell::SpellCastRefusalDetail::ProtectionZone),
+    );
     let cast = |spell| {
         actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
             spell,
@@ -82,10 +93,7 @@ pub(super) async fn check(
         send(&mut client, 1, spell_command, &cast(beam)).await?;
         let (status, payload, entries) = result(&mut client, 1).await?;
         assert_eq!(status, CommandStatus::Rejected);
-        assert_eq!(
-            actor_spell::decode_spell_cast_result(&payload).map_err(debug)?,
-            actor_spell::SpellCastDisposition::Rejected
-        );
+        assert_eq!(decode_cast(&payload).map_err(debug)?, pz_refusal);
         assert!(entries.is_empty(), "PZ refusal published a cooldown");
 
         let indexed = cast(light_healing);
@@ -93,8 +101,8 @@ pub(super) async fn check(
         let (status, payload, entries) = result(&mut client, 2).await?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(
-            actor_spell::decode_spell_cast_result(&payload).map_err(debug)?,
-            actor_spell::SpellCastDisposition::Cast
+            decode_cast(&payload).map_err(debug)?,
+            (actor_spell::SpellCastDisposition::Cast, None)
         );
         assert_cast_cooldowns(entries, 0, 1_000);
         send(&mut client, 2, spell_command, &indexed).await?;
@@ -125,8 +133,9 @@ pub(super) async fn check(
 
         // The next result brackets every frame sent after the spoken replay.
         send(&mut client, 4, spell_command, &cast(beam)).await?;
-        let (status, _, entries) = result(&mut client, 4).await?;
+        let (status, payload, entries) = result(&mut client, 4).await?;
         assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(decode_cast(&payload).map_err(debug)?, pz_refusal);
         assert!(entries.is_empty(), "spoken replay published a cooldown");
         client.shutdown().await?;
         Ok(())
