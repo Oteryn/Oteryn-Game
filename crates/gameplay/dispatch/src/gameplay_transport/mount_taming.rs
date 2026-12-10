@@ -905,14 +905,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(&result, Err(ItemUseError::Unavailable(error))
             if !matches!(error, crate::durability::DurabilityError::CommitRejected | crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::HolderBusy(_)))
         {
+            // Keep the original binding and any creature reservation for receipt recovery.
+            super::command_write::record_unresolved();
             return Err(None);
         }
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
-            subject
+            if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
-                .ok_or(None)?;
+                .is_none()
+            {
+                super::command_write::record_unresolved();
+                return Err(None);
+            }
         }
         match result {
             Ok(Some(receipt)) => {

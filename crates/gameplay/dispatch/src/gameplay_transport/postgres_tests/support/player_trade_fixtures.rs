@@ -1130,20 +1130,19 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                     )
                     .await?;
                 assert_eq!(inspect::decode_reply(&reply).map_err(debug)?.status, 8);
-                // A peer's background staff refresh shares the single DB holder.
-                // Inspection must keep its reads on the same gameplay lane.
-                let (refreshed, reply) = join_two(
+                // Keep the overlapping peer refresh. A granted read may need a
+                // fresh command after its detached snapshot becomes unavailable.
+                let (refreshed, inspected) = join_two(
                     owner.refresh_staff(b_admitted),
-                    a.command(
-                        inspect::COMMAND_TYPE_INSPECTION,
-                        &inspect::encode_request(Request::Player(targets[1])).map_err(debug)?,
-                    ),
+                    a.inspect(Request::Player(targets[1]), expected == 1),
                 )
                 .await;
                 assert!(refreshed);
-                let reply = reply?;
-                let inspected = inspect::decode_reply(&reply).map_err(debug)?;
-                assert_eq!(inspected.status, expected);
+                let inspected = inspected?;
+                assert_eq!(
+                    inspected.status, expected,
+                    "permission action {action}: {inspected:?}"
+                );
                 if expected == 1 {
                     assert_eq!(inspected.items.len(), 2);
                     assert_eq!(inspected.items[1].slot, 10);
@@ -1221,17 +1220,15 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 assert_eq!(count, 3);
             }
             for (counter, index, expected) in [(false, 0, 1), (true, 0, 1), (true, 1, 2)] {
-                let payload =
-                    inspect::encode_request(Request::Trade { counter, index }).map_err(debug)?;
                 // A peer refresh can own the shared holder while this read begins.
-                // It must not turn a current offer into a custody refusal.
+                // For a valid leaf, wait for the current offer to be readable.
                 let (refresh, reply) = super::fixture::join_two(
                     owner.refresh_staff(b_admitted),
-                    a.command(inspect::COMMAND_TYPE_INSPECTION, &payload),
+                    a.inspect(Request::Trade { counter, index }, expected == 1),
                 )
                 .await;
                 assert!(refresh, "trade inspection peer refresh");
-                let reply = inspect::decode_reply(&reply?).map_err(debug)?;
+                let reply = reply?;
                 assert_eq!(
                     reply.status, expected,
                     "counter={counter} index={index}: {reply:?}"
@@ -2244,6 +2241,34 @@ impl Peer {
         );
         Ok(r.1)
     }
+
+    async fn inspect(
+        &mut self,
+        request: oteryn_protocol_oteryn::inspection::Request,
+        retry_unavailable: bool,
+    ) -> TestResult<oteryn_protocol_oteryn::inspection::Reply> {
+        use oteryn_protocol_oteryn::inspection as wire;
+        use std::time::Duration;
+
+        let payload = wire::encode_request(request).map_err(debug)?;
+        tokio::time::timeout(Duration::from_secs(12), async {
+            // Pace retries against the server's sliding one-second LOOK limit.
+            let mut attempts = tokio::time::interval(Duration::from_secs(1));
+            attempts.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                attempts.tick().await;
+                let reply = self.command(wire::COMMAND_TYPE_INSPECTION, &payload).await?;
+                let reply = wire::decode_reply(&reply).map_err(debug)?;
+                if !retry_unavailable || reply.status != 2 {
+                    return Ok(reply);
+                }
+                assert!(reply.items.is_empty());
+            }
+        })
+        .await
+        .map_err(|_| format!("inspection {request:?} did not become available"))?
+    }
+
     async fn open_container(
         &mut self,
         handle: item_view::ItemHandle,

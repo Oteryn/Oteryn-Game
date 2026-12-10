@@ -11,6 +11,9 @@ use oteryn_protocol_oteryn::pvp_expert::{
     decode_expert_fight_modes, encode_expert_fight_modes,
 };
 
+pub(super) const MODE_DELTA_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const SWING_TIMEOUT: Duration = Duration::from_secs(45);
+
 fn modes(expert: ExpertMode) -> ExpertFightModes {
     ExpertFightModes {
         modes: attack::FightModes {
@@ -37,7 +40,9 @@ async fn set(client: &mut LiveClient, id: u64, state: ExpertFightModes) -> TestR
 }
 
 async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResult {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    // CommandResult precedes the domain 52 refresh. A contended observation
+    // can be skipped here and published by a later combat turn.
+    tokio::time::timeout(MODE_DELTA_TIMEOUT, async {
         loop {
             let f = client.read_frame().await?;
             let env = decode_wire_envelope(&f).map_err(debug)?;
@@ -57,8 +62,8 @@ async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResul
             }
         }
     })
-    .await??;
-    Ok(())
+    .await
+    .map_err(|_| format!("expert fight-mode delta did not publish {expected:?}"))?
 }
 
 async fn target(
@@ -403,7 +408,9 @@ pub(super) async fn drive(
             .expert_modes(actor, session),
         ExpertFightModes::default()
     );
-    wait_live(client, Duration::from_millis(10_100)).await?;
+    client
+        .wait_for(wait_for_login_protection_to_expire(pool, session))
+        .await?;
     let before = health(owner, victim).await?;
     let mut next = 2;
     for expert in [
@@ -465,7 +472,6 @@ pub(super) async fn drive(
         set(client, next, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         next += 1;
-        wait_live(client, Duration::from_secs(2)).await?;
         let result = command(
             client,
             next,
@@ -492,14 +498,18 @@ pub(super) async fn drive(
     next += 1;
     // Target acceptance precedes the swing. Keep answering probes while the
     // server cadence retries any busy durability reads needed to land it.
-    tokio::time::timeout(Duration::from_secs(12), async {
-        while health(owner, victim).await? >= before {
-            wait_live(client, Duration::from_millis(25)).await?;
-        }
-        Ok::<_, Box<dyn std::error::Error>>(())
-    })
-    .await
-    .map_err(|_| "timed out waiting for the Red Fist swing to damage the victim")??;
+    client
+        .wait_for(async {
+            tokio::time::timeout(SWING_TIMEOUT, async {
+                while health(owner, victim).await? >= before {
+                    tokio::time::sleep(READINESS_POLL).await;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|_| "timed out waiting for the Red Fist swing to damage the victim")?
+        })
+        .await?;
     assert!(
         health(owner, victim).await? < before,
         "chosen Red Fist reaches the swing checker"

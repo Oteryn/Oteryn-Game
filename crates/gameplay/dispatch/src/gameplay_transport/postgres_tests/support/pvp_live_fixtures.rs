@@ -1471,6 +1471,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         // Reserve the condition deadlines separately from join, casts, logout and replay.
         let wire_timeout = Duration::from_secs(45) + match mode {
             2 | 6 | GEARED_OPEN => MELEE_FAULT_TIMEOUT * 2 + HELD_ATTACK_RECEIPT_TIMEOUT,
+            // Three peaceful projections, Red Fist, then the return to Dove.
+            7 => expert_cases::MODE_DELTA_TIMEOUT * 5 + expert_cases::SWING_TIMEOUT,
             17 => MELEE_FAULT_TIMEOUT * 4,
             14 => HELD_ATTACK_RECEIPT_TIMEOUT,
             _ => Duration::ZERO,

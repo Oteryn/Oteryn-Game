@@ -1,7 +1,7 @@
 use super::TestResult;
 
 #[test]
-fn instance_target_rope_probe_exhaustion_reports_exhausted_on_the_wire_use() -> TestResult {
+fn instance_target_rope_probe_exhaustion_reports_rejected_on_the_wire_use() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
