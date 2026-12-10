@@ -106,15 +106,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return GraceExpiryResult::Unknown;
         }
-        let removed = {
+        let (removed, scope) = {
             let mut runtime = self.runtime.lock().await;
             if self.has_pending_paid_quest_callback(session) {
                 return GraceExpiryResult::Unknown;
             }
-            if runtime.house_actor_state(actor, session).is_ok() {
-                runtime.remove_terminal_house_session(session, actor)
+            if let Ok(house) = runtime.house_actor_state(actor, session) {
+                (
+                    runtime.remove_terminal_house_session(session, actor),
+                    house.scope,
+                )
             } else {
-                runtime.remove_terminal_session(session, actor)
+                (
+                    runtime.remove_terminal_session(session, actor),
+                    runtime.binding().runtime_scope(),
+                )
             }
         };
         match removed {
@@ -122,15 +128,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.activity_runtimes
                     .forget_terminal_connection(session, actor);
                 self.states.training.forget(session).await;
-                // Presence is advisory. Resolve the terminal session's canonical character
-                // even when its peer never selected CHAT and has no local chat entry.
+                // Presence is advisory. Look up the canonical character even without
+                // a local chat entry, using a single checkout when the holder is busy.
                 let store = FreshAdmissionStore::from_root(self.root.clone());
-                let current = AdmissionRetryBudget::for_command(self.root)
+                let current = AdmissionRetryBudget::for_optional_read(self.root)
                     .retry_durability("retire_session", async || {
                         store.current_session(session).await
                     })
                     .await;
-                let current_scope = current.as_ref().ok().map(|s| s.current_runtime_scope());
                 if let Ok(current) = current
                     && current.session_state() == GameSessionState::Terminal
                     && let Ok(target) = oteryn_protocol_oteryn::CharacterId::decode(
@@ -140,16 +145,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.vip_presence_publish_target(target, false).await;
                 }
                 self.states.forget_session(session);
+                // The exact retirement establishes which runtime owned the actor.
+                // The durable acknowledgement independently checks scope, ownership
+                // generation and terminal claims against the session row.
                 if AdmissionRetryBudget::for_command(self.root)
                     .retry_durability("account_closure", async || {
                         let absent = {
                             let runtime = self.runtime.lock().await;
-                            current_scope.and_then(|scope| {
-                                runtime
-                                    .prove_player_session_absent_in(session, scope)
-                                    .ok()
-                                    .flatten()
-                            })
+                            runtime
+                                .prove_player_session_absent_in(session, scope)
+                                .ok()
+                                .flatten()
                         }
                         .ok_or(crate::durability::DurabilityError::CommitRejected)?;
                         self.root
