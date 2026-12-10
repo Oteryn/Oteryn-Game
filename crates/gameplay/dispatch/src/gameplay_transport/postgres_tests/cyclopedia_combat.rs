@@ -84,6 +84,9 @@ fn crystal_equipment_elemental_melee_heals_mounted_thorn_knight_postgres() -> Te
 
 #[test]
 fn crystal_equipment_wand_of_inferno_heals_lava_lurker_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::WandDamageHealing)))
 }
 
@@ -557,7 +560,38 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     assert!(!state.has_training_to_flush());
                 }
             }
-            owner.drain_auto_attacks().await;
+            if case == ElementalMeleeCase::WandDamageHealing {
+                use crate::gameplay_transport::AdmissionRetryBudget;
+                use crate::gameplay_transport::connection::AdmissionRefusal;
+
+                // The wire driver has stopped, so drive the same due shot again
+                // if its durability checkout was busy. A committed shot ends
+                // the retry even when a later checkout in the turn was busy.
+                let at = owner.owner_now();
+                let session = admitted.game_session_id;
+                AdmissionRetryBudget::for_command(owner.root)
+                    .retry_unavailable(async || {
+                        let (_, busy) = crate::durability::observe_checkout_refusal(async {
+                            owner.refresh_attack_weapon_at(deps.actor, session, at).await;
+                            owner.drain_auto_attacks_at(at).await;
+                        })
+                        .await;
+                        let runtime = deps.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        let paid = states
+                            .get(&runtime, deps.actor, session)
+                            .is_some_and(|state| state.vitals().mana < state.facts.max_mana);
+                        if busy.is_some() && !paid {
+                            Err(AdmissionRefusal::Unavailable)
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .await
+                    .map_err(debug)?;
+            } else {
+                owner.drain_auto_attacks().await;
+            }
             let runtime = deps.runtime.lock().await;
             let creature = target_actor;
             let health = runtime.companion_snapshot_including_dead(creature).map_err(debug)?.health;
