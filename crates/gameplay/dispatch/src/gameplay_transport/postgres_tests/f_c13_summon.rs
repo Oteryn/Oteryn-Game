@@ -48,6 +48,13 @@ fn black_skull_refuses_named_summon_without_payment() -> TestResult {
 }
 
 #[test]
+fn named_summon_reports_level_before_creature_mana() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, Case::OrdinaryLowLevel).await
+    })
+}
+
+#[test]
 fn native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         scenario(admin, Case::Ordinary).await
@@ -124,6 +131,7 @@ enum Case {
     Ordinary,
     OrdinaryLowMana,
     OrdinaryLowManaPz,
+    OrdinaryLowLevel,
     OrdinaryBlackSkull,
     Familiar(Finish),
     LowLevel,
@@ -146,6 +154,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             "black_skull_refuses_named_summon_without_payment",
             25,
             600,
+        ),
+        Case::OrdinaryLowLevel => (
+            "f_c13_level_before_mana",
+            "named_summon_reports_level_before_creature_mana",
+            24,
+            199,
         ),
         Case::Ordinary => (
             "f_c13_summon",
@@ -258,7 +272,7 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         Some(coordinator)
     } else if !matches!(
         case,
-        Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull
+        Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull | Case::OrdinaryLowLevel
     ) {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -409,7 +423,7 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         super::track(&owner, &deps)?;
     }
     match case {
-        Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull =>
+        Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull | Case::OrdinaryLowLevel =>
             exercise_summon(h, &owner, admitted, origin, case).await?,
         Case::Familiar(finish) => exercise_familiar(h, &owner, admitted, finish).await?,
         Case::Reconnect => exercise_reconnect(h, &owner, admitted).await?,
@@ -492,7 +506,7 @@ async fn exercise_summon(
         &offered, &[4, 6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
             oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
     ).ok_or("summon presentation capabilities")?;
-    if matches!(case, Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull) {
+    if matches!(case, Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull | Case::OrdinaryLowLevel) {
         if matches!(case, Case::OrdinaryBlackSkull) {
             assert_eq!(before.mana, 600);
             sqlx::query(
@@ -518,6 +532,8 @@ async fn exercise_summon(
         };
         let expected = if matches!(case, Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull) {
             (CommandStatus::Rejected, SpellCastDisposition::Rejected)
+        } else if matches!(case, Case::OrdinaryLowLevel) {
+            (CommandStatus::Accepted, SpellCastDisposition::LevelTooLow)
         } else {
             (CommandStatus::Accepted, SpellCastDisposition::NotEnoughMana)
         };

@@ -62,6 +62,7 @@ enum Case {
     BlackSkull,
     Cap,
     CapLowMana,
+    CapLowMagic,
     LowMana,
     Controlled,
     Pz,
@@ -100,6 +101,11 @@ fn convince_one_mana_short_preserves_creature_and_charge() -> TestResult {
 #[test]
 fn convince_reports_cap_before_insufficient_mana() -> TestResult {
     scenario(Case::CapLowMana, "convince_reports_cap_before_insufficient_mana")
+}
+
+#[test]
+fn convince_reports_magic_level_before_summon_cap() -> TestResult {
+    scenario(Case::CapLowMagic, "convince_reports_magic_level_before_summon_cap")
 }
 
 #[test]
@@ -205,7 +211,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
         Case::BlackSkull => UseDisposition::Rejected,
-        Case::MissingRevision | Case::LowMana => UseDisposition::RequirementNotMet,
+        Case::MissingRevision | Case::LowMana | Case::CapLowMagic => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
         Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
     };
@@ -394,7 +400,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         target_actor = creature.actor;
         let owned = match case {
             Case::ExactMana => 1,
-            Case::Cap | Case::CapLowMana => 2,
+            Case::Cap | Case::CapLowMana | Case::CapLowMagic => 2,
             _ => 0,
         };
         for x in (102..).take(owned) {
@@ -480,7 +486,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .map_err(debug)?,
         BuildCommitOutcome::Committed(_)
     ));
-    let magic_level = 10;
+    let magic_level = if case == Case::CapLowMagic { 4 } else { 10 };
     let trained = DurableBuildState::new(druid.vocation(), (magic_level, 0), druid.skills())
         .map_err(debug)?;
     harness
@@ -818,7 +824,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         usize::from(committed)
             + match case {
                 Case::ExactMana => 1,
-                Case::Cap | Case::CapLowMana => 2,
+                Case::Cap | Case::CapLowMana | Case::CapLowMagic => 2,
                 _ => 0,
             }
     );
