@@ -44,6 +44,23 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                 sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table}(id integer)"))).execute(&mut admin).await?;
             }
             sqlx::raw_sql("CREATE TABLE game_character_account_guards(account_id uuid PRIMARY KEY); INSERT INTO game_character_account_guards VALUES('00000000-0000-7000-8000-000000000001')").execute(&mut admin).await?;
+            // Install the production lock helper against this test's isolated portfolio table.
+            let migration = include_str!(
+                "../../../../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql"
+            );
+            let (_, functions) = migration
+                .split_once("CREATE OR REPLACE FUNCTION game_admin_lock_character_account(")
+                .ok_or("missing portfolio lock function")?;
+            let (definition, _) = functions
+                .split_once("CREATE OR REPLACE FUNCTION game_admin_lock_character_recovery_admission(")
+                .ok_or("missing end of portfolio lock function")?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE OR REPLACE FUNCTION game_admin_lock_character_account({definition}"
+            )))
+            .execute(&mut admin)
+            .await?;
+            sqlx::query("ALTER FUNCTION game_admin_lock_character_account(uuid,boolean) SET search_path FROM CURRENT")
+                .execute(&mut admin).await?;
             let mut worker = sqlx::PgConnection::connect(&url).await?;
             sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}"))).execute(&mut worker).await?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut worker).await?;
@@ -80,7 +97,7 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                     let query_pattern = if inserting {
                         "INSERT INTO game_character_account_guards%"
                     } else {
-                        "%game_character_account_guards%"
+                        "SELECT game_admin_lock_character_account(%"
                     };
                     loop {
                         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND query LIKE $2)")
