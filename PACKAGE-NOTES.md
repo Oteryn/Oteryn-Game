@@ -44,6 +44,41 @@ Each test below failed twice against local PostgreSQL in a clean detached checko
    right: Moved
   ```
 
+- Nine existing hotkey equipment tests failed twice on the same clean staging SHA. The same assertions failed in the I17b run with the fallback fix removed and with it restored.
+
+  `postgres_tests/support/hotkey_equip_fixtures.rs:358`
+  ```text
+  assertion `left == right` failed
+    left: Rejected
+   right: Moved
+  ```
+
+  - `hotkey_equip_postgres_nested_exchange_has_one_receipt_and_exact_edges`
+
+  `postgres_tests/support/hotkey_equip_fixtures.rs:358`
+  ```text
+  assertion `left == right` failed
+    left: Rejected
+   right: NoRoom
+  ```
+
+  - `hotkey_equip_postgres_nested_exchange_full_main_refuses_atomically`
+
+  `postgres_tests/support/hotkey_equip_fixtures.rs:421`
+  ```text
+  assertion `left == right` failed
+    left: Rejected
+   right: Moved
+  ```
+
+  - `hotkey_equip_postgres_dispatch_toggle_replay_and_durable_reload`
+  - `hotkey_equip_postgres_first_started_copy_beats_unused_and_later_started`
+  - `hotkey_equip_postgres_managed_destination_replay`
+  - `hotkey_equip_postgres_nested_search_with_equipped_extra_quiver`
+  - `hotkey_equip_postgres_nested_source_is_atomic_and_durable`
+  - `hotkey_equip_postgres_pouch_source_replay_and_foreign_refusal`
+  - `hotkey_equip_postgres_worn_item_toggles_with_spare_carried`
+
 ## f-e08 · Depot search
 
 - `crates/client-ui/src/features/0153-depot-search/protocol.rs` retains the mixed search results and shows the capacity message after a refused retrieval. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` failed with an empty result list before the fix and passed with it restored.
@@ -66,3 +101,9 @@ Each test below failed twice against local PostgreSQL in a clean detached checko
 
 - `crates/gameplay/dispatch/src/gameplay_transport/equipment_move.rs` sets the equipment refresh flag when an equip commit result is lost, so replay refreshes active shield effects. `energy_ring_equip_ack_loss_replays_once_and_expiry_rejects_the_old_fence` observed HP/MP `(995, 102)` before the fix and verified `(1000, 92)` after it.
 - The all-targets check passed. Five new tests passed, including four PostgreSQL cases. Two focused equipment-move unit tests passed. The existing PostgreSQL Energy Ring case failed on both the package and staging. The production fix was retained.
+
+## f-i17b · Hotkey equipment custody
+
+- `crates/gameplay/durability/src/durability/character_equipment/hotkey.rs` uses the configured main-backpack fallback when a managed destination leaves carried custody. `revoked_managed_bag_uses_configured_main_backpack_fallback` observed `Rejected` before the fix and verified `Moved` with a single backpack entry after it.
+
+- The all-targets check passed. Seven new tests passed, including six PostgreSQL cases. Seven existing tests passed, including one hotkey equipment PostgreSQL case. Nine existing cases reproduced their failures twice on clean staging. The production fix was retained.

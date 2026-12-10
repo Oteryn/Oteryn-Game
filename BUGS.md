@@ -25,3 +25,7 @@
 ## I15 production findings
 
 - `crates/gameplay/dispatch/src/gameplay_transport/equipment_move.rs:965`. After a lost equip acknowledgement and successful replay, five damage should leave HP and MP at `(1000, 92)`. The hit left them at `(995, 102)` because receipt recovery skipped the equipment refresh. Fixed in `ebc88bd4d7789a954f48e0d8bb2d093f3911862d`.
+
+## I17b
+
+- `crates/gameplay/durability/src/durability/character_equipment/hotkey.rs:326` returned `Rejected` for a revoked managed bag with fallback enabled and space in the main backpack. Expected `Moved` with the worn item placed exactly once in the main backpack. Fixed in `6329cd25857a3ef1c364c96dc313d0dff8b4aadd`.
