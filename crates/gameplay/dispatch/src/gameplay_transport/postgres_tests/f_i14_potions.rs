@@ -11,6 +11,11 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 use std::{sync::atomic::Ordering, time::Duration};
 
+#[path = "client_e2e/c08.rs"]
+mod c08;
+#[path = "client_e2e/c09.rs"]
+mod c09;
+
 #[derive(Clone, Copy)]
 enum Case {
     Vocation,
@@ -18,6 +23,8 @@ enum Case {
     Cooldown,
     Endpoints,
     FoodLimit,
+    ClientCondition,
+    ClientFood { full: bool },
     StaleCustody,
     InvalidTarget,
     LastCharge,
@@ -189,12 +196,12 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
-    if matches!(case, Case::Cooldown | Case::Endpoints) {
+    if matches!(case, Case::Cooldown | Case::Endpoints | Case::ClientCondition | Case::ClientFood { .. }) {
         owner.states.test_owner_time.store(1, Ordering::Relaxed);
     }
     let key = match case {
         Case::Vocation | Case::Level => "oteryn:item.tibia.i236",
-        Case::FoodLimit => "oteryn:item.tibia.i3577",
+        Case::FoodLimit | Case::ClientCondition | Case::ClientFood { .. } => "oteryn:item.tibia.i3577",
         Case::LastCharge | Case::Overweight => "oteryn:item.tibia.i283",
         Case::Gourmet => "oteryn:item.tibia.i29412",
         Case::Cooldown
@@ -243,7 +250,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .get_mut(&runtime, actor, session)
             .ok_or("player")?
             .restore_saved_vitals(100, 0);
-        if matches!(case, Case::FoodLimit) {
+        if matches!(case, Case::FoodLimit | Case::ClientFood { full: true }) {
             states
                 .apply_food(&runtime, actor, session, 1190, 1)
                 .ok_or("seed regeneration")?;
@@ -280,6 +287,23 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     };
     let before = snapshot().await?;
     let (uses, flasks) = match case {
+        Case::ClientCondition | Case::ClientFood { .. } => {
+            use crate::gameplay_transport::capabilities::SelectedCapabilities;
+            use crate::gameplay_transport::connection::FirstEntryOutcome;
+            let mut admitted = deps.admitted;
+            admitted.item_fence = Some(fence);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 15, 276])
+                    .ok_or("food and condition status capabilities")?;
+            let full = matches!(case, Case::ClientFood { full: true });
+            if matches!(case, Case::ClientCondition) {
+                c08::exercise(&owner, admitted).await?;
+            } else {
+                c09::exercise(&owner, admitted, full).await?;
+            }
+            (i64::from(!full), 0)
+        }
         Case::Replay => {
             use crate::gameplay_transport::capabilities::SelectedCapabilities;
             use crate::gameplay_transport::connection::{ControlLossResult, FirstEntryOutcome};
