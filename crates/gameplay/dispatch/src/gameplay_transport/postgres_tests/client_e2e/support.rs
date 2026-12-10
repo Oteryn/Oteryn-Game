@@ -22,6 +22,7 @@ pub(super) enum Case {
     E06,
     E07,
     E08,
+    E09,
     E10,
     E11,
     Hireling,
@@ -31,6 +32,7 @@ pub(super) enum Case {
     I01,
     I04,
     I05,
+    I07,
     I08,
     I09,
     I10,
@@ -38,6 +40,7 @@ pub(super) enum Case {
     I12,
     I13,
     I14,
+    I15,
     I17a,
     I17b,
     I17c,
@@ -121,6 +124,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let native = generation.native_gameplay().ok_or("native gameplay")?;
         let index = native.item_index().ok_or("item index")?;
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let floor_item = if matches!(case, Case::E09) { super::e09::MAILBOX } else { "oteryn:item.tibia.i3031" };
         // Reuse E2E-WORLD-1's actual bundle fixture, including the locker at x=6.
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             (
@@ -128,8 +132,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 reference("oteryn:item.tibia.i2854").ok_or("bag")?.get() - 1,
             ),
             (
-                "oteryn:item.tibia.i3031",
-                reference("oteryn:item.tibia.i3031").ok_or("gold")?.get() - 1,
+                floor_item,
+                reference(floor_item).ok_or("fixture tile item")?.get() - 1,
             ),
         );
         // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
@@ -137,6 +141,14 @@ fn body(case: Case, admin: String) -> TestResult {
         bundle.sectors.first_mut().ok_or("bundle sector")?
             .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
             .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        if matches!(case, Case::E09) {
+            let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
+            let start = sector.tiles.iter_mut().find(|tile| tile.x == 7).ok_or("start tile")?;
+            let mut mailbox = start.clone();
+            start.items.truncate(1);
+            mailbox.x = 8;
+            sector.tiles.push(mailbox);
+        }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -289,6 +301,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::E06
                 | Case::I17c
                 | Case::I14
+                | Case::I15
                 | Case::I17a
                 | Case::I17b
                 | Case::I17d
@@ -322,11 +335,14 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
             Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             Case::I05 => wire::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            Case::I07 => wire::quick_loot::CAPABILITY_QUICK_LOOT_V1,
+            Case::I15 => wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
             Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
             Case::I08 | Case::I10 | Case::I11 | Case::I12 | Case::I13 | Case::I14 | Case::I19 => wire::world_object::CAPABILITY_ITEM_USE_V1,
             Case::I17a | Case::I17b | Case::I17c | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
+            Case::E09 => u32::from(wire::mail::CAPABILITY_MAIL_V1),
             Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
@@ -349,8 +365,11 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
         }
-        if matches!(case, Case::E05 | Case::E06 | Case::E07) {
+        if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+        }
+        if matches!(case, Case::E09) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
         }
         if matches!(case, Case::I17c) {
             supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
@@ -405,6 +424,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E06 => super::e06::exercise(&h, &owner, admitted).await?,
             Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
             Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
+            Case::E09 => super::e09::exercise(&h, &owner, admitted).await?,
             Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
             Case::E11 => super::e11::exercise(&h, &owner, admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
@@ -416,6 +436,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
             Case::I05 => super::i05::exercise(&h, &owner, admitted).await?,
+            Case::I07 => super::i07::exercise(&h, &owner, admitted).await?,
+            Case::I15 => super::i15::exercise(&h, &owner, admitted).await?,
             Case::I10 => super::i10::exercise(&h, &owner, admitted).await?,
             Case::I14 => super::i14::exercise(&h, &owner, admitted).await?,
             Case::I01 => super::i01::exercise(&h, &owner, admitted).await?,
