@@ -172,6 +172,38 @@ pub(super) async fn assign_recipient_world(h: &Harness, world: u8) -> TestResult
     Ok(())
 }
 
+pub(super) async fn set_historical_house_owner(h: &Harness, owner: [u8; 16]) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let rows: (i64, i64, i64) = sqlx::query_as(
+        "WITH new_owner AS (
+            SELECT character_id, account_id FROM game_character_roots WHERE character_id=$3::uuid
+         ), property AS (
+            UPDATE game_house_properties
+            SET owner_character_id=new_owner.character_id, owner_account_id=new_owner.account_id
+            FROM new_owner WHERE world_id=$1::uuid AND house_key=$2 RETURNING 1
+         ), ownership AS (
+            UPDATE game_house_ownership SET owner_character_id=new_owner.character_id
+            FROM new_owner WHERE world_id=$1::uuid AND house_key=$2 RETURNING 1
+         ), housing AS (
+            UPDATE game_account_housing_slots AS slot SET account_id=new_owner.account_id
+            FROM new_owner WHERE slot.world_id=$1::uuid AND slot.house_key=$2 RETURNING 1
+         )
+         SELECT (SELECT count(*) FROM property), (SELECT count(*) FROM ownership),
+                (SELECT count(*) FROM housing)",
+    )
+    .bind(uuid(&id(WORLD)))
+    .bind(HOUSE)
+    .bind(uuid(&owner))
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(rows, (1, 1, 1));
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestResult {
     use crate::native_admission_source::character_commands::{Decision, Input};
 
