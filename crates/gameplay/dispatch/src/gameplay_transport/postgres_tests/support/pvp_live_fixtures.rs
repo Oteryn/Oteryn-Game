@@ -269,10 +269,36 @@ async fn paid_splash(
 ) -> TestResult {
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
+    let splash_ammo = if matches!(case, SplashCase::FullLedger) {
+        // Isolate the capped victim. The peer must still be able to aim at the
+        // rat after the paid splash, but must stand beyond Diamond's blast.
+        let mut runtime = owner.runtime.lock().await;
+        for y in 12..=15 {
+            let before = runtime.read_actor_position(second_shooter).map_err(debug)?;
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(before, MovementLocalPosition { y, ..before.position() })
+                .map_err(debug)?;
+        }
+        // Diamond's level-based minimum keeps the unarmoured victim's hit
+        // positive so it reaches the contributor ledger.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, actor, session)
+            .ok_or("splash shooter state")?
+            .facts
+            .level = 150;
+        35901
+    } else {
+        3449
+    };
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     for (character, weapon, projectile, ammo) in
-        [(41, 70, 71, 3449), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
+        [(41, 70, 71, splash_ammo), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
     {
         for (seed, item, count, slot) in [(weapon, 3350, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
