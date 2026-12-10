@@ -6,7 +6,7 @@ Source lane notes are historical. The regression cases need CI runs on each fix 
 
 - `crates/gameplay/dispatch/src/gameplay_transport/resume.rs:1422` — Expected the first new-generation STEP after a lost forcefield reply to carry no tutorial notice. It carried the prior connection’s `Hint(2)`. Source fix `87d4495072a2688be44ff0d8191a97bd33d948d7`, integrated at `155972e9d`. Regression: `lost_forcefield_step_ack_resumes_without_replaying_progress_kit_or_hint`.
 
-- `apps/client/src/play/mailbox/operations.rs:90` — Expected the client tutorial history to be empty after disconnect. The composed hole replay left its status hint visible in the ended session. Source fix `6235da46da9dcdd04c18d1be9ddcfeeea9675b6a`, integrated at `703e0de62`. Regression: `recorded_newhaven_hole_hint_follows_step_and_clears_on_disconnect`.
+- `apps/client/src/play/mailbox/operations.rs:101` — Expected the client tutorial history to be empty after disconnect. The composed hole replay left its status hint visible in the ended session. Source fix `6235da46da9dcdd04c18d1be9ddcfeeea9675b6a`, integrated at `703e0de62`. Regression: `recorded_newhaven_hole_hint_follows_step_and_clears_on_disconnect`.
 
 ## ADD-0066
 
@@ -22,7 +22,7 @@ Source lane notes are historical. The regression cases need CI runs on each fix 
 
 ## C17d
 
-- `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/prepare.rs:768`. Challenge should leave an adjacent native summon without a focus override. The PostgreSQL case observed the summon forced to the caster until owner time 16,000 ms. The Challenge route now checks the native summon master link when classifying targets. Source fix commit `30cf4a11e8aa36ac48720a942a9180b7fd43708e`. Scoped to Challenge in `b1939c3aa602bffa5e433883694b24be1a444a2a`.
+- `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/prepare.rs:791`. Challenge should leave an adjacent native summon without a focus override. The PostgreSQL case observed the summon forced to the caster until owner time 16,000 ms. The Challenge route now checks the native summon master link when classifying targets. Source fix commit `30cf4a11e8aa36ac48720a942a9180b7fd43708e`. Scoped to Challenge in `b1939c3aa602bffa5e433883694b24be1a444a2a`.
 
 CI regression `native_challenge_retargets_eligible_monsters_and_charges_once_across_reconnect` should fail on `840aff868` with an unexpected summon focus override and pass on `f2c7e111e`.
 
@@ -109,8 +109,8 @@ below with `cargo test --locked -p <package> --test <target> <test> -- --exact`.
 - `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_food_use_refuses_full_missing_unsupported_and_stale_sources` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:27`
 - `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_food_use_replay_preserves_one_serving_and_readmission_restores_vitals` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:35`
 - `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_old_generation_cannot_consume_food` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:43`
-- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_vocation_tiers_credit_exact_fed_and_hungry_pulses` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:574`
-- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_rest_doubles_rounded_food_credits_and_preserves_expiry` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:646`
-- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::f_c09_food_extends_to_one_second_below_cap_and_refuses_the_cap` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:693`
+- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::regeneration_vectors::f_c09_vocation_tiers_credit_exact_fed_and_hungry_pulses` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:574`
+- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::regeneration_vectors::f_c09_rest_doubles_rounded_food_credits_and_preserves_expiry` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:646`
+- `gameplay_transport::monk_save::postgres_tests::f_c09_food_use::regeneration_vectors::f_c09_food_extends_to_one_second_below_cap_and_refuses_the_cap` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c09_food_use.rs:693`
 - `gameplay_transport::monk_save::postgres_tests::f_c17d_challenge::native_challenge_retargets_eligible_monsters_and_charges_once_across_reconnect` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c17d_challenge.rs:41`
 - `gameplay_transport::monk_save::postgres_tests::f_c17d_challenge::druid_challenge_is_unavailable_without_spending_or_retargeting` — `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c17d_challenge.rs:49`
