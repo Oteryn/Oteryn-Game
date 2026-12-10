@@ -835,7 +835,7 @@ async fn disconnect_during_committed_cast(
     assert!(owner.states.command_ingress.pending_reconciliation(command));
     assert!(matches!(
         owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence),
-        Some(Some((reference, original, crate::gameplay_transport::session_ingress::UseReceipt::Craft)))
+        Some(Some((reference, original, crate::gameplay_transport::session_ingress::UseReceipt::Fishing(_))))
             if reference == command && original == payload
     ));
     Ok((lost, command))
