@@ -12,6 +12,17 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemEntry};
 
+#[path = "client_e2e/c19a.rs"]
+mod c19a;
+#[path = "client_e2e/c19b.rs"]
+mod c19b;
+
+#[derive(Clone, Copy)]
+enum ClientStarter {
+    Backpack,
+    VocationKit,
+}
+
 type StarterRow = (String, i64, i16);
 type ExpectedKit = &'static [(u32, i64, i16)];
 
@@ -104,6 +115,10 @@ const KITS: &[(&str, ExpectedKit)] = &[
 
 #[test]
 fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestResult {
+    check_inventory(None)
+}
+
+fn check_inventory(client: Option<ClientStarter>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -119,6 +134,14 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
         let formula = native.training_formula().ok_or("training formula")?;
         let index = native.item_index().ok_or("pinned item index")?;
         for &(vocation, expected) in KITS {
+            let selected = match client {
+                Some(ClientStarter::Backpack) => vocation == "none",
+                Some(ClientStarter::VocationKit) => vocation == "paladin",
+                None => true,
+            };
+            if !selected {
+                continue;
+            }
             let h = Harness::create_with_admission_seed(
                 admin.clone(),
                 &format!("c19b_{vocation}"),
@@ -200,6 +223,26 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
             .fetch_all(&h.pool)
             .await?;
             assert_eq!(backpack, expected_backpack, "{vocation} durable backpack");
+
+            if let Some(client) = client {
+                let reference = |key| index.definition_ref("Item", key, "definition-r1").ok_or("starter definition");
+                match client {
+                    ClientStarter::Backpack => {
+                        c19a::exercise(&owner, admitted, reference("oteryn:item.tibia.i2854")?).await?;
+                    }
+                    ClientStarter::VocationKit => {
+                        let project = |row: &StarterRow| -> TestResult<_> {
+                            Ok((reference(row.0.as_str())?, u32::try_from(row.1)?, row.2))
+                        };
+                        c19b::exercise(
+                            &owner, admitted,
+                            backpack.iter().map(project).collect::<TestResult<Vec<_>>>()?,
+                            equipped.iter().map(project).collect::<TestResult<Vec<_>>>()?,
+                        ).await?;
+                    }
+                }
+                return Ok(());
+            }
 
             Box::pin(super::source_boss_handoff_fixtures::with_step_peer(
                 &owner,
@@ -366,6 +409,10 @@ fn first_login_grants_no_legacy_kit_to_promoted_vocation() -> TestResult {
 }
 
 fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
+    check_admission_with_client(case, name, false)
+}
+
+fn check_admission_with_client(case: AdmissionCase, name: &'static str, client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -474,6 +521,16 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
                 assert_eq!(outcome, FirstEntryOutcome::RefusedUnavailable);
                 assert!(item_fence.is_none());
             }
+        }
+        if client {
+            super::client_e2e_runtime::refused_join(
+                &owner,
+                super::AdmittedSession {
+                    first_entry: outcome,
+                    item_fence,
+                    ..deps.admitted
+                },
+            ).await?;
         }
         let counts: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_character_starter_grants),

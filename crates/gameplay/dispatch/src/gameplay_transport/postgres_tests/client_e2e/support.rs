@@ -10,8 +10,39 @@ pub(super) async fn play<T>(
     admitted: AdmittedSession,
     drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
 ) -> TestResult<T> {
+    join(owner, admitted, false, async move |result| {
+        drive(result?).await
+    })
+    .await
+}
+
+// Some shards carry no first-entry cases.
+#[allow(dead_code)]
+pub(super) async fn refused_join(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    join(owner, admitted, true, async |result| {
+        assert!(matches!(
+            result,
+            Err(oteryn_session::SessionError::ServerProtocolError { code, .. })
+                if code == wire::FoundationProtocolError::SessionJoinUnavailable.code()
+        ));
+        Ok(())
+    })
+    .await
+}
+
+async fn join<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    refused: bool,
+    drive: impl AsyncFnOnce(
+        Result<oteryn_session::Session<tokio::io::DuplexStream>, oteryn_session::SessionError>,
+    ) -> TestResult<T>,
+) -> TestResult<T> {
     use crate::gameplay_transport::{
-        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted, serve_admitted_by},
         tcp_tls::{read_frame, write_frame},
     };
     use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
@@ -35,7 +66,18 @@ pub(super) async fn play<T>(
         })
         .map_err(debug)?;
         write_frame(&mut server, &acceptance).await?;
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let end = if refused {
+            Box::pin(serve_admitted_by(
+                &mut server,
+                admitted,
+                owner,
+                IDLE_LIVENESS,
+                Some(tokio::time::Instant::now() + Duration::from_secs(10)),
+            ))
+            .await
+        } else {
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await
+        };
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
             "{end:?}"
@@ -55,7 +97,7 @@ pub(super) async fn play<T>(
                 deadline: Duration::from_secs(10),
             },
         )
-        .await?;
+        .await;
         drive(session).await
     };
     tokio::time::timeout(Duration::from_secs(45), async {

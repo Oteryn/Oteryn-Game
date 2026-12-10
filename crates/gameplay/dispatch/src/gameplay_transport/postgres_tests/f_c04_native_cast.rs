@@ -38,6 +38,8 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[path = "client_e2e/c04.rs"]
 mod c04;
+#[path = "client_e2e/c11.rs"]
+mod c11;
 
 struct NonPremiumAccess;
 
@@ -104,6 +106,7 @@ fn secondary_special_group_blocks_a_different_strike_after_attack_group_expires(
 #[derive(Clone, Copy)]
 enum Case {
     Client,
+    ClientFocus,
     Payment,
     Deadline,
     LostReply,
@@ -113,6 +116,10 @@ enum Case {
 
 pub(super) fn client_case(name: &'static str) -> TestResult {
     pg_case(name, Case::Client)
+}
+
+fn client_focus(name: &'static str) -> TestResult {
+    pg_case(name, Case::ClientFocus)
 }
 
 fn pg_case(name: &'static str, case: Case) -> TestResult {
@@ -170,7 +177,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
     let secondary = matches!(case, Case::Secondary);
+    let focus = matches!(case, Case::ClientFocus);
+    let premium_cast = secondary || focus;
     let level = match case {
+        Case::ClientFocus => 150,
         Case::Secondary => 80,
         Case::Refusals => 22,
         _ => 20,
@@ -192,7 +202,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if secondary { 5 } else { 2 },
     )?;
     deps.combat_room = Some(room.clone());
-    let premium = if secondary {
+    let premium = if premium_cast {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
@@ -225,7 +235,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let mut admitted = deps.admitted;
     let actor = deps.actor;
     let session = admitted.game_session_id;
-    if secondary {
+    if premium_cast {
         owner.admit_premium(id(40), session);
     }
     owner.admit_progression_session(&mut admitted).await;
@@ -241,7 +251,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .minimum_experience;
     let formula = native.training_formula().ok_or("training formula")?;
     let initial = DurableBuildState::default();
-    let druid = convert_vocation(formula, &initial, "druid").map_err(debug)?;
+    let druid =
+        convert_vocation(formula, &initial, if focus { "monk" } else { "druid" }).map_err(debug)?;
     let fence = current_fence(&owner, session).await?;
     h.root
         .commit_character_build(
@@ -341,7 +352,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         let mut states = owner.states.spell_states.lock().await;
         let facts = crate::spell::cast::CharacterCastFacts {
             level,
-            max_mana: if secondary { 1000 } else { 90 },
+            max_mana: if premium_cast { 1000 } else { 90 },
             max_soul: if matches!(case, Case::Refusals) {
                 0
             } else {
@@ -359,7 +370,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         state
             .enable_owned_training(&druid, formula)
             .map_err(debug)?;
-        if secondary {
+        if premium_cast {
             // Seed the already-admitted entitlement before projecting the initial
             // vitals revision. The first cast must observe a stable owner state.
             state
@@ -400,6 +411,25 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, &supported)
         .ok_or("spell, chat and presentation capabilities")?;
 
+    if focus {
+        let spell = (1..=u32::try_from(book.source_len())?)
+            .filter_map(NonZeroU32::new)
+            .find(|index| {
+                book.indexed(*index)
+                    .is_some_and(|spell| spell.name == "Focus Serenity")
+            })
+            .ok_or("Focus Serenity index")?;
+        c11::exercise(&owner, admitted, spell).await?;
+        assert_eq!(
+            owner.save_monk_state(&admitted, actor).await,
+            crate::gameplay_transport::monk_save::MonkSave::Saved,
+        );
+        assert_eq!(
+            owner.load_monk_state(fence.character_id).await,
+            Some((5, 7_000_000))
+        );
+        return Ok(());
+    }
     let exura = index(book, "exura")?;
     let exura_key = &book.indexed(exura).ok_or("indexed Exura")?.key;
     if matches!(case, Case::Client) {
@@ -831,7 +861,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 );
                 assert_eq!(cast_vitals(&mut client).await?.mana, paid.mana - 70);
             }
-            Case::Client | Case::LostReply | Case::Refusals | Case::Secondary => {
+            Case::Client
+            | Case::ClientFocus
+            | Case::LostReply
+            | Case::Refusals
+            | Case::Secondary => {
                 return Err("unexpected C04 cast scenario".into());
             }
         }
