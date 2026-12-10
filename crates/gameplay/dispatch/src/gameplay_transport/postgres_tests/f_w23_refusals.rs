@@ -253,7 +253,10 @@ fn scenario(case: Case) -> TestResult {
             .await
             .map_err(debug)?;
         if matches!(case, Case::PremiumDeath) {
-            let scope = admitted.item_fence.ok_or("movement item fence")?.runtime_scope;
+            let scope = admitted
+                .item_fence
+                .ok_or("movement item fence")?
+                .runtime_scope;
             super::full_world_support::publish_pvp_field_policy(&h, scope).await?;
             owner.premium_coordinator = Some(&coordinator);
         }
@@ -444,7 +447,8 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(outcome.disposition, StepDisposition::Moved);
                 assert!(outcome.moved_to.is_some());
                 // STEP can acknowledge the portal tile before publishing the citizenship teleport.
-                let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                let deadline =
+                    tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
                 assert!(
                     within_operation(deadline, owner.settle_step_publications(actor, session))
                         .await?,
