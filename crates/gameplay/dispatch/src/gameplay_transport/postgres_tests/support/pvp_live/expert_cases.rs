@@ -21,7 +21,7 @@ fn modes(expert: ExpertMode) -> ExpertFightModes {
     }
 }
 
-async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> TestResult {
+async fn set(client: &mut LiveClient, id: u64, state: ExpertFightModes) -> TestResult {
     let result = command(
         client,
         id,
@@ -36,10 +36,10 @@ async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> Tes
     Ok(())
 }
 
-async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestResult {
+async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResult {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let f = super::super::item_look_fixtures::read_frame(client).await?;
+            let f = client.read_frame().await?;
             let env = decode_wire_envelope(&f).map_err(debug)?;
             if env.message_type() == MessageType::LivenessProbe {
                 ack(client, env.payload()).await?;
@@ -62,7 +62,7 @@ async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestRes
 }
 
 async fn target(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     id: u64,
     entity: Option<&EntityRef>,
     expected: attack::AttackIntentDisposition,
@@ -83,7 +83,7 @@ async fn target(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     pool: &sqlx::PgPool,
     actor: ExactActorRef,
@@ -180,7 +180,7 @@ pub(super) async fn drive(
         .await?;
         let until = tokio::time::Instant::now() + Duration::from_millis(500);
         while let Ok(frame) =
-            tokio::time::timeout_at(until, super::super::item_look_fixtures::read_frame(client)).await
+            tokio::time::timeout_at(until, client.read_frame()).await
         {
             let frame = frame?;
             let env = decode_wire_envelope(&frame).map_err(debug)?;

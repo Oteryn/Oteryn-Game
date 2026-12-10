@@ -26,6 +26,7 @@ use crate::gameplay_transport::connection::{
 };
 
 use crate::gameplay_transport::item_fence_of;
+use crate::gameplay_transport::tcp_tls::{FrameReader, write_frame};
 
 use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
 
@@ -46,6 +47,9 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 pub(super) const GEARED_OPEN: i16 = 22;
 pub(super) const GEARED_OPTIONAL: i16 = 23;
 
+const MELEE_FAULT_TIMEOUT: Duration = Duration::from_secs(45);
+const DURABILITY_RETRY_TIMEOUT: Duration = Duration::from_secs(30);
+const READINESS_POLL: Duration = Duration::from_millis(25);
 const HELD_ATTACK_RECEIPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 const SPLASH_SECOND_MEMBER: u8 = 2;
@@ -83,17 +87,50 @@ async fn admit_splash_shooter(h: &Harness) -> TestResult {
     .await
 }
 
+struct LiveClient {
+    stream: DuplexStream,
+    frames: FrameReader,
+}
+
+impl LiveClient {
+    fn new(stream: DuplexStream) -> Self {
+        Self {
+            stream,
+            frames: FrameReader::default(),
+        }
+    }
+
+    async fn read_frame(&mut self) -> TestResult<Vec<u8>> {
+        Ok(self.frames.next(&mut self.stream).await?)
+    }
+
+    async fn wait_for<T>(&mut self, condition: impl Future<Output = TestResult<T>>) -> TestResult<T> {
+        let mut condition = std::pin::pin!(condition);
+        loop {
+            // Keep frame progress across wakeups. Once a probe is read, finish its ACK
+            // before polling the condition again.
+            let frame = tokio::select! {
+                biased;
+                result = &mut condition => return result,
+                frame = self.read_frame() => frame?,
+            };
+            let env = decode_wire_envelope(&frame).map_err(debug)?;
+            if env.message_type() == MessageType::LivenessProbe {
+                ack(self, env.payload()).await?;
+            }
+        }
+    }
+}
+
 async fn command(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let frame = test_command(id, kind, payload);
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
+    write_frame(&mut client.stream, &test_command(id, kind, payload)).await?;
     loop {
-        let frame = super::item_look_fixtures::read_frame(client).await?;
+        let frame = client.read_frame().await?;
         let env = decode_wire_envelope(&frame).map_err(debug)?;
         if env.message_type() == MessageType::LivenessProbe {
             ack(client, env.payload()).await?;
@@ -106,28 +143,20 @@ async fn command(
     }
 }
 
-async fn ack(client: &mut DuplexStream, payload: &[u8]) -> TestResult {
+async fn ack(client: &mut LiveClient, payload: &[u8]) -> TestResult {
     let id = oteryn_protocol_oteryn::decode_liveness_probe(payload).map_err(debug)?;
     let frame = oteryn_protocol_oteryn::encode_liveness_ack(1, id, 0).map_err(debug)?;
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
+    write_frame(&mut client.stream, &frame).await?;
     Ok(())
 }
 
-async fn wait_live(client: &mut DuplexStream, duration: Duration) -> TestResult {
-    let deadline = tokio::time::Instant::now() + duration;
-    loop {
-        match tokio::time::timeout_at(deadline, super::item_look_fixtures::read_frame(client)).await {
-            Ok(Ok(frame)) => {
-                let env = decode_wire_envelope(&frame).map_err(debug)?;
-                if env.message_type() == MessageType::LivenessProbe {
-                    ack(client, env.payload()).await?;
-                }
-            }
-            Ok(Err(error)) => return Err(error),
-            Err(_) => return Ok(()),
-        }
-    }
+async fn wait_live(client: &mut LiveClient, duration: Duration) -> TestResult {
+    client
+        .wait_for(async {
+            tokio::time::sleep(duration).await;
+            Ok(())
+        })
+        .await
 }
 
 async fn health(
@@ -157,7 +186,7 @@ async fn settle_death_when_ready(
     death: crate::gameplay_transport::actor_spell::PlayerDeath,
 ) -> TestResult<crate::gameplay_transport::SessionDeath> {
     use crate::gameplay_transport::SessionDeath;
-    Ok(tokio::time::timeout(Duration::from_secs(5), async {
+    Ok(tokio::time::timeout(DURABILITY_RETRY_TIMEOUT, async {
         loop {
             let settled = owner.settle_death(actor, session, death, false).await.0;
             if settled != SessionDeath::Retry {
@@ -462,19 +491,19 @@ async fn late_commit_keeps_target(
 }
 
 async fn melee_fault(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     command_id: u64,
     payload: &[u8],
     point: crate::gameplay_transport::pvp_live::faults::Point,
 ) -> TestResult {
     use crate::gameplay_transport::pvp_live::faults::{Point, arm};
-    let mut pending = if point == Point::AfterCommit {
+    let first = if point == Point::AfterCommit {
         Point::SwingHolderBusy
     } else {
         point
     };
-    let mut consumed = arm(pending);
+    let mut consumed = arm(first);
     let result = command(
         client,
         command_id,
@@ -486,38 +515,34 @@ async fn melee_fault(
         attack::decode_attack_intent_result(&result).map_err(debug)?,
         attack::AttackIntentDisposition::Ok
     );
-    // The serving loop alone drives combat and reconciliation. An explicit owner
-    // drain here would change the cadence and contend for the harness's single
-    // database holder. Observe the real fault and lane instead.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match consumed.try_recv() {
-                Ok(()) if pending != point => {
-                    // The accepted target must still swing after a busy checkout.
-                    pending = point;
-                    consumed = arm(point);
-                }
-                Ok(()) => break,
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
-                    wait_live(client, Duration::from_millis(25)).await?;
-                }
-                Err(error) => return Err(error.into()),
+    // Only the serving cadence drives swings and reconciliation. Keep handling probes
+    // while it retries the durable holder and resolves any parked commit.
+    let deadline = tokio::time::Instant::now() + MELEE_FAULT_TIMEOUT;
+    client
+        .wait_for(async {
+            if first != point {
+                tokio::time::timeout_at(deadline, consumed)
+                    .await
+                    .map_err(|_| "live melee did not reach SwingHolderBusy")??;
+                consumed = arm(point);
             }
-        }
-        loop {
-            match owner.spell_lane.acquire().await {
-                Ok(permit) => {
-                    drop(permit);
-                    return Ok::<_, Box<dyn std::error::Error>>(());
+            tokio::time::timeout_at(deadline, consumed)
+                .await
+                .map_err(|_| format!("live melee did not reach {point:?}"))??;
+            tokio::time::timeout_at(deadline, async {
+                // Observe the lane without queueing a competing writer or taking over
+                // the cadence's parked receipt.
+                while owner.spell_lane.try_observe_read_fence().is_none() {
+                    tokio::time::sleep(READINESS_POLL).await;
                 }
-                Err(unresolved) => drop(unresolved),
-            }
-            wait_live(client, Duration::from_millis(25)).await?;
-        }
-    })
-    .await
-    .map_err(|_| format!("live melee did not reach and reconcile {point:?}"))??;
-    Ok(())
+            })
+            .await
+            .map_err(|_| {
+                format!("live melee reached {point:?} but the spell lane did not reconcile")
+            })?;
+            Ok(())
+        })
+        .await
 }
 
 async fn seed_pvp_gear(
@@ -959,12 +984,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             ));
         }
         let original_health = health(&owner, target).await?;
-        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let (mut server, client_stream) = tokio::io::duplex(1 << 20);
         let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
         let driving = async {
+            let mut client = LiveClient::new(client_stream);
             let mut snapshot_body = Vec::new();
             loop {
-                let f = super::item_look_fixtures::read_frame(&mut client).await?;
+                let f = client.read_frame().await?;
                 let env = decode_wire_envelope(&f).map_err(debug)?;
                 if env.message_type() == MessageType::SnapshotChunk {
                     let (_, bytes) =
@@ -1018,7 +1044,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     mode,
                 )
                 .await?;
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             if retro {
@@ -1089,10 +1115,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .await
                 .map_err(|_| "live Retro melee did not kill the wounded target")??;
                 assert_eq!(
-                    settle_death_when_ready(&owner, target, target_session, death).await?,
+                    client
+                        .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                        .await?,
                     crate::gameplay_transport::SessionDeath::Durable
                 );
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok(());
             }
             let target_command = if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
@@ -1110,7 +1138,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     attack::decode_attack_intent_result(&result).map_err(debug)?,
                     attack::AttackIntentDisposition::Ok
                 );
-                wait_live(&mut client, Duration::from_secs(10)).await?;
+                client
+                    .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
+                    .await?;
                 2
             } else {
                 1
@@ -1129,7 +1159,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::AttackIntentDisposition::Rejected
             );
             if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             let modes = attack::FightModes {
@@ -1152,7 +1182,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
-            wait_live(&mut client, Duration::from_secs(10)).await?;
+            client
+                .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
+                .await?;
             use crate::gameplay_transport::pvp_live::faults::Point;
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);
@@ -1192,7 +1224,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 assert!(!published, "the public equipment capture observes both slot removals");
                 melee_fault(&mut client, &owner, 6, &payload, Point::AfterCommit).await?;
                 assert!(health(&owner, target).await? < original_health, "a subsequent swing no longer sees the spent protection");
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             melee_fault(&mut client, &owner, 4, &payload, Point::AfterCommit).await?;
@@ -1223,21 +1255,25 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             );
             // Target selection preserves the swing clock. Each swing runs on a
             // later combat turn and can be deferred by durability contention.
-            tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
-                loop {
-                    let hits: i64 = sqlx::query_scalar(
-                        "SELECT count(DISTINCT ordinal) FROM game_character_pvp_harm WHERE command_id=5 AND damage>0",
-                    )
-                    .fetch_one(&h.pool)
-                    .await?;
-                    if hits >= 2 {
-                        return Ok::<_, Box<dyn std::error::Error>>(());
-                    }
-                    wait_live(&mut client, Duration::from_millis(25)).await?;
-                }
-            })
-            .await
-            .map_err(|_| "held ATTACK did not commit two distinct melee swings")??;
+            client
+                .wait_for(async {
+                    tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+                        loop {
+                            let hits: i64 = sqlx::query_scalar(
+                                "SELECT count(DISTINCT ordinal) FROM game_character_pvp_harm WHERE command_id=5 AND damage>0",
+                            )
+                            .fetch_one(&h.pool)
+                            .await?;
+                            if hits >= 2 {
+                                return Ok(());
+                            }
+                            tokio::time::sleep(READINESS_POLL).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "held ATTACK did not commit two distinct melee swings")?
+                })
+                .await?;
             assert!(health(&owner, target).await? < before_hold);
             let result = command(
                 &mut client,
@@ -1288,14 +1324,29 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 health(&owner, target).await? < before,
                 "real spell dispatch damages the player"
             );
-            // The real root has one holder. Wait for the cadence's current pass to return it.
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while !owner.refresh_pvp_locks(actor, session).await {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("PvP lock refresh did not obtain the durability holder".into());
-                }
-                wait_live(&mut client, Duration::from_millis(25)).await?;
-            }
+            // The real root has one holder. Retry a busy checkout while keeping the peer live.
+            client
+                .wait_for(async {
+                    let deadline = tokio::time::Instant::now() + DURABILITY_RETRY_TIMEOUT;
+                    tokio::time::timeout_at(deadline, async {
+                        loop {
+                            match owner.refresh_pvp_locks_result(actor, session, None).await {
+                                Ok(()) => return Ok(()),
+                                Err(error) if error.is_holder_unavailable() => {
+                                    let now = tokio::time::Instant::now();
+                                    owner
+                                        .root
+                                        .wait_holder_retry(now, (now + READINESS_POLL).min(deadline))
+                                        .await;
+                                }
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
+                    })
+                    .await
+                    .map_err(|_| "PvP lock refresh did not obtain the durability holder")?
+                })
+                .await?;
             let result = command(
                 &mut client,
                 8,
@@ -1320,7 +1371,27 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     1,
                 );
             }
-            wait_live(&mut client, Duration::from_secs(2)).await?;
+            client
+                .wait_for(async {
+                    let ready_at = {
+                        let runtime = owner.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        states
+                            .get(&runtime, actor, session)
+                            .ok_or("caster cooldown state")?
+                            .source_cooldown_deadlines()
+                            .into_iter()
+                            .map(|(_, deadline)| deadline)
+                            .max()
+                            .ok_or("first Flame Strike did not arm a cooldown")?
+                    };
+                    tokio::time::sleep(Duration::from_micros(
+                        ready_at.saturating_sub(owner.owner_now().get()),
+                    ))
+                    .await;
+                    Ok(())
+                })
+                .await?;
             let result = command(
                 &mut client,
                 9,
@@ -1346,11 +1417,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     .ok_or("PvP lethal hit records death")?
             };
             assert_eq!(
-                settle_death_when_ready(&owner, target, target_session, death).await?,
+                client
+                    .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                    .await?,
                 crate::gameplay_transport::SessionDeath::Durable
             );
             assert_eq!(
-                settle_death_when_ready(&owner, target, target_session, death).await?,
+                client
+                    .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                    .await?,
                 crate::gameplay_transport::SessionDeath::Durable
             );
             // SESSION-INGRESS-1 replays the latest retained CommandId from its durable
@@ -1364,10 +1439,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 &actor_spell::encode_spell_cast_intent(&cast),
             );
-            client.write_u32(u32::try_from(frame.len())?).await?;
-            client.write_all(&frame).await?;
+            write_frame(&mut client.stream, &frame).await?;
             loop {
-                let f = super::item_look_fixtures::read_frame(&mut client).await?;
+                let f = client.read_frame().await?;
                 let env = decode_wire_envelope(&f).map_err(debug)?;
                 if env.message_type() == MessageType::LivenessProbe {
                     ack(&mut client, env.payload()).await?;
@@ -1391,15 +1465,16 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 harm_after, harm_before,
                 "a replayed cast writes no new harm"
             );
-            client.shutdown().await?;
+            client.stream.shutdown().await?;
             Ok(())
         };
-        // Reserve the receipt window without consuming the time for the
-        // initial fault checks, spell, logout and replay.
-        let mut wire_timeout = Duration::from_secs(45);
-        if matches!(mode, 2 | 6 | 14 | GEARED_OPEN) {
-            wire_timeout += HELD_ATTACK_RECEIPT_TIMEOUT;
-        }
+        // Reserve the condition deadlines separately from join, casts, logout and replay.
+        let wire_timeout = Duration::from_secs(45) + match mode {
+            2 | 6 | GEARED_OPEN => MELEE_FAULT_TIMEOUT * 2 + HELD_ATTACK_RECEIPT_TIMEOUT,
+            17 => MELEE_FAULT_TIMEOUT * 4,
+            14 => HELD_ATTACK_RECEIPT_TIMEOUT,
+            _ => Duration::ZERO,
+        };
         let (_, result) = tokio::time::timeout(wire_timeout, join_two(serving, driving)).await?;
         result?;
         if mode == 15 {
