@@ -14,6 +14,9 @@ use oteryn_dev_client::client_runtime::spell::{SpellFeedback, cast_selected};
 use oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1;
 use std::time::Duration;
 
+// The pinned player-spells catalogue gives utevo lux level 6 and colour 215.
+const LIGHT_APPEARANCE: Option<Option<(u8, u8)>> = Some(Some((6, 215)));
+
 #[test]
 fn client_e2e_w20b_light_cast_and_cooldown_refusal() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -75,13 +78,13 @@ pub(super) async fn exercise(
         // Advance one interval, which is shorter than Light's cooldown.
         clock.set(owner.owner_now().get() + LIGHT_UPDATE_INTERVAL_MS * 1_000);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-        while own_light(&peer) != Some(Some((8, 215))) {
+        while !matches!(own_light(&peer), Some(Some(_))) {
             let remaining = deadline
                 .checked_duration_since(tokio::time::Instant::now())
                 .ok_or("timed out waiting for the caster light")?;
             peer.wait_for_events(remaining).await?;
         }
-        assert_eq!(own_light(&peer), Some(Some((8, 215))));
+        assert_eq!(own_light(&peer), LIGHT_APPEARANCE);
         let after = peer.actor_vitals().ok_or("paid light")?.mana;
         assert_eq!(before - after, 20);
         assert_eq!(owner.write_due_last_positions(true).await, 0);
@@ -97,7 +100,7 @@ pub(super) async fn exercise(
             SpellCastDisposition::CoolingDown
         );
         assert_eq!(feedback.text(), Some("Spell is cooling down"));
-        assert_eq!(own_light(&peer), Some(Some((8, 215))));
+        assert_eq!(own_light(&peer), LIGHT_APPEARANCE);
         assert_eq!(
             peer.actor_vitals().ok_or("caster after refusal")?.mana,
             after
