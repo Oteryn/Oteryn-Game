@@ -1681,8 +1681,13 @@ pub(super) fn vertical_scenario(
                             super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
                                 .await?.item_fence(),
                         );
+                        let capabilities: &[u32] = if matches!(case, 0) {
+                            &[4, 6, 21, 608]
+                        } else {
+                            &[3, 4, 6, 21, 608]
+                        };
                         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                            owner.offered_capabilities(), &[3, 4, 6, 21, 608],
+                            owner.offered_capabilities(), capabilities,
                         ).ok_or("vertical spell client capabilities")?;
                         assert!(admitted.continuity.selected_capabilities.contains(608));
                         with_step_peer(owner, admitted, async |mut session| {
@@ -1701,7 +1706,22 @@ pub(super) fn vertical_scenario(
                             assert_eq!(result.status, runtime::CommandStatus::Accepted);
                             let (_, cue) = spell_feedback(&mut session)?;
                             assert!(matches!(cue, Some(runtime::item_effects::PresentationEventKind::MagicEffect { effect_id: 11, .. })));
-                            session.service_liveness(std::time::Duration::from_millis(50)).await?;
+                            if matches!(case, 0) {
+                                let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;
+                                tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                                    loop {
+                                        let at = session.world_spatial().actor_position;
+                                        if (at.x, at.y, at.floor) == destination
+                                            && session.actor_vitals().is_some_and(|vitals| vitals.mana == remaining)
+                                        {
+                                            return Ok::<_, oteryn_session::SessionError>(());
+                                        }
+                                        session.service_liveness(std::time::Duration::from_millis(20)).await?;
+                                    }
+                                }).await.map_err(|_| "timed out waiting for the vertical cast position and mana")??;
+                            } else {
+                                session.service_liveness(std::time::Duration::from_millis(50)).await?;
+                            }
                             let at = session.world_spatial().actor_position;
                             assert_eq!((at.x, at.y, at.floor), destination);
                             let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;
