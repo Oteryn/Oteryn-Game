@@ -295,6 +295,7 @@ fn scenario(case: &ExchangeCase, filled: bool) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence =
             Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[3],

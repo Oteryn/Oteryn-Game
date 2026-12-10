@@ -50,8 +50,10 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let state = &mut mailbox.discovery;
         let catalogue_open = state.inspection.catalogue_open;
+        let history_open = state.history.open;
         *state = Default::default();
         state.inspection.catalogue_open = catalogue_open;
+        state.history.open = history_open;
         state.loot.selected = session.server_mechanic_selected(98);
         state.loot.destinations_selected = session
             .feature_selected(oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);

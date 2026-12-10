@@ -60,6 +60,8 @@ impl HostOwner {
             })
         {
             self.phase = Phase::Entering;
+        } else if !self.login.visible {
+            self.login.show();
         }
     }
 }

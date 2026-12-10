@@ -54,6 +54,10 @@ impl ChannelSpellStates {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn monster_ai_room(&self) -> Option<&QualifiedNativeEntryRoom> {
+        self.rooms().gate_monster_ai()
+    }
+
     fn publish_melee_armor_block(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -339,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // World and its bundle view (bundle cells and map revision) on a bundle World.
         #[cfg(test)]
         trace.set("ai_room");
-        let Some(room) = self.rooms().gate_monster_ai() else {
+        let Some(room) = self.monster_ai_room() else {
             return Ok(());
         };
         // Qualification binds these immutable cells to the compiled artifact.

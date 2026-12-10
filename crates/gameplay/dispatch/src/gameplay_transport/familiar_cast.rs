@@ -1973,6 +1973,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
         (
             SpellCastOutcome {
+                refusal_detail: None,
                 disposition: SpellCastDisposition::Cast,
                 vitals: Some((next.revision(), next.vitals())),
             },

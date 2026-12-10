@@ -6,6 +6,7 @@ pub(super) async fn read_body<S: SessionStream>(
     deadline: Duration,
     session_generation: u64,
     begin: &oteryn_protocol_oteryn::SnapshotBeginFields,
+    selected_capabilities: &[u32],
 ) -> Result<Vec<u8>, SessionError> {
     // Exactly `begin.chunk_count` `SnapshotChunk` frames, strictly in order: a short transfer
     // (the server stops early) surfaces here as `UnexpectedMessage` (the next frame is
@@ -22,20 +23,12 @@ pub(super) async fn read_body<S: SessionStream>(
     for expected_index in 0..begin.chunk_count {
         let chunk_frame = bounded(deadline, "SnapshotChunk", read_frame(stream)).await?;
         let chunk_envelope = decode_wire_envelope(&chunk_frame)?;
-        // Post-admission server traffic, same as `SnapshotBegin` above.
-        chunk_envelope.validate(Direction::ServerToClient, true)?;
-        if chunk_envelope.message_type() != MessageType::SnapshotChunk {
-            return Err(SessionError::UnexpectedMessage {
-                expected: MessageType::SnapshotChunk,
-                actual: chunk_envelope.message_type(),
-            });
-        }
-        if chunk_envelope.connection_generation() != session_generation {
-            return Err(SessionError::ConnectionGenerationMismatch {
-                expected: session_generation,
-                actual: chunk_envelope.connection_generation(),
-            });
-        }
+        framing::validate_snapshot_frame(
+            &chunk_envelope,
+            MessageType::SnapshotChunk,
+            session_generation,
+            selected_capabilities,
+        )?;
         let chunk_snapshot_id = decode_snapshot_id(chunk_envelope.payload())?;
         if chunk_snapshot_id != begin.snapshot_id {
             return Err(SessionError::SnapshotIdMismatch {
@@ -75,6 +68,7 @@ pub(super) async fn read_body<S: SessionStream>(
         "SnapshotCommit",
         MessageType::SnapshotCommit,
         session_generation,
+        selected_capabilities,
     )
     .await?;
     if commit_snapshot_id != begin.snapshot_id {

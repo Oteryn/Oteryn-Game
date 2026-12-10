@@ -106,7 +106,7 @@ const FORMS: &[FeatureForm] = &[
         None,
     ),
     entry(crate::play::feature_0147_exiva_settings::view::form, None),
-    entry(crate::play::feature_0149_raid_schedule::view::form, None),
+    entry(crate::play::feature_0149_raid_schedule::view::form, None).with_localized_captions(),
     entry(crate::play::feature_0150_house_podium::view::form, None),
     entry(crate::play::feature_0151_daily_boost::view::form, None),
     entry(
@@ -236,7 +236,9 @@ impl PlayLink {
             buttons: built.buttons,
             open: open && !suspended,
             suspended,
-            localized_captions: form.localized_captions,
+            localized_captions: form.localized_captions
+                && (built.title != crate::play::feature_0149_raid_schedule::view::TITLE
+                    || mailbox.properties.raid_schedule.announcements.is_some()),
             pending,
             fields,
             text,

@@ -11,21 +11,27 @@ impl PlayLink {
     /// Asks the server for the own record; nothing is sent when the capability is not selected.
     pub fn sanctions_request(&self) {
         let mut mailbox = lock(&self.mailbox);
+        submit(&mut mailbox, &self.commands);
+    }
+    /// Opens the own rule violation record for the shared frontend and asks for a fresh copy.
+    pub fn sanctions_open(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.sanctions.open {
+            mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Sanctions, &self.commands, submit);
+        }
+    }
+}
+
+fn submit(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
         if let Some(command) = request(&mut mailbox.sanctions)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
+            && commands.send(PlayCommand::Feature(command)).is_err()
         {
             mailbox.sanctions.pending = false;
             mailbox.sanctions.feedback = Some(tr!("The session has ended"));
         }
-    }
-    /// Opens the own rule violation record for the shared frontend and asks for a fresh copy.
-    pub fn sanctions_open(&self) {
-        if self.sanctions_panel().open {
-            return;
-        }
-        self.sanctions_request();
-        lock(&self.mailbox).sanctions.open = true;
-    }
 }
 
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
@@ -55,12 +61,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             if action != 0 {
                 return;
             }
-            if let Some(command) = request(&mut mailbox.sanctions)
-                && commands.send(PlayCommand::Feature(command)).is_err()
-            {
-                mailbox.sanctions.pending = false;
-                mailbox.sanctions.feedback = Some(tr!("The session has ended"));
-            }
+            submit(mailbox, commands);
         },
     }
 }

@@ -3187,6 +3187,7 @@ mod continuation_tests {
         };
         let after = casts::ActorVitals { mana: 84, ..before };
         let mut outcome = oteryn_dev_client::CastOutcome {
+            refusal_detail: None,
             command_id: 1,
             status: CommandStatus::Accepted,
             disposition: casts::SpellCastDisposition::Cast,
@@ -3217,6 +3218,7 @@ mod continuation_tests {
             death_occurrence_id: None,
         };
         let mut outcome = oteryn_dev_client::CastOutcome {
+            refusal_detail: None,
             command_id: 1,
             status: CommandStatus::Accepted,
             disposition: casts::SpellCastDisposition::Rejected,

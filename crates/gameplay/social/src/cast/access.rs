@@ -2,6 +2,7 @@
 //! Platform consume response can construct the production proof. No reusable
 //! password, CharacterId, actor or gameplay authority crosses this boundary.
 use super::{Error, Settings, State, VerifiedAdmission};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ pub struct CastAccessClient {
     http: reqwest::Client,
     endpoint: reqwest::Url,
     node: [u8; 16],
+    client_leaf: CertificateDer<'static>,
     inflight: tokio::sync::Semaphore,
 }
 impl CastAccessClient {
@@ -30,6 +32,8 @@ impl CastAccessClient {
         {
             return Err(Error::Invalid);
         }
+        let client_leaf =
+            CertificateDer::from_pem_slice(identity_pem).map_err(|_| Error::Invalid)?;
         let identity = reqwest::Identity::from_pem(identity_pem).map_err(|_| Error::Invalid)?;
         let roots = reqwest::Certificate::from_pem_bundle(ca_pem).map_err(|_| Error::Invalid)?;
         if roots.is_empty() {
@@ -51,9 +55,14 @@ impl CastAccessClient {
                 .join("internal/v1/casts/node")
                 .map_err(|_| Error::Invalid)?,
             node,
+            client_leaf,
             inflight: tokio::sync::Semaphore::new(32),
         })
     }
+    pub fn client_leaf(&self) -> &CertificateDer<'static> {
+        &self.client_leaf
+    }
+
     pub(super) async fn exchange(&self, body: serde_json::Value) -> Result<Vec<u8>, Error> {
         let _permit = self.inflight.try_acquire().map_err(|_| Error::Full)?;
         let mut response = self

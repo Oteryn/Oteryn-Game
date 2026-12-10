@@ -274,6 +274,10 @@ pub(super) async fn exercise_offline(h: &Harness, bound: bool) -> TestResult {
             .execute(&h.pool)
             .await?;
     }
+    offline_logout(h, bound).await
+}
+
+pub(super) async fn offline_logout(h: &Harness, bound: bool) -> TestResult {
     h.root
         .revoke_node_registration(h.node.fact())
         .await
@@ -457,7 +461,12 @@ fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() 
                     let rows: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
                     let assignment: serde_json::Value = sqlx::query_scalar(binding).fetch_one(&mut connection).await?;
                     assert_eq!(rows.len(), 2);
-                    oteryn_gameplay_durability::GAME_MIGRATOR.run(&mut connection).await?;
+                    // The fixture has no session custody. Check 3702's
+                    // wire compatibility before 3704 repairs orphaned PRESENT rows.
+                    let delivery = oteryn_gameplay_durability::GAME_MIGRATOR
+                        .iter().find(|migration| migration.version == 3702)
+                        .ok_or("3702 migration")?;
+                    sqlx::migrate::Migrate::apply(&mut connection, "_sqlx_migrations", delivery).await?;
                     let upgraded: Vec<serde_json::Value> = sqlx::query_scalar(outbox).fetch_all(&mut connection).await?;
                     assert_eq!(upgraded, rows);
                     assert_eq!(sqlx::query_scalar::<_, serde_json::Value>(binding).fetch_one(&mut connection).await?, assignment);
@@ -485,6 +494,20 @@ fn recovery_locator_forward_migration_preserves_published_and_conflicted_rows() 
                         "SELECT count(*) FROM game_recovery_locator_outbox WHERE locator_revision > delivered_revision"
                     ).fetch_one(&mut connection).await?;
                     assert_eq!(pending, 1);
+
+                    // An exhausted revision cannot identify a new payload.
+                    const INT53_MAX: i64 = (1_i64 << 53) - 1;
+                    sqlx::query("INSERT INTO game_recovery_locator_outbox
+                        (character_id, account_id, world_id, channel_id, present, locator_revision, committed_at)
+                        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, true, $5, clock_timestamp())")
+                        .bind(uuid(26)).bind(uuid(24)).bind(uuid(21)).bind(uuid(22)).bind(INT53_MAX)
+                        .execute(&mut connection).await?;
+                    oteryn_gameplay_durability::GAME_MIGRATOR.run(&mut connection).await?;
+                    let repaired: Vec<(bool, i64, i64, i64)> = sqlx::query_as(
+                        "SELECT present, locator_revision, delivered_revision, conflicted_revision
+                         FROM game_recovery_locator_outbox ORDER BY character_id LIMIT 4",
+                    ).fetch_all(&mut connection).await?;
+                    assert_eq!(repaired, [(false, 8, 7, 0), (false, 8, 6, 8), (true, INT53_MAX, 0, 0)]);
                     connection.close().await?;
                     println!("RECOVERY_LOCATOR_PG_EXECUTED locator_forward");
                     Ok(())

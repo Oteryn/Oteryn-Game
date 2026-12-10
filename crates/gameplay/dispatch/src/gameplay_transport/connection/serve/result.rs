@@ -262,7 +262,18 @@ pub(super) fn encode(
             } else {
                 CommandStatus::Accepted
             },
-            encode_spell_cast_result(outcome.disposition),
+            if session
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+            {
+                oteryn_protocol_oteryn::actor_spell::encode_spell_cast_result_with_detail(
+                    outcome.disposition,
+                    outcome.refusal_detail,
+                )
+                .map_err(|_| ServeEnd::Disconnected)?
+            } else {
+                encode_spell_cast_result(outcome.disposition)
+            },
         ),
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {

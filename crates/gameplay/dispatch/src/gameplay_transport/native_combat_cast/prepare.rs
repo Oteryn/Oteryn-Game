@@ -1,10 +1,12 @@
 //! Owner qualification, spatial facts, preview and live native combat phases.
 use super::*;
 use crate::gameplay_transport::spell_presentations::monk_bond_impact;
+use crate::spell::cast::OwnerCastRefusal;
 use crate::spell::delayed_execution::DueSpellChildren;
 use crate::spell::native::CompiledNativeSpellPlanExt;
 use crate::spell::native_combat::Element;
 use oteryn_gameplay_spell_rules::native_actor_states::{EquipmentAttackPlan, EquipmentFacts};
+use oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail;
 
 struct SpatialPhase {
     position: TilePosition,
@@ -75,6 +77,7 @@ pub async fn prepare_from_owners(
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    refusal_detail: &mut Option<SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let Execution::NativeProfile(profile) = &spell.execution else {
@@ -138,6 +141,19 @@ pub async fn prepare_from_owners(
         .ok_or(SpellCastDisposition::Rejected)?
         .clone();
     let before = &before_snapshot;
+    let cast_origin_tile = qualify_aggressive_cast_origin(
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        actor,
+        before,
+        spell,
+        now,
+        refusal_detail,
+    )
+    .await?;
     let party = if may_heal_player(spell)
         || matches!(
             before.source_party_vocation(),
@@ -264,6 +280,7 @@ pub async fn prepare_from_owners(
         &roster,
         attack_target,
         None,
+        cast_origin_tile,
         owned,
         before,
     )
@@ -308,6 +325,7 @@ pub async fn prepare_from_owners(
         training_formula,
         position,
         stage,
+        refusal_detail,
     )?;
     let PaidPreparation {
         paid,
@@ -346,6 +364,7 @@ pub async fn prepare_from_owners(
         binding,
         attacker,
         stamp,
+        refusal_detail,
         draw,
     )?;
     Ok(PreparedNativeCombatCast {
@@ -406,6 +425,7 @@ async fn prepare_spatial(
     )],
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     saved: Option<&crate::spell::delayed_execution::SavedStrike>,
+    cast_origin_tile: Option<TileFlags>,
     owned: &OwnedCastFacts,
     before: &PlayerSpellState,
 ) -> Result<SpatialPhase, SpellCastDisposition> {
@@ -576,10 +596,11 @@ async fn prepare_spatial(
     }
     let mut tiles = BTreeMap::new();
     for p in candidates {
-        tiles.insert(
-            p,
-            read_tile(tx, authority, room, runtime, objects, p).await?,
-        );
+        let flags = match cast_origin_tile {
+            Some(flags) if p == position => flags,
+            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+        };
+        tiles.insert(p, flags);
     }
     let caster_tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
     if !caster_tile.present {
@@ -863,7 +884,7 @@ fn paid_combat(
         crate::spell::cast::PaidNativeCast,
         Option<crate::spell::native_delayed::NativeDelayedPlan>,
     ),
-    SpellCastDisposition,
+    OwnerCastRefusal,
 > {
     let facts = if let Some((facts, _)) = equipment {
         Facts::Equipment(facts)
@@ -882,7 +903,7 @@ fn paid_combat(
     )?;
     if let Some((_, geometry)) = equipment {
         let Plan::Equipment(equipment) = paid.plan else {
-            return reject();
+            return Err(SpellCastDisposition::Rejected.into());
         };
         paid.plan = Plan::Combat(Box::new(monk_equipment::combat(
             &equipment, geometry, world, draw,
@@ -920,6 +941,7 @@ fn prepare_preview(
     training_formula: &crate::content::training_formula::CompiledTrainingFormula,
     position: TilePosition,
     stage: u8,
+    refusal_detail: &mut Option<SpellCastRefusalDetail>,
 ) -> Result<PreviewPhase, SpellCastDisposition> {
     let b = owned.binding();
     let actor = b.actor;
@@ -938,7 +960,11 @@ fn prepare_preview(
         now,
         &mut |minimum, _| minimum,
         caster,
-    )?;
+    )
+    .map_err(|refusal| {
+        *refusal_detail = refusal.detail;
+        refusal.disposition
+    })?;
     let Plan::Combat(preview_plan) = &preview.plan else {
         return reject();
     };
@@ -1177,6 +1203,7 @@ fn prepare_payment(
     binding: Vec<u8>,
     attacker: CharacterId,
     stamp: Option<crate::foundation::RuntimeWorkStamp>,
+    refusal_detail: &mut Option<SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PaidPreparation, SpellCastDisposition> {
     let b = owned.binding();
@@ -1194,7 +1221,11 @@ fn prepare_payment(
         now,
         draw,
         caster,
-    )?;
+    )
+    .map_err(|refusal| {
+        *refusal_detail = refusal.detail;
+        refusal.disposition
+    })?;
     let Plan::Combat(plan) = &paid.plan else {
         return reject();
     };
@@ -1453,6 +1484,7 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
         &roster,
         None,
         Some(saved),
+        None,
         owned,
         &before,
     )

@@ -814,10 +814,7 @@ impl ChannelRuntimeV1 {
         self.companion_policies = Some(Arc::new(table));
         Ok(())
     }
-    pub fn companion_policy(
-        &self,
-        name_or_key: &str,
-    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+    fn current_companion_policies(&self) -> Result<&CompiledCreaturePolicies, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let table = self.companion_policies.as_ref().ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
@@ -827,6 +824,13 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::ContentPinWorldMismatch,
             );
         }
+        Ok(table)
+    }
+    pub fn companion_policy(
+        &self,
+        name_or_key: &str,
+    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+        let table = self.current_companion_policies()?;
         // Qualified exact identity always wins over the donor registration name.
         if let Some(exact) = table
             .policies()
@@ -838,6 +842,22 @@ impl ChannelRuntimeV1 {
         table.by_registration_name(name_or_key).cloned().ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
         )
+    }
+
+    /// Named summons use the source registration order when the active catalog includes aliases.
+    pub fn summon_companion_policy(
+        &self,
+        name_or_key: &str,
+    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+        match self.companion_policy(name_or_key) {
+            Err(CarrierError::InvalidCreatureTarget) => self
+                .current_companion_policies()?
+                .matching_registration_name(name_or_key)
+                .next()
+                .cloned()
+                .ok_or(CarrierError::InvalidCreatureTarget),
+            result => result,
+        }
     }
     /// Active spawn realization binds its wild creature to its actual decoded policy. Convince
     /// subsequently reads this binding, never guesses the definition from a spawn instance id.

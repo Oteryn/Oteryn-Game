@@ -123,15 +123,21 @@ async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocat
     loop {
         let started = Instant::now();
         let pending = tokio::time::timeout(STORE_TIMEOUT, sqlx::query_as::<_, Pending>(
-            r#"WITH binding AS MATERIALIZED (
-                   SELECT a.world_id, a.channel_id, a.source_authority
+            r#"WITH holder AS MATERIALIZED (
+                   SELECT c.world_id, c.channel_id, c.holder_node_id, c.holder_registration_revision
                    FROM game_runtime_scope_assignments c
-                   JOIN game_recovery_locator_assignments a
-                     ON a.world_id=$1::text::uuid AND a.channel_id=$2::text::uuid
-                    AND a.scope_ownership_generation=c.ownership_generation AND a.assignment_epoch=$4
-                   WHERE c.scope_key='\x01'::bytea || uuid_send(a.world_id) || uuid_send(a.channel_id)
+                   WHERE c.scope_key='\x01'::bytea || uuid_send($1::text::uuid) || uuid_send($2::text::uuid)
                      AND c.state=1 AND c.ownership_generation=$3::text::numeric
-                   FOR SHARE OF c, a SKIP LOCKED
+                   FOR SHARE OF c SKIP LOCKED
+               ), current_holder AS MATERIALIZED (
+                   SELECT world_id, channel_id FROM holder
+                   WHERE game_node_lock_current_registration(holder_node_id, holder_registration_revision)
+               ), binding AS MATERIALIZED (
+                   SELECT a.world_id, a.channel_id, a.source_authority
+                   FROM current_holder h
+                   JOIN game_recovery_locator_assignments a USING (world_id, channel_id)
+                   WHERE a.scope_ownership_generation=$3::text::numeric AND a.assignment_epoch=$4
+                   FOR SHARE OF a SKIP LOCKED
                ), pending AS MATERIALIZED (
                    SELECT o.*, b.source_authority AS bound_source
                    FROM binding b
@@ -203,15 +209,35 @@ async fn run(pool: PgPool, assignment: Assignment, mut descriptor: RecoveryLocat
             let stored = tokio::time::timeout(
                 STORE_TIMEOUT,
                 sqlx::query(
-                    "UPDATE game_recovery_locator_outbox SET delivered_revision=locator_revision
-                     WHERE character_id=$1::text::uuid AND locator_revision=$2
-                       AND assignment_epoch=$3 AND scope_ownership_generation=$4::text::numeric
-                       AND source_authority=$5",
+                    r#"WITH holder AS MATERIALIZED (
+                   SELECT c.world_id, c.channel_id, c.holder_node_id, c.holder_registration_revision
+                   FROM game_runtime_scope_assignments c
+                   WHERE c.scope_key='\x01'::bytea || uuid_send($1::text::uuid) || uuid_send($2::text::uuid)
+                     AND c.state=1 AND c.ownership_generation=$3::text::numeric
+                   FOR SHARE OF c
+               ), current_holder AS MATERIALIZED (
+                   SELECT world_id, channel_id FROM holder
+                   WHERE game_node_lock_current_registration(holder_node_id, holder_registration_revision)
+               ), binding AS MATERIALIZED (
+                   SELECT a.world_id, a.channel_id, a.source_authority
+                   FROM current_holder h
+                   JOIN game_recovery_locator_assignments a USING (world_id, channel_id)
+                   WHERE a.scope_ownership_generation=$3::text::numeric AND a.assignment_epoch=$4
+                   FOR SHARE OF a
+               )
+                       UPDATE game_recovery_locator_outbox o SET delivered_revision=o.locator_revision
+                       FROM binding b
+                       WHERE o.world_id=b.world_id AND o.channel_id=b.channel_id
+                         AND o.character_id=$5::text::uuid AND o.locator_revision=$6
+                         AND o.assignment_epoch=$4 AND o.scope_ownership_generation=$3::text::numeric
+                         AND o.source_authority=b.source_authority AND b.source_authority=$7"#,
                 )
+                .bind(&assignment.world)
+                .bind(&assignment.channel)
+                .bind(&generation)
+                .bind(assignment.epoch)
                 .bind(after.as_deref())
                 .bind(row.revision)
-                .bind(assignment.epoch)
-                .bind(&generation)
                 .bind(&row.source)
                 .execute(&pool),
             )

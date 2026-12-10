@@ -73,6 +73,7 @@ fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestRe
             let owner = dependencies.owner(&h, &authority);
             initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
             track(&owner, &dependencies)?;
+            dependencies.bind_current_lease(&owner).await?;
 
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
             {
@@ -323,6 +324,7 @@ fn a_step_lock_refresh_waits_for_a_busy_holder_postgres() -> TestResult {
             let owner = dependencies.owner(&h, &authority);
             initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
             track(&owner, &dependencies)?;
+            dependencies.bind_current_lease(&owner).await?;
             let session = dependencies.admitted.game_session_id;
             assert!(owner.refresh_pvp_locks(dependencies.actor, session).await);
             let busy = hold_holder(&h.root, Duration::from_millis(300))?;

@@ -4,12 +4,31 @@ use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::raid_schedule::{Intent, Panel};
-pub(in crate::play) fn command(_: &Panel, _: Intent) -> Result<FeatureCommand, String> {
-    let payload = Vec::new();
-    wire::decode_raid_schedule_query(&payload).map_err(|_| tr!("Invalid raid query"))?;
+pub(in crate::play) fn initialize(
+    session: &impl crate::play::Stepper,
+    previous: Option<bool>,
+) -> Panel {
+    let selected = session.feature_selected(wire::CAPABILITY_RAID_SCHEDULE_V1);
+    // Capability 92 provides the server-message stream for raid announcements.
+    let notices = session.feature_selected(92);
+    Panel {
+        selected,
+        announcements: (selected && notices).then_some(previous.unwrap_or(true)),
+        ..Default::default()
+    }
+}
+
+pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
+    let (kind, payload) = match intent {
+        Intent::Query => (wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY, Vec::new()),
+        Intent::SetAnnouncements(enabled) if panel.announcements.is_some() => {
+            (wire::COMMAND_TYPE_RAID_SUBSCRIBE, vec![u8::from(enabled)])
+        }
+        Intent::SetAnnouncements(_) => return Err(tr!("Unavailable in this session").into()),
+    };
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_RAID_SCHEDULE_V1,
-        kind: wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY,
+        kind,
         payload,
     })
 }
@@ -26,6 +45,16 @@ pub(in crate::play) fn apply(
         panel.feedback = tr!("The server refused the request").into();
         return;
     }
+    if command.kind == wire::COMMAND_TYPE_RAID_SUBSCRIBE {
+        match wire::decode_raid_subscribe(&result.payload) {
+            Ok(enabled) => {
+                panel.announcements = Some(enabled);
+                panel.feedback.clear();
+            }
+            Err(_) => panel.feedback = tr!("Invalid raid schedule reply").into(),
+        }
+        return;
+    }
     let Ok(state) = wire::decode_raid_schedule_state(&result.payload) else {
         panel.feedback = tr!("Invalid raid schedule reply").into();
         return;
@@ -37,7 +66,11 @@ pub(in crate::play) fn apply(
         lfmt!(
             "{} | {}\r\nCommitted steps: {} | Active creatures: {}",
             state.raid_key,
-            if state.running { tr!("Running") } else { tr!("Completed") },
+            if state.running {
+                tr!("Running")
+            } else {
+                tr!("Completed")
+            },
             state.committed_steps,
             state.active_creatures
         )

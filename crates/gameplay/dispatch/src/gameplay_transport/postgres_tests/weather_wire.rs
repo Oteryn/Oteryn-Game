@@ -86,6 +86,7 @@ fn composed_server_serves_weather() -> TestResult {
         let dependencies = Dependencies::new()?;
         let owner = dependencies.owner(&harness, &authority);
         dependencies.initialize(&owner).await;
+        dependencies.bind_current_lease(&owner).await?;
         owner
             .runtime
             .lock()

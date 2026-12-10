@@ -122,3 +122,138 @@ fn a_new_driver_rejects_the_old_revision_even_when_server_reuses_dialog_id() -> 
             Ok(())
         })
 }
+
+#[test]
+fn bed_answer_reads_original_receipt_after_readmission()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::{PlayLink, run_session, tests::tests_audit::wire_admission};
+    use oteryn_protocol_oteryn::{self as wire, server_modal as bed};
+    use oteryn_session::{CommandStatus, read_frame, write_frame};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let world = "00000000-0000-7000-8000-000000000014";
+                    for selected in [false, true] {
+                        let mut caps = vec![6, 450, 505];
+                        if selected {
+                            caps.push(bed::CAPABILITY_BED_RECEIPT_V1);
+                        }
+                        let (session, mut peer) = wire_admission(1, &caps, None).await?;
+                        let session = session?;
+                        let mut original = session.next_command_receipt_key()?;
+                        let (link, incoming, outbox) =
+                            PlayLink::admitted_play_channel(world, "receipt-bed");
+                        link.use_shared_frontend();
+                        let task = tokio::spawn(run_session(session, incoming, outbox));
+                        let frame =
+                            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                                .await??;
+                        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(query.command_type, bed::COMMAND_TYPE_SERVER_MODAL_QUERY);
+                        let dialog = bed::Reply::Dialog(bed::Dialog {
+                            id: 1,
+                            title: "Choose a Skill".into(),
+                            message: "Please choose a skill for offline training:".into(),
+                            choices: vec![(1, "Fist Fighting and Shielding".into())],
+                            buttons: vec![(1, "Okay".into()), (2, "Cancel".into())],
+                            default_button: Some(1),
+                            cancel_button: Some(2),
+                            image: None,
+                        })
+                        .encode()
+                        .map_err(|e| format!("{e:?}"))?;
+                        write_frame(
+                            &mut peer,
+                            &wire::encode_command_result(
+                                1,
+                                41,
+                                query.command_id,
+                                CommandStatus::Accepted,
+                                &dialog,
+                            )?,
+                        )
+                        .await?;
+                        let modal = tokio::time::timeout(Duration::from_secs(2), async {
+                            loop {
+                                if let Some(modal) = link.server_modal_panel() {
+                                    break modal;
+                                }
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        let answer = Answer {
+                            dialog_id: 1,
+                            button_id: 1,
+                            choice_id: Some(1),
+                        };
+                        assert!(link.server_modal_submit(modal.revision, answer, Entry::default()));
+                        let frame =
+                            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                                .await??;
+                        let sent = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(sent.command_type, bed::COMMAND_TYPE_SERVER_MODAL_ANSWER);
+                        assert_eq!(
+                            bed::Answer::decode(sent.payload).map_err(|e| format!("{e:?}"))?,
+                            answer
+                        );
+                        original.original_command_id = sent.command_id.try_into()?;
+                        drop(peer);
+                        task.await?;
+
+                        let (session, mut peer) = wire_admission(2, &caps, None).await?;
+                        let (link, incoming, outbox) =
+                            PlayLink::admitted_play_channel(world, "receipt-bed");
+                        link.use_shared_frontend();
+                        let task = tokio::spawn(run_session(session?, incoming, outbox));
+                        let frame =
+                            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                                .await??;
+                        let command = wire::decode_wire_envelope(&frame)?.client_command(2)?;
+                        assert_eq!(command.command_type, bed::COMMAND_TYPE_SERVER_MODAL_QUERY);
+                        if selected {
+                            assert_eq!(
+                                bed::decode_bed_receipt_query(command.payload),
+                                Some(original)
+                            );
+                            let body =
+                                bed::BedReceiptReply::Committed { slept_at_ms: 123 }.encode();
+                            write_frame(
+                                &mut peer,
+                                &wire::encode_command_result(
+                                    2,
+                                    41,
+                                    command.command_id,
+                                    CommandStatus::Accepted,
+                                    &body,
+                                )?,
+                            )
+                            .await?;
+                            tokio::time::timeout(Duration::from_secs(2), async {
+                                while !link
+                                    .chat_panel()
+                                    .feedback
+                                    .as_deref()
+                                    .is_some_and(|text| text.contains("Offline training started"))
+                                {
+                                    tokio::task::yield_now().await;
+                                }
+                            })
+                            .await?;
+                        } else {
+                            assert!(bed::decode_query(command.payload).is_ok());
+                        }
+                        drop(peer);
+                        task.await?;
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "bed receipt scenario panicked")?
+}

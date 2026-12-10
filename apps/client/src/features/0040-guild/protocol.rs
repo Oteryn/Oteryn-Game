@@ -4,6 +4,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.guild = oteryn_client_ui::guild::GuildPanel {
             selected,
+            open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::Guild),
             channel_names: std::mem::take(&mut mailbox.guild.channel_names),
             ..Default::default()
         };
@@ -24,6 +25,12 @@ impl Outbox {
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
         let mut replies = vec![reply];
         if refresh {
+            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. })) {
+                lock(&self.0).connection.notices.confirm(
+                    crate::play::mailbox::logout::ExchangeSlot::Guild,
+                    tr!("Guild action accepted"),
+                );
+            }
             replies.push(
                 session
                     .guild(&GuildCommand::Query(guild::GuildQuery::Own))

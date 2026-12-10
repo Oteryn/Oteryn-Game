@@ -99,6 +99,7 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let old_fence = admitted.item_fence.ok_or("old lease fence")?;
+    deps.bind_lease(old_fence).await?;
     // Logout checkpoints Monk state, so the actor must use its durable vocation and values.
     let character = old_fence.character_id;
     let facts = match load_character_cast_facts(&h.root, &authority, character).await {
@@ -215,16 +216,29 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     if with_environment {
         let mut replacement = saved.clone();
         replacement.conditions = serde_json::json!({"schema": 1, "conditions": []});
+        // First entry can still be using the holder for its background title refresh.
+        let retry =
+            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(&h.root)?;
+        let stale_save = retry
+            .retry_durability("native_condition_stale_save", || async {
+                match h
+                    .root
+                    .save_character_conditions(
+                        &authority,
+                        &h.node,
+                        old_fence,
+                        *fresh.channel_id.as_bytes(),
+                        replacement.clone(),
+                    )
+                    .await
+                {
+                    Err(ItemUseError::Unavailable(error)) => Err(error),
+                    outcome => Ok(outcome),
+                }
+            })
+            .await?;
         assert!(matches!(
-            h.root
-                .save_character_conditions(
-                    &authority,
-                    &h.node,
-                    old_fence,
-                    *fresh.channel_id.as_bytes(),
-                    replacement,
-                )
-                .await,
+            stale_save,
             Err(ItemUseError::AuthorityRejected)
         ));
         let current = h

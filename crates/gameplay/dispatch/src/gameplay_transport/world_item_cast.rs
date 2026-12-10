@@ -19,7 +19,9 @@ use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, StagedSpellBatch,
 };
-use crate::spell::cast::{PlayerSpellState, prepare_native_owner_cast_with_caster};
+use crate::spell::cast::{
+    OwnerCastRefusal, PlayerSpellState, prepare_native_owner_cast_with_caster,
+};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::harmony::HarmonyMultiplier;
 use crate::spell::mana_training::PreparedPlayerTraining;
@@ -74,8 +76,8 @@ fn nonce(
 /// The verdict refusal of a new grant; the guarded writer returns it only without a receipt.
 const WORLD_ITEM_NEW_GRANT_REFUSED: &str = "current new grant access";
 
-fn denied<T>() -> Result<T, SpellCastDisposition> {
-    Err(SpellCastDisposition::Rejected)
+fn denied<T>() -> Result<T, OwnerCastRefusal> {
+    Err(SpellCastDisposition::Rejected.into())
 }
 fn source_intent(intent: &SpellCastIntent) -> serde_json::Value {
     json!({"index":intent.spell.get(),"target":match intent.target{
@@ -236,7 +238,7 @@ async fn prepare_item_grant(
     command: CommandRef,
     now: SemanticTimeMicros,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
-) -> Result<PreparedWorldItemCast, SpellCastDisposition> {
+) -> Result<PreparedWorldItemCast, OwnerCastRefusal> {
     let (food_profile, conjure) = item_rules::source_profiles(
         spell,
         intent.target != SpellTarget::None,
@@ -396,7 +398,7 @@ async fn prepare_item_grant(
             grants,
         )
     } else {
-        let paid = crate::spell::cast::prepare_conjure_owner_cast_with_caster(
+        let paid = crate::spell::cast::prepare_conjure_owner_cast_with_refusal(
             &before,
             spell,
             &operational,
@@ -775,6 +777,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // rather than inventing a charge donor, corpse or Chameleon target.
         if !matches!(key, "random_item_grant" | "conjure") {
             return NativeCastDispatch::Outcome(SpellCastOutcome {
+                refusal_detail: None,
                 disposition: SpellCastDisposition::NotAvailable,
                 vitals: None,
             });
@@ -855,6 +858,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         ) {
             Ok(Some(_)) => {
                 return NativeCastDispatch::Outcome(SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
                     vitals: super::observe_vitals(&runtime, &states, actor, session),
                 });
@@ -974,7 +978,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
                         spell,intent,fence,command,owner.owner_now(),&mut draw).await{
-                        Ok(p)=>p,Err(disposition)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None})),
+                        Ok(p)=>p,
+                        Err(refusal)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome {
+                            refusal_detail: refusal.detail,
+                            disposition: refusal.disposition,
+                            vitals: None,
+                        })),
                     };
                     if invalid_draw{return Err(DurabilityError::Unavailable);}
                     *pending=Some(prepared);
@@ -1019,7 +1028,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     states.presentations.as_mut().ok_or(DurabilityError::Unavailable)?
                         .release_definitely_uncommitted(&attempt.presentation);
                     *pending=None;
-                    return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Rejected,
+                    return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:SpellCastDisposition::Rejected,
                         vitals:super::observe_vitals(&runtime,&states,actor,session)}));
                 }
                 Err(_)=>return Err(DurabilityError::Unavailable),
@@ -1094,7 +1103,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
                 presentations.install_preflighted(attempt.presentation,&receipt);
             }
-            Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Cast,
+            Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:SpellCastDisposition::Cast,
                 vitals:super::observe_vitals(&runtime,&states,actor,session)}))
         })).await;
         let (_, _, writer, guards) = context;

@@ -357,3 +357,27 @@ fn tracker_controls_collapse_restore_and_open_destinations() -> TestResult {
     assert!(link(&app)?.prey_panel().open);
     Ok(())
 }
+
+#[test]
+fn s6fu1_open_prey_button_queues_first_read_during_admission() -> TestResult {
+    let (mut app, outbox, mut commands) = fixture()?;
+    outbox.bevy_task_board_fixture(TaskBoardPanel::default());
+    outbox.begin_exchange_admission();
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &TrackerControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control.kind, Destination::Prey).then_some(entity))
+        .ok_or("Open Prey control")?;
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(link(&app)?.prey_panel().open);
+    assert!(commands.try_recv().is_err());
+    outbox.bevy_prey_initialize(true);
+    outbox.finish_test_panel_admission();
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Prey(oteryn_client_ui::prey::prey::Request::Query)
+    ));
+    Ok(())
+}
