@@ -253,6 +253,7 @@ fn body(case: Case, admin: String) -> TestResult {
             &states,
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+        let mut extra_sector = None;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
         if matches!(case, Case::P10 | Case::P14 | Case::P15) {
             sector
@@ -280,7 +281,7 @@ fn body(case: Case, admin: String) -> TestResult {
                     .ok_or("plain landing tile")?
                     .clone();
                 bundle.manifest.world.floors.push(-6);
-                bundle.sectors.push(oteryn_world_bundle::writer::Sector {
+                extra_sector = Some(oteryn_world_bundle::writer::Sector {
                     floor: -6,
                     sx: 0,
                     sy: 0,
@@ -323,6 +324,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 .ok_or("training actor tile")?
                 .flags |= 1; // OTBM protection zone.
         }
+        bundle.sectors.extend(extra_sector);
         if matches!(case, Case::S09) {
             let start = bundle
                 .sectors
