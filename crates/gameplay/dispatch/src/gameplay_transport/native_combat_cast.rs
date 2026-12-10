@@ -211,6 +211,8 @@ pub enum UnresolvedSpellCommit {
     FieldRemoval(Box<super::super::field_removal::PendingFieldRemoval>),
     Ranged(Box<super::super::attack::ranged::PendingShot>),
     ConditionPotion(Box<super::super::item_use::condition_potions::PendingConditionPotion>),
+    /// The item gate and ingress ledger retain the exact USE for reconnect recovery.
+    KooldownAidReadCancelled,
     Pvp(Box<super::super::pvp_live::PendingPvpHit>),
     Native(Box<PendingNativeCast>),
     WorldItem(Box<super::world_item_cast::PreparedWorldItemCast>),
@@ -498,6 +500,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     Err(error) => CheckoutResult::classify(Err(error)),
                 };
             }
+            UnresolvedSpellCommit::KooldownAidReadCancelled => return acquired(permit),
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);
                 self.resolve_pvp_hit(&mut permit, *hit).await;
