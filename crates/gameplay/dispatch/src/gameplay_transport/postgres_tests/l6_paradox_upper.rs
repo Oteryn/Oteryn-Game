@@ -17,5 +17,10 @@ fn l6_paradox_upper_native_five_foods() -> TestResult {
 }
 #[test]
 fn l6_paradox_upper_native_complete_checkpoint() -> TestResult {
-    run("qengine-rewards-questpc4-paradox-upper-complete")
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-questpc4-paradox-upper-complete",
+    )
 }

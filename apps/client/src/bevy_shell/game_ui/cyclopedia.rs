@@ -387,7 +387,7 @@ fn project(
         && let Some(intent) = state.tab.intent()
     {
         play.link.cyclopedia_visible_tab(state.tab.feedback_tab());
-        state.initial_request_pending = !play.link.cyclopedia_character_request(intent);
+        state.initial_request_pending = !play.link.cyclopedia_project_initial_read(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
     // A PostUpdate submission still needs the editor and control from this projection.

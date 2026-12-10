@@ -4,7 +4,8 @@ const _: () = assert!(oteryn_protocol_oteryn::player_trade::COMMAND_TYPE_PLAYER_
 
 #[test]
 fn antidup_trade() -> TestResult {
-    antidup::run_case(stringify!(antidup_trade), || {
+    // The trade driver can hold two real serving futures at once.
+    antidup::run_case_with_stack(stringify!(antidup_trade), 256 << 20, || {
         run_antidup_trade(true)?;
         run_antidup_trade(false)
     })

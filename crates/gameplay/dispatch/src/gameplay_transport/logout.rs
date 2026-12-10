@@ -635,6 +635,20 @@ tokio::task_local! {
         (&'static str, std::sync::Arc<DurabilityRetryAttempts>);
 }
 
+#[cfg(test)]
+async fn pause_durability_retry(stage: &str) {
+    if let Ok(Some(barrier)) = DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
+        if *target == stage {
+            barrier.take()
+        } else {
+            None
+        }
+    }) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 impl AdmissionRetryBudget<'_> {
     /// Retry an aborted preflight after its transaction has returned the holder.
     pub(super) async fn retry_preflight<T, F, Fut>(
@@ -650,6 +664,8 @@ impl AdmissionRetryBudget<'_> {
         loop {
             match self.retry_durability(stage, &mut step).await {
                 Err(error @ DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+                    #[cfg(test)]
+                    pause_durability_retry(stage).await;
                     if !self.retry_holder || !self.retries_changed_snapshot().await {
                         return Err(error);
                     }
@@ -697,18 +713,8 @@ impl AdmissionRetryBudget<'_> {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     #[cfg(test)]
-                    if error.is_holder_unavailable()
-                        && let Ok(Some(barrier)) =
-                            DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
-                                if *target == stage {
-                                    barrier.take()
-                                } else {
-                                    None
-                                }
-                            })
-                    {
-                        barrier.0.notify_one();
-                        barrier.1.notified().await;
+                    if error.is_holder_unavailable() {
+                        pause_durability_retry(stage).await;
                     }
                     if !self.retry_holder && error.is_holder_unavailable() {
                         return Err(error);

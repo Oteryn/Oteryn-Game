@@ -259,6 +259,8 @@ pub struct ChatRelay {
     dropped: AtomicU64,
     /// Set for good once a connection refused the logging pin: the relay never starts.
     refused: Arc<AtomicBool>,
+    #[cfg(test)]
+    fixture_window: bool,
 }
 
 impl ChatRelay {
@@ -277,7 +279,21 @@ impl ChatRelay {
             clock: Mutex::new(None),
             dropped: AtomicU64::new(0),
             refused,
+            #[cfg(test)]
+            fixture_window: false,
         })
+    }
+
+    /// Preserve the real listener and delivery path while seeding the test replay window.
+    #[cfg(test)]
+    pub(super) fn new_for_chat_fixture(
+        ring: RelayKeyRing,
+        world: [u8; 16],
+        options: PgConnectOptions,
+    ) -> Result<Self, RelayConfigError> {
+        let mut relay = Self::new(ring, world, options)?;
+        relay.fixture_window = true;
+        Ok(relay)
     }
 
     /// Whether the relay may send now.
@@ -468,6 +484,10 @@ impl ChatRelay {
             .await?;
             let stored = stored.map(u64::try_from).transpose().map_err(|_| Lost)?;
             *window = Some(ReplayWindow::resume(now, stored));
+            #[cfg(test)]
+            if self.fixture_window {
+                *window = Some(ReplayWindow::starting_at(0));
+            }
         }
         let window = window.as_mut().ok_or(Lost)?;
         if let Some(until) = window.lease_due(now) {

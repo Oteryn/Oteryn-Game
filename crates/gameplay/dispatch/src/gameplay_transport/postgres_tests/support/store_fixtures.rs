@@ -38,6 +38,7 @@ pub(super) struct Ledger {
     pub(super) intents: BTreeMap<String, serde_json::Value>,
     pub(super) receipts: usize,
     pub(super) fail_receipt: bool,
+    pub(super) lose_next_delivery_receipt_ack: bool,
     pub(super) recovery_generation: Option<String>,
     pub(super) advertise_claims: bool,
     pub(super) advertise_deliveries: bool,
@@ -217,6 +218,9 @@ impl StoreTransport for FakePlatform {
                     ledger.receipt_ready.notify_one();
                 } else {
                     ledger.receipts += 1;
+                    if std::mem::take(&mut ledger.lose_next_delivery_receipt_ack) {
+                        return Box::pin(async { Err(TransportFailure::Unavailable) });
+                    }
                     if ledger.advertise_claims {
                         let mut claim = ledger.intents[request["operation_id"].as_str().expect("delivery")].clone();
                         let id = uuid(&id(112 + u8::try_from(ledger.receipts).expect("few receipts")));
@@ -620,6 +624,15 @@ async fn next_login(
     let mut nonce = [10; 32];
     nonce[..16].copy_from_slice(session.as_bytes());
     source.published_runtime_request(session, transport, nonce)
+}
+
+/// Drive the production outbox once after losing a delivery acknowledgement.
+pub(super) async fn publish_pending_receipts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult {
+    let mut client = owner.store.as_ref().ok_or("Store client")?.lock().await;
+    crate::gameplay_transport::store::receipt_outbox::publish_pending(owner.root, &mut client).await;
+    Ok(())
 }
 
 /// An uncertain command publishes no result and retains its original purchase owner.

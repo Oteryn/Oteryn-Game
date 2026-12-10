@@ -694,3 +694,15 @@ fn hireling_modal_scope_replacement_clears_lock_and_rejects_old_answer() -> Resu
         Ok(())
     })
 }
+
+#[test]
+fn store_history_tab_queues_its_read_during_admission() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    outbox.fixture_begin_admission();
+    click(&mut app, Kind::History(false))?;
+    assert!(rx.try_recv().is_err(), "History reached the retiring command channel");
+    outbox.fixture_finish_admission();
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (285, 501));
+    Ok(())
+}

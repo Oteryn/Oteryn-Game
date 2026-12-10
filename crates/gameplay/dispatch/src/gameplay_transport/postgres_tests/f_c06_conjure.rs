@@ -12,12 +12,16 @@ use crate::spell::{Vocation, cast::CharacterCastFacts};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::{num::NonZeroU32, sync::atomic::Ordering};
 
+#[path = "client_e2e/c06.rs"]
+mod c06;
+
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const HEALING_RUNE: &str = "oteryn:item.tibia.i3152";
 const SUDDEN_DEATH: &str = "oteryn:item.tibia.i3155";
 
 #[derive(Clone, Copy, Debug)]
 enum Case {
+    ClientMint,
     Mint,
     Heal,
     HealLevel,
@@ -37,6 +41,7 @@ enum Case {
     BlackSkullProtectedConjure,
     ProtectedConjure,
     AggressiveConjure,
+    FailedSkullRead,
     LostHeal,
     LostMint,
 }
@@ -90,7 +95,8 @@ impl Case {
     fn refusal(self) -> Option<(u32, SpellCastDisposition)> {
         use SpellCastDisposition::{LevelTooLow, NotAvailable, NotEnoughMana, NotEnoughSoul};
         match self {
-            Self::Mint
+            Self::ClientMint
+            | Self::Mint
             | Self::Heal
             | Self::HealLevel
             | Self::HealMagic
@@ -103,6 +109,7 @@ impl Case {
             | Self::BlackSkullConjure
             | Self::BlackSkullProtectedConjure
             | Self::ProtectedConjure
+            | Self::FailedSkullRead
             | Self::AggressiveConjure
             | Self::LostMint
             | Self::LostHeal => None,
@@ -196,6 +203,21 @@ fn aggressive_conjure_outside_protection_zone_pays_and_mints() -> TestResult {
     run_cases(
         "aggressive_conjure_outside_protection_zone_pays_and_mints",
         &[Case::AggressiveConjure],
+    )
+}
+
+pub(super) fn client_case(name: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_cases(name, &[Case::ClientMint])
+}
+
+#[test]
+fn conjure_retries_the_same_occurrence_after_a_failed_skull_read() -> TestResult {
+    run_cases(
+        "conjure_retries_the_same_occurrence_after_a_failed_skull_read",
+        &[Case::FailedSkullRead],
     )
 }
 
@@ -487,6 +509,48 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::FailedSkullRead) {
+        let intent = find(3174)?;
+        let before = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("caster vitals")?;
+        // Hide the relation only in this isolated database to abort the skull
+        // statement without racing a timeout or cancelling a different query.
+        sqlx::query("ALTER TABLE game_character_pvp_state RENAME TO unavailable_pvp_state")
+            .execute(&h.pool)
+            .await?;
+        let failed = owner.cast_spell_completion(actor, session, 1, intent).await;
+        sqlx::query("ALTER TABLE unavailable_pvp_state RENAME TO game_character_pvp_state")
+            .execute(&h.pool)
+            .await?;
+        assert!(
+            failed.is_none(),
+            "failed skull read settled the cast: {failed:?}"
+        );
+        assert_eq!(receipt_count(h).await?, 0);
+        assert_eq!(quantity(h, BLANK).await?, 2);
+
+        let completed = AdmissionRetryBudget::for_root(&session, &h.root)
+            .retry_unavailable(async || {
+                owner
+                    .cast_spell_completion(actor, session, 1, intent)
+                    .await
+                    .ok_or(AdmissionRefusal::Unavailable)
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(completed.disposition, SpellCastDisposition::Cast);
+        let after = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("paid caster vitals")?;
+        assert_eq!(after.1.mana, before.1.mana - 5);
+        assert_eq!(quantity(h, BLANK).await?, 1);
+        assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
+        assert_eq!(receipt_count(h).await?, 1);
+        return Ok(());
+    }
     let black_skull = matches!(case, Case::BlackSkullConjure | Case::BlackSkullProtectedConjure);
     if black_skull {
         sqlx::query(
@@ -574,6 +638,43 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             clock.set(cast_at + in_fight_ms * 1000);
             assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, None);
         }
+        return Ok(());
+    }
+    if matches!(case, Case::ClientMint) {
+        use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
+        use crate::gameplay_transport::connection::FirstEntryOutcome;
+
+        let mut admitted = deps.admitted;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        admitted.item_fence = Some(
+            crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?,
+        );
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22])
+                .ok_or("native rune selection")?;
+        let index = native.item_index().ok_or("item index")?;
+        let definition = |key| {
+            index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or("rune definition")
+        };
+        let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
+        clock.set(owner.owner_now().get());
+        c06::exercise(
+            &owner,
+            admitted,
+            intent.spell,
+            definition(BLANK)?,
+            definition(HEALING_RUNE)?,
+        )
+        .await?;
+        assert_eq!(quantity(h, BLANK).await?, 1);
+        assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+        assert_eq!(receipt_count(h).await?, 1);
         return Ok(());
     }
     if case.lost_reply() || matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {

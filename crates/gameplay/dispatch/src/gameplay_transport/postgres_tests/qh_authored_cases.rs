@@ -96,7 +96,7 @@ fn run_city(variant: &'static str, test: &'static str) -> TestResult {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run(test, move || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(test, 256 << 20, move || {
         let name = format!("{TOP_OF_THE_CITY}#{variant}");
         quest_world_callbacks_fixtures::scenario(&name, TOP_OF_THE_CITY_CRATE, false)
     })?;

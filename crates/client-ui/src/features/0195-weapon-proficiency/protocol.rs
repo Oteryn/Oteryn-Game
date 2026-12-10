@@ -306,6 +306,9 @@ pub fn apply_result(p: &mut WeaponProficiencyPanel, result: &GatedCommandResult)
         })
     } else {
         ModificationReply::decode(&result.payload).map(|v| {
+            if v.result == ModificationResult::NoOffer {
+                p.shaping_choice = 0;
+            }
             if v.result == ModificationResult::RevisionChanged {
                 tr!("The shaping revision changed.").into()
             } else {

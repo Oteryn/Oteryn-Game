@@ -59,7 +59,17 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     command: ClientCommandView<'_>,
     future: F,
 ) -> F::Output {
-    if ReceiptKey::covers(command.command_type)
+    use oteryn_protocol_oteryn::task_board;
+    // Task Board has its own durable receipt reader, but still binds the live
+    // reservation to the original wire before allowing the writer to run.
+    let task_board_receipt = matches!(
+        command.command_type,
+        task_board::COMMAND_TYPE_TASK_BOARD
+            | task_board::full::COMMAND_WEEKLY_RESULTS
+            | task_board::full::COMMAND_ELITE_BOUNTY
+            | task_board::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN
+    );
+    if (ReceiptKey::covers(command.command_type) || task_board_receipt)
         && command.payload.len() <= oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
         && let Ok(id) = CommandId::new(command.command_id)
     {

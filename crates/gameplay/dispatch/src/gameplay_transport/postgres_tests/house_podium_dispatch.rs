@@ -38,6 +38,9 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
+#[path = "client_e2e/w18.rs"]
+mod client_e2e;
+
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const POSITION: [i32; 3] = [32310, 32804, 7];
 const BOSS: &str = "oteryn:creature.ferumbras";
@@ -45,6 +48,7 @@ const RAT: &str = "oteryn:creature.rat";
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     Roundtrip { boss: bool },
     FullRenown,
     StoreOutfit,
@@ -810,6 +814,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(displays, 0);
     }
     seed_kills(h, display_key, threshold, boss).await?;
+    if matches!(case, Case::Client) {
+        return client_e2e::exercise(h, &owner, admitted, display_key).await;
+    }
     let command = admitted.continuity.next_command_id;
     if matches!(case, Case::SetAckLost) {
         return resume_lost_podium_set(h, &owner, admitted, &set).await;

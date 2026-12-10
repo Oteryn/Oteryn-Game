@@ -44,6 +44,16 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                 sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table}(id integer)"))).execute(&mut admin).await?;
             }
             sqlx::raw_sql("CREATE TABLE game_character_account_guards(account_id uuid PRIMARY KEY); INSERT INTO game_character_account_guards VALUES('00000000-0000-7000-8000-000000000001')").execute(&mut admin).await?;
+            // Install the production row-lock function in this test's private schema.
+            let migration = include_str!("../../../../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql");
+            let lock_function = migration
+                .split_once("CREATE OR REPLACE FUNCTION game_admin_lock_character_account(")
+                .and_then(|(_, rest)| rest.split_once("\nCREATE OR REPLACE FUNCTION "))
+                .map(|(function, _)| function)
+                .ok_or("character account lock function missing from migration")?;
+            let lock_function = format!("CREATE FUNCTION game_admin_lock_character_account({lock_function}")
+                .replace("pg_catalog,public,pg_temp", &format!("pg_catalog,{schema},pg_temp"));
+            sqlx::raw_sql(sqlx::AssertSqlSafe(lock_function)).execute(&mut admin).await?;
             let mut worker = sqlx::PgConnection::connect(&url).await?;
             sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}"))).execute(&mut worker).await?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut worker).await?;
@@ -76,16 +86,17 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
             });
             let probe = tokio::time::timeout(std::time::Duration::from_secs(10), async {
                 if portfolio_blocked {
-                    // Confirm the worker has reached the portfolio before probing from another account.
-                    let query_pattern = if inserting {
-                        "INSERT INTO game_character_account_guards%"
-                    } else {
-                        "%game_character_account_guards%"
-                    };
+                    // The failed portfolio lock rolls the savepoint back before
+                    // sleeping between retries. The NOWAIT query itself is too
+                    // short-lived for pg_stat_activity to reliably sample it.
                     loop {
-                        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND query LIKE $2)")
-                            .bind(pid).bind(query_pattern).fetch_one(&mut admin).await?;
-                        if active { break; }
+                        let retried: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND state='idle in transaction' AND query LIKE 'ROLLBACK TO SAVEPOINT%')")
+                            .bind(pid).fetch_one(&mut admin).await?;
+                        if retried { break; }
+                        if pending.is_finished() {
+                            (&mut pending).await??;
+                            return Err("worker acquired the blocked portfolio".into());
+                        }
                         tokio::task::yield_now().await;
                     }
                     let mut other = admin.begin().await?;
@@ -101,6 +112,10 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                         let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=$1 AND NOT granted AND locktype='relation')")
                             .bind(pid).fetch_one(&mut admin).await?;
                         if waiting { break; }
+                        if pending.is_finished() {
+                            (&mut pending).await??;
+                            return Err("worker acquired blocked admission relations".into());
+                        }
                         tokio::task::yield_now().await;
                     }
                     let probe = sqlx::query("SELECT account_id FROM game_character_account_guards FOR UPDATE NOWAIT").fetch_one(&mut *blocker).await;

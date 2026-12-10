@@ -55,6 +55,9 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
         self.0.observe(actor).await
     }
+    async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
+        self.0.command_controller_current(admitted).await
+    }
     async fn staff_command(
         &self,
         admitted: AdmittedSession,
@@ -95,12 +98,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             .await
     }
 }
-async fn exchange_raw(
+type WireResult = (protocol::CommandStatus, Vec<u8>);
+
+async fn exchange_with_end(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     command_type: u32,
     payload: &[u8],
-) -> TestResult<Option<(protocol::CommandStatus, Vec<u8>)>> {
+) -> TestResult<(connection::ConnectionEnd, Option<WireResult>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let frame = protocol::encode_client_command(
         admitted.continuity.connection_generation,
@@ -122,10 +127,6 @@ async fn exchange_raw(
         connection::IDLE_LIVENESS,
     )
     .await;
-    assert!(
-        matches!(end, connection::ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
     drop(server);
     let mut output = Vec::new();
     client.read_to_end(&mut output).await?;
@@ -141,7 +142,41 @@ async fn exchange_raw(
         }
         at += len + 4;
     }
+    Ok((end, result))
+}
+
+async fn exchange_raw(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<Option<WireResult>> {
+    let (end, result) = exchange_with_end(owner, admitted, command_type, payload).await?;
+    assert!(
+        matches!(end, connection::ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
     Ok(result)
+}
+
+async fn assert_stale_staff_controller(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    signed: &wire::SignedEnvelope,
+) -> TestResult {
+    let (end, result) = exchange_with_end(
+        owner,
+        admitted,
+        wire::COMMAND_TYPE_STAFF_REQUEST,
+        &wire::encode_envelope(signed)?,
+    )
+    .await?;
+    assert!(
+        matches!(end, connection::ConnectionEnd::AdmittedThenControlLost(_)),
+        "{end:?}"
+    );
+    assert!(result.is_none(), "a stale staff controller received a result");
+    Ok(())
 }
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -348,18 +383,14 @@ fn scenario() -> TestResult {
         }
         let mut stale = admitted;
         stale.continuity.connection_generation = 2;
-        // A superseded transport is disconnected by the universal guard before setup.
-        assert!(exchange_raw(&owner, stale, wire::COMMAND_TYPE_STAFF_REQUEST,
-            &wire::encode_envelope(&signed)?).await?.is_none());
+        assert_stale_staff_controller(&owner, stale, &signed).await?;
         stale
             .item_fence
             .as_mut()
             .ok_or("fence")?
             .connection_generation =
             crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
-        // A superseded transport is disconnected by the universal guard before setup.
-        assert!(exchange_raw(&owner, stale, wire::COMMAND_TYPE_STAFF_REQUEST,
-            &wire::encode_envelope(&signed)?).await?.is_none());
+        assert_stale_staff_controller(&owner, stale, &signed).await?;
         stale = admitted;
         stale
             .item_fence
@@ -378,10 +409,10 @@ fn scenario() -> TestResult {
         stale = admitted;
         stale.item_fence.as_mut().ok_or("fence")?.game_session_id =
             crate::foundation::GameSessionId::decode(&id(99)).map_err(debug)?;
-        assert!(submit(&owner, stale, &signed, false).await?.is_none());
+        assert_stale_staff_controller(&owner, stale, &signed).await?;
         stale = admitted;
         stale.channel_id = crate::foundation::ChannelId::decode(&id(99)).map_err(debug)?;
-        assert!(submit(&owner, stale, &signed, false).await?.is_none());
+        assert_stale_staff_controller(&owner, stale, &signed).await?;
         for bounds in [None, Some((now + 1, now)), Some((0, 0))] {
             crate::gameplay_transport::staff::test_clock::set(bounds);
             assert!(submit(&owner, admitted, &signed, false).await?.is_none());

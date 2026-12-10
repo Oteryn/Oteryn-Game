@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let label = match case {
+        Case::Client => "drome_cube_client",
         Case::FullRetry => "drome_cube_full",
         Case::HandleReplay => "drome_cube_handle",
         Case::ExistingStack => "drome_cube_stack",
@@ -193,6 +194,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     }
     super::runtime_role(&harness.root).await?;
     let result = match case {
+        Case::Client => super::client_e2e::exercise(&owner, &harness, actor, session, index).await,
         Case::KooldownAid => {
             super::kooldown_aid::run(&owner, &harness, actor, session, index, false).await
         }

@@ -16,10 +16,27 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::{item_fence_of, item_view::ItemKey};
 
+#[path = "client_e2e/w19e.rs"]
+mod anniversary_client_e2e;
+#[path = "client_e2e/w19a.rs"]
+mod client_e2e;
+
 const BOX: &str = "oteryn:item.tibia.i39704";
 const MUSIC_BOX: &str = "oteryn:item.tibia.i12045";
 const BACKPACK: &str = "oteryn:item.tibia.i2854";
 const SWORD: &str = "oteryn:item.tibia.i3273";
+
+// Crystal 201189f8, data/scripts/actions/items/anniversary_reward_boxes.lua:2–10,65–70.
+const ANNIVERSARY: [(&str, u32); 8] = [
+    ("oteryn:item.tibia.i37533", 1),
+    ("oteryn:item.tibia.i37530", 1),
+    ("oteryn:item.tibia.i37531", 1),
+    ("oteryn:item.tibia.i37532", 1),
+    ("oteryn:item.tibia.i37461", 1),
+    ("oteryn:item.tibia.i37463", 1),
+    ("oteryn:item.tibia.i37467", 1),
+    ("oteryn:item.tibia.i37468", 1),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
@@ -128,6 +145,14 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 }
 
 fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult {
+    run_cases_with_client(name, cases, false)
+}
+
+fn run_cases_with_client<const N: usize>(
+    name: &'static str,
+    cases: [Case; N],
+    client: bool,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -138,7 +163,7 @@ fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult
                 for case in cases {
                     tokio::time::timeout(
                         std::time::Duration::from_secs(120),
-                        scenario(admin.clone(), case),
+                        scenario(admin.clone(), case, client),
                     )
                     .await??;
                 }
@@ -152,7 +177,7 @@ fn run_cases<const N: usize>(name: &'static str, cases: [Case; N]) -> TestResult
     Ok(())
 }
 
-async fn scenario(admin: String, case: Case) -> TestResult {
+async fn scenario(admin: String, case: Case, client: bool) -> TestResult {
     let (key, expected) = match case {
         Case::NonReward => (SWORD, UseDisposition::NothingToUse),
         Case::Missing => (BOX, UseDisposition::NothingToUse),
@@ -333,6 +358,26 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     };
     let item = ItemKey::Instance(source_id);
     let result = match case {
+        Case::Anniversary | Case::Weighted { .. } if client => {
+            let weighted;
+            let rewards = if let Case::Weighted { item, count, .. } = case {
+                weighted = [(item, count)];
+                weighted.as_slice()
+            } else {
+                ANNIVERSARY.as_slice()
+            };
+            let rewards = rewards
+                .iter()
+                .rev()
+                .map(|&(key, count)| {
+                    reference(key)
+                        .map(|definition| (definition, count))
+                        .ok_or("reward definition")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            client_e2e::exercise(&owner, admitted, source, &rewards).await?;
+            UseDisposition::Committed
+        }
         Case::Stale => {
             let mut stale = fence;
             stale.connection_generation =
@@ -446,23 +491,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .fetch_all(&harness.pool)
             .await?;
     if expected == UseDisposition::Committed {
-        // Crystal 201189f8, data/scripts/actions/items/anniversary_reward_boxes.lua:2–10,65–70.
-        let anniversary = [
-            ("oteryn:item.tibia.i37533", 1),
-            ("oteryn:item.tibia.i37530", 1),
-            ("oteryn:item.tibia.i37531", 1),
-            ("oteryn:item.tibia.i37532", 1),
-            ("oteryn:item.tibia.i37461", 1),
-            ("oteryn:item.tibia.i37463", 1),
-            ("oteryn:item.tibia.i37467", 1),
-            ("oteryn:item.tibia.i37468", 1),
-        ];
         let weighted;
         let expected = if let Case::Weighted { item, count, .. } = case {
             weighted = [(item, count)];
             weighted.as_slice()
         } else {
-            anniversary.as_slice()
+            ANNIVERSARY.as_slice()
         };
         if case == Case::Changed {
             let position = entries

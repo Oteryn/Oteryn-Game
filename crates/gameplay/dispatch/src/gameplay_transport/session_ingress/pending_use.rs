@@ -65,6 +65,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         binding: [u8; 32],
     },
     Planting(Vec<u8>),
+    Prey(CurrentCharacterItemFence),
     PromotionScroll(PromotionScrollReceiptKey),
     HouseGuildCommand(
         CurrentCharacterItemFence,

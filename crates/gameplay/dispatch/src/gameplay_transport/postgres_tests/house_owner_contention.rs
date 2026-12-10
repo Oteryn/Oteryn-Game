@@ -134,9 +134,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     deps.initialize_player(&owner, other_actor, session).await;
 
     let mut blocker = h.pool.begin().await?;
-    let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
-        .await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
         .bind(inside.world_id.as_bytes().as_slice()).bind(HOUSE)
         .execute(&mut *blocker).await?;
@@ -147,21 +144,20 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             owner.house_paced_step(actor, inside.game_session_id, StepDirection::East),
         )
     );
-    let ready = async {
-        tokio::select! {
-            () = signals.0.notified() => Ok(()),
-            result = awaiting_blocker(h, pid) => result,
-        }
-    };
+    // The collision read uses pg_try_advisory_xact_lock. Its notification
+    // proves the specific lock miss and that the semantic pass returned.
     tokio::select! {
         _ = step.as_mut() => return Err("House STEP ended before trying its occupied lock".into()),
-        result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, ready) => result??,
+        result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, signals.0.notified()) => {
+            result.map_err(|error| format!("House STEP did not report its collision lock miss: {error}"))?;
+        }
     }
     let (reply, _) = tokio::time::timeout(
         Duration::from_millis(750),
         owner.paced_step(other_actor, session, StepDirection::East),
     )
-    .await?;
+    .await
+    .map_err(|error| format!("unrelated Channel STEP stalled while the House lock was held: {error}"))?;
     assert_eq!(reply.disposition, StepDisposition::Moved);
     blocker.rollback().await?;
     assert_eq!(step.await.0.disposition, StepDisposition::Moved);

@@ -201,16 +201,17 @@ pub(super) async fn execute(
                 },
             );
             let reference = request.command;
-            match owner
+            let write = owner
                 .root
                 .consume_transform_in_house(
                     owner.holder,
                     context.with_rotation(expected_revision),
                     request,
                     native,
-                )
-                .await
-            {
+                );
+            #[cfg(test)]
+            let write = super::command_write::test_use_writer(write);
+            match write.await {
                 Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
                 Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
                     owner.states.command_ingress.wait_for_use_receipt(reference);

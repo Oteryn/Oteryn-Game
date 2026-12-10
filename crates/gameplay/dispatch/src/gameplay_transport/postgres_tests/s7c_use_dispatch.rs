@@ -358,16 +358,6 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
     {
         super::atelier_fixtures::fixture::eligible(&h.pool).await?;
     }
-    if matches!(case, Case::ScrollRolledBack) {
-        // The receipt and item mutation have already been staged when the outbox insert fails.
-        sqlx::raw_sql(
-            "CREATE FUNCTION scroll_no_audit() RETURNS trigger LANGUAGE plpgsql AS $$
-                 BEGIN RAISE EXCEPTION 'injected scroll audit rollback' USING ERRCODE='23514'; END $$;
-             CREATE TRIGGER scroll_no_audit BEFORE INSERT ON game_item_audit_outbox
-                 FOR EACH ROW EXECUTE FUNCTION scroll_no_audit()",
-        ).execute(&h.pool).await?;
-    }
-
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -1072,6 +1062,10 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> UseOutcome {
         if matches!(self.case, Case::ScrollDefinitionCommitted) {
             crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
+        }
+        if matches!(self.case, Case::ScrollRolledBack) {
+            // Lose the transport at COMMIT after the real writer stages its changes.
+            crate::gameplay_transport::item_use::interrupt_next_promotion_scroll_commit();
         }
         let write = self.owner.use_item_by_definition(actor, command, definition);
         if matches!(self.case, Case::CrystalPackageRecovery) && command.command_id == 2 {

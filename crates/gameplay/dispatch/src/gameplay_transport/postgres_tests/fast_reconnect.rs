@@ -3,7 +3,7 @@ mod transport_loss;
 
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::RecoverySource;
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
+use super::kill_reward_e2e_fixtures::scenario_thread::{self, pin_future};
 use super::{Dependencies, TestResult};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -264,10 +264,19 @@ fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    run(async move |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "spine_reconnect_issue", case != Case::Death, false)
-                .await?;
+    let stack_bytes = if matches!(case, Case::Death | Case::CommitRetry) {
+        scenario_thread::LARGE_STACK_BYTES
+    } else {
+        scenario_thread::DEFAULT_STACK_BYTES
+    };
+    scenario_thread::run_async_with_stack(stack_bytes, async move |admin| {
+        let harness = Harness::create_with_admission_seed(
+            admin,
+            "spine_reconnect_issue",
+            case != Case::Death,
+            false,
+        )
+        .await?;
         let result: TestResult = async {
             let mut operator = if case == Case::OfflineExecutorBoundary {
                 let mut tx = harness.pool.begin().await?;
@@ -995,10 +1004,11 @@ async fn reconnect_and_logout(
     let first = resume_frame(admitted, proof)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serve = JOIN_RECOVERY.scope(JoinRecovery::default(), async move {
-        let resumed = admit_frame(&mut server, &first, owner, &Identifiers(92))
+        let identifiers = Identifiers(92);
+        let resumed = pin_future(|| admit_frame(&mut server, &first, owner, &identifiers))
             .await
             .map_err(debug)?;
-        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        let end = pin_future(|| serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS)).await;
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
             "{end:?}"
@@ -1032,7 +1042,8 @@ async fn reconnect_and_logout(
                     payload: &[],
                 },
                 &id(97),
-            ).map_err(debug)?;
+            )
+            .map_err(debug)?;
             write_frame(&mut client, &other_session).await?;
             write_frame(&mut client, &commit).await?;
             read_repeated_acceptance(&mut client, &acceptance).await?;

@@ -205,9 +205,22 @@ pub(super) async fn assert_elapsed(
 ) -> TestResult<(i64, i64)> {
     let remaining = remaining_budgets(h).await?;
     let maximum = advanced_ms + i64::try_from(since.elapsed().as_millis())? + 1;
-    for (item, debit) in [("boots", before.0 - remaining.0), ("imbuement", before.1 - remaining.1)] {
-        assert!((advanced_ms..=maximum).contains(&debit), "{item} charged {debit} ms outside {advanced_ms}..={maximum}");
-    }
+    let boots_debit = before.0 - remaining.0;
+    assert!(
+        (advanced_ms..=maximum).contains(&boots_debit),
+        "boots charged {boots_debit} ms outside {advanced_ms}..={maximum}",
+    );
+    // A worn imbuement suspends at its checkpoint interval until the durable debit.
+    let interval = i64::try_from(
+        oteryn_gameplay_items::imbuement::IMBUEMENT_CHECKPOINT_INTERVAL_MS,
+    )?;
+    let minimum = advanced_ms.min(interval);
+    let maximum = maximum.min(interval);
+    let imbuement_debit = before.1 - remaining.1;
+    assert!(
+        (minimum..=maximum).contains(&imbuement_debit),
+        "imbuement charged {imbuement_debit} ms outside {minimum}..={maximum}",
+    );
     Ok(remaining)
 }
 

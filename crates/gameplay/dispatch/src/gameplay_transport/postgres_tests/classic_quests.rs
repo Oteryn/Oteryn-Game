@@ -13,17 +13,21 @@ fn classic_quests_npc_commands_commit_exact_start_branches_and_fence_topics() ->
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("classic-quests-npc", || {
-        super::quest_world_callbacks_fixtures::scenario(
-            "classic-quests-npc",
-            Position {
-                x: 33294,
-                y: 31677,
-                floor: -15,
-            },
-            false,
-        )
-    })?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "classic-quests-npc",
+        256 << 20,
+        || {
+            super::quest_world_callbacks_fixtures::scenario(
+                "classic-quests-npc",
+                Position {
+                    x: 33294,
+                    y: 31677,
+                    floor: -15,
+                },
+                false,
+            )
+        },
+    )?;
     eprintln!(
         "POSTGRES_CASE_COMPLETED classic_quests_npc_commands_commit_exact_start_branches_and_fence_topics {:?}",
         started.elapsed()

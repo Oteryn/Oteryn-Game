@@ -157,15 +157,23 @@ pub(super) async fn scenario(
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);
     if matches!(case, Case::Decoration(2358, _)) {
-        instance_receipts(owner, admitted).await?;
+        instance_receipts(owner, h, admitted).await?;
     }
     if !unchanged {
         let actor = admitted.runtime_actor.ok_or("House actor")?;
-        owner.runtime.lock().await.record_house_control_loss(
-            actor, admitted.game_session_id, crate::foundation::ControlLossMark {
-                epoch: 1, grace_deadline: i64::MAX,
-            },
-        ).map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .record_house_control_loss(
+                actor,
+                admitted.game_session_id,
+                crate::foundation::ControlLossMark {
+                    epoch: 1,
+                    grace_deadline: i64::MAX,
+                },
+            )
+            .map_err(debug)?;
         assert_eq!(
             crate::gameplay_transport::house_rotation::execute(owner, admitted, 2, request).await,
             Some(rotation::Reply::Applied(UseDisposition::Committed)),
@@ -180,6 +188,7 @@ pub(super) async fn scenario(
 
 async fn instance_receipts(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
     mut admitted: AdmittedSession,
 ) -> TestResult {
     use super::super::item_mutation_receipt::{fail_recovery_read, recover, reserve};
@@ -198,24 +207,41 @@ async fn instance_receipts(
         CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
     let fence = admitted.item_fence;
+    let before = super::scenario::receipts(h).await?;
     let commands = [(rotation::COMMAND, wire)];
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(owner, &mut admitted, &commands));
+        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(
+            owner,
+            &mut admitted,
+            &commands
+        ));
         let finished = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
             Poll::Ready(reply) => Poll::Ready(Some(reply)),
-            Poll::Pending if owner.states.command_ingress.pending_use_receipt(reference.game_session_id(), fence).is_none() => {
+            Poll::Pending
+                if owner
+                    .states
+                    .command_ingress
+                    .pending_use_receipt(reference.game_session_id(), fence)
+                    .is_none() =>
+            {
                 Poll::Ready(None)
             }
             Poll::Pending => Poll::Pending,
-        }).await;
+        })
+        .await;
         if let Some(reply) = finished {
             return Err(format!("House rotation ended before receipt binding: {reply:?}").into());
         }
         let (replies, committed) = crate::durability::with_stalled_commit_response(serving).await;
         assert!(committed, "the actual rotation writer must commit");
-        assert!(replies?.is_empty(), "the original rotation must stay pending for receipt recovery");
+        assert!(
+            replies?.is_empty(),
+            "the original rotation must stay pending for receipt recovery"
+        );
         Ok::<_, Box<dyn std::error::Error>>(())
-    }).await??;
+    })
+    .await??;
+    assert_eq!(super::scenario::receipts(h).await?, before + 1);
     fail_recovery_read(owner, &admitted, reference).await?;
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(
@@ -268,6 +294,20 @@ async fn exchange_with_holder(
     request: rotation::Request,
     hold_holder: bool,
 ) -> TestResult<(AdmittedSession, rotation::Reply, CommandStatus)> {
+    let (admitted, result) =
+        exchange_wire(owner, admitted, id, request, hold_holder, false).await?;
+    let (reply, status) = result.ok_or("missing rotation reply")?;
+    Ok((admitted, reply, status))
+}
+
+async fn exchange_wire(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: rotation::Request,
+    hold_holder: bool,
+    lose_ack: bool,
+) -> TestResult<(AdmittedSession, Option<(rotation::Reply, CommandStatus)>)> {
     let payload = request.encode().ok_or("request encode")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let generation = admitted.continuity.connection_generation;
@@ -280,7 +320,13 @@ async fn exchange_with_holder(
             }
         }
         let _holder = if hold_holder {
-            Some(owner.root.issue_ready_semantic_pass().await.map_err(debug)?)
+            Some(
+                owner
+                    .root
+                    .issue_ready_semantic_pass()
+                    .await
+                    .map_err(debug)?,
+            )
         } else {
             None
         };
@@ -295,7 +341,9 @@ async fn exchange_with_holder(
         .map_err(debug)?;
         client.write_u32(u32::try_from(bytes.len())?).await?;
         client.write_all(&bytes).await?;
-        client.shutdown().await?;
+        if !lose_ack {
+            client.shutdown().await?;
+        }
         let mut reply = None;
         loop {
             let length = match client.read_u32().await {
@@ -314,12 +362,20 @@ async fn exchange_with_holder(
                         .ok_or("decoded native rotation reply")?,
                     response.status,
                 ));
+                if lose_ack {
+                    client.shutdown().await?;
+                }
             }
         }
-        reply.ok_or_else(|| Box::<dyn std::error::Error>::from("missing rotation reply"))
+        Ok::<_, Box<dyn std::error::Error>>(reply)
     };
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if lose_ack {
+            crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
+        } else {
+            serve.await
+        };
         drop(server);
         end
     };
@@ -352,6 +408,6 @@ async fn exchange_with_holder(
     let ConnectionEnd::AdmittedThenDisconnected(admitted) = end.ok_or("server ended")? else {
         return Err("rotation server admission lost".into());
     };
-    let (reply, status) = result.ok_or("rotation client ended")??;
-    Ok((admitted, reply, status))
+    let reply = result.ok_or("rotation client ended")??;
+    Ok((admitted, reply))
 }

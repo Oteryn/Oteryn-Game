@@ -121,5 +121,7 @@ fn spike_hunt_reports_fame_and_both_purchases_close_the_outfit() -> TestResult {
 
 #[test]
 fn spike_outpost_delivers_parcels_and_gnombold_settles_legacy_nests() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l12-spike-outpost-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l12-spike-outpost-story",
+    )
 }

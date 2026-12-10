@@ -66,6 +66,7 @@ pub(super) async fn verify(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     player: (ExactActorRef, GameSessionId),
     h: &Harness,
+    client: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let native = owner
@@ -200,19 +201,23 @@ pub(super) async fn verify(
             if attempt == 0 {
                 clxc_projection::portal_snapshot(&walker, player.0, true).await?;
             }
-            let (entry, _) = walker
-                .ordinary_paced_step(
-                    player.0,
-                    player.1,
-                    crate::gameplay_transport::StepDirection::West,
-                    None,
-                    None,
-                )
-                .await;
-            assert_eq!(
-                entry.moved_to.ok_or("step onto portal")?.actor_position.x,
-                POSITION.x
-            );
+            if client && !completed && attempt == 0 {
+                super::client_e2e::exercise(&walker, player, h).await?;
+            } else {
+                let (entry, _) = walker
+                    .ordinary_paced_step(
+                        player.0,
+                        player.1,
+                        crate::gameplay_transport::StepDirection::West,
+                        None,
+                        None,
+                    )
+                    .await;
+                assert_eq!(
+                    entry.moved_to.ok_or("step onto portal")?.actor_position.x,
+                    POSITION.x
+                );
+            }
             if attempt == 0 {
                 clxc_projection::portal_snapshot(&walker, player.0, false).await?;
             }

@@ -15,6 +15,31 @@ use oteryn_protocol_oteryn::{
     decode_wire_envelope, encode_client_command,
 };
 
+#[path = "client_e2e/c20a.rs"]
+mod c20a;
+#[path = "client_e2e/c20c.rs"]
+mod c20c;
+#[path = "client_e2e/c20d.rs"]
+mod c20d;
+
+#[derive(Clone, Copy)]
+enum ClientDeathCase {
+    Experience,
+    Blessings,
+    Temple,
+}
+
+fn client_case(case: ClientDeathCase, unbound: bool, name: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("client-death", move || {
+        scenario_with_client(true, unbound, Some(case))?;
+        eprintln!("POSTGRES_CASE_COMPLETED {name}");
+        Ok(())
+    })
+}
+
 #[test]
 fn lethal_vitals_reach_the_session_before_temple_respawn() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -73,6 +98,14 @@ fn tibiadrome_defeat_occurrence_reaches_the_client() -> TestResult {
 const LEGACY_LETHAL_PAYLOAD: &[u8] = &[0x10, 0xb9, 0x01, 0x18, 0x5a, 0x20, 0x5a, 0x28, 0x64];
 
 fn scenario(with_occurrence: bool, unbound: bool) -> TestResult {
+    scenario_with_client(with_occurrence, unbound, None)
+}
+
+fn scenario_with_client(
+    with_occurrence: bool,
+    unbound: bool,
+    case: Option<ClientDeathCase>,
+) -> TestResult {
     world_scenario!(
         "death_publication",
         |h,
@@ -106,6 +139,32 @@ fn scenario(with_occurrence: bool, unbound: bool) -> TestResult {
             let death_cell = step_west(&mut owner, actor, session).await?;
             let temple = owner.home_temple(session).await.ok_or("home temple")?;
             assert_ne!(death_cell, temple);
+            if let Some(case) = case {
+                if matches!(
+                    case,
+                    ClientDeathCase::Experience | ClientDeathCase::Blessings
+                ) {
+                    seed_client_death_build(&h, &owner, session).await?;
+                }
+                if matches!(case, ClientDeathCase::Blessings) {
+                    sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES(encode($1,'hex')::uuid,'spiritual_shielding','fixture')")
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .execute(pool).await?;
+                }
+                let result = match case {
+                    ClientDeathCase::Experience => c20a::exercise(pool, &owner, admitted).await,
+                    ClientDeathCase::Blessings => c20c::exercise(pool, &owner, admitted).await,
+                    ClientDeathCase::Temple => {
+                        c20d::exercise(pool, &owner, admitted, temple, unbound).await
+                    }
+                };
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                drop(request);
+                h.cleanup().await?;
+                return result;
+            }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
                 serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
@@ -280,5 +339,70 @@ async fn check_receipt_queries(
         }
     }
     eprintln!("DEATH_OCCURRENCE_RECEIPT_QUERIES_EXECUTED 664 6331");
+    Ok(())
+}
+
+async fn seed_client_death_build(
+    h: &super::fixture::Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use super::death_ml_loss_composed_fixtures::current_fence;
+    use super::fixture::{debug, id};
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+    };
+    use crate::durability::character_progression::{
+        ExperienceAwardRequest, ExperienceRewardOccurrence,
+    };
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("death progression formula")?;
+    let before = DurableBuildState::default();
+    let after = convert_vocation(formula, &before, "druid").map_err(debug)?;
+    h.root
+        .commit_character_build(
+            owner.character,
+            owner.holder,
+            current_fence(owner, session).await?,
+            BuildChangeRequest {
+                occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
+                cause: BuildCause::VocationChoice,
+                before,
+                after,
+                pruned_stance: None,
+            },
+            formula,
+        )
+        .await
+        .map_err(debug)?;
+    let progression = owner
+        .progression_binding(session)
+        .ok_or("death progression binding")?;
+    let award = progression
+        .policy
+        .thresholds
+        .iter()
+        .find(|entry| entry.level == 30)
+        .ok_or("level 30 experience")?
+        .minimum_experience;
+    h.root
+        .commit_character_experience(
+            owner.character,
+            owner.holder,
+            current_fence(owner, session).await?,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
+                amount: award,
+                context: progression.context.clone(),
+                policy_revision: progression.policy_revision.clone(),
+                reward_revision: progression.policy.reward_revision.clone(),
+                policy: progression.policy.clone(),
+            },
+        )
+        .await
+        .map_err(debug)?;
     Ok(())
 }

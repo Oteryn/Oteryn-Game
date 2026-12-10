@@ -806,7 +806,7 @@ async fn two_player_encounter(
             assert!(crate::gameplay_transport::loop_move::loop_ground(owner, map.overlay.base(), index)
                 .await.is_some(), "warm Ground projection before forcing write contention");
             let held = if slot.is_none() {
-                Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?)
+                Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?)
             } else {
                 None
             };
@@ -818,7 +818,6 @@ async fn two_player_encounter(
             } else {
                 None
             };
-            let contention = super::boss_activity_fixtures::SqlContention::new("item_loop_move");
             let command = UseCommand {
                 game_session_id: session,
                 command_id: 90,
@@ -830,16 +829,20 @@ async fn two_player_encounter(
                 target: LoopTarget::Container(ItemKey::Instance(id(71))),
                 slot,
             };
-            let moving = contention.observe(owner.move_loop_item(first, command, request));
-            tokio::pin!(moving);
-            tokio::select! {
-                outcome = &mut moving => return Err(format!("bag move ended before retry: {outcome:?}").into()),
-                () = contention.retry() => {}
-            }
-            if let Some(held) = held {
-                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            // Item MOVE reports a retryable outcome to its caller after giving
+            // up the lane. Keep both kinds of contention in place to observe it.
+            let first_attempt = owner.move_loop_item(first, command, request).await;
+            if let Some(mut held) = held {
+                assert!(matches!(first_attempt, LoopMoveResult::HolderBusy(_)), "{first_attempt:?}");
+                assert_eq!(
+                    held.return_to_pool_observed_until(
+                        std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+                    ).await,
+                    sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+                );
             }
             if let Some(lock) = admission_lock.take() {
+                assert_eq!(first_attempt, LoopMoveResult::Retry);
                 lock.rollback().await?;
             }
             assert!(owner.spell_lane.try_acquire_unparked().is_some(),
@@ -847,8 +850,10 @@ async fn two_player_encounter(
             owner.runtime.lock().await.record_control_loss(first, session,
                 oteryn_gameplay_entities::carrier::ControlLossMark { epoch, grace_deadline: i64::MAX },
             ).map_err(debug)?;
-            contention.resume();
-            assert_eq!(moving.await, LoopMoveResult::Refused(LoopMoveRefusal::Stale));
+            assert_eq!(
+                owner.move_loop_item(first, command, request).await,
+                LoopMoveResult::Refused(LoopMoveRefusal::Stale),
+            );
             owner.runtime.lock().await.restore_control(first, session, epoch).map_err(debug)?;
             assert!(matches!(owner.committed_loop_move(first, command).await,
                 crate::gameplay_transport::ReceiptOutcome::NotIssued));
@@ -1399,7 +1404,13 @@ async fn two_player_encounter(
                    FROM game_character_boss_cooldowns WHERE boss_key='oteryn:boss.arbaziloth'",
             ).fetch_all(&h.pool).await?;
             assert_eq!(cooldowns.len(), 2);
-            assert!(cooldowns.iter().all(|(epoch, ms)| epoch == "1" && (71_990_000..=72_000_000).contains(ms)));
+            let admission_epoch = owner.reset_epoch.to_string();
+            assert!(
+                cooldowns.iter().all(|(epoch, ms)| {
+                    epoch == &admission_epoch && (71_990_000..=72_000_000).contains(ms)
+                }),
+                "new cooldowns must retain admission epoch {admission_epoch}: {cooldowns:?}"
+            );
             let key = bundle::placement_key(LEVER.floor, LEVER.x, LEVER.y, 2).ok_or("lever key")?;
             let revision = crate::map::view::MapFacts::object_revision(facts, key);
             let target = WorldObjectTarget { placement: lever_placement.clone(), expected_revision: revision };

@@ -562,3 +562,13 @@ pub(super) mod messages;
 mod transcript;
 pub(super) use messages::message_row;
 pub(super) use transcript::transcript_rows;
+
+#[cfg(test)]
+pub(in crate::bevy_shell) fn fixture_transcript_text(
+    panel: &oteryn_client_ui::chat::ChatPanel,
+) -> String {
+    transcript_rows(panel)
+        .into_iter()
+        .map(|row| row.text)
+        .collect()
+}

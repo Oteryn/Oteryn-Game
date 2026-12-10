@@ -8,6 +8,8 @@ mod achievement_notices;
 mod activity_transfer;
 mod analyser;
 mod autowalk;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use autowalk::PAUSE_ITEM_WALK_AFTER_STEP;
 mod command;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use command::PARK_HOUSE_MOVE_GUARD;

@@ -1,6 +1,7 @@
 use super::super::fixture::{Harness, debug, id, run};
-use super::super::{Dependencies, item_look_fixtures, prepare_current_session};
+use super::super::{AdmittedSession, Dependencies, item_look_fixtures, prepare_current_session};
 use super::{BAG, COIN, Case, TestResult, wire};
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
@@ -9,7 +10,14 @@ use crate::map::facts::ItemDefinition;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::browse_field::CAPABILITY_BROWSE_FIELD_V1;
 
-pub(super) fn scenario(case: Case) -> TestResult {
+pub(super) fn scenario(
+    case: Case,
+    drive: impl AsyncFnOnce(
+        &ComposedFreshAdmission<'_, '_, '_>,
+        AdmittedSession,
+        &Harness,
+    ) -> TestResult<Option<Vec<u8>>>,
+) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "browse_field", true, false).await?;
@@ -118,6 +126,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             harness.root.clone(),
         ).current_session_at(deps.admitted.game_session_id).await?.0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        deps.bind_lease(fence).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -163,7 +172,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 0,
             );
         }
-        let replay = wire::exercise(&owner, admitted, &harness, case).await?;
+        let replay = Box::pin(drive(&owner, admitted, &harness)).await?;
         drop(owner);
         if let Some(payload) = replay {
             // Recreate the composed owner and the connection. The old handles cannot resolve,

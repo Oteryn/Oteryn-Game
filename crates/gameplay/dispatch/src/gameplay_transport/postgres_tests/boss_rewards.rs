@@ -3,6 +3,9 @@ use super::boss_rewards_fixtures::{Case, run_case};
 
 use super::TestResult;
 
+#[path = "client_e2e/w03.rs"]
+mod client_e2e;
+
 
 #[test]
 fn boss_rewards_postgres_dispatch_collection_replay_capacity_and_custody_guards() -> TestResult {

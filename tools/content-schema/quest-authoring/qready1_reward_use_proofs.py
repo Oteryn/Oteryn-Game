@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from quest_completion_matrix import load_reward_claims
-from quest_reward_use_proofs import digest
+from quest_reward_use_proofs import assert_run_source, digest, nextest_passes
 
 TEST = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs"
 BINDINGS = (
@@ -16,7 +16,13 @@ BINDINGS = (
 )
 
 
-def generate(root, text, *, selected=None, previous=None):
+def generate(root, text, *, selected=None, previous=None, nextest=False, run_sha=None):
+    """Import one libtest PG log (text), or CI nextest partition logs (a list) with run_sha."""
+    if nextest:
+        if not run_sha or re.fullmatch(r"[0-9a-f]{40}", run_sha) is None:
+            raise ValueError("CI nextest evidence requires the full 40-hex run commit")
+        assert_run_source(root, TEST, run_sha)
+        logs, text = ([text] if isinstance(text, str) else list(text)), ""
     source = (root / TEST).read_text()
     functions = re.findall(
         r"fn (qready1_\w+_exact_reward_once)\(\)(.*?)(?=\n#\[test\]|\Z)",
@@ -35,7 +41,8 @@ def generate(root, text, *, selected=None, previous=None):
                 or previous.get('test_sha256') != hashlib.sha256((root / TEST).read_bytes()).hexdigest()):
             raise ValueError("Retained test evidence changed; rerun all qready1 cases")
         functions = [(name, body) for name, body in functions if name in selected]
-    if summaries != [("ok", str(len(functions)), "0")]:
+    passed = nextest_passes(logs, Path(TEST).stem, {name for name, _ in functions}, run_sha) if nextest else None
+    if passed is None and summaries != [("ok", str(len(functions)), "0")]:
         # A mixed libtest run has one aggregate summary. Require its test
         # headers to account for every passing case, including the full selection.
         headers = re.findall(r"^test ([\w:]+) \.\.\. ", text, re.MULTILINE)
@@ -62,12 +69,17 @@ def generate(root, text, *, selected=None, previous=None):
     cases = []
     for name, body in functions:
         marker = name.removesuffix("_exact_reward_once")
-        matches = re.findall(
-            r"POSTGRES_CASE_COMPLETED "
-            + re.escape(marker)
-            + r" duration=([0-9.]+)s success=(true|false)\b",
-            text,
-        )
+        if passed is not None:
+            if marker not in body:
+                raise ValueError("PG case has no completion marker: " + name)
+            matches = [(str(passed[name]), "true")]
+        else:
+            matches = re.findall(
+                r"POSTGRES_CASE_COMPLETED "
+                + re.escape(marker)
+                + r" duration=([0-9.]+)s success=(true|false)\b",
+                text,
+            )
         if len(matches) != 1 or matches[0][1] != "true" or float(matches[0][0]) < 0.01:
             raise ValueError(
                 "Missing, failed, duplicated or skipped PG case: " + marker
@@ -112,6 +124,7 @@ def generate(root, text, *, selected=None, previous=None):
         "test_file": TEST,
         "test_sha256": hashlib.sha256((root / TEST).read_bytes()).hexdigest(),
         "cases": cases,
+        **({"run_sha": run_sha} if nextest else {}),
     }
 
 
@@ -165,7 +178,11 @@ def rebind_m35_completion(root, previous):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--log", type=Path)
+    parser.add_argument("--log", type=Path, action="append",
+                        help="PG run log; repeat with --nextest for CI partition logs")
+    parser.add_argument("--nextest", action="store_true",
+                        help="Read nextest PASS lines from the CI PostgreSQL harness partition logs")
+    parser.add_argument("--run-sha", help="CI head commit whose PostgreSQL harness produced the --nextest logs")
     parser.add_argument("--rebind-m35-completion", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--test", action="append", help="Refresh only this passing test; retain unchanged output evidence")
@@ -179,9 +196,14 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.log is None:
         parser.error("--log is required for PG qualification")
-    proof = generate(Path(__file__).resolve().parents[3], args.log.read_text(),
+    if len(args.log) > 1 and not args.nextest:
+        parser.error("Several logs are accepted only with --nextest")
+    logs = [log.read_text() for log in args.log]
+    proof = generate(Path(__file__).resolve().parents[3],
+                     logs if args.nextest else logs[0],
                      selected=set(args.test) if args.test else None,
-                     previous=json.loads(args.output.read_text()) if args.test else None)
+                     previous=json.loads(args.output.read_text()) if args.test else None,
+                     nextest=args.nextest, run_sha=args.run_sha)
     args.output.write_text(json.dumps(proof, indent=2) + "\n")
     print(
         f"Qualified {len(proof['cases'])} qready1 reward claims; refreshed {len(args.test) if args.test else 17} PostgreSQL cases"

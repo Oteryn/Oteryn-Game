@@ -128,6 +128,8 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
 pub enum EquipmentMoveResult {
     Busy(super::HolderBusy),
     Committed,
+    /// An earlier kill reward still owns the equipment qualification.
+    Deferred,
     /// Nothing was written.
     Refused(EquipmentMoveRefusal),
     /// Whether it committed is unknown: the replay decides on the resend.
@@ -204,6 +206,8 @@ pub(super) enum ItemMoveStep {
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
     HolderBusy(super::HolderBusy),
+    /// An earlier kill reward deferred this move before any equipment write.
+    Deferred,
     /// Retry within the SQL budget; no item move was committed by this attempt.
     RetryPrecommitSql,
     /// Retry within the SQL budget; reading the prior outcome did not succeed.
@@ -594,6 +598,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     match authority.move_equipment(actor, command, request).await {
         EquipmentMoveResult::Committed => committed(authority, actor, command, view).await,
         EquipmentMoveResult::Busy(busy) => ItemMoveStep::HolderBusy(busy),
+        EquipmentMoveResult::Deferred => ItemMoveStep::Deferred,
         EquipmentMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())

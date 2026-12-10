@@ -288,9 +288,35 @@ impl Outbox {
         id: ExchangeId,
         result: Result<ExchangeReply, SessionError>,
     ) -> Result<(), SessionError> {
+        self.hold_registered_reply_and_observe(id, result, |_, _| {})
+    }
+
+    pub(in crate::play) fn hold_registered_reply_and_observe(
+        &self,
+        id: ExchangeId,
+        result: Result<ExchangeReply, SessionError>,
+        observe: impl FnOnce(&mut Mailbox, &ExchangeReply),
+    ) -> Result<(), SessionError> {
         let committed = {
             let mut mailbox = lock(&self.0);
             let open = !mailbox.terminal_claimed();
+            if open
+                && let Ok(reply) = &result
+                && mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
+                    entry.progress.command_id() == Some(reply.command_id()) && entry.held.is_none()
+                })
+            {
+                observe(&mut mailbox, reply);
+                #[cfg(all(test, bevy_shell))]
+                if let Some(run) =
+                    crate::play::session_loop::SLEEP_ACK_BOUNDARY.with(|hook| hook.take())
+                {
+                    // Expose the observed reply to Force Disconnect before terminal publication.
+                    drop(mailbox);
+                    run();
+                    mailbox = lock(&self.0);
+                }
+            }
             ExchangeRegistry::hold(&mut mailbox, id, result)?;
             open && mailbox.terminal_claimed()
         };

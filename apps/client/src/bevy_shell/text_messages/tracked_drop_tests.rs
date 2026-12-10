@@ -448,16 +448,43 @@ async fn exercise_analyser_handoff(project_before_reinit: bool) -> TestResult {
 }
 
 #[test]
-fn s6fu1_receipts_presented_in_chat_are_removed_from_exit() -> TestResult {
+fn receipts_are_retired_only_when_chat_renders_them() -> TestResult {
+    use crate::play::UtilityAction;
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+
     let mut hud = Hud::new()?;
-    hud.app
-        .world_mut()
-        .non_send_mut::<HostOwner>()
-        .settings
-        .preferences
-        .game_window
-        .messages = false;
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        owner.settings.preferences.game_window.messages = false;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        link.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+        assert!(
+            owner
+                .settings
+                .run_utility(link, UtilityAction::ToggleServerMessages)
+        );
+    }
+
     hud.outbox.report_test_receipts();
+    hud.app.update();
+    let messages = ["Sold 3 units", "Offline training started"];
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        let rows = crate::bevy_shell::game_ui::fixture_transcript_text(&link.chat_panel());
+        for message in messages {
+            assert!(!rows.contains(message), "{rows}");
+            assert!(link.terminal_outcomes().contains(message));
+        }
+        assert!(
+            owner
+                .settings
+                .run_utility(link, UtilityAction::ToggleServerMessages)
+        );
+    }
+
     hud.app.update();
     let link = &hud
         .app
@@ -467,13 +494,44 @@ fn s6fu1_receipts_presented_in_chat_are_removed_from_exit() -> TestResult {
         .as_ref()
         .ok_or("play")?
         .link;
-    let chat = link.chat_panel();
-    let notices = chat
-        .console
-        .notices
-        .text(chat.console.filters, chat.console.display);
-    assert!(notices.contains("Sold 3 units"), "{notices}");
-    assert!(notices.contains("Offline training started"), "{notices}");
+    let rows = crate::bevy_shell::game_ui::fixture_transcript_text(&link.chat_panel());
+    for message in messages {
+        assert_eq!(rows.matches(message).count(), 1, "{rows}");
+    }
     assert!(link.terminal_outcomes().is_empty());
+    Ok(())
+}
+
+#[test]
+fn hidden_chat_preserves_sell_all_receipt_at_exit() -> TestResult {
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+    use oteryn_platform_client::native_login::PublicClass;
+
+    let mut hud = Hud::new()?;
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        owner.phase = crate::bevy_shell::owner::Phase::Playing;
+        owner.settings.preferences.game_window.messages = false;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        link.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+        assert_eq!(
+            link.chat_panel().console.current,
+            Some(ChannelTab::ServerLog)
+        );
+        assert!(link.chat_panel().console.show_server_messages);
+        assert!(link.chat_panel().console.filters.status);
+        assert!(owner.settings.preferences.panel_visible("chat"));
+        assert!(open_toolbar(&mut owner, Control::Panel("chat")));
+        assert!(!owner.settings.preferences.panel_visible("chat"));
+    }
+
+    hud.outbox.report_test_receipts();
+    hud.app.update();
+    let class = PublicClass::SessionUnavailable;
+    let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+    owner.finish_play(crate::play::PlayEnd::Ended(class));
+    assert_eq!(owner.status.matches("Sold 3 units for 36 gold").count(), 1);
+    assert_eq!(owner.status.matches("Offline training started").count(), 1);
     Ok(())
 }

@@ -94,7 +94,9 @@ fn classic_quest_terrain_tools_well_and_lamp_use_committed_sources() -> TestResu
 
 #[test]
 fn classic_quest_npcs_offer_and_exchange_with_confirmed_inputs() -> TestResult {
-    super::qengine_rewards_fixtures::scenario(super::classic_quest_parity_fixtures::NPC_CASE)
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        super::classic_quest_parity_fixtures::NPC_CASE,
+    )
 }
 
 #[test]

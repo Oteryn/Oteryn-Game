@@ -1,11 +1,11 @@
 use super::*;
-use crate::durability::character_atelier::AtelierResources;
+use crate::durability::character_atelier::{AtelierDenial, AtelierResources};
 use crate::durability::character_wheel::{
     WheelChangeRequest, WheelCommitOutcome, WheelOccurrence, WheelSlots, WheelVesselIntent,
 };
 use crate::durability::item_fee_burn::test_support::request as fee_request;
 use crate::gameplay_transport::atelier::{GemBuildCommand, GemBuildOutcome};
-use oteryn_gameplay_progression::atelier::vessels::NO_GEM_VESSELS;
+use oteryn_gameplay_progression::atelier::{AtelierRefusal, vessels::NO_GEM_VESSELS};
 
 async fn quantity(h: &Harness, seed: u8) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
@@ -149,7 +149,9 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     assert!(matches!(
         refused,
-        GemBuildOutcome::Atelier(AtelierOutcome::Refused(_))
+        GemBuildOutcome::Atelier(AtelierOutcome::Refused(AtelierDenial::Rule(
+            AtelierRefusal::StaleRevision
+        )))
     ));
     let refusal_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_atelier_refusal_receipts WHERE operation_id=encode($1,'hex')::uuid",
@@ -163,7 +165,14 @@ pub(super) async fn exercise(
         .execute_gem_atelier(session, GemBuildCommand::Atelier(stale))
         .await
         .map_err(debug)?;
-    assert_eq!(format!("{replayed:?}"), format!("{refused:?}"));
+    // The direct API records the terminal refusal without a wire projection.
+    assert!(
+        matches!(
+            replayed,
+            GemBuildOutcome::Atelier(AtelierOutcome::RecordedRefusal(None))
+        ),
+        "{replayed:?}"
+    );
     let replay_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_atelier_refusal_receipts WHERE operation_id=encode($1,'hex')::uuid",
     )
