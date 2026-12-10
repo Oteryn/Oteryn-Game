@@ -794,6 +794,9 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.extend([11, 13, 15]);
         }
+        if matches!(case, Case::M02) {
+            supported.push(wire::world_object::CAPABILITY_ITEM_USE_V1);
+        }
         if matches!(case, Case::M08) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
