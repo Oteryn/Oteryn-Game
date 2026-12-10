@@ -1,4 +1,4 @@
-use super::super::source_boss_handoff_fixtures::with_client_peer;
+use super::super::{client_e2e_runtime as support, death_ml_loss_composed_fixtures::current_fence};
 use super::{
     AdmittedSession, Case, ComposedFreshAdmission, FreshAdmissionAuthority, Harness, NonZeroU32,
     TestResult, actor_spell::SpellCastDisposition, id, run_case,
@@ -12,6 +12,9 @@ use std::time::Duration;
 
 #[test]
 fn client_e2e_w20b_light_cast_and_cooldown_refusal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_case(
         "client_e2e_w20b_light_cast_and_cooldown_refusal",
         Case::ClientLight,
@@ -26,24 +29,23 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("light caster")?;
     let session = admitted.game_session_id;
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "light caster fence")?
-        .ok_or("current light caster fence")?;
+    let fence = current_fence(owner, session).await?;
     assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
     assert_eq!(owner.write_due_last_positions(true).await, 0);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        &[4, 6, 7, CAPABILITY_WORLD_LIGHT_V1],
-    )
-    .ok_or("world light capabilities")?;
+    let capabilities = &[4, 6, 7, CAPABILITY_WORLD_LIGHT_V1];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
+            .ok_or("world light capabilities")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        capabilities
+    );
     let stored_mana = || {
         sqlx::query_scalar::<_, i32>(
             "SELECT mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
         ).bind(id(41).to_vec())
     };
-    with_client_peer(owner, admitted, async |mut peer| {
+    support::play_selected(owner, admitted, async |mut peer| {
         let own_light = |peer: &oteryn_session::Session<_>| {
             peer.visible_appearances()
                 .into_iter()
@@ -64,7 +66,13 @@ pub(super) async fn exercise(
             SpellCastDisposition::Cast
         );
         assert_eq!(feedback.text(), Some("Spell cast"));
-        peer.service_liveness(Duration::from_millis(250)).await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while own_light(&peer) != Some(Some((8, 215))) {
+            let remaining = deadline
+                .checked_duration_since(tokio::time::Instant::now())
+                .ok_or("timed out waiting for the caster light")?;
+            peer.wait_for_events(remaining).await?;
+        }
         assert_eq!(own_light(&peer), Some(Some((8, 215))));
         let after = peer.actor_vitals().ok_or("paid light")?.mana;
         assert_eq!(before - after, 20);
@@ -93,6 +101,5 @@ pub(super) async fn exercise(
         );
         Ok(())
     })
-    .await?;
-    Ok(())
+    .await
 }
