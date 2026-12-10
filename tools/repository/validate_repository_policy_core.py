@@ -47,8 +47,8 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "2f911f0804bb4a4a04563282557e8a0c09d40c82"
-EXPECTED_POST_MERGE_RUST_SHA256 = "afc59eb30d897be70e770e3e7a84d04ed617264ed6bac7611fb11470dd136154"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "0265fab6dcafe57a50c1bad4bce3230d73c0a8ef"
+EXPECTED_POST_MERGE_RUST_SHA256 = "cf480c33936cf0898fb12973fce143afb6ce4bd2d2e1dc0c592b95af4d33bac7"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
     "on",
@@ -609,7 +609,7 @@ def main() -> int:
                 "cargo +1.100.1 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server ",
                 '--features oteryn-gameplay-quests/test-support --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"',
                 'export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"',
-                'if [[ "$PG_SHARDS" == 4 ]]; then export OTERYN_DISPATCH_PG_UNITS=separate; fi',
+                'if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi',
                 "-p oteryn-gameplay-dispatch --features test-support --lib",
                 '--archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"',
                 "NEXTEST_SHA256: 682c21b777c333e96fd532e114d3a5a894e0729ab88d94c0a9f20f8419695428",

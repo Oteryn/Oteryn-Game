@@ -352,12 +352,16 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           checker=tools/repository/check_dispatch_pg_shards.py
-          if grep -q -- '--units-separate' "$checker" 2>/dev/null; then
-            shards=4
-            current_planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
-            current_affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
+          if grep -qFx 'DEFAULT_FAMILY_SHARDS = 4' "$checker" 2>/dev/null; then
+            shards=5
+            current_planner_sha=57b0aee88cf8929966768f81b3579e2a38c44e021dafdd87cbd47cd21c040526
+            current_affinity_sha=ab63962fd45b64f18063d0400895f7d9c9106bcd275a5bbf96af02688b2fb24c
             planner_sha="$current_planner_sha"
             affinity_sha="$current_affinity_sha"
+          elif grep -q -- '--units-separate' "$checker" 2>/dev/null; then
+            shards=4
+            planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
+            affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
           else
             shards=3
             planner_sha=0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188
@@ -365,15 +369,16 @@ jobs:
           fi
           printf 'shards=%s\nplanner_sha=%s\naffinity_sha=%s\n' \
             "$shards" "$planner_sha" "$affinity_sha" >> "$GITHUB_OUTPUT"
-          archives='["e2e","lib","lib-1","lib-2","lib-3"]'
-          dispatch='[1,2,3]'
-          if [[ "$shards" == 4 ]]; then
-            archives='["e2e","lib","lib-1","lib-2","lib-3","lib-4"]'
-            dispatch='[1,2,3,4]'
-          fi
+          archives='["e2e","lib"'
+          dispatch='['
+          for (( shard = 1; shard <= shards; shard++ )); do
+            archives+=',"'lib-"$shard"'"'
+            dispatch+="$shard,"
+          done
+          archives+=']'
           builds="$archives"
           if [[ "$POSTGRES" == false ]]; then builds="${archives/,\"lib\"/}"; fi
-          printf 'archives=%s\nbuilds=%s\ndispatch=%s\n' "$archives" "$builds" "$dispatch" >> "$GITHUB_OUTPUT"
+          printf 'archives=%s\nbuilds=%s\ndispatch=%s]\n' "$archives" "$builds" "${dispatch%,}" >> "$GITHUB_OUTPUT"
 
   dependency_review:
     name: Merge Queue / dependency review
@@ -802,6 +807,7 @@ jobs:
       lib_2_sha256: ${{ steps.digest.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.digest.outputs.lib_3_sha256 }}
       lib_4_sha256: ${{ steps.digest.outputs.lib_4_sha256 }}
+      lib_5_sha256: ${{ steps.digest.outputs.lib_5_sha256 }}
     steps:
       - name: Check out exact merge-group candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -833,7 +839,7 @@ jobs:
           PG_SHARDS: ${{ needs.candidate.outputs.shards }}
         run: |
           args=("$PG_SHARDS")
-          if [[ "$PG_SHARDS" == 4 ]]; then args+=(--units-separate); fi
+          if (( PG_SHARDS >= 4 )); then args+=(--units-separate); fi
           python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
       - name: Free hosted runner disk for cached and new build artifacts
@@ -1035,12 +1041,12 @@ jobs:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
         run: |
           set -euo pipefail
-          [[ "$ARCHIVE" =~ ^lib-([1-4])$ ]]
+          [[ "$ARCHIVE" =~ ^lib-([1-5])$ ]]
           shard="${BASH_REMATCH[1]}"
           (( shard <= PG_SHARDS ))
           export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
           unset OTERYN_DISPATCH_PG_UNITS
-          if [[ "$PG_SHARDS" == 4 ]]; then export OTERYN_DISPATCH_PG_UNITS=separate; fi
+          if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
           mkdir -p "$RUNNER_TEMP/pg-archives"
           cargo +1.100.1 nextest archive --locked \
             --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \
@@ -1191,6 +1197,7 @@ jobs:
           LIB_2_SHA256: ${{ needs.durability_postgres_build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.durability_postgres_build.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.durability_postgres_build.outputs.lib_4_sha256 }}
+          LIB_5_SHA256: ${{ needs.durability_postgres_build.outputs.lib_5_sha256 }}
         run: |
           set -euo pipefail
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -1237,8 +1244,8 @@ jobs:
           # Copy the run output to a log so a failure step can list every failed test of this partition.
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
           status=0
-          archives=(pg-lib pg-lib-{1..3})
-          if [[ "$PG_SHARDS" == 4 ]]; then archives+=(pg-lib-4); fi
+          archives=(pg-lib)
+          for (( shard = 1; shard <= PG_SHARDS; shard++ )); do archives+=("pg-lib-$shard"); done
           for archive in "${archives[@]}"; do
             mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
             if (( ${#filters[@]} == 0 )); then continue; fi

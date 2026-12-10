@@ -152,16 +152,26 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.extract / "lib/junit.xml").exists())
 
-    def test_fourth_library_role_is_collected(self):
-        self.env["ARCHIVE_ROLES"] = '["lib-4", "dispatch-1"]'
+    def assert_dispatch_role_is_collected(self, role):
+        self.env["ARCHIVE_ROLES"] = json.dumps([role, "dispatch-1"])
         source = self.results["lib"]
-        report_dir = self.reports / "rust-fast-results-2-lib-4-tests-2-5" / "lib-4"
+        report_dir = self.reports / f"rust-fast-results-2-{role}-tests-2-5" / role
         report_dir.parent.mkdir()
         source.parent.parent.rename(report_dir)
         (self.reports / "rust-fast-results-2-lib-tests-2-5").rmdir()
         result = report_dir / "tests-2-5" / "result.json"
-        result.write_text(json.dumps(json.loads(result.read_text()) | {"role": "lib-4"}))
-        self.assertEqual(self.invoke().returncode, 0)
+        result.write_text(json.dumps(json.loads(result.read_text()) | {"role": role}))
+        observed = self.invoke()
+        self.assertEqual(observed.returncode, 0, observed.stderr)
+
+    def test_fourth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-4")
+
+    def test_fifth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-5")
+
+    def test_fourth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-4")
 
     def test_duplicate_unexpected_roles_and_symlinks_are_rejected(self):
         self.env["ARCHIVE_ROLES"] = '["lib", "lib"]'
