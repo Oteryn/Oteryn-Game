@@ -452,7 +452,7 @@ fn scenario() -> TestResult {
             handle,
         )
         .await;
-        let oteryn_protocol_oteryn::item_look::ItemLookResult::Text(looked) = looked else {
+        let oteryn_protocol_oteryn::item_look::ItemLookResult::Text(looked) = looked.result else {
             return Err("production LOOK refused the visible engraved ring".into());
         };
         assert!(

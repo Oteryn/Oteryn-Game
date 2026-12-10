@@ -339,8 +339,8 @@ pub(super) fn encode(
                 ),
             )
         }
-        Dispatch::Look(result, selection) => {
-            let Ok(payload) = encode_item_look_result_for(result, *selection) else {
+        Dispatch::Look(result, selection, _) => {
+            let Ok(payload) = encode_item_look_result_for(&result.result, *selection) else {
                 return Err(ServeEnd::Disconnected);
             };
             (CommandStatus::Accepted, payload)

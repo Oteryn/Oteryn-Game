@@ -2852,7 +2852,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-    ) -> ItemLookResult {
+    ) -> LookReply {
         item_look::look_world_object(self, actor, game_session_id, target).await
     }
 
@@ -2864,7 +2864,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         fence: Option<CurrentCharacterItemFence>,
         views: &item_view::SessionItemView,
         target: ItemHandle,
-    ) -> ItemLookResult {
+    ) -> LookReply {
         item_look::look_item(self, actor, game_session_id, fence, views, target).await
     }
 

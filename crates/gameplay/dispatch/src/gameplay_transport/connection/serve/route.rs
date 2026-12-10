@@ -158,7 +158,7 @@ pub(super) struct WaitingCommands<'a> {
     pub(super) admitted: &'a mut AdmittedSession,
     pub(super) commands: &'a mut SessionCommandStream,
     pub(super) integrity: &'a mut integrity::Integrity,
-    pub(super) item_view: Option<&'a SessionItemView>,
+    pub(super) look_views: routing::item_look::LookViews<'a>,
     pub(super) require_session_binding: bool,
     pub(super) interval: std::time::Duration,
 }
@@ -205,7 +205,7 @@ impl WaitingCommands<'_> {
                     command,
                     reply,
                     &binding,
-                    self.item_view,
+                    self.look_views,
                 )),
             )
             .await
@@ -229,7 +229,10 @@ pub(super) async fn consume_waiting_duplicate(
         admitted: &mut session.admitted,
         commands: &mut session.commands,
         integrity: &mut session.integrity,
-        item_view: session.item_view.as_ref(),
+        look_views: routing::item_look::LookViews {
+            items: session.item_view.as_ref(),
+            visibility: session.visibility.as_ref(),
+        },
         require_session_binding: session.require_session_binding,
         interval: session.policy.interval,
     }

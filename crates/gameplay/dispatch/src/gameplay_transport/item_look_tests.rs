@@ -842,6 +842,7 @@ fn read_map_sign(
         generation,
         generation.native_gameplay().unwrap().item_index().unwrap(),
     )
+    .map(|reply| reply.result)
 }
 
 #[test]

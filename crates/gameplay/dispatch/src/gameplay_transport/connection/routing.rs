@@ -4,9 +4,9 @@ include!(concat!(env!("OUT_DIR"), "/mechanic_routing_modules.rs"));
 
 use super::{
     AccountAchievementsReply, AttackIntentDisposition, ChatIntentResult, ContainerViewOutcome,
-    HighscoresReply, ItemLookResult, ItemLookSelection, ItemMoveOutcome, ItemViewDelta,
-    LogoutResult, NpcIntentDisposition, NpcUpdate, OpenDecision, QuestLogDomain, SpellCastOutcome,
-    StepOutcome, UseOutcome,
+    HighscoresReply, ItemLookSelection, ItemLookTarget, ItemMoveOutcome, ItemViewDelta,
+    LogoutResult, LookReply, NpcIntentDisposition, NpcUpdate, OpenDecision, QuestLogDomain,
+    SpellCastOutcome, StepOutcome, UseOutcome,
 };
 
 pub(super) enum Dispatch {
@@ -52,7 +52,7 @@ pub(super) enum Dispatch {
     Stash(oteryn_protocol_oteryn::stash::StashReply),
     /// QUEST-LOG-WIRE-1: an accepted command 22; the domain 16 delta follows the result.
     QuestLog(QuestLogDomain),
-    Look(ItemLookResult, ItemLookSelection),
+    Look(LookReply, ItemLookSelection, Option<ItemLookTarget>),
     /// ATTACK-1b: commands 11 and 12; the domain 10 delta follows the result.
     Attack(AttackIntentDisposition),
     /// CHAT-WIRE-1: command 13; lines reach the hearers' domain 12 on their own ticks.

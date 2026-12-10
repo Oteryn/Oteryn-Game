@@ -7,6 +7,7 @@ mod authority;
 #[cfg(test)]
 pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
 
+pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
 pub(super) mod join_recovery;

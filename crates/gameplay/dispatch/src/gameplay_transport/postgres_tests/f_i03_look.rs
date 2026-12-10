@@ -278,7 +278,7 @@ async fn pending_inscription_rejects_superseded_generation(
     drop(runtime);
     let reply = tokio::time::timeout(std::time::Duration::from_secs(10), request).await?;
     assert_eq!(
-        reply,
+        reply.result,
         ItemLookResult::Refused(ItemLookRefusal::NotAvailable)
     );
     Ok(successor)
