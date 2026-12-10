@@ -9,9 +9,10 @@ use super::{
     AttackCase, ComposedFreshAdmission, ExactActorRef, Harness, TestResult, assert_distant,
     debug, player_health, run_case, saved_vitals,
 };
+use crate::durability::observe_checkout_refusal;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::presentation::PresentationEventKind;
-use oteryn_session::SessionEvent;
+use oteryn_session::{Session, SessionEvent};
 
 #[test]
 fn client_e2e_w01c_hunter_arrow_damage_and_duplicate_turn_suppression() -> TestResult {
@@ -92,7 +93,7 @@ pub(super) async fn exercise(
             health
         );
         assert!(events.iter().any(arrow));
-        assert_eq!(owner.write_due_last_positions(true).await, 0);
+        checkpoint_positions(owner, &mut peer).await?;
         let saved = saved_vitals(h).await?;
         assert_eq!(saved.0, Some(i64::from(health)));
 
@@ -109,14 +110,41 @@ pub(super) async fn exercise(
                 .health,
             health
         );
+        checkpoint_positions(owner, &mut peer).await?;
         assert!(peer.take_events().iter().all(|event| !matches!(
             event,
             SessionEvent::ActorVitals(_) | SessionEvent::Presentation(_)
         )));
-        assert_eq!(owner.write_due_last_positions(true).await, 0);
         assert_eq!(saved_vitals(h).await?, saved);
         Ok(())
     })
     .await?;
     Ok(())
+}
+
+async fn checkpoint_positions(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    peer: &mut Session<tokio::io::DuplexStream>,
+) -> TestResult {
+    // A failed batch stays due. Retry only when that attempt observed a refused checkout,
+    // since the live connection can take the holder between the fence read and the write.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (failed, busy) =
+                observe_checkout_refusal(owner.write_due_last_positions(true)).await;
+            if failed == 0 || busy.is_none() {
+                assert_eq!(failed, 0, "Hunter position checkpoint");
+                return Ok(());
+            }
+
+            peer.service_liveness(Duration::from_millis(50)).await?;
+            if let Err(error) = owner.root.await_ready().await
+                && !error.is_holder_unavailable()
+            {
+                return Err(error.into());
+            }
+        }
+    })
+    .await
+    .map_err(|_| "timed out waiting for the Hunter position checkpoint")?
 }
