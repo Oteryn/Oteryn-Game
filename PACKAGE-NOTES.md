@@ -27,3 +27,9 @@ Both exact-name tests failed twice against local PostgreSQL in a clean detached 
   ```text
   lost acknowledgement returned a USE result
   ```
+
+## f-e08 · Depot search
+
+- `crates/client-ui/src/features/0153-depot-search/protocol.rs` retains the mixed search results and shows the capacity message after a refused retrieval. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` failed with an empty result list before the fix and passed with it restored.
+- The all-targets check passed. Eleven new tests passed, including ten PostgreSQL cases. Six existing UI protocol tests passed, including depot search. The production fix was retained.
+- Open in BUGS.md. A location-spanning Retrieve All still uses separate stash and depot/Inbox transactions and receipts.
