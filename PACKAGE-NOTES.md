@@ -12,7 +12,7 @@ The unsharded all-targets check passed for `oteryn-client` and `oteryn-gameplay-
 
 ## Pre-existing staging reds
 
-Both exact-name tests failed twice against local PostgreSQL in a clean detached checkout of the package's staging base, `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`. Each reproduced the candidate assertion.
+Each test below failed twice against local PostgreSQL in a clean detached checkout of the package's staging base, `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`. Each reproduced the candidate assertion.
 
 - `coin_use_postgres_wire_atomic_replay_and_refusals` at `postgres_tests/coin_exchange.rs:739`.
 
@@ -47,3 +47,9 @@ Both exact-name tests failed twice against local PostgreSQL in a clean detached 
 - Reverted the missing-address change in `crates/gameplay/durability/src/durability/mail.rs` and its mapping in `crates/gameplay/dispatch/src/gameplay_transport/mail.rs`. Adding `NoAddress` to the exhaustive public `MailPostRefusal` enum changes the Rust contract, even though the wire value already exists.
 - Removed the dependent `unaddressed_parcel_keeps_sender_custody` case. The seven remaining new tests passed, including five PostgreSQL cases. Nine existing tests passed, including five PostgreSQL cases. One existing inbox test failed on both the package and staging. The all-targets check passed.
 - Open in BUGS.md. Missing parcel addresses still return `UnknownRecipient` where MAIL-0 calls for `NoAddress`.
+
+## f-i04 · Writable item text
+
+- `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs` sends a zero write handle to the mail owner for its existing typed rejection. `f_i04_zero_handle_is_rejected_and_leaves_text_revision_unchanged` failed at an early EOF before the fix and passed with it restored.
+- The all-targets check passed. Ten new tests passed, including nine PostgreSQL cases. Four existing PostgreSQL write dispatch tests passed. The production fix was retained.
+- Open in BUGS.md. The donor counts UTF-8 bytes and the current inscription contract counts Unicode scalar values.
