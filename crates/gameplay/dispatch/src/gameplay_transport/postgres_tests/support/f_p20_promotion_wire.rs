@@ -218,7 +218,9 @@ pub(super) async fn assert_promotion_dialogue(
             }
         }
         peer.shutdown().await?;
-        confirmation_frame.ok_or_else(|| "original promotion confirmation frame".into())
+        Ok::<_, Box<dyn std::error::Error>>(
+            confirmation_frame.ok_or("original promotion confirmation frame")?,
+        )
     };
     let (disconnected, result) = tokio::time::timeout(
         std::time::Duration::from_secs(15),
