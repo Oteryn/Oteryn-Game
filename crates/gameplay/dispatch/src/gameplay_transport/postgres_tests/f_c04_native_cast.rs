@@ -620,6 +620,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     Cast::NotEnoughSoul,
                 ),
             ];
+            let next_command = u64::try_from(cases.len())? + 1;
             for (offset, (gate, payload, status, disposition)) in cases.into_iter().enumerate() {
                 let command = u64::try_from(offset)? + 1;
                 send(
@@ -666,8 +667,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     .ok_or("caster")?
                     .restore_saved_vitals(low_mana.health, low_mana.mana);
             }
-            send_cast(&mut client, 8, exura).await?;
-            let refused = reply(&mut client, 8).await?;
+            send_cast(&mut client, next_command, exura).await?;
+            let refused = reply(&mut client, next_command).await?;
             assert_eq!(
                 (refused.status, refused.payload.as_slice()),
                 (CommandStatus::Accepted, &[8, Cast::NotEnoughMana as u8][..])
@@ -686,8 +687,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             );
 
             // A barrier makes a vitals or cooldown delta sent after the final refusal observable.
-            send(&mut client, 9, 65_535, &[]).await?;
-            let barrier = reply(&mut client, 9).await?;
+            send(&mut client, next_command + 1, 65_535, &[]).await?;
+            let barrier = reply(&mut client, next_command + 1).await?;
             assert!(barrier.cooldowns.is_empty());
             for published in barrier.vitals {
                 assert_eq!(published, low_mana, "refused cast published changed vitals");
@@ -710,7 +711,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 aim_at_target: false,
             };
             let non_premium = owner
-                .cast_native_combat(actor, session, 10, &intent, &NonPremiumAccess)
+                .cast_native_combat(actor, session, next_command + 2, &intent, &NonPremiumAccess)
                 .await;
             let NativeCastDispatch::Outcome(non_premium) = non_premium else {
                 return Err(format!("expected a native spell reply, got {non_premium:?}").into());
