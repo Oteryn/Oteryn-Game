@@ -375,7 +375,7 @@ async fn lost_catch(
         let mut runtime = owner.runtime.lock().await;
         runtime.bind_attacker_lease(actor, session, lease).map_err(debug)?;
         let mut states = owner.states.spell_states.lock().await;
-        let state = states.initialize(
+        states.initialize(
             &runtime, actor, session,
             crate::spell::cast::CharacterCastFacts {
                 vocation: crate::spell::Vocation::from_key(build.vocation()).ok_or("fishing vocation")?,
@@ -384,7 +384,8 @@ async fn lost_catch(
             },
             (0, 0), owner.owner_now(),
         ).ok_or("fishing player training")?;
-        state.enable_owned_training(&build, formula).map_err(debug)?;
+        states.get_mut(&runtime, actor, session).ok_or("owned fishing actor")?
+            .enable_owned_training(&build, formula).map_err(debug)?;
     }
     assert!(owner.track_restored(
         session, actor,
