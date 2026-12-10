@@ -299,8 +299,12 @@ async fn lost_appearance_ack(
     let started = std::time::Instant::now();
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = command.item_fence;
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+    let offered = crate::gameplay_transport::appearance_change::offer::offered(
         owner.offered_capabilities(),
+        owner.appearance_available(),
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
         &[
             oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
             appearance::CAPABILITY_APPEARANCE_V1,
