@@ -32,6 +32,9 @@ pub(super) enum Case {
     M01,
     M03,
     M05,
+    P03,
+    P04,
+    P05,
     P09,
     P10,
     P11,
@@ -268,7 +271,7 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         seed_values(&h).await?;
-        if matches!(case, Case::P09 | Case::P10) {
+        if matches!(case, Case::P03 | Case::P09 | Case::P10) {
             super::super::daily_reward_fixtures::epoch(&h, 2).await?;
         }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -355,6 +358,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.daily_reward_available(),
             );
         }
+        if matches!(case, Case::P03) {
+            offers = crate::gameplay_transport::prey::offered(&offers, owner.prey_available());
+        }
         let capability = match case {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
@@ -375,6 +381,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
             Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            Case::P03 => wire::prey::CAPABILITY_PREY_V1,
+            Case::P04 | Case::P05 => wire::task_board::CAPABILITY_TASK_BOARD_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
             Case::P10 => wire::rest_status::CAPABILITY_REST_STATUS_V1,
             Case::P13 => wire::loyalty_skills::CAPABILITY_LOYALTY_SKILLS_V1,
@@ -471,6 +479,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M01 => super::m01::exercise(&h, &owner, admitted).await?,
             Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
             Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
+            Case::P03 => super::p03::exercise(&h, &owner, admitted).await?,
+            Case::P04 => super::p04::exercise(&h, &owner, admitted).await?,
+            Case::P05 => super::p05::exercise(&h, &owner, admitted).await?,
             Case::P09 => super::p09::exercise(&h, &owner, admitted).await?,
             Case::P10 => super::p10::exercise(&h, &owner, admitted).await?,
             Case::P11 => super::p11::exercise(&h, &owner, admitted).await?,
@@ -665,4 +676,54 @@ pub(super) async fn logout_position(
     ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(saved, expected);
     Ok(())
+}
+
+pub(super) async fn seed_build(h: &Harness, vocation: &str, mana: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,
+         fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,
+         distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,
+         committed_character_revision,last_build_occurrence_id)
+         VALUES(encode($1,'hex')::uuid,$2,1,$3,11,45,11,45,11,45,11,45,11,27,11,95,11,19,
+         2,encode($4,'hex')::uuid)
+         ON CONFLICT(character_id) DO UPDATE SET vocation=EXCLUDED.vocation,magic_level=1,
+         mana_spent=EXCLUDED.mana_spent,fist_level=11,fist_tries=45,club_level=11,club_tries=45,
+         sword_level=11,sword_tries=45,axe_level=11,axe_tries=45,distance_level=11,distance_tries=27,
+         shielding_level=11,shielding_tries=95,fishing_level=11,fishing_tries=19",
+    )
+    .bind(id(41).as_slice()).bind(vocation).bind(mana).bind(id(30).as_slice())
+    .execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn set_points(h: &Harness, points: i64) -> TestResult {
+    sqlx::query(
+        "INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision)
+         SELECT account_id,$2,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT(account_id) DO UPDATE SET loyalty_points=EXCLUDED.loyalty_points,
+         platform_revision=game_account_loyalty_projections.platform_revision+1",
+    )
+    .bind(id(41).as_slice())
+    .bind(points)
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn task_board(
+    session: &mut ClientSession,
+    panel: &mut oteryn_client_ui::task_board::TaskBoardPanel,
+    intent: oteryn_client_ui::task_board::FullIntent,
+) -> TestResult<bool> {
+    use oteryn_client_ui::task_board as ui;
+
+    let command = ui::full_request(panel, intent).ok_or("Task Board command")?;
+    let result = client::raw_feature::send(session, &command).await?;
+    assert_eq!(result.status, client::CommandStatus::Accepted);
+    Ok(ui::apply_full_result(panel, &result))
 }

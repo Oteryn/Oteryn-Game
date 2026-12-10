@@ -1,7 +1,4 @@
-use super::super::{
-    f_p13_loyalty::{seed_build, set_points},
-    fixture::Harness,
-};
+use super::super::fixture::Harness;
 use super::TestResult;
 use super::support::{self, client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
@@ -17,8 +14,8 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    seed_build(h, "druid", 1600).await?;
-    set_points(h, 3600).await?;
+    support::seed_build(h, "druid", 1600).await?;
+    support::set_points(h, 3600).await?;
     support::with_client(owner, admitted, async |mut session| {
         let mut panel = LoyaltySkillsPanel { selected: true, ..Default::default() };
         let mut command = client::raw_feature::FeatureCommand {

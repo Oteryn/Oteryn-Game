@@ -13,6 +13,9 @@ needs CI.
 | M01 | Covered | `m01::client_e2e_m01_paced_walk` observes a paced step, rejects a blocked destination, and saves the observed position on logout. |
 | M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
 | M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
+| P03 | Covered | `p03::client_e2e_p03_prey_select` selects an offered creature, retains it when a locked slot refuses reroll, and checks its durable hunting timer. |
+| P04 | Covered | `p04::client_e2e_p04_weekly_board_start` starts a weekly board and refuses to replace it, preserving the player view and the entire durable board. |
+| P05 | Covered | `p05::client_e2e_p05_talisman_upgrade` shows a rank-one upgrade and insufficient points on the next attempt, with the exact durable rank and balance. |
 | P09 | Covered | `p09::client_e2e_p09_remote_daily_reward` refuses a tokenless claim and confirms the claimed wall, token debit, and one claim and reward line. |
 | P10 | Covered | `p10::client_e2e_p10_resting_area_bonuses` projects the persisted streak and resting bonuses, then clears the snapshot on server refusal. |
 | P11 | Covered | `p11::client_e2e_p11_private_achievement_page` shows the granted achievement with its timestamp and refuses a foreign query. |
