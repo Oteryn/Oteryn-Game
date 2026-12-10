@@ -603,6 +603,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         )
                         .await
                 {
+                    if matches!(transport::command_write::current_write(), WriteState::IssuedUnknown(_)) {
+                        return Err(issued_unknown);
+                    }
                     return Ok(Dispatch::Use(outcome));
                 }
                 if let (

@@ -20,7 +20,7 @@ pub(super) async fn exchange(
 }
 
 pub(super) async fn exchange_with(
-    owner: &WireOwner<'_, '_, '_, '_>,
+    owner: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     first_command: u64,
     payloads: &[Vec<u8>],

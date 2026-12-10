@@ -97,6 +97,7 @@ async fn recover_pending(
     };
     // Preserve the same outcome if the reply to this replacement ID is also lost.
     if let Some(retry) = retry.filter(|_| relink) {
+        purchase_recovery::journal(&retry, false);
         owner
             .root
             .record_store_purchase_retry(

@@ -264,10 +264,6 @@ pub(super) async fn move_map_item(
     {
         return refused(LoopMoveRefusal::NoRoom);
     }
-    let ground_drop = matches!(request.target, LoopTarget::Ground(_));
-    if !ground_drop {
-        pending_origin(ground_cache, placement_key, Some(mint.command));
-    }
     let mut candidate = match admission
         .root
         .freeze_map_item_mint(admission.character, admission.holder, fence, mint)
@@ -276,11 +272,20 @@ pub(super) async fn move_map_item(
         Ok(candidate) => candidate,
         Err(error) => {
             // Freezing can reserve identities but cannot commit the MINT.
-            if !ground_drop {
-                pending_origin(ground_cache, placement_key, None);
-            }
             return precommit_mint_error(error);
         }
+    };
+    pending_origin(
+        ground_cache,
+        placement_key,
+        Some(candidate.request().command),
+    );
+    let mut attempt = GroundMintAttempt {
+        cache: ground_cache,
+        origin: Some(Arc::new(UncertainOrigin {
+            fence,
+            mint: candidate.request().clone(),
+        })),
     };
     if let LoopTarget::Ground(entry) = request.target {
         let proof = ground_teleport::GroundDropProof {
@@ -294,18 +299,6 @@ pub(super) async fn move_map_item(
             corpse_source: None,
             bundle: base.digest(),
             frame: placement_context,
-        };
-        pending_origin(
-            ground_cache,
-            placement_key,
-            Some(candidate.request().command),
-        );
-        let mut attempt = GroundMintAttempt {
-            cache: ground_cache,
-            origin: Some(Arc::new(UncertainOrigin {
-                fence,
-                mint: candidate.request().clone(),
-            })),
         };
         let hops: Vec<_> = proof
             .hops
@@ -432,9 +425,9 @@ pub(super) async fn move_map_item(
         {
             barrier.0.notify_one();
             barrier.1.notified().await;
-            Err(MapItemMintError::Unavailable(
+            result.and(Err(MapItemMintError::Unavailable(
                 crate::durability::DurabilityError::CommitOutcomeUnknown,
-            ))
+            )))
         } else {
             result
         };
@@ -446,6 +439,7 @@ pub(super) async fn move_map_item(
             Err(MapItemMintError::Unavailable(error))
                 if super::super::checkout_outcome(&error).is_some() =>
             {
+                attempt.origin = None;
                 let _ = pickup::settle_origin(
                     &mut overlay,
                     placement_key,
@@ -457,14 +451,26 @@ pub(super) async fn move_map_item(
                 }
                 return LoopMoveResult::Unknown;
             }
-            // An uncertain commit keeps the origin hidden until reconciliation proves its state.
+            Err(MapItemMintError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => super::super::CheckoutOutcome::Acquired(None),
+            // The read-only cause lookup proves absence without another write
+            // to charge the candidate's work budget after the lost COMMIT.
             Err(MapItemMintError::Unavailable(_)) => {
-                super::super::record_unresolved();
-                admission
+                let receipt = admission
                     .root
-                    .checkout_map_item_mint_receipt(admission.character, &mut candidate)
+                    .checkout_bound_map_item_mint_receipt(
+                        admission.character,
+                        &fence,
+                        candidate.request(),
+                    )
                     .await
-                    .checkout_outcome()
+                    .checkout_outcome();
+                if !matches!(receipt, super::super::CheckoutOutcome::Acquired(None)) {
+                    super::super::record_unresolved();
+                }
+                receipt
             }
             Err(
                 error @ (MapItemMintError::InvalidInput
@@ -473,6 +479,7 @@ pub(super) async fn move_map_item(
                 | MapItemMintError::ConflictingCause
                 | MapItemMintError::ConflictingCandidate),
             ) => {
+                attempt.origin = None;
                 // A semantic refusal proves this attempt did not MINT. A durable receipt
                 // belonging to another command is still re-hidden by the invalidated reader.
                 let _ = pickup::settle_origin(
@@ -490,6 +497,7 @@ pub(super) async fn move_map_item(
     };
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
+            attempt.origin = None;
             // The requested pickup is outstanding until the Ground-to-container move commits.
             super::super::record_unresolved();
             let _ = pickup::settle_origin(
@@ -501,13 +509,17 @@ pub(super) async fn move_map_item(
             minted
         }
         super::super::CheckoutOutcome::Acquired(None) => {
+            attempt.origin = None;
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
                 MintResolution::ProvenNotCommitted,
             );
             pending_origin(ground_cache, placement_key, None);
-            return LoopMoveResult::Unknown;
+            // Confirmed absence settles the command even if a previous poll
+            // recorded MINT issuance before losing its response.
+            super::super::record_committed();
+            return refused(LoopMoveRefusal::Rejected);
         }
         super::super::CheckoutOutcome::Busy(busy) => {
             #[cfg(test)]
@@ -792,6 +804,7 @@ impl Drop for GroundMintAttempt<'_> {
     fn drop(&mut self) {
         if let Some(origin) = self.origin.take()
             && let Ok(mut state) = self.cache.state.lock()
+            && state.pending_origins.get(&origin.mint.placement_key) == Some(&origin.mint.command)
         {
             // Expose the recovery probe only when the writer has returned or
             // been cancelled. A receipt could be absent before it starts.

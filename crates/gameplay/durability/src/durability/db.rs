@@ -2915,6 +2915,12 @@ pub async fn commit_semantic_transaction(
         let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
         #[cfg(any(test, feature = "test-support"))]
         let store_command = STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok();
+        #[cfg(any(test, feature = "test-support"))]
+        let transaction = if store_command {
+            wait_at_store_commit(transaction).await?
+        } else {
+            transaction
+        };
         commit_transaction(transaction).await?;
         #[cfg(any(test, feature = "test-support"))]
         if store_command && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
@@ -3018,6 +3024,37 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
             (result, STALL_COMMIT_RESPONSE.with(std::cell::Cell::get))
         })
         .await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STORE_COMMIT_BARRIER: std::cell::Cell<Option<(tokio::sync::oneshot::Sender<i32>, tokio::sync::oneshot::Receiver<()>)>>;
+}
+
+/// Pause the next Store write with its PostgreSQL transaction still open.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_store_write_commit_barrier<F: Future>(
+    entered: tokio::sync::oneshot::Sender<i32>,
+    release: tokio::sync::oneshot::Receiver<()>,
+    operation: F,
+) -> F::Output {
+    STORE_COMMIT_BARRIER
+        .scope(std::cell::Cell::new(Some((entered, release))), operation)
+        .await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn wait_at_store_commit(
+    mut transaction: Transaction<'_, Postgres>,
+) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+    if let Ok(Some((entered, release))) = STORE_COMMIT_BARRIER.try_with(std::cell::Cell::take) {
+        let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *transaction)
+            .await?;
+        let _ = entered.send(pid);
+        let _ = release.await;
+    }
+    Ok(transaction)
 }
 
 /// Lose the acknowledgement after an actual Store write COMMIT succeeds.

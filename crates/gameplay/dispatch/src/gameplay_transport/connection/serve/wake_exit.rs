@@ -162,10 +162,7 @@ fn unissued_refusal(
         | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
-        command_type
-            if crate::durability::command_replay::ReceiptKey::covers(command_type)
-                || crate::gameplay_transport::item_forge::is_command(command_type) =>
-        {
+        command_type if integrity::has_typed_guard_refusal(command_type) => {
             match integrity::refusal(&selected, command_type) {
                 Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
                 _ => ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new()),
