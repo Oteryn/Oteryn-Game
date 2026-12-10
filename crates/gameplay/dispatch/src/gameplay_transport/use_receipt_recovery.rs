@@ -527,6 +527,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return super::store::purchase_recovery::recover(self, reference, recovery).await;
         }
+        if let UseReceipt::Prey(fence) = receipt {
+            if lost.item_fence != Some(fence) {
+                return None;
+            }
+            let request = oteryn_protocol_oteryn::prey::decode_request(&wire).ok()?;
+            let occurrence =
+                super::prey::command_occurrence(lost.game_session_id, reference.command_id().get());
+            match self
+                .root
+                .recover_prey_command_receipt(self.character, fence, occurrence, request)
+                .await
+                .ok()?
+            {
+                Some(Ok(reply)) => {
+                    let payload = oteryn_protocol_oteryn::prey::encode_reply(&reply).ok()?;
+                    return ingress.complete_reconciled(reference, false, &payload);
+                }
+                Some(Err(reason)) => {
+                    let mut payload = Vec::new();
+                    oteryn_protocol_oteryn::refusal_detail::append_command_refusal_detail(
+                        &mut payload,
+                        lost.continuity.selected_capabilities.as_slice(),
+                        super::prey::refusal_detail(reason),
+                    );
+                    return ingress.complete_reconciled(reference, true, &payload);
+                }
+                None => return ingress.complete_reconciled(reference, true, &[]),
+            }
+        }
         if let UseReceipt::PartyHunt { fence, binding } = receipt {
             if lost.item_fence != Some(fence) {
                 return None;
@@ -1236,6 +1265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
             | UseReceipt::PartyHunt { .. }
+            | UseReceipt::Prey(_)
             | UseReceipt::HouseCommand(..)
             | UseReceipt::HouseGuildCommand(..)
             | UseReceipt::TimedItem { .. } => return None,

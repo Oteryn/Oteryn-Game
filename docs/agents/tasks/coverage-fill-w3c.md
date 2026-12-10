@@ -6,7 +6,7 @@
 
 ## P03 Prey
 
-- **NOT FIXED — paid reroll cannot resume after loss of the commit acknowledgement.** `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/prey.rs:13` routes the command without registering an owner for its pending receipt, and `crates/gameplay/dispatch/src/gameplay_transport/prey.rs:144` returns unavailable on the unknown commit outcome. Expected the valid replacement connection to replay the original paid-reroll reply and preserve slot 2 at 7,140 hunting seconds. PostgreSQL contained the paid receipt at level × 200 and control loss was recorded. Actual result was `replacement transport admission: ResumeUnavailable`. Recovery checks the pending command in `crates/gameplay/dispatch/src/gameplay_transport/resume.rs:747`. Fixing the handoff requires a Prey receipt binding and recovery in the shared Item Use receipt files, which is outside the permitted production fix scope for this task. Reproducer: `paid_prey_reroll_with_lost_commit_ack_replays_once_and_preserves_other_slots_time`.
+- The P03 lane reported `ResumeUnavailable` after losing the paid reroll COMMIT response, even though PostgreSQL had recorded the fee. The fix binds the pending command to its original character and wire request, then reads the matching receipt under the same admission relation lock as the writer. Reconciliation uses the stored result without charging again. CI must run `paid_prey_reroll_with_lost_commit_ack_replays_once_and_preserves_other_slots_time` before and after the fix.
 
 ## P08 coverage findings
 

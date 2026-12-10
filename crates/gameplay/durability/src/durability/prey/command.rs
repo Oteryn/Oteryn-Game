@@ -6,12 +6,16 @@ use super::super::{
         uuid_text,
     },
     character_wheel::WheelPremiumGate,
-    db::{begin_type2_transaction, lock_admission_relations},
+    db::{
+        begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
+        lock_admission_relations,
+    },
     item_fee_burn::{
         FeeBurnCause, FeeBurnError, FeeBurnOutcome, FeeBurnRequest, FeeChangeFacts,
         burn_fee_in_transaction,
     },
     item_mint_audit::Type2Transaction,
+    item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
     store::DeliveryReceipt,
 };
@@ -31,6 +35,53 @@ type StoreGrant = (PreyStoreDelivery, Option<[u8; 16]>);
 type CommitResult = (Reply, [bool; 3], Option<DeliveryReceipt>);
 
 impl DurabilityRoot {
+    /// Read the original reply after control loss, serialized with the original writer.
+    pub async fn recover_prey_command_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        occurrence: [u8; 16],
+        request: Request,
+    ) -> Result<Option<Result<Reply, PreyRefusal>>, DurabilityError> {
+        if matches!(request, Request::Query | Request::OfferedToday { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let binding = PreyMutation::Command(request)
+            .binding()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let binding = Sha256::digest(binding).to_vec();
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+                        "SELECT request_sha256, result FROM game_character_prey_receipts
+                 WHERE character_id=encode($1,'hex')::uuid AND occurrence=encode($2,'hex')::uuid",
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(occurrence.as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let result = if let Some((original_binding, result)) = row {
+                        if binding != original_binding {
+                            return Err(DurabilityError::InvalidStoredState);
+                        }
+                        Some(decode_command_receipt(&result)?)
+                    } else {
+                        None
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
+    }
+
     /// The current Character revision slot, admission proof and pinned content are required.
     #[allow(clippy::too_many_arguments)]
     pub async fn commit_prey_command<G: WheelPremiumGate>(
@@ -216,6 +267,18 @@ impl DurabilityRoot {
 
 const REFUSAL_RECEIPT: &[u8] = b"oteryn.prey.refused.v1\0";
 
+fn decode_command_receipt(stored: &[u8]) -> Result<Result<Reply, PreyRefusal>, DurabilityError> {
+    if let Some(stored) = stored.strip_prefix(REFUSAL_RECEIPT) {
+        return serde_json::from_slice(stored)
+            .map(Err)
+            .map_err(|_| DurabilityError::InvalidStoredState);
+    }
+    wire::decode_reply(stored)
+        .or_else(|_| wire::decode_legacy_reply(stored))
+        .map(Ok)
+        .map_err(|_| DurabilityError::InvalidStoredState)
+}
+
 struct Decision<'a> {
     node: &'a NodeIncarnationProof,
     fence: CurrentCharacterGameplayFence,
@@ -336,14 +399,10 @@ async fn decide_prey(
             return Ok(Err(Error::ConflictingOccurrence.into()));
         }
         let stored: Vec<u8> = row.try_get("result")?;
-        if let Some(stored) = stored.strip_prefix(REFUSAL_RECEIPT) {
-            let reason =
-                serde_json::from_slice(stored).map_err(|_| DurabilityError::InvalidStoredState)?;
-            return refuse(reason);
-        }
-        let reply = wire::decode_reply(&stored)
-            .or_else(|_| wire::decode_legacy_reply(&stored))
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let reply = match decode_command_receipt(&stored)? {
+            Ok(reply) => reply,
+            Err(reason) => return refuse(reason),
+        };
         let receipt = if let Some(d) = &delivery {
             Some(
                 super::super::store::write_prey_store_receipt(
