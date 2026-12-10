@@ -6,6 +6,7 @@ use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 use oteryn_protocol_oteryn::{
     CommandStatus,
     rest_status::{CAPABILITY_REST_STATUS_V1, COMMAND_TYPE_REST_STATUS_QUERY, RestStatus},
@@ -21,11 +22,21 @@ fn stepping_into_rest_then_killing_outside_saves_both_soul_grants_for_reload() -
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, "f_c10_rest_kill", false, false).await?;
-        let result = exercise(&h).await;
-        h.cleanup().await?;
-        result?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("rest-kill-reload", || {
+        let admin =
+            crate::bestiary_postgres_harness::configured_admin().ok_or("PostgreSQL admin route")?;
+        let rt = crate::bestiary_postgres_harness::runtime()?;
+        let h = rt.block_on(Harness::create_with_admission_seed(
+            admin,
+            "f_c10_rest_kill",
+            false,
+            false,
+        ))?;
+        let _event_clock = test_clock::set(Schedule::default(), 0);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(exercise(&h))));
+        rt.block_on(h.cleanup())?;
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
         eprintln!(
             "POSTGRES_CASE_COMPLETED stepping_into_rest_then_killing_outside_saves_both_soul_grants_for_reload"
         );

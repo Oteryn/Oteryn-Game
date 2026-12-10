@@ -1,4 +1,4 @@
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
@@ -115,29 +115,33 @@ fn i14_gourmet_health_restore_preserves_the_prior_haste_without_returning_a_flas
 }
 
 fn potion_case(case: Case, name: &'static str) -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            run(async move |admin| {
-                scenario(admin, case).await?;
-                println!("POSTGRES_CASE_COMPLETED {name}");
-                Ok(())
-            })
-            .map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "I14 potion scenario panicked")??;
-    Ok(())
+    super::kill_reward_e2e_fixtures::scenario_thread::run("potions", move || {
+        let admin =
+            crate::bestiary_postgres_harness::configured_admin().ok_or("PostgreSQL admin route")?;
+        let rt = crate::bestiary_postgres_harness::runtime()?;
+        let harness = rt.block_on(Harness::create_with_admission_seed(
+            admin,
+            "f_i14_potions",
+            true,
+            false,
+        ))?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rt.block_on(scenario(&harness, case))
+        }));
+        rt.block_on(harness.cleanup())?;
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+        println!("POSTGRES_CASE_COMPLETED {name}");
+        Ok(())
+    })
 }
 
-async fn scenario(admin: String, case: Case) -> TestResult {
-    let harness = Harness::create_with_admission_seed(admin, "f_i14_potions", true, false).await?;
+async fn scenario(harness: &Harness, case: Case) -> TestResult {
     let recovery_source = if matches!(case, Case::Replay) {
-        let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
-        super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+        let source = super::house_transfer_fixtures::RecoverySource::start(harness).await?;
+        super::house_transfer_fixtures::prepare_owned_session(harness).await?;
         Some(source)
     } else {
-        prepare_current_session(&harness).await?;
+        prepare_current_session(harness).await?;
         None
     };
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -172,15 +176,20 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .0;
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
     let actor = deps.actor;
-    let mut owner = deps.owner(&harness, &authority);
+    let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(generation);
     if let Some(source) = &recovery_source {
         owner.evidence = &source.evidence;
     }
     owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
-    owner.clock_origin = std::time::Instant::now()
-        .checked_sub(Duration::from_secs(60))
-        .ok_or("clock")?;
+    let origin = std::time::Instant::now();
+    owner.clock_origin = if matches!(case, Case::Cooldown | Case::Endpoints) {
+        // Instant::elapsed saturates to zero until this origin is reached.
+        origin.checked_add(Duration::from_secs(3600))
+    } else {
+        origin.checked_sub(Duration::from_secs(60))
+    }
+    .ok_or("clock")?;
     let key = match case {
         Case::Vocation | Case::Level => "oteryn:item.tibia.i236",
         Case::FoodLimit => "oteryn:item.tibia.i3577",
@@ -199,7 +208,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     if matches!(case, Case::Gourmet) {
         entries.push(("oteryn:item.tibia.i29414", 1));
     }
-    super::item_look_fixtures::seed_main_backpack(&harness, &entries).await?;
+    super::item_look_fixtures::seed_main_backpack(harness, &entries).await?;
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -407,7 +416,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         }
         Case::LastCharge | Case::Overweight => {
             check_keg(
-                &harness,
+                harness,
                 &owner,
                 actor,
                 UseCommand {
@@ -419,10 +428,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             )
             .await?;
             assert_eq!(snapshot().await?, before);
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return harness.cleanup().await;
+            return Ok(());
         }
         Case::StaleCustody => {
             let mut tx = harness.pool.begin().await?;
@@ -493,11 +499,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             assert_eq!(use_item(1).await, UseDisposition::Committed);
             let after = snapshot().await?;
             assert!(after.0 > before.0);
-            // Rewind the observed time inside the first use's cooldown window.
-            // The owner sees the same clock source, including on a slow database.
-            owner.clock_origin = std::time::Instant::now()
-                .checked_sub(Duration::from_secs(60))
-                .ok_or("clock")?;
+            assert_eq!(owner.owner_ms(), 0);
             let second = owner
                 .use_item(
                     actor,
@@ -542,10 +544,8 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             let high = endpoint_command(low + 1, 50)?;
             assert_eq!(use_item(low).await, UseDisposition::Committed);
             assert_eq!(snapshot().await?, (225, before.1, None));
-            owner.clock_origin = owner
-                .clock_origin
-                .checked_sub(Duration::from_secs(10))
-                .ok_or("clock")?;
+            assert_eq!(owner.owner_ms(), 0);
+            owner.clock_origin = origin.checked_sub(Duration::from_secs(60)).ok_or("clock")?;
             let second = owner
                 .use_item(
                     actor,
@@ -579,10 +579,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let returned: i64 = sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.definition_production_key IN ('oteryn:item.tibia.i283','oteryn:item.tibia.i285') AND i.lifecycle=1 AND e.parent_item_instance_id=encode($1,'hex')::uuid")
         .bind(id(70).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(returned, flasks);
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    harness.cleanup().await
+    Ok(())
 }
 
 async fn check_keg(
