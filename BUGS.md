@@ -13,3 +13,9 @@
 ## C06 Runes and conjuring
 
 - `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:112` — Intense Healing rune 3152 with an explicit self entity should heal an eligible caster and return `RequirementNotMet` when level or magic level is too low. Spell preparation returned `TargetIllegal` for the caster in both cases. Fixed in `4507ee977b04ad64b6b2c2f2a7df7e6232a3b273`.
+
+## C13
+
+- `crates/gameplay/spell/src/spell/companion_lifecycle.rs:489` expected a named Rat cast to select the first active registration, create one owned Rat, and charge 200 mana. The two active Rat registrations made the generic name lookup ambiguous, and the live route returned `TargetIllegal`. Fix commit `48e944eed9d9c9f60d6c73aea973352cc75a76d5`. The final PostgreSQL case confirmed one owned Rat, one acquisition receipt, and one 200-mana debit.
+- `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:440` expected the named summon teleport effect to qualify before settlement. The cast returned `Rejected` because the effect resolved to `UnqualifiedSource`, even after the Rat name resolved. Fix commit `497a5af454f1d03a1f904dbc564b92b4bf671f95`. The same case reached `Cast` with the cue restored.
+- NOT FIXED `crates/protocol-oteryn/src/world_spatial_entities.rs:168` expected authoritative frames to identify which visible familiar belongs to the casting player. They carry entity identity, generation, and appearance, with no master identity or cast correlation. Two indistinguishable simultaneous appearances cannot be attributed from those frames. A fix requires a wire change.

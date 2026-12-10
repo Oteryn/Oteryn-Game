@@ -19,3 +19,11 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`.
 
 - Kept `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs`. Allow Intense Healing rune 3152 to resolve an explicit caster target so the normal healing and access checks apply. `healing_rune_restores_health_once_and_fences_the_old_controller` returned `TargetIllegal` before the fix and `Committed` afterward, with the exact heal and charge assertions passing.
 - All-targets check passed for client and dispatch. All 7 PostgreSQL cases, 1 client replay, and 19 existing ordinary combat tests passed.
+
+## f-c13
+
+- Kept `crates/gameplay/entities/src/carrier/runtime_actor_companion.rs` and `crates/gameplay/spell/src/spell/companion_lifecycle.rs`. Named summons use the first matching active registration when the name is ambiguous. The generic lookup retains its ambiguity check.
+- Kept `crates/gameplay/spell/src/spell/spell_presentations.rs`. Resolve the authored teleport alias to the existing teleport effect so a named summon can qualify its presentation.
+- `native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room` failed independently with `TargetIllegal` without the lookup fix and with `Rejected` without the cue fix. It passed with both fixes.
+- All-targets check passed for client runtime, dispatch, entities, and spell. All 9 PostgreSQL cases, 1 client replay, 21 existing spell tests, and 45 existing companion runtime tests passed.
+- Open in [BUGS.md](BUGS.md). Visibility frames lack companion ownership or cast correlation for otherwise indistinguishable familiar appearances.
