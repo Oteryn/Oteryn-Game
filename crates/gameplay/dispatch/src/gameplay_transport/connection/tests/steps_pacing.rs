@@ -684,8 +684,15 @@ fn house_buffered_step_eof_retains_original_rejection_across_socket_replacement(
                     let (_, body) =
                         oteryn_protocol_oteryn::decode_snapshot_chunk_framing(chunk.payload())?;
                     let domains = oteryn_protocol_oteryn::decode_snapshot_body(body)?;
-                    assert_eq!(domains.len(), 1);
-                    assert_eq!(domains[0].domain_id, STATE_DOMAIN_HOUSE_SCOPE);
+                    // The House join carries its scope and, for a client without the
+                    // replacement map domain, the empty legacy object overlay.
+                    let ids: Vec<u32> = domains.iter().map(|domain| domain.domain_id).collect();
+                    assert_eq!(ids.len(), 2, "{ids:?}");
+                    assert!(ids.contains(&STATE_DOMAIN_HOUSE_SCOPE), "{ids:?}");
+                    assert!(
+                        ids.contains(&oteryn_protocol_oteryn::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY),
+                        "{ids:?}"
+                    );
                     assert!(tokio::time::Instant::now() < start + PACE);
                     assert_eq!(authority.movement.steps.borrow().len(), 1);
                     assert_eq!(frames.len(), baseline().len() + 2);
