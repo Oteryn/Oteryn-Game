@@ -1092,10 +1092,45 @@ fn coin_converter_unknown_commit_does_not_decline_ownership() -> TestResult {
         .map_err(Into::into)
 }
 
+fn converter_wire_map(
+    world: crate::foundation::WorldId,
+    channel: crate::foundation::ChannelId,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    static_coin: &str,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use crate::map::boot::{self, BootPins};
+
+    let bag = "oteryn:item.tibia.i2854";
+    let bag_ref = index.definition_ref("Item", bag, "definition-r1").ok_or("bag ref")?;
+    let static_ref = index.definition_ref("Item", static_coin, "definition-r1").ok_or("map coin ref")?;
+    let (bytes, pins) = boot::tests::bundle_with_item_ids(
+        (bag, bag_ref.get() - 1),
+        (static_coin, static_ref.get() - 1),
+    );
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    boot::boot(
+        &bytes,
+        &BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: crate::map::overlay::TilePos { x: 2, y: 0, floor: -7 },
+        },
+        world,
+        channel,
+        |key| Some(crate::map::facts::ItemDefinition {
+            reference: index.definition_ref("Item", key, "definition-r1")?,
+            solid: Some(false),
+            blocks_projectile: false,
+            pickupable: true,
+            door: false,
+        }),
+    )
+    .map_err(|error| debug(error).into())
+}
+
 fn converter_unknown_scenario(gold_conversion: bool) -> TestResult {
     use crate::durability::fresh_admission::FreshAdmissionStore;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
-    use crate::map::boot::{self, BootPins};
     use crate::gameplay_transport::connection::FirstEntryOutcome;
     use oteryn_protocol_oteryn::world_object::{
         MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -1124,37 +1159,12 @@ fn converter_unknown_scenario(gold_conversion: bool) -> TestResult {
         let platinum = index
             .definition_ref("Item", platinum_key, "definition-r1")
             .ok_or("platinum ref")?;
-        let bag = "oteryn:item.tibia.i2854";
-        let bag_ref = index.definition_ref("Item", bag, "definition-r1").ok_or("bag ref")?;
-        // Targeted USE and coin conversion are offered by the bundle World.
         // Keep the static map coin distinct from the carried target.
         let gold = "oteryn:item.tibia.i3031";
         let gold_ref = index.definition_ref("Item", gold, "definition-r1").ok_or("gold ref")?;
-        let (static_key, static_ref) = if gold_conversion { (platinum_key, platinum) } else { (gold, gold_ref) };
-        let (bytes, pins) = boot::tests::bundle_with_item_ids(
-            (bag, bag_ref.get() - 1),
-            (static_key, static_ref.get() - 1),
-        );
-        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let static_coin = if gold_conversion { platinum_key } else { gold };
         let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
-        let map = boot::boot(
-            &bytes,
-            &BootPins {
-                map_revision: crate::map::overlay::map_revision(&base),
-                bundle: pins,
-                start: crate::map::overlay::TilePos { x: 2, y: 0, floor: -7 },
-            },
-            world,
-            channel,
-            |key| Some(crate::map::facts::ItemDefinition {
-                reference: index.definition_ref("Item", key, "definition-r1")?,
-                solid: Some(false),
-                blocks_projectile: false,
-                pickupable: true,
-                door: false,
-            }),
-        )
-        .map_err(debug)?;
+        let map = converter_wire_map(world, channel, index, static_coin)?;
         let room = pin.qualified_room().clone();
         let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
         let channel_pin = ChannelContentPin::from_activation(
@@ -1336,14 +1346,24 @@ fn magic_converter_wire_scenario() -> TestResult {
         let platinum = index
             .definition_ref("Item", "oteryn:item.tibia.i3035", "definition-r1")
             .ok_or("platinum ref")?;
-        let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
-        let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
+        // A bundle World offers plain and targeted USE. Its map coin has a
+        // different definition so the client must select the platinum from inventory.
+        let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+        let map = converter_wire_map(world, channel, index, "oteryn:item.tibia.i3031")?;
+        let room = pin.qualified_room().clone();
+        let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+        let channel_pin = ChannelContentPin::from_activation(
+            world, pin.activation_sequence(), pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(), pin.frame_binding().digest(),
+            room.map_revision_digest(), (2, 0, 7),
+        );
+        let deps = Dependencies::with_content(
+            channel_pin, room, crate::spell::cast::v1_spell_book().map_err(debug)?,
+        )?;
         let mut owner = deps.owner(&h, &authority);
         owner.evidence = &recovery_source.evidence;
         owner.active_generation = Some(active);
-        // Seed before initialization so the retained item-view state used by the real
-        // wire route publishes both handles. Seeding afterward leaves the wire view
-        // stale even though direct owner calls can still read PostgreSQL custody.
+        owner.movement_cells = (&cells).into();
         seed_converter_bag(&h, &[(180, "oteryn:item.tibia.i28525", 1, None), (184, "oteryn:item.tibia.i3035", 99, None)]).await?;
         super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -1363,6 +1383,13 @@ fn magic_converter_wire_scenario() -> TestResult {
             &[4, 6, 11, 12, 14, 15, 18, 171],
         )
         .ok_or("capabilities")?;
+        for capability in [
+            oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            oteryn_protocol_oteryn::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+        ] {
+            assert!(admitted.continuity.selected_capabilities.contains(capability));
+        }
         for (command, wire, target, enabled) in [
             (1, plain.as_slice(), None, true),
             (2, plain.as_slice(), None, false),
