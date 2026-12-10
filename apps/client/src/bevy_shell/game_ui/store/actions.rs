@@ -195,7 +195,11 @@ pub(super) fn perform(
         }
         Kind::History(next) => {
             state.page = Page::History;
-            link.purchase_history(next)
+            if next {
+                link.purchase_history(true)
+            } else {
+                link.store_select_history()
+            }
         }
         Kind::Ledger(next) => {
             state.page = Page::Ledger;
