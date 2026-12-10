@@ -572,6 +572,27 @@ fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
     Ok(())
 }
 
+#[tokio::test]
+async fn fixture_pool_close_drains_shared_pools_and_disables_lazy_publisher()
+-> Result<(), DurabilityError> {
+    // Both pools are lazy with no minimum connections. No database route is needed.
+    let url = "postgres://localhost/unused";
+    let root = DurabilityRoot::connect_test_runtime(url)?;
+    let clone = root.clone();
+    let publisher = clone.retained_receipt_publisher_pool()?;
+    root.close_test_pools().await;
+    assert!(clone.pool.is_closed());
+    assert!(publisher.is_closed());
+
+    let root = DurabilityRoot::connect_test_runtime(url)?;
+    root.close_test_pools().await;
+    assert!(matches!(
+        root.retained_receipt_publisher_pool(),
+        Err(DurabilityError::RootNotReady)
+    ));
+    Ok(())
+}
+
 #[test]
 fn boot_pass_deadline_is_bounded_shared_by_clones_and_ends_with_its_guard()
 -> Result<(), Box<dyn std::error::Error>> {

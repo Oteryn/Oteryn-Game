@@ -1744,6 +1744,18 @@ impl DurabilityRoot {
         })
     }
 
+    /// Close the pools of a PostgreSQL test fixture before dropping its database.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close_test_pools(&self) {
+        // A clone may still own an in-flight return. Close the shared pools and
+        // prevent a late reader from creating a publisher that teardown missed.
+        let holder_closed = self.pool.close();
+        if let Some(publisher) = self.retained_receipt_publisher_pool.get_or_init(|| None) {
+            publisher.close().await;
+        }
+        holder_closed.await;
+    }
+
     /// Gives one independently polled future its own holder retry identity. Work it spawns
     /// through this root inherits that identity, even when a listener polls many such futures.
     pub fn with_holder_owner<F: Future>(future: F) -> impl Future<Output = F::Output> {
