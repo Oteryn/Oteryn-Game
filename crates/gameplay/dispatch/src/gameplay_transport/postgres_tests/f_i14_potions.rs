@@ -115,6 +115,9 @@ fn i14_gourmet_health_restore_preserves_the_prior_haste_without_returning_a_flas
 }
 
 fn potion_case(case: Case, name: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("potions", move || {
         let admin =
             crate::bestiary_postgres_harness::configured_admin().ok_or("PostgreSQL admin route")?;
