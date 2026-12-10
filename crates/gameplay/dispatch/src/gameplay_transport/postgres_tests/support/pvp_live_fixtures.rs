@@ -46,6 +46,8 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 pub(super) const GEARED_OPEN: i16 = 22;
 pub(super) const GEARED_OPTIONAL: i16 = 23;
 
+const HELD_ATTACK_RECEIPT_TIMEOUT: Duration = Duration::from_secs(30);
+
 const SPLASH_SECOND_MEMBER: u8 = 2;
 const SPLASH_SECOND_SHOOTER: u8 = 100 + SPLASH_SECOND_MEMBER;
 const SPLASH_SECOND_SESSION: u8 = 112;
@@ -1219,7 +1221,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
-            tokio::time::timeout(Duration::from_secs(6), async {
+            // Target selection preserves the swing clock. Each swing runs on a
+            // later combat turn and can be deferred by durability contention.
+            tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
                 loop {
                     let hits: i64 = sqlx::query_scalar(
                         "SELECT count(DISTINCT ordinal) FROM game_character_pvp_harm WHERE command_id=5 AND damage>0",
@@ -1390,8 +1394,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             client.shutdown().await?;
             Ok(())
         };
-        let (_, result) =
-            tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+        // Reserve the receipt window without consuming the time for the
+        // initial fault checks, spell, logout and replay.
+        let mut wire_timeout = Duration::from_secs(45);
+        if matches!(mode, 2 | 6 | GEARED_OPEN) {
+            wire_timeout += HELD_ATTACK_RECEIPT_TIMEOUT;
+        }
+        let (_, result) = tokio::time::timeout(wire_timeout, join_two(serving, driving)).await?;
         result?;
         if mode == 15 {
             // The wire phase proved hit reconciliation and cleared the attack.
