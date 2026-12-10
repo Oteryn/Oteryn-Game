@@ -696,9 +696,13 @@ pub(super) async fn item_shop_and_talisman_cases(
         // DUR-03 participants run. Their value writes must all roll back together.
         // The existing mint preparation may retain its value-free reservation.
         rollback_cases::start_fault_witness(harness).await?;
-        let sqlstate = if fault == RollbackFault::TalismanTimeout { "25P04" } else { "23514" };
+        let sqlstate = match fault {
+            RollbackFault::TalismanTimeout => "25P04",
+            RollbackFault::TalismanSerialization => "40001",
+            _ => "23514",
+        };
         let trigger = format!("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='{sqlstate}'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();");
-        // The only interpolation is one of the two fixed fixture SQLSTATE values above.
+        // The only interpolation is one of the fixed fixture SQLSTATE values above.
         sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
             .execute(&harness.pool).await?;
         let command = admitted.continuity.next_command_id;
@@ -706,12 +710,10 @@ pub(super) async fn item_shop_and_talisman_cases(
         sqlx::raw_sql("DROP TRIGGER task_board_test_refuse_talisman ON game_task_board_receipts; DROP FUNCTION task_board_test_refuse_talisman();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = failed?;
-        if fault == RollbackFault::TalismanTimeout {
-            assert_eq!(replies, vec![(command, CommandStatus::Rejected, Vec::new())]);
-            assert!(owner.states.command_ingress.resumable(admitted));
-        } else {
-            assert_unavailable(owner, end, &replies, admitted, command);
-        }
+        assert_eq!(end, ConnectionEnd::AdmittedThenDisconnected(*admitted));
+        assert_eq!(replies, vec![(command, CommandStatus::Rejected, Vec::new())]);
+        assert_eq!(admitted.continuity.next_command_id, command + 1);
+        assert!(owner.states.command_ingress.resumable(admitted));
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"

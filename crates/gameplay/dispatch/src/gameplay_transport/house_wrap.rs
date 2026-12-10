@@ -402,8 +402,8 @@ pub(super) async fn execute(
         .await;
     let reply = match outcome {
         Ok(reply) => reply,
-        Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
-            // PostgreSQL 25P04 confirms rollback.
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+            // PostgreSQL confirmed rollback.
             wire::Reply::Refused(wire::Refusal::Stale)
         }
         Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {

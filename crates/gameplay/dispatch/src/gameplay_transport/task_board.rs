@@ -325,7 +325,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             Err(CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::CommitTransactionTimeout,
+                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
             )) => return TaskBoardReply::Rejected,
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);

@@ -123,7 +123,7 @@ pub(super) async fn run_parked(
             }
             match owner.root.commit_hireling_lamp(owner.character,owner.holder,pending.fence,(**plan).clone()).await {
                 Ok(reply)=>reply,
-                Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
                     super::super::command_write::record_definitive_refusal();
                     Reply::Refused(Refusal::Conflict)
                 }

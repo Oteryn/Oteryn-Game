@@ -258,7 +258,7 @@ pub(super) async fn cook(
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
         Err(HirelingFoodError::Unavailable(
-            crate::durability::DurabilityError::CommitTransactionTimeout,
+            crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
         )) => rejected(),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
         Err(HirelingFoodError::InsufficientFunds) => {
@@ -412,7 +412,7 @@ pub(super) async fn package(
     match result {
         Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
         Err(NpcTradeError::Unavailable(
-            crate::durability::DurabilityError::CommitTransactionTimeout,
+            crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
         )) => rejected(),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
         Err(NpcTradeError::InsufficientFunds) => {

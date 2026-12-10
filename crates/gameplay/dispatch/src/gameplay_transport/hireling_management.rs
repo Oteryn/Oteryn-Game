@@ -57,7 +57,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             let result = commit.await;
             let reply = match result {
                 Ok(reply) => reply,
-                Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
                     return encode_reply(wire::Reply::Refused(wire::Refusal::Conflict));
                 }
                 Err(_) => return None,

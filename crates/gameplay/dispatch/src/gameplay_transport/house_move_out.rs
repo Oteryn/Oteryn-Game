@@ -121,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(HouseDispositionError::HouseSalePending) => Reason::HouseSalePending,
             Err(HouseDispositionError::Conflict) => Reason::ReplayConflict,
             Err(HouseDispositionError::Unavailable(
-                crate::durability::DurabilityError::CommitTransactionTimeout,
+                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
             )) => Reason::Unavailable,
             Err(HouseDispositionError::Unavailable(_)) => return HouseMoveOutReply::Unavailable,
         };
