@@ -1744,6 +1744,15 @@ impl DurabilityRoot {
         })
     }
 
+    /// Close the pools shared by every clone of a fixture root before dropping its database.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close_test_pools(&self) {
+        self.pool.close().await;
+        if let Some(pool) = self.retained_receipt_publisher_pool.get_or_init(|| None) {
+            pool.close().await;
+        }
+    }
+
     /// Gives one independently polled future its own holder retry identity. Work it spawns
     /// through this root inherits that identity, even when a listener polls many such futures.
     pub fn with_holder_owner<F: Future>(future: F) -> impl Future<Output = F::Output> {

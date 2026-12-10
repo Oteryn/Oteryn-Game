@@ -674,6 +674,7 @@ impl Harness {
     }
 
     pub(super) async fn cleanup(self) -> TestResult {
+        self.root.close_test_pools().await;
         self.pool.close().await;
         let database = self.database.cleanup().await;
         database.and(remove_fence(&self.retained))
