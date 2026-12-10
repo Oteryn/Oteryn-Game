@@ -9,6 +9,21 @@ use crate::gameplay_transport::{
 };
 use oteryn_protocol_oteryn::mail::MailOutcome;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in super::super) static MAIL_TEXT_CHECKOUT_BARRIER: (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[cfg(test)]
+async fn wait_for_checkout(carried: bool) {
+    if let Ok((phase, barrier)) = MAIL_TEXT_CHECKOUT_BARRIER.try_with(Clone::clone)
+        && phase == carried
+    {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -23,6 +38,8 @@ pub(super) async fn execute(
         return Some(MailOutcome::Rejected);
     };
     let command = CommandRef::new(admitted.game_session_id, command);
+    #[cfg(test)]
+    wait_for_checkout(false).await;
     match owner
         .root
         .read_write_once_source(owner.character, command, fence.character_id, item)
@@ -124,6 +141,8 @@ pub(super) async fn execute(
         };
         native
     };
+    #[cfg(test)]
+    wait_for_checkout(true).await;
     let definition = match owner
         .root
         .read_carried_item_text(owner.character, owner.holder, fence, house_origin, item)

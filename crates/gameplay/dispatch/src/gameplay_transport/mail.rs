@@ -2,6 +2,8 @@
 
 #[path = "mail_text.rs"]
 mod text;
+#[cfg(test)]
+pub(super) use text::MAIL_TEXT_CHECKOUT_BARRIER;
 
 use super::item_move::{LoopMoveRefusal, LoopMoveResult};
 use super::session_ingress::ItemMutationReceipt;

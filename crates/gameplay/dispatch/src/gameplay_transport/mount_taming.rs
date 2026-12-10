@@ -578,11 +578,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
                     Ok(None) => {}
                     Err(ItemUseError::Unavailable(error)) => {
-                        if let Some(busy) = super::checkout_outcome(&error) {
-                            super::park_command(busy);
-                        } else {
-                            super::command_write::record_read_failed();
-                        }
+                        super::command_write::record_prewrite_read_error(&error);
                         return Err(reject);
                     }
                     Err(_) => return Err(reject),

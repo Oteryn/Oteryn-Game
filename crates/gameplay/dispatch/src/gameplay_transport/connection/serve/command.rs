@@ -64,6 +64,49 @@ pub(super) fn retain_store_read_refusal(
 }
 
 impl BufferedStep {
+    /// A mechanic's prewrite read refused checkout after entering dispatch.
+    /// The parked original never issued a write and can be refused on EOF.
+    pub(super) fn retain_prewrite_refusal(
+        &self,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        admitted: &AdmittedSession,
+        sequence: u64,
+    ) {
+        if !self.eof_recovery || !self.write.is_not_issued() {
+            return;
+        }
+        let generation = admitted.continuity.connection_generation;
+        let Ok(command) = decode_wire_envelope(&self.frame)
+            .and_then(|envelope| envelope.client_command(generation))
+        else {
+            return;
+        };
+        use oteryn_protocol_oteryn::{
+            imbuement::COMMAND_TYPE_IMBUEMENT, mail::COMMAND_TYPE_MAIL,
+            world_object::COMMAND_TYPE_USE_INTENT,
+        };
+        let typed_prewrite_command = matches!(
+            command.command_type,
+            COMMAND_TYPE_IMBUEMENT | COMMAND_TYPE_USE_INTENT
+        ) || command.command_type == u32::from(COMMAND_TYPE_MAIL);
+        if !typed_prewrite_command || commands.requires_receipt(command.command_id) {
+            return;
+        }
+        if let Some((status, payload)) = wake_exit::discarded_guard_refusal(
+            admitted.continuity.selected_capabilities,
+            command.command_type,
+            None,
+        ) {
+            let _ = commands.cancel_undispatched(
+                command.command_id,
+                generation,
+                sequence,
+                status == CommandStatus::Rejected,
+                &payload,
+            );
+        }
+    }
+
     pub(super) fn retain_store_read_refusal(
         &self,
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
@@ -133,7 +176,8 @@ pub(super) fn park_retry(
     }
     let eof_recovery = buffered_step
         || (write.is_not_issued()
-            && commands.has_buffered_guard(command.command_id, command.command_type));
+            && (commands.has_buffered_guard(command.command_id, command.command_type)
+                || crate::gameplay_transport::command_write::prewrite_checkout_parked()));
     Ok(BufferedStep {
         frame,
         due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,

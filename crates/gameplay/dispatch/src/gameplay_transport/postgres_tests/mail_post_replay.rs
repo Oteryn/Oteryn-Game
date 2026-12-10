@@ -50,12 +50,23 @@ fn mail_text_sequences_a_carried_item_read_error_postgres() -> TestResult {
     run(Some(MailRecovery::TextCarriedReadFailed))
 }
 
+#[test]
+fn mail_text_source_checkout_eof_replays_refusal_postgres() -> TestResult {
+    run(Some(MailRecovery::TextCheckoutEof(false)))
+}
+
+#[test]
+fn mail_text_carried_checkout_eof_replays_refusal_postgres() -> TestResult {
+    run(Some(MailRecovery::TextCheckoutEof(true)))
+}
+
 #[derive(Clone, Copy)]
 enum MailRecovery {
     Post,
     Text,
     TextReadFailed,
     TextCarriedReadFailed,
+    TextCheckoutEof(bool),
 }
 
 impl MailRecovery {
@@ -63,7 +74,7 @@ impl MailRecovery {
         match self {
             Self::TextReadFailed => Some("game_item_write_once_transforms"),
             Self::TextCarriedReadFailed => Some("game_item_texts"),
-            Self::Text | Self::Post => None,
+            Self::Text | Self::Post | Self::TextCheckoutEof(_) => None,
         }
     }
 }
@@ -217,7 +228,7 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         ).ok_or("mail recovery capabilities")?;
         let items: &[(&str, i64)] = match recover {
             MailRecovery::Post => &[(LETTER, 1), (LETTER, 1)],
-            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => &[(BOOK, 1)],
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed | MailRecovery::TextCheckoutEof(_) => &[(BOOK, 1)],
         };
         super::item_look_fixtures::seed_main_backpack(&harness, items).await?;
         if matches!(recover, MailRecovery::Post) {
@@ -236,7 +247,7 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         }
         recover_mail(&harness, &owner, admitted, recover, reference(match recover {
             MailRecovery::Post => LETTER,
-            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => BOOK,
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed | MailRecovery::TextCheckoutEof(_) => BOOK,
         }).ok_or("carried mail source")?, reference(MAILBOX).ok_or("mailbox")?).await?;
         drop(owner);
         drop(authority);
@@ -396,15 +407,44 @@ async fn recover_mail(
     use std::time::Duration;
     use tokio::io::AsyncWriteExt;
 
+    use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout, mail::MAIL_TEXT_CHECKOUT_BARRIER};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let checkout = match recover {
+        MailRecovery::TextCheckoutEof(carried) => Some(carried),
+        _ => None,
+    };
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let parked = Arc::new(Notify::new());
+    let stopped = Notify::new();
+    let contention = async {
+        if checkout.is_some() {
+            barrier.0.notified().await;
+            let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            stopped.notified().await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
     let unreadable_table = recover.unreadable_table();
     let ingress = &owner.states.command_ingress;
     ingress.admit(admitted.game_session_id);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = crate::gameplay_transport::command_write::with_lost_use_ack(async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+    let serving = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if let Some(carried) = checkout {
+            MAIL_TEXT_CHECKOUT_BARRIER.scope((carried, Arc::clone(&barrier)),
+                HOLDER_TICKET_REGISTERED.scope(Arc::clone(&parked), serve),
+            ).await
+        } else {
+            crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
+        };
         drop(server);
+        stopped.notify_one();
         end
-    });
+    };
     let send = async {
         let (mut source, mut mailbox) = (None, None);
         loop {
@@ -436,7 +476,7 @@ async fn recover_mail(
         let item_handle = source.ok_or("mail source not in inventory snapshot")?;
         let intent = match recover {
             MailRecovery::Post => MailIntent::Post { item_handle, mailbox_handle: mailbox.ok_or("mailbox handle")? },
-            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => MailIntent::WriteText { item_handle, text: "Rewrite recovered".into() },
+            MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed | MailRecovery::TextCheckoutEof(_) => MailIntent::WriteText { item_handle, text: "Rewrite recovered".into() },
         };
         if let Some(table) = unreadable_table {
             sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_text_sources")))
@@ -448,6 +488,12 @@ async fn recover_mail(
         })?;
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
+        if checkout.is_some() {
+            parked.notified().await;
+            eprintln!("MAIL_PG text checkout parked before EOF");
+            client.shutdown().await?;
+            return Ok(payload);
+        }
         loop {
             match super::item_look_fixtures::read_frame(&mut client).await {
                 Ok(frame) => {
@@ -472,11 +518,30 @@ async fn recover_mail(
         }
         Ok::<_, Box<dyn std::error::Error>>(payload)
     };
-    let (end, payload) = tokio::time::timeout(Duration::from_secs(30), super::fixture::join_two(serving, send)).await?;
+    let ((end, payload), contention) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(super::fixture::join_two(serving, send), contention)
+    }).await?;
+    contention?;
     let payload = payload?;
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("mail recovery connection ended with {end:?}").into());
     };
+    if checkout.is_some() {
+        super::maintain_ready(owner.root).await?;
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        let original = crate::foundation::CommandRef::new(
+            lost.game_session_id,
+            crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+        );
+        assert!(!ingress.pending_reconciliation(original), "EOF must settle the parked Mail ordinal");
+        let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+            owner, lost, original, u32::from(COMMAND_TYPE_MAIL), &payload, lost.continuity.server_sequence,
+        ).await?;
+        assert_eq!(reply, [MailOutcome::Rejected as u8]);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_text_write_receipts")
+            .fetch_one(&harness.pool).await?, 0);
+        return Ok(());
+    }
     if let Some(table) = unreadable_table {
         sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE unreadable_text_sources RENAME TO {table}")))
             .execute(&harness.pool).await?;
@@ -493,7 +558,7 @@ async fn recover_mail(
     assert_eq!(retained, payload);
     let (table, outcome) = match recover {
         MailRecovery::Post => ("game_mail_operations", MailOutcome::Posted),
-        MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed => ("game_item_text_write_receipts", MailOutcome::TextWritten),
+        MailRecovery::Text | MailRecovery::TextReadFailed | MailRecovery::TextCarriedReadFailed | MailRecovery::TextCheckoutEof(_) => ("game_item_text_write_receipts", MailOutcome::TextWritten),
     };
     use sqlx::AssertSqlSafe;
     let count = || sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM {table}")));
