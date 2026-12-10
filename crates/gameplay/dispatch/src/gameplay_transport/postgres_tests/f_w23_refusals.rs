@@ -8,11 +8,15 @@ use crate::foundation::{
     CharacterLease, ExactActorRef, GameSessionId, MessageType, MovementLocalPosition,
 };
 use crate::gameplay_transport::{
+    AdmissionRetryBudget,
     capabilities::SelectedCapabilities,
     connection::{
-        ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+        AdmissionRefusal, ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS,
+        serve_admitted,
     },
+    detect_parked_command,
     tcp_tls::{read_frame, write_frame},
+    within_operation,
 };
 use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
 use oteryn_protocol_oteryn::chat::{
@@ -94,6 +98,9 @@ fn f_w23_all_citizen_tiles_use_their_pinned_temples() -> TestResult {
 
 #[test]
 fn f_w23_premium_expiry_during_death_leaves_one_eligible_login_destination() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     on_large_stack(Case::PremiumDeath)
 }
 
@@ -246,6 +253,8 @@ fn scenario(case: Case) -> TestResult {
             .await
             .map_err(debug)?;
         if matches!(case, Case::PremiumDeath) {
+            let scope = admitted.item_fence.ok_or("movement item fence")?.runtime_scope;
+            super::full_world_support::publish_pvp_field_policy(&h, scope).await?;
             owner.premium_coordinator = Some(&coordinator);
         }
         let check = Box::pin(async {
@@ -418,10 +427,36 @@ fn scenario(case: Case) -> TestResult {
                     floor: 7,
                 };
                 consumer.prove_for_test(premium_evidence(EntitlementState::Active, 7));
-                let (outcome, _) = owner
-                    .ordinary_paced_step(actor, session, StepDirection::East, None, None)
-                    .await;
-                let moved = outcome.moved_to.ok_or("Edron citizen step")?.actor_position;
+                let (outcome, _) = AdmissionRetryBudget::for_root(&session, &h.root)
+                    .retry_unavailable(async || {
+                        detect_parked_command(owner.ordinary_paced_step(
+                            actor,
+                            session,
+                            StepDirection::East,
+                            None,
+                            None,
+                        ))
+                        .await
+                        .map_err(|_| AdmissionRefusal::Unavailable)
+                    })
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(outcome.disposition, StepDisposition::Moved);
+                assert!(outcome.moved_to.is_some());
+                // STEP can acknowledge the portal tile before publishing the citizenship teleport.
+                let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                assert!(
+                    within_operation(deadline, owner.settle_step_publications(actor, session))
+                        .await?,
+                    "Edron citizen step publication must settle"
+                );
+                let moved = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position();
                 assert_eq!(
                     (moved.x, moved.y, moved.floor),
                     (edron.x, edron.y, edron.floor)
