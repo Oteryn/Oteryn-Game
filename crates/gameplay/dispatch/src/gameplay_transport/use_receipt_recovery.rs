@@ -1203,18 +1203,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .ok()?
                     .map(|_| UseDisposition::Committed),
-                UseReceipt::Coin => self
-                    .root
-                    .read_coin_use_receipt(self.character, fence, reference)
-                    .await
-                    .ok()?
-                    .map(|committed| {
-                        if committed {
-                            UseDisposition::Committed
-                        } else {
-                            UseDisposition::NotPossible
-                        }
-                    }),
                 UseReceipt::CrystalOutcome(disposition) => Some(disposition),
                 _ => None,
             })
@@ -1420,7 +1408,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
-            UseReceipt::MountTaming | UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
+            UseReceipt::Coin => self.recover_coin_use(&permit, fence, reference).await?,
+            UseReceipt::MountTaming | UseReceipt::CrystalOutcome(_) => {
                 // A write can commit after the first probe while we wait for the lane.
                 probe().await?.unwrap_or(UseDisposition::Rejected)
             }
