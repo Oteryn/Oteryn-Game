@@ -395,6 +395,19 @@ fn body(case: Case, admin: String) -> TestResult {
                         door: false,
                     });
                 }
+                if matches!(case, Case::M10)
+                    && (key == fixture_object || alternate_states.contains(&key))
+                {
+                    // Both spike states are walkable fixtures with pinned Item references.
+                    // Their native profiles leave the physical field unknown.
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: reference(key)?,
+                        solid: Some(false),
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: false,
+                    });
+                }
                 let policy = native.item_policy(key, "definition-r1")?.record();
                 let crate::content::ReferenceItemField::Known(physical) =
                     &policy.semantics.physical
@@ -546,6 +559,9 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
+        if matches!(case, Case::M01) {
+            owner.test_step_wait_receipts = Some(true);
+        }
         deps.initialize(&owner).await;
         if market_premium {
             owner.admit_premium(id(40), deps.admitted.game_session_id);
@@ -611,6 +627,27 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
             .await?;
+        if matches!(
+            case,
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06 | Case::M10
+        ) {
+            // These cases pre-position a fresh actor, bypassing the first-entry tracker.
+            let fence = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &admitted.game_session_id,
+                owner.root,
+            )
+            .retry_command_guard(async || {
+                owner.current_quest_fence_durable(admitted.game_session_id).await
+            })
+            .await?
+            .ok_or("movement gameplay fence")?;
+            assert!(owner.track_restored(
+                admitted.game_session_id,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+        }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::E10 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(
@@ -772,11 +809,17 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(
-            case,
-            Case::M02 | Case::M05 | Case::M06 | Case::M09 | Case::M10
-        ) {
+        if matches!(case, Case::M05 | Case::M06 | Case::M10) {
+            supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
+        }
+        if matches!(case, Case::M06) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::M09) {
             supported.extend([11, 13, 15]);
+        }
+        if matches!(case, Case::M02) {
+            supported.push(wire::world_object::CAPABILITY_ITEM_USE_V1);
         }
         if matches!(case, Case::M08) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);

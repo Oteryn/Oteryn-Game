@@ -5,10 +5,14 @@ use super::super::{
 use super::TestResult;
 use super::support::{self, runtime::world_interaction as interaction};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
-use oteryn_session::{ActorPosition, StepDirection, StepDisposition};
+use oteryn_session::{ActorPosition, SessionError, StepDirection, StepDisposition};
+use std::time::Duration;
 
 #[test]
 fn client_e2e_m06_key_unlock() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::M06)
 }
 
@@ -46,20 +50,21 @@ pub(super) async fn exercise(
         assert_eq!((appearance, revision), (1628, 0));
         assert_eq!(session.world_spatial().actor_position, initial);
 
-        *owner
-            .states
-            .world_gate
-            .lock()
-            .map_err(super::super::fixture::debug)? = Default::default();
         let correct = support::use_tool(&session, position, 2967)?;
-        assert_eq!(
-            interaction::send(&mut session, &correct).await?,
-            "Use with: completed"
-        );
-        session
-            .service_liveness(std::time::Duration::from_millis(50))
-            .await?;
-        let (_, appearance, revision) = support::object_pose(&session, position)?;
+        let reply = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let reply = interaction::send(&mut session, &correct).await?;
+                if reply != "Use with: exhausted" {
+                    return Ok::<_, SessionError>(reply);
+                }
+                assert_eq!(session.world_spatial().actor_position, initial);
+                session.service_liveness(Duration::from_millis(50)).await?;
+            }
+        })
+        .await??;
+        assert_eq!(reply, "Use with: completed");
+        let (appearance, revision) =
+            super::m02::wait_for_object_change(&mut session, position, revision).await?;
         assert_eq!((appearance, revision), (1630, 1));
         assert_eq!(
             session

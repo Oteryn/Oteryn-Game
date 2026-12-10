@@ -5,7 +5,9 @@ use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
 };
-use oteryn_session::ActorPosition;
+use oteryn_protocol_oteryn::{item_view, logout, world_interaction, world_map, world_object, world_spatial_entities};
+use oteryn_session::{ActorPosition, SessionError};
+use std::time::Duration;
 
 #[test]
 fn client_e2e_m07_rope_spot_ascent() -> TestResult {
@@ -17,19 +19,35 @@ fn client_e2e_m07_rope_spot_ascent() -> TestResult {
             Some(
                 async {
                     admitted.first_entry = FirstEntryOutcome::Positioned;
-                    admitted.item_fence = Some(
+                    let fence =
                         super::super::death_ml_loss_composed_fixtures::current_fence(
                             owner,
                             admitted.game_session_id,
                         )
-                        .await?
-                        .item_fence(),
+                        .await?;
+                    admitted.item_fence = Some(fence.item_fence());
+                    assert!(owner.track_restored(
+                        admitted.game_session_id,
+                        admitted.runtime_actor.ok_or("rope actor")?,
+                        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                        fence,
+                    ));
+                    let supported = [
+                        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                        world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+                        world_object::CAPABILITY_ITEM_USE_V1,
+                        world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                        logout::CAPABILITY_LOGOUT_V1,
+                        item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+                    ];
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(owner.offered_capabilities(), &supported)
+                            .ok_or("rope capabilities")?;
+                    assert_eq!(
+                        admitted.continuity.selected_capabilities.as_slice(),
+                        &supported
                     );
-                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                        owner.offered_capabilities(),
-                        &[4, 6, 11, 15, 18, 21],
-                    )
-                    .ok_or("rope capabilities")?;
                     support::with_step_peer(owner, admitted, async |mut session| {
                         let before = session.world_spatial().actor_position;
                         let map = session.world_map_snapshot().ok_or("rope map")?;
@@ -71,9 +89,13 @@ fn client_e2e_m07_rope_spot_ascent() -> TestResult {
                             interaction::send(&mut session, &command).await?,
                             "Use with: completed"
                         );
-                        session
-                            .service_liveness(std::time::Duration::from_millis(50))
-                            .await?;
+                        tokio::time::timeout(Duration::from_secs(20), async {
+                            while session.world_spatial().actor_position == before {
+                                session.wait_for_events(Duration::from_secs(20)).await?;
+                            }
+                            Ok::<_, SessionError>(())
+                        })
+                        .await??;
                         assert_eq!(
                             session.world_spatial().actor_position,
                             ActorPosition {
