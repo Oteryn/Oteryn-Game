@@ -4,10 +4,10 @@ use super::{Dependencies, TestResult, fixture::join_two};
 use crate::bestiary_postgres_harness::{self as fixture, CHANNEL, Harness, WORLD, debug, id};
 
 use crate::durability::DurabilityRoot;
-use crate::foundation::{ChannelId, ChannelRuntimeV1, MessageType, WorldId};
+use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandId, CommandRef, MessageType, WorldId};
 
 use crate::gameplay_transport::{
-    ROPE_HOLDER_REGISTRATIONS, SeamRooms,
+    ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, SeamRooms,
     capabilities::SelectedCapabilities,
     connection::{
         AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -615,18 +615,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
         ));
     }
-    // This is the ordinary idempotent admission step: temporary holder/commit
-    // unavailability must reach real readiness under the existing entry budget.
-    let map_budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
-        &admitted[0].game_session_id,
-        &h.root,
-    );
-    let initialize = async {
-        map_budget
-            .retry_until(async || owner.ensure_source_map_initialized().await)
-            .await
-    };
-    let initialized = if offer_contention {
+    if offer_contention {
         use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
         let held = read_retry(&h.root, async || {
             crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
@@ -639,11 +628,21 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             "the held root must prevent the initial map commit"
         );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        initialize.await
-    } else {
-        initialize.await
-    };
+    }
+    // The idempotent map initialization can retry within its entry budget.
+    // Drop the budget's FIFO ticket at completion so it cannot reserve the
+    // returned holder against either peer's JOIN.
+    let initialized = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+        &admitted[0].game_session_id,
+        &h.root,
+    )
+    .retry_until(async || owner.ensure_source_map_initialized().await)
+    .await;
     assert!(initialized, "real source-map initialization");
+    assert!(
+        !h.root.has_holder_waiter(),
+        "map initialization must release its FIFO ticket"
+    );
     let check_container_preview = !quest_hand_in
         && !contents
         && !check_capacity
@@ -759,8 +758,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
         )),
         DurabilityRoot::with_holder_owner(async move {
-            let _ = ready_b.await;
-            serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await
+            ready_b.await.ok()?;
+            Some(serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await)
         }),
     );
     let driving = async {
@@ -818,16 +817,27 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             })
             .await
             .map_err(debug)?;
-            // Discard any registrations from join. The offer must reach the
-            // holder queue before this pass returns the sole connection.
+            // Both peers have received SnapshotCommit. Discard earlier
+            // registrations and require the offer to be pending at the wait.
             while holder_waits.try_recv().is_ok() {}
+            let command = CommandRef::new(
+                a_admitted.game_session_id,
+                CommandId::new(a.next).map_err(debug)?,
+            );
             let mut offer = std::pin::pin!(a.trade(offer_a));
-            tokio::select! {
-                registration = holder_waits.recv() => {
-                    registration.ok_or("offer holder registration channel closed")?;
-                }
-                result = &mut offer => {
-                    return Err(format!("trade offer returned before waiting for the holder: {result:?}").into());
+            loop {
+                tokio::select! {
+                    registration = holder_waits.recv() => {
+                        let registration = registration.ok_or("offer holder registration channel closed")?;
+                        if registration == RopeHolderRegistration::Inner
+                            && owner.states.command_ingress.pending(command)
+                        {
+                            break;
+                        }
+                    }
+                    result = &mut offer => {
+                        return Err(format!("trade offer returned before waiting for the holder: {result:?}").into());
+                    }
                 }
             }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
