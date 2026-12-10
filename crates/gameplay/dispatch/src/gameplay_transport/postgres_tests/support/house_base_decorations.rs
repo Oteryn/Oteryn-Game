@@ -187,7 +187,9 @@ pub(super) async fn window_scenario(
             .disposition,
         UseDisposition::Committed
     );
+    // Drop the transport reservation before it publishes the writer's result.
     drop(stream);
+    super::item_mutation_receipt::fail_recovery_read(owner, &admitted, reference).await?;
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(
         decode_use_result(&payload).map_err(debug)?,

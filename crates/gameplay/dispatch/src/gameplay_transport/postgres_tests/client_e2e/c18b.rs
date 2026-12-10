@@ -5,6 +5,7 @@ use oteryn_client_runtime::{
     spell::SpellFeedback,
 };
 use std::num::NonZeroU32;
+use std::time::Duration;
 
 #[test]
 fn client_e2e_c18b_divine_barrage_uses_the_clicked_tile_after_target_selection() -> TestResult {
@@ -26,7 +27,7 @@ pub(super) async fn exercise(
     position: SpellTargetPosition,
     cost: u32,
 ) -> TestResult {
-    support::play(owner, admitted, async move |mut client| {
+    support::play_selected(owner, admitted, async move |mut client| {
         let mut feedback = SpellFeedback::default();
         let mana = client.actor_vitals().ok_or("initial barrage mana")?.mana;
         let intent = CombatCommand::CastAt { spell, position };
@@ -43,12 +44,20 @@ pub(super) async fn exercise(
             client.actor_vitals().ok_or("paid barrage mana")?.mana,
             mana - cost
         );
-        support::wait_for(&mut client, |client| {
-            client
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !client
                 .world_entities()
                 .is_some_and(|view| view.get(&target).is_none())
+            {
+                client
+                    .service_liveness_discarding_events(Duration::from_millis(20))
+                    .await?;
+            }
+            Ok::<_, oteryn_session::SessionError>(())
         })
         .await
+        .map_err(|_| "timed out waiting for the clicked Barrage target to disappear")??;
+        Ok(())
     })
     .await
 }

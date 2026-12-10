@@ -1122,7 +1122,10 @@ impl SessionCommandStream {
         }
     }
 
-    /// Record that the original is parked before its first dispatch.
+    /// Record a parked original that has not entered command dispatch and whose
+    /// owner has issued no write. An original that entered dispatch keeps its
+    /// recovery binding (for example an unissued Move receipt) instead of a
+    /// discardable guard.
     pub(super) fn buffer_guard(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -1138,6 +1141,7 @@ impl SessionCommandStream {
         };
         if pending.command != command.command_id
             || pending.entered_dispatch
+            || pending.write != WriteState::NotIssued
             || pending.proven_native.is_some()
         {
             return false;
@@ -1228,7 +1232,7 @@ impl SessionCommandStream {
     }
 
     /// Retain a refusal without writing it. The caller must own the original
-    /// reservation and know that it did not enter command dispatch.
+    /// reservation and prove it can be refused without losing a committed effect.
     pub(super) fn cancel_undispatched(
         &mut self,
         command_id: u64,

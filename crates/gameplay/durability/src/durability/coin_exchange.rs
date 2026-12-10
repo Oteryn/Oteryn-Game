@@ -81,6 +81,14 @@ impl CoinConverter {
     }
 }
 
+pub enum CoinUseReceipt {
+    Pending {
+        source: [u8; 16],
+        converter: Option<CoinConverter>,
+    },
+    Finalized(bool),
+}
+
 fn code(exchange: CoinExchange) -> i16 {
     match exchange {
         CoinExchange::GoldToPlatinum => 1,
@@ -139,13 +147,13 @@ impl DurabilityRoot {
     }
 
     /// Read the result of the original plain coin USE under its session and command key.
-    /// An accepted request with no final result has not applied an exchange.
+    /// Pending acceptance retains the exact source for finalization.
     pub async fn read_coin_use_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
-    ) -> Result<Option<bool>, DurabilityError> {
+    ) -> Result<Option<CoinUseReceipt>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -160,14 +168,28 @@ impl DurabilityRoot {
                     let world: Vec<u8> = row.try_get("world")?;
                     if character != fence.character_id.as_bytes()
                         || world != fence.runtime_scope.world_id().as_bytes()
-                        || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_none()
                     {
                         return Err(DurabilityError::InvalidStoredState);
                     }
+                    let source = row.try_get::<Option<Vec<u8>>, _>("item_source")?
+                        .ok_or(DurabilityError::InvalidStoredState)?
+                        .try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
                     match row.try_get::<i16, _>("result")? {
-                        0 => None,
-                        1 => Some(true),
-                        2..=4 => Some(false),
+                        0 => {
+                            let converter = match (
+                                row.try_get::<Option<Vec<u8>>, _>("converter_source")?,
+                                row.try_get::<Option<i16>, _>("converter_kind")?,
+                            ) {
+                                (None, None) => None,
+                                (Some(id), Some(1)) => Some(CoinConverter::Gold(
+                                    id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                                )),
+                                _ => return Err(DurabilityError::InvalidStoredState),
+                            };
+                            Some(CoinUseReceipt::Pending { source, converter })
+                        }
+                        1 => Some(CoinUseReceipt::Finalized(true)),
+                        2..=4 => Some(CoinUseReceipt::Finalized(false)),
                         _ => return Err(DurabilityError::InvalidStoredState),
                     }
                 }

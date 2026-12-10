@@ -55,7 +55,13 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             };
             #[cfg(not(test))]
             let result = commit.await;
-            let reply = result.ok()?;
+            let reply = match result {
+                Ok(reply) => reply,
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+                    return encode_reply(wire::Reply::Refused(wire::Refusal::Conflict));
+                }
+                Err(_) => return None,
+            };
             super::hireling::refresh_if_house(owner,admitted.runtime_actor?,UseCommand{game_session_id:admitted.game_session_id,command_id:command,item_fence:Some(fence)}).await?;reply
         }
     };

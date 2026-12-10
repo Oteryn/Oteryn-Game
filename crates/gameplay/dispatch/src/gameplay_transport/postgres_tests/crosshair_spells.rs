@@ -447,14 +447,20 @@ async fn scenario_inner(
             .ok_or("chat capabilities")?;
     if matches!(targeting, Targeting::Client) {
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 17])
                 .ok_or("spell and attack capabilities")?;
         let (key, _, mana) = *plan.spells.first().ok_or("client cursor spell")?;
         let spell = (1..=deps.spells.source_len())
             .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
             .find(|index| deps.spells.source_indexed(*index).is_some_and(|(spell, active)| active && spell.key == key))
             .ok_or("cursor spell index")?;
-        deps.runtime.lock().await.set_test_creature_health(target, 1).map_err(debug)?;
+        {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.set_test_creature_health(target, 1).map_err(debug)?;
+            runtime
+                .set_test_creature_health(other, RAT_HEALTH)
+                .map_err(debug)?;
+        }
         c18b::exercise(
             &owner,
             admitted,

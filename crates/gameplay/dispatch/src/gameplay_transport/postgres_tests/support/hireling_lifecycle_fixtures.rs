@@ -126,6 +126,7 @@ pub(super) enum Case {
     StewardCommitLoss { read_fails: bool },
     Furniture,
     LampPending,
+    LampCommitRollback,
     Store,
     StoreClaimAfterRecovery,
     PositionCapture,
@@ -993,7 +994,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     );
     let source = inbox_source(current, origin, 101, 143, vec![lamp])?;
     let mut mint = mint_request(vec![lamp_output(0)]);
-    if matches!(case, Case::LampPending) {
+    if matches!(case, Case::LampPending | Case::LampCommitRollback) {
         // This scenario enters the actual wire definition path, so its initial
         // Store Inbox lamp must carry the qualified canonical definition too.
         let definition = {
@@ -1047,8 +1048,8 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     native_mint(h, &authority, current, &source, mint).await?;
     assert_eq!(inbox_count(h).await?, 1);
     seed_identity(h, hireling, lamp).await?;
-    if matches!(case, Case::LampPending) {
-        return lamp_pending::scenario(h, &owner, admitted, deps.actor, hireling).await;
+    if matches!(case, Case::LampPending | Case::LampCommitRollback) {
+        return lamp_pending::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::LampCommitRollback)).await;
     }
 
     let state = owner

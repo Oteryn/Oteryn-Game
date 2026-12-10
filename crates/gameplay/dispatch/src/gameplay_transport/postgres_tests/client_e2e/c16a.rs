@@ -4,6 +4,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_client_runtime::world_interaction::Target;
 use oteryn_session::{ActorPosition, StepDirection, StepDisposition};
 use std::num::NonZeroU32;
+use std::time::Duration;
 
 #[test]
 fn client_e2e_c16a_wall_is_visible_and_blocks_movement() -> TestResult {
@@ -30,7 +31,7 @@ pub(super) async fn exercise(
     wall: u32,
     start: MovementLocalPosition,
 ) -> TestResult {
-    support::play(owner, admitted, async move |mut client| {
+    support::play_selected(owner, admitted, async move |mut client| {
         let own = ActorPosition {
             x: start.x,
             y: start.y,
@@ -50,8 +51,9 @@ pub(super) async fn exercise(
         };
         let source = rune_item(&client).ok_or("wall rune")?;
         assert_eq!(source.count.get(), 3);
+        // Bundle map tiles and position-targeted USE both use global z.
         assert_eq!(
-            support::use_rune(&mut client, source.handle, Target::Position(own), own, true).await?,
+            support::use_rune(&mut client, source.handle, Target::Position(own), own, false).await?,
             "Use with: illegal target or blocked line of sight"
         );
         assert_eq!(rune_item(&client), Some(source));
@@ -61,12 +63,12 @@ pub(super) async fn exercise(
                 source.handle,
                 Target::Position(tile),
                 tile,
-                true
+                false
             )
             .await?,
             "Use with: completed"
         );
-        support::wait_for(&mut client, |client| {
+        let wall_visible = |client: &oteryn_session::Session<_>| {
             rune_item(client).is_some_and(|item| item.count.get() == 2)
                 && client.world_map_snapshot().is_some_and(|view| {
                     view.tiles.iter().any(|view| {
@@ -77,8 +79,17 @@ pub(super) async fn exercise(
                                 .any(|item| u32::from(item.appearance_id) == wall)
                     })
                 })
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !wall_visible(&client) {
+                client
+                    .service_liveness_discarding_events(Duration::from_millis(20))
+                    .await?;
+            }
+            Ok::<_, oteryn_session::SessionError>(())
         })
-        .await?;
+        .await
+        .map_err(|_| "timed out waiting for the wall and rune inventory update")??;
         let before = client.world_spatial().actor_position;
         assert_eq!(
             client.step(StepDirection::East).await?.disposition,

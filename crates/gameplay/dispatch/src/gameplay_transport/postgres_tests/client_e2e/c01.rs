@@ -1,15 +1,25 @@
 use super::super::{TestResult, client_e2e_runtime as support};
 use crate::bestiary_postgres_harness::{Harness, debug};
 use crate::foundation::ExactActorRef;
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission,
+    connection::AdmittedSession,
+    kill_reward::DrainOutcome,
+};
 use oteryn_client_runtime::{
     attack::{ChaseMode, FightMode, FightModes},
     combat::{CombatCommand, EntityRef, run_combat},
     spell::SpellFeedback,
 };
 
+#[path = "combat_wait.rs"]
+mod combat_wait;
+
 #[test]
 fn client_e2e_c01_melee_uses_fight_modes_and_awards_one_kill() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::client_melee(stringify!(
         client_e2e_c01_melee_uses_fight_modes_and_awards_one_kill
     ))
@@ -23,7 +33,6 @@ pub(super) async fn exercise(
     creature: ExactActorRef,
 ) -> TestResult {
     let session = admitted.game_session_id;
-    let actor = admitted.runtime_actor.ok_or("melee actor")?;
     owner
         .runtime
         .lock()
@@ -48,38 +57,23 @@ pub(super) async fn exercise(
             modes
         );
         support::target(&mut client, target).await?;
-        let clock = super::super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(owner);
-        let start = owner.owner_now().get();
-        for pass in 0..8 {
-            clock.set(start + pass * 3_000_000);
-            owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
-            if owner
-                .runtime
-                .lock()
-                .await
-                .live_creature_health(creature)
-                .is_none()
-            {
-                break;
-            }
-        }
-        support::wait_for(&mut client, |client| {
+        // The live combat turn retries weapon observation and drives due swings.
+        combat_wait::for_client_state(&mut client, "melee target removal", |client| {
             client
                 .world_entities()
                 .is_some_and(|view| view.get(&target).is_none())
         })
         .await?;
+        assert_eq!(owner.runtime.lock().await.live_creature_health(creature), None);
         Ok(())
     })
     .await?;
-    for _ in 0..8 {
-        if owner.drain_kill_rewards(session).await
-            == crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-        {
-            break;
-        }
-    }
+    assert!(
+        AdmissionRetryBudget::for_root(&session, &h.root)
+            .retry_until(async || owner.drain_kill_rewards(session).await == DrainOutcome::Drained)
+            .await,
+        "melee kill reward did not drain"
+    );
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_xp_receipts")
         .fetch_one(&h.pool)
         .await?;

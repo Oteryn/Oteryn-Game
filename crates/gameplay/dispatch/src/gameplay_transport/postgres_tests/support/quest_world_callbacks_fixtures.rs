@@ -7,7 +7,7 @@ use crate::foundation::{
     ChannelRuntimeV1, MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, FirstEntryOutcome};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -1373,6 +1373,25 @@ pub(super) async fn wire_when_ready(
     .await
 }
 
+#[derive(Debug)]
+pub(super) struct NoCommandResult {
+    id: u64,
+    kind: u32,
+    pub(super) end: ConnectionEnd,
+}
+
+impl std::fmt::Display for NoCommandResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "quest wire command={} type={} end={:?}: no command result",
+            self.id, self.kind, self.end,
+        )
+    }
+}
+
+impl std::error::Error for NoCommandResult {}
+
 async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1381,7 +1400,6 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     payload: Vec<u8>,
     serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
 ) -> TestResult<Vec<u8>> {
-    use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1403,11 +1421,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
         let mut result = None;
         loop {
             let mut prefix = [0; 4];
-            match client.read_exact(&mut prefix).await {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
+            if client.read(&mut prefix[..1]).await? == 0 {
+                break;
             }
+            client.read_exact(&mut prefix[1..]).await?;
             let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
             client.read_exact(&mut frame).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -1419,10 +1436,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 client.shutdown().await?;
             }
         }
-        result.ok_or_else(|| "no command result".into())
+        Ok(result)
     };
     let reader = tokio::spawn(async move {
-        let result: TestResult<_> = receiving.await;
+        let result: TestResult<Option<Vec<u8>>> = receiving.await;
         result.map_err(|error| error.to_string())
     });
     let mut server = serve_on(server);
@@ -1431,15 +1448,17 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
         eprintln!("quest wire command={id} type={kind} closed={error:?}");
     }
     drop(server);
-    let result = reader.await?.map_err(|error| {
-        format!("quest wire command={id} type={kind} end={end:?}: {error}").into()
-    });
+    let result = reader.await?;
     if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
         end
     {
         *admitted = a;
     }
-    result
+    match result {
+        Ok(Some(payload)) => Ok(payload),
+        Ok(None) => Err(NoCommandResult { id, kind, end }.into()),
+        Err(error) => Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into()),
+    }
 }
 
 pub(super) use scenario::scenario;

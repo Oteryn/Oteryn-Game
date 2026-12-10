@@ -64,6 +64,15 @@ async fn read_state(
     }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:hireling:'||encode($1,'hex')||':'||$2,0))")
         .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.to_string()).execute(&mut **tx).await?;
+    observe_state(tx, fence, command, digest).await
+}
+
+async fn observe_state(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    command: u64,
+    digest: &[u8; 32],
+) -> Result<HirelingReceiptRead, DurabilityError> {
     let row=sqlx::query("SELECT uuid_send(character_id) AS character,request_binding,response FROM game_house_hireling_receipts \
         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
         .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.to_string()).fetch_optional(&mut **tx).await?;
@@ -97,8 +106,33 @@ impl super::super::DurabilityRoot {
         command: u64,
         digest: [u8; 32],
     ) -> Result<HirelingReceiptRead, DurabilityError> {
+        self.hireling_receipt_state(authority, current, command, digest, true).await
+    }
+
+    /// An initial observation must leave the command lock to the bound writer or resolver.
+    pub async fn probe_hireling_receipt_state(
+        &self,
+        authority: &super::super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        current: CurrentCharacterItemFence,
+        command: u64,
+        digest: [u8; 32],
+    ) -> Result<HirelingReceiptRead, DurabilityError> {
+        self.hireling_receipt_state(authority, current, command, digest, false).await
+    }
+
+    async fn hireling_receipt_state(
+        &self,
+        authority: &super::super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        current: CurrentCharacterItemFence,
+        command: u64,
+        digest: [u8; 32],
+        lock: bool,
+    ) -> Result<HirelingReceiptRead, DurabilityError> {
         use super::super::character_authority::assert_recovery_fence;
         use super::super::db::{begin_semantic_transaction, commit_semantic_read};
+        if command == 0 {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -107,7 +141,11 @@ impl super::super::DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let result = read_state(&mut tx, &current, command, &digest).await?;
+                    let result = if lock {
+                        read_state(&mut tx, &current, command, &digest).await?
+                    } else {
+                        observe_state(&mut tx, &current, command, &digest).await?
+                    };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })

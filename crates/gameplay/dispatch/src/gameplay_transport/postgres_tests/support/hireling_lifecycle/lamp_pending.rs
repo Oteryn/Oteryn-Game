@@ -25,7 +25,7 @@ use oteryn_protocol_oteryn::world_object::{self as wire,UseDisposition,UseIntent
 use std::num::NonZeroU32;
 
 pub(super) async fn scenario(h:&Harness,owner:&ComposedFreshAdmission<'_,'_,'_>,mut admitted:AdmittedSession,
-    actor:ExactActorRef,hireling:[u8;16])->TestResult {
+    actor:ExactActorRef,hireling:[u8;16], rollback: bool)->TestResult {
     let definition={let runtime=owner.runtime.lock().await;
         let index=crate::gameplay_transport::item_ref_admission::pinned_index(&runtime,owner.active_generation).ok_or("native index")?;
         index.revision(HIRELING_LAMP_KEY).and_then(|revision|index.definition_ref("Item",HIRELING_LAMP_KEY,revision))
@@ -37,6 +37,32 @@ pub(super) async fn scenario(h:&Harness,owner:&ComposedFreshAdmission<'_,'_,'_>,
     assert_eq!(owner.root.read_hireling_receipt_state(owner.character,command.item_fence.ok_or("fence")?,
         command.command_id,plan.input.binding()).await.map_err(debug)?,HirelingReceiptRead::Missing);
     park(owner,actor,command,plan.clone()).await?;
+    if rollback {
+        sqlx::raw_sql(
+            "CREATE SEQUENCE lamp_fault_hits;
+             CREATE FUNCTION lamp_commit_timeout() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+             BEGIN PERFORM nextval('lamp_fault_hits'); RAISE EXCEPTION 'lamp COMMIT rolled back'
+             USING ERRCODE='25P04'; END $$;
+             CREATE CONSTRAINT TRIGGER zz_lamp_timeout AFTER INSERT ON game_house_hireling_receipts
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION lamp_commit_timeout();"
+        ).execute(&h.pool).await?;
+        let reply = use_wire(owner, &mut admitted, &body).await;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT is_called FROM lamp_fault_hits")
+                .fetch_one(&h.pool)
+                .await?,
+            "the actual lamp writer must reach COMMIT"
+        );
+        assert_eq!(reply?, (CommandStatus::Rejected, UseDisposition::Rejected));
+        assert!(!owner.item_use_pending(actor, admitted.game_session_id).await);
+        assert_eq!(super::inbox_count(h).await?, 1);
+        assert_eq!(super::uses(h).await?, 0);
+        assert_eq!(
+            use_wire_at(owner, &mut admitted, &body, command.command_id).await?,
+            (CommandStatus::DuplicateReplay, UseDisposition::Rejected),
+        );
+        return Ok(());
+    }
     // Model cancellation after the real native COMMIT and before runtime publication.
     assert_eq!(owner.root.commit_hireling_lamp(owner.character,owner.holder,
         command.item_fence.ok_or("fence")?,plan.clone()).await.map_err(debug)?,Reply::Committed);

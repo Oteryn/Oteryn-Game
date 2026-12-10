@@ -128,8 +128,13 @@ impl DurabilityRoot {
         let house = house.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            // Serialize a missing receipt with the original writer.
+            // Serialize a missing receipt with the House item writer.
             lock_admission_relations(&mut tx).await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+                .bind(house.world_id().as_bytes().as_slice())
+                .bind(house.house_key())
+                .execute(&mut *tx)
+                .await?;
             let fact = node.fact();
             let receipt: Option<Option<String>> = sqlx::query_scalar(
                 "SELECT CASE WHEN character_id=encode($2,'hex')::uuid

@@ -23,7 +23,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             HouseSaleReply::Payload(bytes) => Dispatch::Reply(CommandStatus::Accepted, bytes),
             HouseSaleReply::Rejected => Dispatch::Unregistered,
-            HouseSaleReply::Unavailable => return None,
+            HouseSaleReply::Unavailable => {
+                Dispatch::Interrupted(crate::gameplay_transport::current_write())
+            }
         },
     )
 }

@@ -85,8 +85,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Keep preference through the existing release attempts, after any
         // combat hold has ended; a single busy read must not drop the demand.
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] rel step=r0_foreground");
         let Ok(_foreground) = self.root.foreground_demand() else {
             return GraceExpiryResult::Unknown;
         };
@@ -103,8 +101,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             token
         };
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] rel step=r1_fenced");
         let mut hold = FenceHold::new(session, token);
         let mut settled_death = None;
         let mut kills = None;
@@ -128,15 +124,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &mut kills,
                 )
                 .await;
-            #[cfg(test)]
-            eprintln!(
-                "[DBG-STGPG] rel attempt={attempt} step={}",
-                match &step {
-                    ReleaseAttempt::Done(_) => "done",
-                    ReleaseAttempt::Retry => "retry",
-                    ReleaseAttempt::Unknown => "unknown",
-                }
-            );
             match step {
                 ReleaseAttempt::Done(result) => return result,
                 ReleaseAttempt::Retry | ReleaseAttempt::Unknown => {
@@ -205,50 +192,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let session = admitted.game_session_id;
         if !self.drome_sync(session, true).await {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=1");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         let account_id = canonical_uuid(&account);
         if !self
             .settle_released_death(actor, session, settled_death)
             .await
         {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=2");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         if !self.stop_timed_actor(actor, session).await {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=3");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         // Settle committed item successors while this owner still holds its live lease.
         if !self.reconcile_pending_item_effects(actor, session).await
             || !self.settle_pending_world_use_before_release(admitted).await
         {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=4");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         match self
             .fence_transition(actor, hold, matches!(release, TerminalRelease::Logout(_)))
             .await
         {
             FenceStep::Fenced => {}
-            FenceStep::Wait => {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=fence_wait");
-                return ReleaseAttempt::Retry;
-            }
+            FenceStep::Wait => return ReleaseAttempt::Retry,
             FenceStep::Refused(_) => return ReleaseAttempt::Done(GraceExpiryResult::Unknown),
         }
         // A logout's fence is its own minted transition id: one per attempt.
@@ -272,44 +239,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.save_wheel_gift(actor, session, true).await
             || self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown
         {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=5");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         if self.save_spell_training(actor, session, true).await
             == actor_spell::TrainingSave::Unknown
         {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=6");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=7");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         if !self.save_conditions_at_actor_end(actor, session).await {
-            {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=8");
-                return ReleaseAttempt::Retry;
-            }
+            return ReleaseAttempt::Retry;
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
         let queue = self.states.attack.lock().await.kills().clone();
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
-            KillRelease::Deferred => {
-                #[cfg(test)]
-                eprintln!("[DBG-STGPG] release_attempt retry gate=kills");
-                return ReleaseAttempt::Retry;
-            }
+            KillRelease::Deferred => return ReleaseAttempt::Retry,
         };
         let kills = *kills;
         let mut kill_acknowledgement = ReleaseKillAcknowledgement { queue, mark: kills };
@@ -341,8 +288,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.fence_holders.keep(hold.clone());
         }
         if matches!(familiar, CheckoutBusy | Unknown) {
-            #[cfg(test)]
-            eprintln!("[DBG-STGPG] release_attempt retry gate=familiar");
             kill_acknowledgement
                 .settle(self, ReleaseEnd::Retryable)
                 .await;

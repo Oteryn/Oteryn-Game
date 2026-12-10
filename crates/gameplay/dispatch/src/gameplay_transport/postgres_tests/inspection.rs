@@ -11,5 +11,8 @@ fn inspection_postgres_unselected_capability_rejects_command() -> TestResult {
 }
 #[test]
 fn inspection_postgres_trade_counterpart_requires_current_offer_and_leaf_index() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::player_trade_fixtures::run_scenario(true)
 }

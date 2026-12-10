@@ -32,7 +32,7 @@ pub(super) async fn omission_case(
         .execute(&harness.pool).await?;
     rollback_cases::finish_fault_witness(harness, 3).await?;
     let (end, replies) = attempted?;
-    assert_unavailable(owner, end, &replies, admitted, command);
+    assert_rollback_refusal(owner, end, &replies, admitted, command);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
         .bind(id(41).as_slice()).bind(task_board::POINTS).fetch_one(&harness.pool).await?, points);
     assert_eq!(

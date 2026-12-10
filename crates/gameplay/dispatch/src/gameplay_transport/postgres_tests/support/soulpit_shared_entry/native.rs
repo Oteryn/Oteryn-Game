@@ -196,7 +196,11 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
             admitted.item_fence = Some(source);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                &[4, 6, 11, 15, 18, 72, 117, 168],
+                if client.is_some() {
+                    &[4, 6, 11, 15, 18, 117]
+                } else {
+                    &[4, 6, 11, 15, 18, 72, 117, 168]
+                },
             )
             .ok_or("Soulpit capabilities")?;
             let mut owner = deps.owner(&h, &authority);

@@ -380,6 +380,7 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.channel_id,
             |key| {
                 if key == FORGE_KEY
+                    || matches!(case, Case::E09) && key == super::e09::MAILBOX
                     || key == fixture_object
                         && matches!(case, Case::M02 | Case::M03 | Case::M05 | Case::M06)
                 {
@@ -654,7 +655,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
-            Case::E09 => u32::from(wire::mail::CAPABILITY_MAIL_V1),
+            Case::E09 => wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
             Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -741,9 +742,6 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
         }
-        if matches!(case, Case::E09) {
-            supported.push(wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
-        }
         if matches!(case, Case::I17c) {
             supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
         }
@@ -771,9 +769,12 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(
             case,
-            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 | Case::M10
+            Case::M02 | Case::M05 | Case::M06 | Case::M09 | Case::M10
         ) {
             supported.extend([11, 13, 15]);
+        }
+        if matches!(case, Case::M08) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
         if matches!(case, Case::P14 | Case::P15 | Case::P21) {
             supported.extend([4, 6, 18]);

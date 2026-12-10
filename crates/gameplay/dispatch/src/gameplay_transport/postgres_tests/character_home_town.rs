@@ -151,9 +151,8 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
             "materializing the default is not a semantic change"
         );
         if client {
-            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(session).await?.0;
-            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            let current = super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+            admitted.item_fence = Some(current.item_fence());
             admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
             let result = client_e2e::exercise(&h, &owner, admitted).await;
             drop(owner);

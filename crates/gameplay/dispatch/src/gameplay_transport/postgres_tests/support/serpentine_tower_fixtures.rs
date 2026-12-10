@@ -109,7 +109,7 @@ pub(super) async fn exercise(
             placement: placement.clone(),
             expected_revision: world.facts().object_revision(key),
         };
-        let use_lever = fixture::wire(
+        let use_lever = fixture::wire_when_ready(
             owner,
             admitted,
             command,
@@ -125,12 +125,7 @@ pub(super) async fn exercise(
                     .map_err(|_| "close never attempted receipt reconciliation")?;
                 let runtime_available = owner.runtime.try_lock().is_ok();
                 let spells_available = owner.states.spell_states.try_lock().is_ok();
-                let lane_available = tokio::time::timeout(
-                    std::time::Duration::ZERO,
-                    owner.spell_lane.acquire(),
-                )
-                .await
-                .is_ok_and(|permit| permit.is_ok());
+                let lane_available = owner.spell_lane.try_acquire().is_some();
                 let advanced = if variant == "superseded" {
                     admit_successor_during_receipt_read(owner, h).await
                 } else {
@@ -155,7 +150,15 @@ pub(super) async fn exercise(
                 let Err(error) = result else {
                     return Err("superseded scene emitted a terminal USE result".into());
                 };
-                assert_eq!(error.to_string(), "no command result");
+                let missing = error.downcast::<fixture::NoCommandResult>()?;
+                assert!(
+                    matches!(
+                        missing.end,
+                        crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(session)
+                            if session.continuity.next_command_id == command + 1
+                    ),
+                    "{missing}"
+                );
                 Vec::new()
             } else {
                 result?
@@ -166,7 +169,15 @@ pub(super) async fn exercise(
         if command == 2 && variant == "superseded" {
             assert!(owner.has_pending_quest_callback(admitted.game_session_id));
             assert_eq!(world.facts().object_revision(key), target.expected_revision);
-            let drops = owner.root.read_item_loop_ground_for_scope(fence.runtime_scope).await.map_err(debug)?;
+            let drops = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &admitted.game_session_id,
+                owner.root,
+            )
+            .retry_command_guard(async {
+                owner.root.read_item_loop_ground_for_scope(fence.runtime_scope).await
+            })
+            .await
+            .map_err(debug)?;
             assert_eq!(drops.len(), 4, "the acknowledged database commit moved every root once");
             for wall in walls() {
                 assert!(world.facts().base_hidden(placement_key(native(wall), 1).ok_or("wall")?));

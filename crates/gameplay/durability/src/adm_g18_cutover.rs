@@ -195,63 +195,90 @@ pub async fn stage_cutover(
     }
     timeout_at(deadline, async {
         let mut transaction = control.begin().await?;
-        let remaining_ms = i64::try_from(
-            deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis(),
-        )
-        .map_err(|_| CutoverError::Expired)?;
-        let effect_deadline: String = sqlx::query_scalar(
-            "SELECT (clock_timestamp() + $1::bigint * interval '1 millisecond')::text",
-        )
-        .bind(remaining_ms)
-        .fetch_one(&mut *transaction)
-        .await?;
-        sqlx::query("SET LOCAL lock_timeout = '100ms'")
-            .execute(&mut *transaction)
-            .await?;
-        receipts::lock_operation(&mut transaction, binding).await?;
-        if let Some(receipt) = receipts::read_bound_receipt(&mut transaction, binding).await? {
-            return Ok(StagedCutover::Recorded(receipt));
+        // A replay or refusal must release the operation's transaction-scoped
+        // advisory lock before it returns: a dropped transaction only queues
+        // its rollback, so an immediate retry would otherwise see Busy.
+        match stage_locked(&mut transaction, approved, binding, deadline).await {
+            Ok(LockedStage::Fresh(receipt)) => Ok(StagedCutover::Prepared {
+                transaction,
+                receipt,
+            }),
+            Ok(LockedStage::Replay(receipt)) => {
+                transaction.rollback().await?;
+                Ok(StagedCutover::Recorded(receipt))
+            }
+            Err(error) => {
+                let _ = transaction.rollback().await;
+                Err(error)
+            }
         }
-        let inventory = &approved.inventory;
-        let locked: bool =
-            sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(format!("adm-db-cutover:{}", inventory.active))
-                .fetch_one(&mut *transaction)
-                .await?;
-        if !locked {
-            return Err(CutoverError::Busy);
-        }
-        if read_plan(&mut transaction, inventory).await? != *approved {
-            return Err(CutoverError::StalePlan);
-        }
-        // PostgreSQL takes database object locks and refuses rename while a
-        // backend remains connected. All names are validated and quoted.
-        rename(&mut transaction, &inventory.active, &inventory.retired).await?;
-        rename(&mut transaction, &inventory.staged, &inventory.active).await?;
-        let rows = inspect_catalog(&mut transaction, inventory).await?;
-        if rows.len() != 2
-            || quarantined_oid(&rows, &inventory.active)? != approved.candidate_oid
-            || quarantined_oid(&rows, &inventory.retired)? != approved.active_oid
-        {
-            return Err(CutoverError::StalePlan);
-        }
-        if Instant::now() >= deadline {
-            return Err(CutoverError::Expired);
-        }
-        let receipt =
-            receipts::record_receipt(&mut transaction, binding, approved, &effect_deadline).await?;
-        if Instant::now() >= deadline {
-            return Err(CutoverError::Expired);
-        }
-        Ok(StagedCutover::Prepared {
-            transaction,
-            receipt,
-        })
     })
     .await
     .map_err(|_| CutoverError::Expired)?
+}
+
+enum LockedStage {
+    Fresh(CutoverReceipt),
+    Replay(CutoverReceipt),
+}
+
+async fn stage_locked(
+    transaction: &mut PgConnection,
+    approved: &CutoverPlan,
+    binding: &CutoverBinding,
+    deadline: Instant,
+) -> Result<LockedStage, CutoverError> {
+    let remaining_ms = i64::try_from(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis(),
+    )
+    .map_err(|_| CutoverError::Expired)?;
+    let effect_deadline: String = sqlx::query_scalar(
+        "SELECT (clock_timestamp() + $1::bigint * interval '1 millisecond')::text",
+    )
+    .bind(remaining_ms)
+    .fetch_one(&mut *transaction)
+    .await?;
+    sqlx::query("SET LOCAL lock_timeout = '100ms'")
+        .execute(&mut *transaction)
+        .await?;
+    receipts::lock_operation(transaction, binding).await?;
+    if let Some(receipt) = receipts::read_bound_receipt(transaction, binding).await? {
+        return Ok(LockedStage::Replay(receipt));
+    }
+    let inventory = &approved.inventory;
+    let locked: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("adm-db-cutover:{}", inventory.active))
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !locked {
+        return Err(CutoverError::Busy);
+    }
+    if read_plan(transaction, inventory).await? != *approved {
+        return Err(CutoverError::StalePlan);
+    }
+    // PostgreSQL takes database object locks and refuses rename while a
+    // backend remains connected. All names are validated and quoted.
+    rename(transaction, &inventory.active, &inventory.retired).await?;
+    rename(transaction, &inventory.staged, &inventory.active).await?;
+    let rows = inspect_catalog(transaction, inventory).await?;
+    if rows.len() != 2
+        || quarantined_oid(&rows, &inventory.active)? != approved.candidate_oid
+        || quarantined_oid(&rows, &inventory.retired)? != approved.active_oid
+    {
+        return Err(CutoverError::StalePlan);
+    }
+    if Instant::now() >= deadline {
+        return Err(CutoverError::Expired);
+    }
+    let receipt =
+        receipts::record_receipt(transaction, binding, approved, &effect_deadline).await?;
+    if Instant::now() >= deadline {
+        return Err(CutoverError::Expired);
+    }
+    Ok(LockedStage::Fresh(receipt))
 }
 
 pub enum StagedCutover {
