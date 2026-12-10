@@ -1,6 +1,12 @@
-use super::super::fixture::{Harness, debug};
+use super::super::{
+    death_ml_loss_composed_fixtures::current_fence,
+    fixture::{Harness, debug, id},
+};
 use super::TestResult;
 use super::support::{self, runtime as client};
+use crate::durability::character_build::{
+    BuildCause, BuildChangeRequest, BuildOccurrence, convert_vocation,
+};
 use crate::gameplay_transport::{
     AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
 };
@@ -20,7 +26,36 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    support::seed_build(h, "monk", 1600).await?;
+    // The first Prey write checks the Character build against its durable receipt.
+    let fence = current_fence(owner, admitted.game_session_id).await?;
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("Prey fixture training formula")?;
+    let before = owner
+        .root
+        .read_character_build_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    let after = convert_vocation(formula, &before, "monk").map_err(debug)?;
+    owner
+        .root
+        .commit_character_build(
+            owner.character,
+            owner.holder,
+            fence,
+            BuildChangeRequest {
+                occurrence: BuildOccurrence::from_bytes(id(30)).map_err(debug)?,
+                cause: BuildCause::VocationChoice,
+                before,
+                after,
+                pruned_stance: None,
+            },
+            formula,
+        )
+        .await
+        .map_err(debug)?;
     // The pre-admitted fixture goes straight to serving, past fresh admission's slot initialization.
     let budget = AdmissionRetryBudget::for_command(&h.root);
     owner
