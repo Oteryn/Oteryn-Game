@@ -1,10 +1,11 @@
 use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
 use super::autowalk_fixtures::{read, send};
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
-use super::fixture::{Harness, debug, id, join_two, run};
+use super::fixture::{Harness, debug, id, join_two};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::pvp_live_fixtures::wait_for_login_protection_to_expire;
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::bestiary_postgres_harness::{configured_admin, runtime};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -58,21 +59,27 @@ fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || run(async move |admin| {
-            let h =
-                Harness::create_with_admission_seed(admin, "add0023_cast", false, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("cast-presentation", move || {
+        let admin = configured_admin().ok_or("PostgreSQL admin route")?;
+        let rt = runtime()?;
+        let h = rt.block_on(Harness::create_with_admission_seed(
+            admin,
+            "add0023_cast",
+            false,
+            false,
+        ))?;
+        let exercise = async {
+            let h = &h;
             let recovery = if case == Case::LostAck {
-                let source = RecoverySource::start(&h).await?;
-                prepare_owned_session(&h).await?;
+                let source = RecoverySource::start(h).await?;
+                prepare_owned_session(h).await?;
                 Some(source)
             } else {
-                prepare_current_session(&h).await?;
+                prepare_current_session(h).await?;
                 None
             };
             h.seed_pvp_target().await?;
-            observer::admit(&h).await?;
+            observer::admit(h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
@@ -102,8 +109,9 @@ fn scenario(case: Case) -> TestResult {
             let mut deps =
                 Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
             deps.combat_room = Some(room);
-            let mut owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(h, &authority);
             owner.active_generation = Some(active);
+            let _clock = owner.freeze_owner_clock_for_test();
             if let Some(recovery) = recovery.as_ref() {
                 owner.evidence = &recovery.evidence;
             }
@@ -112,7 +120,10 @@ fn scenario(case: Case) -> TestResult {
                 // the original required set against that same offer.
                 (&[], owner.offered_capabilities())
             } else {
-                (&[11, 30], crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES)
+                (
+                    &[11, 30],
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                )
             };
             owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
                 declared,
@@ -220,16 +231,30 @@ fn scenario(case: Case) -> TestResult {
 
             wait_for_login_protection_to_expire(&h.pool, session).await?;
             wait_for_login_protection_to_expire(&h.pool, target_session).await?;
-            let offered = native_cue_offer::offered(owner.offered_capabilities(), true);
+            let offered = native_cue_offer::offered(
+                if case == Case::Refused {
+                    world_offer
+                } else {
+                    owner.offered_capabilities()
+                },
+                true,
+            );
             let mut requested = vec![4, 6, 7, wire::CAPABILITY_PRESENTATION_V1];
             if case == Case::LostAck {
                 requested.extend_from_slice(owner.required_capabilities.effective());
-                requested.sort_unstable();
-                requested.dedup();
             }
-            admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, &requested)
-                .ok_or("cast and presentation capabilities")?;
-            assert_eq!(admitted.continuity.selected_capabilities.as_slice(), requested);
+            if case == Case::Refused {
+                requested.push(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1);
+            }
+            requested.sort_unstable();
+            requested.dedup();
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(&offered, &requested)
+                    .ok_or("cast and presentation capabilities")?;
+            assert_eq!(
+                admitted.continuity.selected_capabilities.as_slice(),
+                requested
+            );
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence = item_fence_of(
                 FreshAdmissionStore::from_root(h.root.clone())
@@ -280,23 +305,37 @@ fn scenario(case: Case) -> TestResult {
                 })
                 .map_err(debug)?;
             if case == Case::LostAck {
-                lost_ack(&h, &owner, admitted, &actor_spell::encode_spell_cast_intent(&intent)).await?;
-                drop(owner);
-                drop(authority);
-                drop(seal);
-                h.cleanup().await?;
-                eprintln!("POSTGRES_CASE_COMPLETED lost_cast_ack_resumes_without_new_damage_or_cues_and_fences_stale_replay");
+                lost_ack(
+                    h,
+                    &owner,
+                    admitted,
+                    &actor_spell::encode_spell_cast_intent(&intent),
+                )
+                .await?;
+                eprintln!(
+                    "POSTGRES_CASE_COMPLETED lost_cast_ack_resumes_without_new_damage_or_cues_and_fences_stale_replay"
+                );
                 return Ok(());
             }
             if case == Case::CommitFailure {
-                failed_commit(&h, &owner, admitted, &actor_spell::encode_spell_cast_intent(&intent)).await?;
-                drop(owner);
-                drop(authority);
-                drop(seal);
-                h.cleanup().await?;
-                eprintln!("POSTGRES_CASE_COMPLETED rolled_back_cast_commit_publishes_no_damage_or_success_cues");
+                failed_commit(
+                    h,
+                    &owner,
+                    admitted,
+                    &actor_spell::encode_spell_cast_intent(&intent),
+                )
+                .await?;
+                eprintln!(
+                    "POSTGRES_CASE_COMPLETED rolled_back_cast_commit_publishes_no_damage_or_success_cues"
+                );
                 return Ok(());
             }
+            assert_eq!(
+                actor_spell::decode_spell_cast_intent_selected(&requested, &refused)
+                    .map_err(debug)?,
+                intent,
+            );
+            fill_pvp_aggression(h, &owner, actor).await?;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let driving = async {
                 snapshot(&mut client).await?;
@@ -320,33 +359,116 @@ fn scenario(case: Case) -> TestResult {
                 .await?;
                 result(&mut client, first + 1, CommandStatus::Rejected, &mut cues).await?;
                 client.shutdown().await?;
+                loop {
+                    match read(&mut client).await {
+                        Ok(frame) => {
+                            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                            if envelope.message_type() == MessageType::StateDelta {
+                                collect_cues(envelope.payload(), &mut cues)?;
+                            }
+                        }
+                        Err(error)
+                            if error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+                                error.kind() == std::io::ErrorKind::UnexpectedEof
+                            }) =>
+                        {
+                            break;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
                 Ok::<_, Box<dyn std::error::Error>>(cues)
             };
-            let (_, cues) = tokio::time::timeout(
-                Duration::from_secs(40),
-                join_two(
-                    serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
-                    driving,
-                ),
-            )
-            .await?;
+            let serving = async {
+                let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                drop(server);
+                end
+            };
+            let (_, cues) =
+                tokio::time::timeout(Duration::from_secs(40), join_two(serving, driving)).await?;
             let cues = cues?;
             let damage: Vec<i32> =
                 sqlx::query_scalar("SELECT damage FROM game_character_pvp_harm ORDER BY ordinal")
                     .fetch_all(&h.pool)
                     .await?;
-            assert!(damage.is_empty(), "refused cast committed damage: {damage:?}");
-            assert!(cues.is_empty(), "refused cast published presentation: {cues:?}");
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            h.cleanup().await?;
-            eprintln!("POSTGRES_CASE_COMPLETED refused_damaging_cast_does_not_publish_a_combat_cue");
+            let staged_harm: bool = sqlx::query_scalar("SELECT is_called FROM add0023_staged_harm")
+                .fetch_one(&h.pool)
+                .await?;
+            assert!(staged_harm, "refused cast must reach the PvP harm writer");
+            assert!(
+                damage.is_empty(),
+                "refused cast committed damage: {damage:?}"
+            );
+            assert!(
+                cues.is_empty(),
+                "refused cast published presentation: {cues:?}"
+            );
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED refused_damaging_cast_does_not_publish_a_combat_cue"
+            );
             Ok(())
-        }).map_err(|error| error.to_string()))?
-        .join()
-        .map_err(|_| "cast presentation test thread panicked")?
-        .map_err(Into::into)
+        };
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(exercise)));
+        rt.block_on(h.cleanup())?;
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+// The late PvP write refuses a new aggression entry after staging the damage and cues.
+async fn fill_pvp_aggression(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let scope = owner
+        .runtime
+        .lock()
+        .await
+        .binding()
+        .scope_generation()
+        .get()
+        .to_string();
+    let count = sqlx::query(
+        "WITH peers AS (
+            INSERT INTO game_character_roots
+                (character_id,account_id,world_id,lifecycle,character_revision,profile_revision,
+                 ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation)
+            SELECT ('f0000000-0000-7000-8000-' || lpad(n::text,12,'0'))::uuid,
+                   account_id,world_id,1,1,profile_revision,ruleset_revision,content_revision,
+                   starter_template_revision,'Fixture Peer ' || chr(65+(n-1)/26) || chr(65+(n-1)%26),2,'knight'
+            FROM game_character_roots CROSS JOIN generate_series(1,64) AS n
+            WHERE character_id=encode($1,'hex')::uuid
+            RETURNING character_id
+         )
+         INSERT INTO game_character_pvp_aggression
+            (attacker,target,until_at,scope_generation,attacker_placement,target_placement)
+         SELECT encode($2,'hex')::uuid, character_id, 'infinity', $3::text::numeric, $4, uuid_send(character_id)
+         FROM peers",
+    )
+    .bind(id(101).as_slice())
+    .bind(id(41).as_slice())
+    .bind(scope)
+    .bind(actor.placement_identity().as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(count.rows_affected(), 64);
+    // Sequence updates survive rollback and identify the actual late refusal path.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE add0023_staged_harm;
+         CREATE FUNCTION add0023_mark_staged_harm() RETURNS trigger LANGUAGE plpgsql
+             SECURITY DEFINER SET search_path = public, pg_temp AS $$
+         BEGIN
+             PERFORM nextval('add0023_staged_harm');
+             RETURN NEW;
+         END; $$;
+         CREATE TRIGGER add0023_harm_writer
+         BEFORE UPDATE OF white_skull_until ON game_character_pvp_state
+         FOR EACH ROW EXECUTE FUNCTION add0023_mark_staged_harm();",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
 }
 
 async fn result(
