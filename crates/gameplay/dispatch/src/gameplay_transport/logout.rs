@@ -649,20 +649,6 @@ async fn pause_durability_retry(stage: &str) {
     }
 }
 
-#[cfg(test)]
-async fn pause_durability_retry(stage: &'static str) {
-    if let Ok(Some(barrier)) = DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
-        if *target == stage {
-            barrier.take()
-        } else {
-            None
-        }
-    }) {
-        barrier.0.notify_one();
-        barrier.1.notified().await;
-    }
-}
-
 impl AdmissionRetryBudget<'_> {
     /// Retry an aborted preflight after its transaction has returned the holder.
     pub(super) async fn retry_preflight<T, F, Fut>(
