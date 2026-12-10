@@ -7,8 +7,7 @@ use super::support::{
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use runtime::world_interaction::{Action, Command, Target, send};
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_i12_pick_refines_one_stone_and_refuses_wrong_tool() -> TestResult {

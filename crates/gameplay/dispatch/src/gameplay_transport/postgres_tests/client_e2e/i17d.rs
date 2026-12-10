@@ -4,8 +4,7 @@ use super::TestResult;
 use super::support::{self, Case, count, equip_for_player, item_ref, play_selected, runtime};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_i17d_ring_equips_and_refuses_while_jewelry_cools_down() -> TestResult {

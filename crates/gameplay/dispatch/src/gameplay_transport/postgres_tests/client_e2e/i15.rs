@@ -7,8 +7,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use runtime::equipment::EquipmentSlot::{Head, Ring};
 use runtime::inventory::ItemMoveDestination::Equipment;
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_i15_worn_energy_ring_spends_two_mana_per_damage_and_refuses_wrong_slot() -> TestResult

@@ -6,8 +6,7 @@ use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
 use runtime::container_tree::{ContainerViewIntent, feedback, send as send_container};
 use runtime::raw_feature::{CommandStatus, FeatureCommand, send};
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_i09_rotation_updates_item_and_refuses_keyed_chair() -> TestResult {
