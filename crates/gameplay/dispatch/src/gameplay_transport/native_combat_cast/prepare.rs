@@ -141,6 +141,33 @@ pub async fn prepare_from_owners(
         .ok_or(SpellCastDisposition::Rejected)?
         .clone();
     let before = &before_snapshot;
+    // The cast origin is authoritative before recipe-specific access such as Elemental Stance.
+    // Reuse this same tile snapshot in the spatial pass under the held owner guards.
+    let cast_origin_tile = if spell.aggressive {
+        let current = runtime
+            .read_actor_position(actor)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        let flags = read_tile(
+            tx,
+            authority,
+            room,
+            runtime,
+            objects,
+            tile(current.position()),
+        )
+        .await?;
+        if flags.protection {
+            crate::spell::cast::admit_native_cast_in_protection_zone(before, spell, now).map_err(
+                |refusal| {
+                    *refusal_detail = refusal.detail;
+                    refusal.disposition
+                },
+            )?;
+        }
+        Some(flags)
+    } else {
+        None
+    };
     let party = if may_heal_player(spell)
         || matches!(
             before.source_party_vocation(),
@@ -267,6 +294,7 @@ pub async fn prepare_from_owners(
         &roster,
         attack_target,
         None,
+        cast_origin_tile,
         owned,
         before,
     )
@@ -411,6 +439,7 @@ async fn prepare_spatial(
     )],
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     saved: Option<&crate::spell::delayed_execution::SavedStrike>,
+    cast_origin_tile: Option<TileFlags>,
     owned: &OwnedCastFacts,
     before: &PlayerSpellState,
 ) -> Result<SpatialPhase, SpellCastDisposition> {
@@ -581,10 +610,11 @@ async fn prepare_spatial(
     }
     let mut tiles = BTreeMap::new();
     for p in candidates {
-        tiles.insert(
-            p,
-            read_tile(tx, authority, room, runtime, objects, p).await?,
-        );
+        let flags = match cast_origin_tile {
+            Some(flags) if p == position => flags,
+            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+        };
+        tiles.insert(p, flags);
     }
     let caster_tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
     if !caster_tile.present {
@@ -1468,6 +1498,7 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
         &roster,
         None,
         Some(saved),
+        None,
         owned,
         &before,
     )

@@ -323,6 +323,17 @@ impl From<crate::spell::CastRejection> for OwnerCastRefusal {
     }
 }
 
+/// A proven protection-zone origin can refuse a native cast before consulting its recipe owners.
+pub fn admit_native_cast_in_protection_zone(
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    now: SemanticTimeMicros,
+) -> Result<(), OwnerCastRefusal> {
+    admit_condition_gates(state, spell, now)?;
+    crate::spell::check_cast_origin(spell, &state.cooldowns, now, true)?;
+    Ok(())
+}
+
 /// The live USE owner can qualify an explicit player for Ultimate Healing after target resolution.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_ordinary_owner_cast_with_target(
