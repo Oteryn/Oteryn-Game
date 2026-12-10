@@ -118,7 +118,11 @@ fn pg_case(name: &'static str, case: Case) -> TestResult {
                 let harness =
                     Harness::create_with_admission_seed(admin, "f_c04_native_cast", false, false)
                         .await?;
-                super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| exercise(harness, case).await).await
+                super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(
+                    harness,
+                    async |harness| exercise(harness, case).await,
+                )
+                .await
             })
             .map_err(|error| error.to_string())
         })?
@@ -268,6 +272,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        if matches!(case, Case::Refusals) {
+            let before = runtime.read_actor_position(actor).map_err(debug)?;
+            runtime
+                .commit_turn(before, crate::foundation::MovementFacing::North)
+                .map_err(debug)?;
+        }
         runtime
             .bind_attacker_lease(
                 actor,
@@ -621,7 +631,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 let refused = reply(&mut client, command).await?;
                 assert_eq!(refused.status, status, "{gate}");
                 assert_eq!(
-                    actor_spell::decode_spell_cast_result_with_detail(&refused.payload).map_err(debug)?,
+                    actor_spell::decode_spell_cast_result_with_detail(&refused.payload)
+                        .map_err(debug)?,
                     (
                         disposition,
                         gate.starts_with("protection zone before attack cooldown")
