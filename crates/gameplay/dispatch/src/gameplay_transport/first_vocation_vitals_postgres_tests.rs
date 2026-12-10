@@ -1,4 +1,6 @@
 //! Confirmed NPC choice through the real dispatch, followed by replay and root reopen.
+#[path = "postgres_tests/client_e2e/s16a.rs"]
+mod s16a;
 use super::fixture::{Harness, debug, id, run};
 use super::tutorial_vitals_fixture::admit;
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -36,6 +38,15 @@ fn first_vocation_vitals_old_full_pools_refill_to_new_maxima_after_restart_postg
 // Each scenario owns its tag: the harness derives its retained recovery directory from the
 // tag, so two tests sharing one tag remove each other's directory when they run in parallel.
 fn scenario(tag: &str, health: u32, mana: u32) -> TestResult {
+    scenario_with_client(tag, health, mana, None)
+}
+
+fn scenario_with_client(
+    tag: &str,
+    health: u32,
+    mana: u32,
+    client: Option<super::ClientExercise>,
+) -> TestResult {
     run(async |admin| {
         let mut h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
         let request = prepare_current_session(&h).await?;
@@ -192,6 +203,23 @@ fn scenario(tag: &str, health: u32, mana: u32) -> TestResult {
             .states
             .chat
             .install_npc_talk(Arc::new(NpcTalkBook::default()));
+        if let Some(exercise) = client {
+            admitted.first_entry =
+                crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence.item_fence());
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[3, 6],
+                )
+                .ok_or("Oressa NPC service and visible actors")?;
+            let result = exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         for (command_id, text) in [(1, "hi"), (2, "knight")] {
             owner.clock_origin = Instant::now()
                 .checked_sub(Duration::from_secs(command_id))

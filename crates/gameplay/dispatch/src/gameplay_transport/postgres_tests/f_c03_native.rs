@@ -14,6 +14,11 @@ use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+#[path = "client_e2e/c01.rs"]
+mod c01;
+#[path = "client_e2e/c03.rs"]
+mod c03;
+
 #[test]
 fn worn_perfect_shot_leech_is_saved_after_a_framed_attack_and_reflection() -> TestResult {
     run(
@@ -79,6 +84,8 @@ fn reconnect_after_unread_reflected_kill_replays_intent_without_another_reward()
 
 #[derive(Clone, Copy)]
 enum Case {
+    ClientMelee,
+    ClientLeech,
     SwingAndReflection,
     ReflectionRefusals,
     FatalConversion,
@@ -86,6 +93,14 @@ enum Case {
     Immune,
     IllegalCleave,
     LostAck,
+}
+
+fn client_melee(name: &'static str) -> TestResult {
+    run("client_e2e_c01", name, Case::ClientMelee)
+}
+
+fn client_leech(name: &'static str) -> TestResult {
+    run("client_e2e_c03", name, Case::ClientLeech)
 }
 
 fn run(tag: &'static str, name: &'static str, case: Case) -> TestResult {
@@ -344,7 +359,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
         let state = states.get_mut(&runtime, actor, session).ok_or("vitals")?;
-        state.facts.level = 1;
+        if !matches!(case, Case::ClientMelee) {
+            state.facts.level = 1;
+        }
         state.restore_saved_vitals(1, 0);
     }
     // Test custody provisioning only. All tested reads, installation and damage use real owners.
@@ -352,7 +369,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    let (weapon, quantity) = if matches!(case, Case::IllegalCleave) {
+    let (weapon, quantity) = if matches!(case, Case::IllegalCleave | Case::ClientMelee) {
         ("oteryn:item.tibia.i3264", 1_i64)
     } else {
         ("oteryn:item.tibia.i2992", 100)
@@ -387,6 +404,58 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .map_err(debug)?;
     }
     match case {
+        Case::ClientMelee | Case::ClientLeech => {
+            use crate::gameplay_transport::{
+                capabilities::{PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities},
+                connection::ControllerBinding,
+            };
+            let admitted = AdmittedSession {
+                game_session_id: session,
+                world_id: world,
+                channel_id: channel,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: first.current_transport().map(|transport| ControllerBinding {
+                    transport,
+                    account_id: id(40),
+                }),
+                item_fence: crate::gameplay_transport::item_fence_of(first),
+                continuity: SessionContinuity {
+                    // Preserve the deterministic command lineage of the worn snowball swing.
+                    next_command_id: if matches!(case, Case::ClientMelee) { 28 } else { 29 },
+                    selected_capabilities: SelectedCapabilities::select(
+                        PRODUCTION_OFFERED_CAPABILITIES,
+                        &[6, 17],
+                    )
+                    .ok_or("attack capabilities")?,
+                    ..SessionContinuity::FRESH
+                },
+            };
+            if matches!(case, Case::ClientMelee) {
+                return c01::exercise(h, &owner, admitted, rat, creature.actor).await;
+            }
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|_| "fence")?
+                .ok_or("fence")?;
+            assert!(owner.track_restored(
+                session,
+                actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+            let paid = c03::exercise(&owner, admitted, rat).await?;
+            assert_eq!(owner.write_due_last_positions(true).await, 0);
+            let saved: (i32, i32) = sqlx::query_as(
+                "SELECT health,mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
+            )
+            .bind(character.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(saved, (i32::try_from(paid.0)?, i32::try_from(paid.1)?));
+            return Ok(());
+        }
         Case::ReflectionRefusals => {
             return reflection_refusals(&owner, h, actor, session, creature.actor).await;
         }

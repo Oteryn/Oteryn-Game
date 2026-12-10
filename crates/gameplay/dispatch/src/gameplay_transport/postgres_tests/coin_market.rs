@@ -8,7 +8,7 @@ use crate::map::boot::{BootPins,boot,tests as bundle_fixture};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::coin_market::{self as wire,Request};
 use serde_json::Value;
-#[path="coin_market/peer.rs"]mod peer;
+use super::coin_platform_fixtures as peer;
 fn uuid(v:&[u8;16])->String{let h=v.iter().map(|b|format!("{b:02x}")).collect::<String>();format!("{}-{}-{}-{}-{}",&h[..8],&h[8..12],&h[12..16],&h[16..20],&h[20..])}
 async fn call(owner:&crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,session:&mut crate::gameplay_transport::connection::AdmittedSession,id:u64,r:Request)->TestResult<Value>{
  let bytes=wire::encode(&r).map_err(debug)?;let (status,result)=super::cyclopedia_fixtures::support::exchange(owner,session,id,wire::COMMAND,&bytes).await?;

@@ -1,0 +1,41 @@
+use super::super::{TestResult, client_e2e_runtime as support};
+use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use oteryn_client_runtime::{
+    spell::{SpellFeedback, cast_selected},
+    spell_catalog,
+};
+use std::num::NonZeroU32;
+
+#[test]
+fn client_e2e_c14_level_up_changes_the_player_spell_catalog() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::scenario(true)
+}
+
+pub(super) async fn check_catalog(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    index: NonZeroU32,
+    learned: bool,
+) -> TestResult {
+    support::play(owner, admitted, async move |mut client| {
+        let catalog = spell_catalog::snapshot(&client)?.ok_or("joined spell catalog")?;
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.cast_index == index.get())
+            .ok_or("level-gated spell")?;
+        assert_eq!((entry.learned, entry.available), (learned, learned));
+        if !learned {
+            let before = client.actor_vitals().copied().ok_or("pre-level vitals")?;
+            let mut feedback = SpellFeedback::default();
+            cast_selected(&mut client, &mut feedback, index, false).await?;
+            assert_eq!(feedback.text(), Some("Level too low"));
+            assert_eq!(client.actor_vitals(), Some(&before));
+        }
+        Ok(())
+    })
+    .await
+}

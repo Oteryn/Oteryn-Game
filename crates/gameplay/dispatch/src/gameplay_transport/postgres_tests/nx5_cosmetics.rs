@@ -1,4 +1,7 @@
 //! NX-5 uses the authored production manifest through the real ordinary-USE route.
+
+#[path = "client_e2e/w19d.rs"]
+mod client_e2e;
 #[test]
 fn nx5_outfit_items_unlock_catalogue_addons_and_replay_once() -> super::TestResult {
     super::item_cosmetics_fixtures::nx5_production_case(0)

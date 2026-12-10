@@ -40,8 +40,12 @@ struct Plan {
     hold_reward_checkout: bool,
 }
 
+#[path = "client_e2e/c18b.rs"]
+mod c18b;
+
 #[derive(Clone, Copy)]
 enum Targeting {
+    Client,
     PositionOnly,
     MissingHeldTarget,
     ClickHeldTarget,
@@ -441,6 +445,42 @@ async fn scenario_inner(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if matches!(targeting, Targeting::Client) {
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+                .ok_or("spell and attack capabilities")?;
+        let (key, _, mana) = *plan.spells.first().ok_or("client cursor spell")?;
+        let spell = (1..=deps.spells.source_len())
+            .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
+            .find(|index| deps.spells.source_indexed(*index).is_some_and(|(spell, active)| active && spell.key == key))
+            .ok_or("cursor spell index")?;
+        deps.runtime.lock().await.set_test_creature_health(target, 1).map_err(debug)?;
+        c18b::exercise(
+            &owner,
+            admitted,
+            spell,
+            target_ref,
+            actor_spell::SpellTargetPosition {
+                x: target_position.x,
+                y: target_position.y,
+                floor: target_position.floor.abs(),
+            },
+            u32::try_from(mana)?,
+        )
+        .await?;
+        assert_eq!(deps.runtime.lock().await.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
+        let spent: Vec<i64> = sqlx::query_scalar(
+            "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint -
+                    (convert_from(cost,'UTF8')::jsonb->>'mana_after')::bigint
+             FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid AND spell_production_key=$2",
+        )
+        .bind(session.as_bytes().as_slice()).bind(key).fetch_all(&h.pool).await?;
+        assert_eq!(spent, [mana]);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if matches!(targeting, Targeting::SelfOrigin) {
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),

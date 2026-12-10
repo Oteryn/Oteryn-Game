@@ -35,6 +35,9 @@ use crate::gameplay_transport::rune_use_bridge::test_faults::{self, Point};
 use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
 use tokio::io::DuplexStream;
 
+#[path = "client_e2e/c16d.rs"]
+mod c16d;
+
 const GROUND_STACK_LIMIT: usize = crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,6 +162,10 @@ fn disintegrate_removes_eligible_ground_and_preserves_donor_excluded_corpse() ->
 }
 
 fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
+    run_case_with_client(rune, delivery, name, false)
+}
+
+fn run_case_with_client(rune: u32, delivery: Delivery, name: &'static str, client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -172,7 +179,7 @@ fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
                     .run_clean(async |harness| {
                         tokio::time::timeout(
                             std::time::Duration::from_secs(240),
-                            scenario(harness, rune, delivery),
+                            scenario(harness, rune, delivery, client),
                         )
                         .await?
                     })
@@ -187,7 +194,7 @@ fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
         .map_err(Into::into)
 }
 
-async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResult {
+async fn scenario(harness: &Harness, rune: u32, delivery: Delivery, client: bool) -> TestResult {
     use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
     let recovery = if delivery == Delivery::LostAck {
         let recovery = RecoverySource::start(harness).await?;
@@ -566,6 +573,19 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
         Delivery::Obstructed => Some(UseDisposition::TargetIllegal),
         _ => None,
     };
+    if client {
+        let blocked = expected_refusal.is_some();
+        c16d::exercise(&owner, admitted, wire_target, blocked).await?;
+        assert_debit(&harness.pool, !blocked).await?;
+        let after = tile_items(&harness.pool, &ground_target.spatial_position).await?;
+        if blocked {
+            assert_eq!(after, before);
+        } else {
+            assert!(after.is_empty());
+            assert_retired(&harness.pool, &[before[0].0.as_str()]).await?;
+        }
+        return Ok(());
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
