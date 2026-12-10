@@ -114,12 +114,35 @@ impl DurabilityRoot {
                             return Ok(Err(CharacterProgressionError::AuthorityRejected));
                         }
                     }
-                    tx.commit(deadline).await?;
+                    let commit = tx.commit(deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = async {
+                        if STALL_CATALYST_COMMIT.try_with(|_| ()).is_err() {
+                            return commit.await;
+                        }
+                        let (result, reached) = super::super::db::with_stalled_commit_response(commit).await;
+                        STALL_CATALYST_COMMIT.with(|state| state.set(reached));
+                        result
+                    };
+                    commit.await?;
                     Ok(outcome)
                 })
             })
             .await?
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_CATALYST_COMMIT: std::cell::Cell<bool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_catalyst_commit<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_CATALYST_COMMIT.scope(std::cell::Cell::new(false), async {
+        let result = operation.await;
+        (result, STALL_CATALYST_COMMIT.with(std::cell::Cell::get))
+    }).await
 }
 
 #[cfg(test)]

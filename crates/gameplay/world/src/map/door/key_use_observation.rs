@@ -1,5 +1,12 @@
 //! Successful key openings exposed without introducing another door-state owner.
-use super::{DoorBook, DoorUse};
+use super::{DoorBook, DoorUse, KEY_OPENING_PENDING, Ordering};
+
+/// Whether a matching key can publish a verified opening immediately.
+pub enum KeyDoorOpeningDecision {
+    Open,
+    Hold,
+    Refuse,
+}
 
 /// An opening produced only by a successful native key-door transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,6 +17,18 @@ pub struct KeyDoorOpening {
 }
 
 impl KeyDoorOpening {
+    pub(super) const fn new(placement_key: u64, key_number: u16, revision: u64) -> Self {
+        Self {
+            placement_key,
+            key_number,
+            revision,
+        }
+    }
+
+    pub const fn can_settle(self) -> bool {
+        self.revision < u64::MAX >> 2
+    }
+
     /// Native bundle placement key; no coordinate conversion is implied.
     pub const fn placement_key(self) -> u64 {
         self.placement_key
@@ -33,7 +52,20 @@ impl DoorBook {
         expected_revision: u64,
         action: u16,
     ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
-        let outcome = self.use_key(key, expected_revision, action);
+        self.use_key_with_opening(key, expected_revision, action, |_| {
+            KeyDoorOpeningDecision::Open
+        })
+    }
+
+    /// Authorize the exact opening while the previous door state is still live.
+    pub fn use_key_with_opening(
+        &self,
+        key: u64,
+        expected_revision: u64,
+        action: u16,
+        before_open: impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
+    ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
+        let outcome = self.use_key_if(key, expected_revision, action, before_open);
         let opening = match outcome {
             Some(DoorUse::Toggled {
                 open: true,
@@ -46,5 +78,26 @@ impl DoorBook {
             _ => None,
         };
         (outcome, opening)
+    }
+
+    /// Settle the exact held opening and publish its verified pose at a new revision.
+    pub fn settle_key_opening(&self, opening: KeyDoorOpening, committed: bool) {
+        let Some(door) = self.find(opening.placement_key) else {
+            return;
+        };
+        if opening.can_settle()
+            && door.action == Some(opening.key_number)
+            && door
+                .state
+                .compare_exchange(
+                    (opening.revision << 2) | KEY_OPENING_PENDING,
+                    ((opening.revision + 1) << 2) | if committed { 1 } else { 2 },
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_ok()
+        {
+            self.version.fetch_add(1, Ordering::AcqRel);
+        }
     }
 }

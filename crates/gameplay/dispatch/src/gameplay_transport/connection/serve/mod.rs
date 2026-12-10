@@ -289,6 +289,7 @@ impl Drop for ServeState {
     fn drop(&mut self) {
         if let Some(buffered) = &self.buffered {
             buffered.retain_store_read_refusal(&mut self.commands, &self.admitted);
+            buffered.retain_prewrite_refusal(&mut self.commands, &self.admitted, self.sequence);
         }
         if let Some(buffered) = &self.buffered
             && buffered.eof_recovery

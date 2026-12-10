@@ -33,6 +33,9 @@ use tokio::{io::AsyncWriteExt, sync::Notify};
 enum BankCase {
     DepositAndWithdraw,
     BusyEnqueue,
+    LostAckUnreadableReceipt,
+    CoinExchangeLostAck,
+    CoinExchangeAcceptanceLostAck,
     TradeOfferAfterEnqueue,
     RootLockAfterEnqueue,
 }
@@ -67,6 +70,21 @@ fn bank_deposit_settles_on_same_socket_after_root_row_lock() -> TestResult {
     run_bank("eva", BankCase::RootLockAfterEnqueue)
 }
 
+#[test]
+fn bank_parked_confirmation_resumes_after_lost_ack_and_unreadable_receipt() -> TestResult {
+    run_bank("eva", BankCase::LostAckUnreadableReceipt)
+}
+
+#[test]
+fn npc_coin_exchange_recovers_after_commit_and_unreadable_receipt_postgres() -> TestResult {
+    run_bank("paulie", BankCase::CoinExchangeLostAck)
+}
+
+#[test]
+fn npc_coin_exchange_resume_finalizes_a_durably_accepted_request_postgres() -> TestResult {
+    run_bank("paulie", BankCase::CoinExchangeAcceptanceLostAck)
+}
+
 fn run_bank_case(stem: &'static str) -> TestResult {
     run_bank(stem, BankCase::DepositAndWithdraw)
 }
@@ -94,7 +112,17 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         let h =
             Harness::create_with_admission_seed(admin, &format!("s10_{stem}_bank"), true, false)
                 .await?;
-        prepare_current_session(&h).await?;
+        let exchange = matches!(case, BankCase::CoinExchangeLostAck | BankCase::CoinExchangeAcceptanceLostAck);
+        let combined_fault = exchange || matches!(case, BankCase::LostAckUnreadableReceipt);
+        let recovery = if combined_fault {
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            eprintln!("BANK_PG fixture database created");
+            Some(source)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -119,8 +147,13 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         )?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
-        deps.initialize(&owner).await;
-        deps.bind_current_lease(&owner).await?;
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+        } else {
+            deps.initialize(&owner).await;
+            deps.bind_current_lease(&owner).await?;
+        }
         let catalogue = NpcDataCatalogue::load(
             std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
             std::ffi::OsStr::new("world"),
@@ -140,9 +173,11 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         owner.states.chat.set_npc_service(session);
         let npc = {
             let mut runtime = deps.runtime.lock().await;
-            runtime
-                .initialize_first_entry_position(deps.actor)
-                .map_err(debug)?;
+            if !combined_fault {
+                runtime
+                    .initialize_first_entry_position(deps.actor)
+                    .map_err(debug)?;
+            }
             let at = runtime
                 .read_actor_position(deps.actor)
                 .map_err(debug)?
@@ -171,6 +206,21 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         };
         super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 100)])
             .await?;
+        if combined_fault {
+            if exchange {
+                sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                    .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+                sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                    .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice())
+                    .bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice())
+                    .execute(&h.pool).await?;
+            }
+            deposit_after_lost_ack(&h, &owner, &deps, npc, case).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(
             case,
             BankCase::TradeOfferAfterEnqueue | BankCase::RootLockAfterEnqueue
@@ -486,4 +536,213 @@ async fn wait_for_bank_root_lock(h: &Harness, blocker_pid: i32) -> Result<(), sq
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+async fn deposit_after_lost_ack(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    npc: EntityRef,
+    case: BankCase,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        HOLDER_TICKET_REGISTERED,
+        connection::{ConnectionEnd, ControlLossResult},
+        fixture_checkout,
+        npc_command::{BANK_CONFIRMATION_ENQUEUE, BANK_ENQUEUE_ACK_LOST},
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let acceptance = matches!(case, BankCase::CoinExchangeAcceptanceLostAck);
+    let exchange = acceptance || matches!(case, BankCase::CoinExchangeLostAck);
+    let mut admitted = deps.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(
+        owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|_| "current fence")?
+            .ok_or("live session")?
+            .item_fence(),
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[CAPABILITY_NPC_SERVICE_V1],
+    )
+    .ok_or("NPC capabilities")?;
+
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let parked = Arc::new(Notify::new());
+    let ack_lost = Arc::new(AtomicBool::new(false));
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if exchange {
+            let (end, reached) = if acceptance {
+                crate::durability::coin_exchange::with_stalled_coin_acceptance(serve).await
+            } else {
+                crate::durability::coin_exchange::with_stalled_coin_finalization(serve).await
+            };
+            ack_lost.store(reached, Ordering::Release);
+            end
+        } else { BANK_CONFIRMATION_ENQUEUE
+            .scope(
+                (entered.clone(), release.clone()),
+                HOLDER_TICKET_REGISTERED.scope(
+                    parked.clone(),
+                    BANK_ENQUEUE_ACK_LOST.scope(
+                        ack_lost.clone(),
+                        serve,
+                    ),
+                ),
+            )
+            .await };
+        drop(server);
+        end
+    };
+    let contention = async {
+        if exchange {
+            return Ok(());
+        }
+        entered.notified().await;
+        let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+        release.notify_one();
+        parked.notified().await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        eprintln!("BANK_PG confirmation parked and woke");
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let commands: &[_] = if exchange { &["hi", "change gold", "1", "yes"] } else { &["hi", "deposit 20", "yes"] };
+    let ordinal = u64::try_from(commands.len())?;
+    let driving = async move {
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            if decode_wire_envelope(&bytes).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        for (command_id, &text) in (1..).zip(commands) {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            })
+            .map_err(debug)?;
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: COMMAND_TYPE_NPC_TALK_INTENT,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &frame).await?;
+            if command_id == ordinal {
+                loop {
+                    match read_frame(&mut client).await {
+                        Ok(bytes) => assert_ne!(
+                            decode_wire_envelope(&bytes).map_err(debug)?.message_type(),
+                            MessageType::CommandResult
+                        ),
+                        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                            return Ok(payload);
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+            loop {
+                let bytes = read_frame(&mut client).await?;
+                let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(frame.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    assert_eq!(
+                        decode_npc_intent_result(result.payload).map_err(debug)?,
+                        NpcIntentDisposition::Ok
+                    );
+                    break;
+                }
+            }
+        }
+        Err::<Vec<u8>, Box<dyn std::error::Error>>("missing bank confirmation".into())
+    };
+    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, async { tokio::try_join!(driving, contention) })
+    })
+    .await?;
+    let (wire, ()) = result?;
+    assert!(
+        ack_lost.load(Ordering::Acquire),
+        "enqueue reached PostgreSQL COMMIT"
+    );
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("bank connection ended with {end:?}").into());
+    };
+    let command = CommandRef::new(lost.game_session_id, CommandId::new(ordinal).map_err(debug)?);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    assert!(owner.states.command_ingress.pending_reconciliation(command));
+    if exchange {
+        assert_eq!(owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+            .flatten().map(|pending| pending.0), Some(command), "NPC exchange must retain an owner before COMMIT");
+    }
+    if acceptance {
+        let result = sqlx::query_scalar::<_, i16>("SELECT result FROM game_coin_exchange_receipts")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(result, 0, "only the accepted request survived the lost COMMIT acknowledgement");
+    }
+    let table = if exchange { "game_coin_exchange_receipts" } else { "game_npc_bank_confirmations" };
+    use sqlx::AssertSqlSafe;
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_bank_receipts")))
+        .execute(&h.pool)
+        .await?;
+    let unavailable = owner.recover_pending_use_receipt(&lost).await;
+    sqlx::query(AssertSqlSafe(format!("ALTER TABLE unreadable_bank_receipts RENAME TO {table}")))
+        .execute(&h.pool)
+        .await?;
+    assert_eq!(unavailable, None);
+    assert!(owner.states.command_ingress.pending_reconciliation(command));
+    let (resumed, payload) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        command,
+        COMMAND_TYPE_NPC_TALK_INTENT,
+        &wire,
+        lost.continuity.server_sequence,
+    )
+    .await?;
+    assert_eq!(resumed.continuity.next_command_id, ordinal + 1);
+    assert_eq!(
+        decode_npc_intent_result(&payload).map_err(debug)?,
+        NpcIntentDisposition::Ok
+    );
+    if exchange {
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_coin_exchange_receipts WHERE result=1").fetch_one(&h.pool).await?, 1);
+        let counts = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COALESCE(sum(quantity) FILTER (WHERE definition_production_key = 'oteryn:item.tibia.i3031'), 0)::bigint,
+                    COALESCE(sum(quantity) FILTER (WHERE definition_production_key = 'oteryn:item.tibia.i3035'), 0)::bigint
+             FROM game_item_instances WHERE world_id=encode($1,'hex')::uuid",
+        ).bind(id(42).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(counts, (0, 1), "one platinum replaces the original 100 gold");
+        return Ok(());
+    }
+    let balances: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COALESCE(sum(balance), 0)::bigint FROM game_account_bank_balances),
+                (SELECT count(*) FROM game_account_bank_entries)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(balances, (20, 1));
+    Ok(())
 }

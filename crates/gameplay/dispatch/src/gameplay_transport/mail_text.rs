@@ -1,11 +1,28 @@
 //! Production MAIL text ingress using the fenced WRITE-0 owner; no client dialog here.
 use crate::durability::item_text::{ItemTextWriteError, ItemTextWriteRequest};
+use crate::durability::item_use::ItemUseError;
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey,
+    ComposedFreshAdmission, command_write, connection::AdmittedSession, flag_checkout,
+    item_view::ItemKey,
 };
 use oteryn_protocol_oteryn::mail::MailOutcome;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in super::super) static MAIL_TEXT_CHECKOUT_BARRIER: (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[cfg(test)]
+async fn wait_for_checkout(carried: bool) {
+    if let Ok((phase, barrier)) = MAIL_TEXT_CHECKOUT_BARRIER.try_with(Clone::clone)
+        && phase == carried
+    {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
 
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -21,6 +38,8 @@ pub(super) async fn execute(
         return Some(MailOutcome::Rejected);
     };
     let command = CommandRef::new(admitted.game_session_id, command);
+    #[cfg(test)]
+    wait_for_checkout(false).await;
     match owner
         .root
         .read_write_once_source(owner.character, command, fence.character_id, item)
@@ -34,27 +53,54 @@ pub(super) async fn execute(
                 text,
             };
             let binding = request.freeze_receipt_binding(fence.character_id);
-            owner.mark_house_command(
-                command,
-                fence,
-                crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
-                    binding.clone(),
-                ),
-            );
+            if matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            ) {
+                super::retain_receipt(owner, fence, command, super::Receipt::Text(binding.clone()));
+            } else {
+                owner.mark_house_command(
+                    command,
+                    fence,
+                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
+                        binding.clone(),
+                    ),
+                );
+            }
             return match owner
                 .root
                 .reconcile_item_text_rewrite(owner.character, &binding)
                 .await
             {
                 Ok(Some(_)) => Some(MailOutcome::TextWritten),
-                Ok(None) => None,
+                Ok(None) => Some(MailOutcome::Rejected),
+                Err(ItemTextWriteError::Unavailable(error))
+                    if matches!(
+                        fence.runtime_scope,
+                        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                    ) =>
+                {
+                    flag_checkout(error);
+                    command_write::record_unresolved();
+                    None
+                }
                 Err(error) => refusal(error),
             };
         }
         Ok(None) => {}
+        Err(ItemTextWriteError::Unavailable(error)) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
         Err(error) => return refusal(error),
     }
-    let permit = owner.optional_spell_lane_permit().await?;
+    let permit = match owner.spell_lane_permit().await {
+        Ok(permit) => permit,
+        Err(error) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
+    };
     if !owner
         .states
         .player_trades
@@ -95,14 +141,19 @@ pub(super) async fn execute(
         };
         native
     };
-    let definition = owner
+    #[cfg(test)]
+    wait_for_checkout(true).await;
+    let definition = match owner
         .root
         .read_carried_item_text(owner.character, owner.holder, fence, house_origin, item)
         .await
-        .ok()?
-        .map(|(definition, _)| definition);
-    let Some(definition) = definition else {
-        return Some(MailOutcome::Rejected);
+    {
+        Ok(Some((definition, _))) => definition,
+        Err(ItemUseError::Unavailable(error)) => {
+            command_write::record_prewrite_read_error(&error);
+            return Some(MailOutcome::Rejected);
+        }
+        Ok(None) | Err(_) => return Some(MailOutcome::Rejected),
     };
     let policy = match native.mail_text_policy(&definition) {
         Ok(policy) => policy,
@@ -135,22 +186,31 @@ pub(super) async fn execute(
             )
             .await
     } else {
-        owner
-            .root
-            .commit_item_text_rewrite(
-                &permit,
-                owner.character,
-                owner.holder,
-                fence,
-                policy,
-                request,
-                None,
-                None,
-            )
-            .await
+        super::retain_receipt(
+            owner,
+            fence,
+            command,
+            super::Receipt::Text(request.freeze_receipt_binding(fence.character_id)),
+        );
+        let write = owner.root.commit_item_text_rewrite(
+            &permit,
+            owner.character,
+            owner.holder,
+            fence,
+            policy,
+            request,
+            None,
+            None,
+        );
+        #[cfg(test)]
+        let write = crate::gameplay_transport::command_write::test_use_writer(write);
+        write.await
     };
     match result {
         Ok(_) => Some(MailOutcome::TextWritten),
+        Err(ItemTextWriteError::Unavailable(error)) if house_origin.is_none() => {
+            super::failed_write(error)
+        }
         Err(error) => refusal(error),
     }
 }

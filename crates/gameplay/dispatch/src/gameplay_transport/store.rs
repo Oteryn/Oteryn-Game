@@ -1041,6 +1041,8 @@ async fn purchase_retained_or_new(
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             };
             let current = gameplay_fence(owner, admitted).await?;
+            // The retry link and its request row share this transaction.
+            purchase_recovery::journal(&retry, false);
             owner.root.record_store_purchase_retry(
                 owner.character, owner.holder, current, retry, pending.purchase_id, pending.world_id,
             ).await.inspect_err(purchase_recovery::flag).ok()?;
