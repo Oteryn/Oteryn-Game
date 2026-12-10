@@ -542,7 +542,7 @@ async fn recover_mail(
             crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
         assert!(!ingress.pending_reconciliation(original), "EOF must settle the parked Mail ordinal");
-        let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+        let (_, reply) = super::item_mutation_receipt::resume_replay_settled_command(
             owner, lost, original, u32::from(COMMAND_TYPE_MAIL), &payload, lost.continuity.server_sequence,
         ).await?;
         assert_eq!(reply, [MailOutcome::Rejected as u8]);

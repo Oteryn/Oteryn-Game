@@ -114,6 +114,34 @@ pub(super) async fn resume_replay_command_with_snapshot(
     wire: &[u8],
     last_applied_server_sequence: u64,
 ) -> TestResult<(AdmittedSession, Vec<u8>, Vec<Vec<u8>>)> {
+    resume_replay_command_with_pending_state(
+        owner, lost, reference, command_type, wire, last_applied_server_sequence, true,
+    ).await
+}
+
+pub(super) async fn resume_replay_settled_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    reference: CommandRef,
+    command_type: u32,
+    wire: &[u8],
+    last_applied_server_sequence: u64,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    let (resumed, replay, _) = resume_replay_command_with_pending_state(
+        owner, lost, reference, command_type, wire, last_applied_server_sequence, false,
+    ).await?;
+    Ok((resumed, replay))
+}
+
+async fn resume_replay_command_with_pending_state(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    reference: CommandRef,
+    command_type: u32,
+    wire: &[u8],
+    last_applied_server_sequence: u64,
+    pending_on_entry: bool,
+) -> TestResult<(AdmittedSession, Vec<u8>, Vec<Vec<u8>>)> {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
     use crate::gameplay_transport::{
         connection::{
@@ -141,11 +169,9 @@ pub(super) async fn resume_replay_command_with_snapshot(
     super::maintain_ready(owner.root).await?;
     assert_eq!(lost.game_session_id, reference.game_session_id());
     assert!(last_applied_server_sequence <= lost.continuity.server_sequence);
-    assert!(
-        owner
-            .states
-            .command_ingress
-            .pending_reconciliation(reference)
+    assert_eq!(
+        owner.states.command_ingress.pending_reconciliation(reference),
+        pending_on_entry,
     );
     let encode_resume = |material| {
         encode_client_resume(&ClientResumeValue {
@@ -175,12 +201,10 @@ pub(super) async fn resume_replay_command_with_snapshot(
         .await,
         Err(ConnectionEnd::ResumeUnavailable)
     ));
-    assert!(
-        owner
-            .states
-            .command_ingress
-            .pending_reconciliation(reference),
-        "invalid recovery credentials must leave the original command pending"
+    assert_eq!(
+        owner.states.command_ingress.pending_reconciliation(reference),
+        pending_on_entry,
+        "invalid recovery credentials must preserve the original command's pending state",
     );
 
     super::maintain_ready(owner.root).await?;
