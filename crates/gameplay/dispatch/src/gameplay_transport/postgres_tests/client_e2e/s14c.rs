@@ -9,7 +9,7 @@ use panel::{LeaderAction, MemberStatus, TeamFinderResult};
 
 #[test]
 fn team_leader_denial_updates_applicant_and_refuses_unknown_handle_postgres() -> TestResult {
-    run_client(|h, owner, sessions| Box::pin(exercise(h, owner, sessions)))
+    run_client(|h, owner, [leader, member, _]| Box::pin(exercise(h, owner, [leader, member])))
 }
 
 async fn applicant(client: &mut Client, state: &mut panel::Panel) -> TestResult<MemberStatus> {

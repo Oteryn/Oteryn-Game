@@ -337,7 +337,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         ));
     }
     if let Some(exercise) = client {
-        return exercise(h, &owner, [admitted[0], admitted[1]]).await;
+        return exercise(h, &owner, [admitted[0], admitted[1], admitted[2]]).await;
     }
     if case == Case::Cancel {
         // A concurrent owner work item owns the Root lane. A cold bootstrap
