@@ -15,3 +15,14 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` (staging).
 - Reverted fixes and tests — none.
 - Open bugs — none recorded for M04. The package resolved the older player-push fixture failure by seeding the active push policy and equipment state.
 - Validation — 18 new PostgreSQL cases, 3 existing PostgreSQL cases and 3 existing entity unit tests passed. The all-targets check passed for dispatch and entities. The PostgreSQL runs used a temporary mount list restricted to the relevant files to fit the local memory limit.
+
+## f-m11a
+
+- Reverted the lost-ack production changes in `crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs` and `session_ingress.rs`. The PostgreSQL test did not establish red-before and green-after evidence for recovery from an unknown database commit.
+- Updated the lost-reply test to discard the client reply after the server has completed the cast. It checks replay of the original receipt after resume, the accepted `StaleConnectionGeneration` protocol error for the predecessor, and exactly one relocation and mana charge.
+
+- Validation — 14 new PostgreSQL cases, 2 client replays, and 43 existing dispatch tests passed. The all-targets check passed for dispatch and client. The focused dispatch test target temporarily mounted the relevant tests to fit the local memory limit.
+
+### Open product items
+
+- Levitate onto an occupied tile should return `Cast`. The current server returns `Rejected`. Dropped the failing occupied-landing test from the package and left the relocation behavior in place. See the M11a entry in `BUGS.md`.
