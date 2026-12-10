@@ -2,9 +2,12 @@ use super::super::{TestResult, client_e2e_runtime as support};
 use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::spell::{SpellFeedback, cast_selected};
-use oteryn_session::{PresentationEventKind, PresentationSource, SessionEvent};
+use oteryn_session::{EntityRef, PresentationEventKind, PresentationSource, SessionEvent};
 use std::num::NonZeroU32;
 use std::time::Duration;
+
+// content/presentations/bindings/spell-cues.json binds Challenge's magic_blue effect to id 13.
+const CHALLENGE_EFFECT: u32 = 13;
 
 #[test]
 fn client_e2e_c17d_challenge_shows_a_cast_and_forces_the_monster_target() -> TestResult {
@@ -24,6 +27,15 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("knight")?;
     support::play_selected(owner, admitted, async |mut client| {
+        let target = EntityRef {
+            identity: rat.placement_identity(),
+            generation: rat.actor_local_generation(),
+        };
+        let target_position = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target))
+            .ok_or("visible Challenge target")?
+            .position;
         let mana = client.actor_vitals().ok_or("before Challenge")?.mana;
         let mut feedback = SpellFeedback::default();
         cast_selected(&mut client, &mut feedback, spell, false).await?;
@@ -33,15 +45,22 @@ pub(super) async fn exercise(
             mana - 40
         );
         tokio::time::timeout(Duration::from_secs(20), async {
-            while !client.take_events().iter().any(|event| matches!(
-                event,
-                SessionEvent::Presentation(delta) if delta.value.iter().any(|cue| matches!(
-                    cue.kind, PresentationEventKind::MagicEffect { source: PresentationSource::Own, .. }
-                ))
-            )) {
-                client.service_liveness(Duration::from_millis(20)).await?;
+            loop {
+                let events = client.wait_for_events(Duration::from_secs(20)).await?;
+                if events.iter().any(|event| matches!(
+                    event,
+                    SessionEvent::Presentation(delta) if delta.value.iter().any(|cue| matches!(
+                        cue.kind,
+                        PresentationEventKind::MagicEffect {
+                            effect_id: CHALLENGE_EFFECT,
+                            position,
+                            source: PresentationSource::Own,
+                        } if position == target_position
+                    ))
+                )) {
+                    return Ok::<_, oteryn_session::SessionError>(());
+                }
             }
-            Ok::<_, oteryn_session::SessionError>(())
         })
         .await
         .map_err(|_| "timed out waiting for own Challenge effect")??;
@@ -51,7 +70,7 @@ pub(super) async fn exercise(
             client.actor_vitals().ok_or("refused Challenge")?.mana,
             mana - 40
         );
-        super::super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at(
+        super::super::srx3_native_source_cast_fixtures::settle_monster_melee_at(
             owner,
             owner.owner_now().get() + 2_000_000,
         )
