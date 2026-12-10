@@ -274,6 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
         ).await {
             Ok(Some(receipt)) => {
+                super::command_write::record_committed();
                 self.refresh_riding(actor, command).await?;
                 self.states.appearance_commands.settle(command.game_session_id, command.command_id);
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
@@ -415,10 +416,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(AppearanceWriteError::Fence(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
-            )) => None,
+            )) => {
+                super::command_write::record_read_failed();
+                Some(wire::ChangeResult::Rejected)
+            }
             Err(_) => Some(wire::ChangeResult::Rejected),
         };
         if matches!(result, Some(wire::ChangeResult::Committed(_))) {
+            super::command_write::record_committed();
             self.refresh_riding(actor, command).await?;
         }
         if result.is_some() {
@@ -468,13 +473,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let command = self.states.appearance_commands.0.lock().ok()
             .and_then(|commands| commands.get(&session).map(|prepared| prepared.command));
         if let Some(command_id) = command {
-            self.states.appearance_commands.settle(session, command_id);
             let command = UseCommand {
                 game_session_id: session,
                 command_id,
                 item_fence: admitted.item_fence,
             };
-            let _ = self.refresh_riding_once(actor, command).await;
+            if self.refresh_riding(actor, command).await.is_some() {
+                self.states.appearance_commands.settle(session, command_id);
+            }
         }
     }
 }
