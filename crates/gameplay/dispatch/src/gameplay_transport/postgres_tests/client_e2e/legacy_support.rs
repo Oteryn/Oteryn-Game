@@ -460,7 +460,9 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
-        if !matches!(case, Case::P01) {
+        if matches!(case, Case::E01) {
+            super::e01::seed_coins(&h).await?;
+        } else if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
         if matches!(case, Case::P03 | Case::P09 | Case::P10) {
