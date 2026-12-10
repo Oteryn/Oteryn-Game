@@ -8,6 +8,9 @@ use wire::{GuildQuery, GuildQueryResult};
 
 #[test]
 fn member_sees_own_guild_but_cannot_browse_another_roster_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::S03)
 }
 
@@ -23,8 +26,16 @@ pub(super) async fn exercise(
     sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,vice_deficit_since,revision,created_at) VALUES(encode($1,'hex')::uuid,encode($3,'hex')::uuid,'Home Guild',2,9999999999999,1,1,1),(encode($2,'hex')::uuid,encode($3,'hex')::uuid,'Private Guild',2,9999999999999,1,1,1)")
         .bind(id(90).as_slice()).bind(id(91).as_slice()).bind(id(42).as_slice())
         .execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,1,'Leader')")
-        .bind(id(90).as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_guild_ranks(guild_id,level,name)
+         SELECT guild_id,level,name
+         FROM (VALUES (encode($1,'hex')::uuid),(encode($2,'hex')::uuid)) AS guilds(guild_id)
+         CROSS JOIN (VALUES (1,'Leader'),(2,'Vice Leader'),(3,'Member')) AS ranks(level,name)",
+    )
+    .bind(id(90).as_slice())
+    .bind(id(91).as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,title,joined_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,'Founder',1)")
         .bind(id(41).as_slice()).bind(id(90).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
