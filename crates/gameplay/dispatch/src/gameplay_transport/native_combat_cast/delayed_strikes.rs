@@ -1,6 +1,7 @@
 //! Live adapter for D.1.3. The planner owns timing/formulas; the existing
 //! compositor owns payment, magnitude, presentation and retained timer installation.
 use super::*;
+use crate::spell::cast::{OwnerCastRefusal, prepare_native_owner_cast_with_refusal};
 use crate::spell::delayed_execution::{SavedStrike, SpellTimerOccurrence};
 use crate::spell::native_combat::{CombatPlan, MagnitudePlan};
 use crate::spell::native_delayed::{
@@ -213,9 +214,9 @@ pub(super) fn paid(
         crate::spell::cast::PaidNativeCast,
         Option<NativeDelayedPlan>,
     ),
-    SpellCastDisposition,
+    OwnerCastRefusal,
 > {
-    let mut paid = prepare_native_owner_cast_with_caster(
+    let mut paid = prepare_native_owner_cast_with_refusal(
         before,
         spell,
         operational,
@@ -228,7 +229,7 @@ pub(super) fn paid(
         return Ok((paid, None));
     }
     let Plan::Delayed(plan) = paid.plan else {
-        return reject();
+        return Err(SpellCastDisposition::Rejected.into());
     };
     let NativeDelayedPlan::Cast {
         immediate,
@@ -236,7 +237,7 @@ pub(super) fn paid(
         ..
     } = plan.as_ref()
     else {
-        return reject();
+        return Err(SpellCastDisposition::Rejected.into());
     };
     paid.plan = Plan::Combat(Box::new(combat(
         immediate.as_ref(),

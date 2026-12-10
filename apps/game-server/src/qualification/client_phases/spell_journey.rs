@@ -400,6 +400,7 @@ mod tests {
             result_server_sequence: 1,
         };
         let indexed = CastOutcome {
+            refusal_detail: None,
             command_id: 2,
             status: CommandStatus::Accepted,
             disposition: SpellCastDisposition::CoolingDown,

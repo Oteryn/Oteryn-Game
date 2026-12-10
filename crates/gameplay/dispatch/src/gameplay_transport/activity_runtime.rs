@@ -8,7 +8,10 @@ use super::{
     ComposedFreshAdmission, channel_states::ChannelSessionStates, connection::AdmittedSession,
 };
 use crate::content::NativeEntryMovementCells;
-use crate::durability::runtime_scope_assignment::{AssignmentState, RuntimeScopeAssignment};
+use crate::durability::DurabilityError;
+use crate::durability::runtime_scope_assignment::{
+    AssignmentError, AssignmentState, RegistrationError, RuntimeScopeAssignment,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -390,12 +393,22 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         self.root
             .require_current_node_registration(self.holder)
             .await
-            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?;
+            .map_err(|error| match error {
+                RegistrationError::NotCurrent => {
+                    ActivityRuntimeRegistrationError::AuthorityRejected
+                }
+                _ => ActivityRuntimeRegistrationError::ContentUnavailable,
+            })?;
         if self
             .root
             .read_runtime_scope_assignment(assignment.scope)
             .await
-            .map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?
+            .map_err(|error| match error {
+                AssignmentError::Unavailable(DurabilityError::InvalidStoredState) => {
+                    ActivityRuntimeRegistrationError::AuthorityRejected
+                }
+                _ => ActivityRuntimeRegistrationError::ContentUnavailable,
+            })?
             .as_ref()
             != Some(assignment)
         {

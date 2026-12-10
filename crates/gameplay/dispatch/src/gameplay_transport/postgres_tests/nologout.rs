@@ -140,6 +140,7 @@ fn scenario() -> TestResult {
             .initialize_pinned_test_position(deps.actor, at(1, 0))
             .map_err(debug)?;
         track(&owner, &deps)?;
+        deps.bind_current_lease(&owner).await?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         prime_player_status_clock(&owner, admitted);

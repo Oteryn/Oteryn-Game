@@ -120,15 +120,13 @@ impl ExchangeProjection for BulkAttempt {
         let feedback = inventory::feedback(Some(response));
         let moved = response.outcome == ItemMoveOutcome::Moved;
         self.moved += usize::from(moved);
-        if mailbox.terminal_claimed() {
-            let feedback = oteryn_client_ui::localization::tr(feedback);
-            if self.moved == 0 {
-                mailbox.connection.notices.confirm(Family::ItemMove, feedback);
-            } else {
-                mailbox.connection.notices.confirm_bulk(
-                    self.moved, self.total, (!moved).then_some(feedback),
-                );
-            }
+        let feedback = oteryn_client_ui::localization::tr(feedback);
+        if self.moved == 0 {
+            mailbox.connection.notices.confirm(ExchangeSlot::ItemMove, feedback);
+        } else {
+            mailbox.connection.notices.confirm_bulk(
+                self.moved, self.total, (!moved).then_some(feedback),
+            );
         }
         if !current {
             return ExchangeReduction::Applied;
@@ -138,7 +136,7 @@ impl ExchangeProjection for BulkAttempt {
                 mailbox.containers.bulk_result(Some(response));
             }
             Feedback::Item => {
-                mailbox.item_movement.feedback = Some(oteryn_client_ui::localization::tr(feedback));
+                mailbox.item_movement.feedback = Some(feedback);
             }
         }
         if moved && let Some(move_item) = self.remaining.pop_front() {
@@ -165,8 +163,6 @@ impl ExchangeProjection for BulkAttempt {
     ) {
         if sent && outcome == ExchangeOutcome::Released(Release::Uncertain) {
             mailbox.connection.notices.record(Family::ItemMove, id, Some((self.moved, self.total)));
-        } else if !sent && self.moved != 0 && outcome == ExchangeOutcome::Released(Release::Retired) {
-            mailbox.connection.notices.confirm_bulk(self.moved, self.total, None);
         }
         mailbox.item_movement.pending = false;
         let failure = match outcome {

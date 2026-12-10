@@ -60,7 +60,12 @@ pub(super) async fn exchange_feature<T: Stepper>(
     held: &mut Vec<WorldSpatialEntity>,
     mut command: FeatureCommand,
 ) -> (FeatureCommand, Result<GatedCommandResult, SessionError>) {
-    let mut result = session.feature(&command).await;
+    let mut result =
+        if command.kind == oteryn_session::analyser_party::COMMAND_TYPE_ANALYSER_PARTY_RESET {
+            outbox.exchange_party_hunt_reset(session, &command).await
+        } else {
+            session.feature(&command).await
+        };
     if command.capability == CAPABILITY_TIMED_ITEM_V1
         && let Ok(reply) = &result
         && !publish(session, outbox, held)

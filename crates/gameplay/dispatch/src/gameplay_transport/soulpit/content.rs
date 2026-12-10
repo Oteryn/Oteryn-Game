@@ -174,8 +174,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     },
                     None,
                 )
-                .await
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                .await?;
                 return Ok(());
             }
             if candidates.len() < 15 {

@@ -634,3 +634,70 @@ fn held_definitive_move_survives_logout_transport_loss() -> Result<(), Error> {
         Ok(())
     })
 }
+
+#[test]
+fn rem01c_held_move_survives_busy_then_eof_before_a_frame() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task, logout) =
+            logout_with_held_move(item_view::ItemMoveOutcome::Moved).await?;
+        let body = wire::logout::encode_logout_result(wire::logout::LogoutResult::Busy)
+            .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 42, logout, CommandStatus::Rejected, &body)?,
+        )
+        .await?;
+        drop(peer);
+        task.await?;
+        let status = crate::bevy_shell::offline_training_logout_status(link)?;
+        assert!(status.contains("Item moved"), "{status}");
+        Ok(())
+    })
+}
+
+#[test]
+fn rem01c_revoked_unwritten_bulk_child_keeps_the_confirmed_prefix() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::mailbox::logout::ExchangeReply;
+    use oteryn_client_runtime::inventory::MoveResponse;
+    scenario(async {
+        let (source_link, peer, task) = container_wire(&[4, 6, 12, 14]).await?;
+        let views = source_link
+            .container_panel()
+            .views
+            .ok_or("container views")?;
+        drop(peer);
+        task.await?;
+
+        let (link, mut commands, outbox) = play_channel();
+        outbox.container_initialize_with_house_capacity(Some(views.clone()), false);
+        assert!(link.container_move_all_bound(&views.views[0], &views.views[1]));
+        let PlayCommand::RegisteredExchange { epoch, serial } = commands.try_recv()? else {
+            return Err("first bulk marker missing".into());
+        };
+        let first = outbox
+            .take_ordered_exchange(epoch, serial)
+            .ok_or("first bulk move")?;
+        assert!(first.progress.fixture_first_write(10, 7));
+        outbox.hold_registered_reply(
+            first.id,
+            Ok(ExchangeReply::ItemMove {
+                command_id: 7,
+                response: MoveResponse {
+                    outcome: item_view::ItemMoveOutcome::Moved,
+                    detail: None,
+                },
+            }),
+        )?;
+        let (ended, child) = outbox.publish_exchange_reply_and_next(first.id);
+        assert!(!ended);
+        let child = child.ok_or("worker did not take the next bulk move")?;
+        link.request_logout();
+        assert!(!child.progress.fixture_first_write(10, 8));
+        assert!(matches!(commands.try_recv()?, PlayCommand::Logout));
+        outbox.accepted_logout_request();
+        let status = crate::bevy_shell::offline_training_logout_status(link)?;
+        assert!(status.contains("Moved 1. 2 remaining."), "{status}");
+        Ok(())
+    })
+}

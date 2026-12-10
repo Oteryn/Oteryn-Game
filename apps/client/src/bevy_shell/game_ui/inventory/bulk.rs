@@ -557,6 +557,7 @@ mod tests {
         views: ContainerViews,
         ready: Option<tokio::sync::oneshot::Sender<()>>,
         requests: mpsc::UnboundedSender<FeatureCommand>,
+        confirm_status: CommandStatus,
     }
 
     impl Stepper for Peer {
@@ -586,9 +587,21 @@ mod tests {
             &mut self,
             command: &FeatureCommand,
         ) -> Result<GatedCommandResult, SessionError> {
-            let (command_id, reply) = match wire::Request::decode(&command.payload) {
-                Some(wire::Request::Preview { .. }) => (7, wire::Reply::Preview(3)),
-                Some(wire::Request::Confirm { .. }) => (8, wire::Reply::Committed(3)),
+            let (command_id, status, reply) = match wire::Request::decode(&command.payload) {
+                Some(wire::Request::Preview { .. }) => {
+                    (7, CommandStatus::Accepted, wire::Reply::Preview(3))
+                }
+                Some(wire::Request::Confirm { .. }) => (
+                    8,
+                    self.confirm_status,
+                    wire::Reply::Committed(
+                        if self.confirm_status == CommandStatus::DuplicateReplay {
+                            2
+                        } else {
+                            3
+                        },
+                    ),
+                ),
                 None => return Err(SessionError::SessionUnusable),
             };
             self.requests
@@ -597,7 +610,7 @@ mod tests {
             Ok(GatedCommandResult {
                 command_id,
                 server_sequence: command_id,
-                status: CommandStatus::Accepted,
+                status,
                 payload: reply.encode().to_vec(),
             })
         }
@@ -649,19 +662,33 @@ mod tests {
 
     #[test]
     fn managed_move_previews_and_confirms_without_an_open_destination() -> TestResult {
+        managed_move_test(CommandStatus::Accepted, false)
+    }
+
+    #[test]
+    fn rem01c_managed_duplicate_replay_displays_committed_stacks() -> TestResult {
+        managed_move_test(CommandStatus::DuplicateReplay, false)
+    }
+
+    #[test]
+    fn s6fu1_committed_managed_move_remains_presentable_after_picker_close() -> TestResult {
+        managed_move_test(CommandStatus::Accepted, true)
+    }
+
+    fn managed_move_test(confirm_status: CommandStatus, close_picker: bool) -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| {
+            .spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?
-                    .block_on(managed_move())
+                    .block_on(managed_move(confirm_status, close_picker))
             })?
             .join()
             .map_err(|_| "managed move test panicked")?
     }
 
-    async fn managed_move() -> TestResult {
+    async fn managed_move(confirm_status: CommandStatus, close_picker: bool) -> TestResult {
         let view = ContainerView {
             view_id: 0,
             container_handle: 10.try_into()?,
@@ -679,6 +706,7 @@ mod tests {
             },
             ready: Some(ready),
             requests,
+            confirm_status,
         };
         let task = tokio::spawn(run_session(peer, commands, outbox));
         tokio::time::timeout(TIMEOUT, initialized).await??;
@@ -742,6 +770,42 @@ mod tests {
                 preview: std::num::NonZeroU64::new(7).ok_or("preview ID")?,
             })
         );
+        if confirm_status == CommandStatus::DuplicateReplay {
+            app.update();
+            let world = app.world_mut();
+            assert!(
+                world
+                    .query::<&Text>()
+                    .iter(world)
+                    .any(|text| text.0 == "Moved 2 stacks.")
+            );
+        }
+        if close_picker {
+            tokio::time::timeout(TIMEOUT, async {
+                loop {
+                    app.update();
+                    let world = app.world_mut();
+                    if world
+                        .query::<&Text>()
+                        .iter(world)
+                        .any(|text| text.0 == "Moved 3 stacks.")
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            activate(&mut app, "Close")?;
+            app.update();
+            assert!(app.world().resource::<Picker>().pending.is_none());
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            assert_eq!(
+                link.take_live_receipt_results().as_deref(),
+                Some("Moved 3. 0 remaining.")
+            );
+        }
         task.abort();
         Ok(())
     }

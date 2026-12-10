@@ -428,3 +428,43 @@ mod tests;
 #[cfg(test)]
 #[path = "controls/parity_tests.rs"]
 mod parity_tests;
+
+#[cfg(test)]
+#[test]
+fn s6fu1_history_coin_market_and_item_catalogue_hotkeys_defer_until_admitted()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{
+        bevy_shell::owner::ActivePlay,
+        combat_input::PlayCommand,
+        play::{PlayView, play_channel},
+    };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.begin_exchange_admission();
+    owner.play = Some(ActivePlay {
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    for code in [11, 65, 12] {
+        owner.route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(code)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt),
+                repeat: false,
+            }],
+            false,
+        );
+    }
+    assert!(commands.try_recv().is_err());
+    outbox.finish_test_panel_admission();
+    for capability in [285, 63, 132] {
+        let command = commands.try_recv();
+        assert!(
+            matches!(command, Ok(PlayCommand::ServerMechanic(command)) if command.capability == capability),
+            "missing or out-of-order first read for {capability}"
+        );
+    }
+    Ok(())
+}

@@ -13,6 +13,9 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
+    if mailbox.panel_read_pending(crate::play::activity_scope::PanelRead::HouseFurniture) {
+        return;
+    }
     let panel = &mut mailbox.properties.house_furniture_wrap;
     if !panel.selected {
         panel.feedback = tr!("Unavailable in this session").into();
@@ -71,7 +74,9 @@ impl PlayLink {
             };
             panel.clicked = Some(*handle);
         }
-        submit(&mut mailbox, &self.commands, Intent::Refresh);
+        mailbox.request_panel_read(crate::play::activity_scope::PanelRead::HouseFurniture, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, Intent::Refresh);
+        });
     }
     pub fn house_furniture_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::house_furniture_wrap::open_key(events) {

@@ -177,7 +177,7 @@ impl ExchangeProjection for StashExchange {
                 let mut settled = response.clone();
                 self.project_reverse(&mut settled);
                 mailbox.apply_stash_response(&settled);
-                mailbox.stash_receipt_feedback.clone_from(&mailbox.stash.feedback);
+                Self::remember_receipt(mailbox);
                 self.seek(mailbox, response)
             }
             Stage::Main if self.intent.page == 0 => self.seek(mailbox, response),
@@ -349,9 +349,16 @@ impl StashExchange {
             mailbox.stash.feedback = Some(tr!("The requested amount exceeds the stash limit.").into());
         }
         if response.reply.outcome == StashOutcome::Committed {
-            mailbox.stash_receipt_feedback.clone_from(&mailbox.stash.feedback);
+            Self::remember_receipt(mailbox);
         }
         ExchangeReduction::Applied
+    }
+
+    fn remember_receipt(mailbox: &mut Mailbox) {
+        mailbox.stash_receipt_feedback.clone_from(&mailbox.stash.feedback);
+        if let Some(feedback) = &mailbox.stash_receipt_feedback {
+            mailbox.connection.notices.confirm(ExchangeSlot::Stash, feedback);
+        }
     }
 
     fn project_reverse(&self, response: &mut StashResponse) {

@@ -222,6 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(paid) => paid,
                 Err(disposition) => {
                     return Some(SpellCastOutcome {
+                        refusal_detail: None,
                         disposition,
                         vitals: None,
                     });
@@ -365,6 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let after = state.cooldowns.clone();
         states.record_cooldown_changes(&runtime, actor, session, &before, &after, None);
         SpellCastOutcome {
+            refusal_detail: None,
             disposition: if prepared.matches_command(actor, session, command_id) {
                 SpellCastDisposition::Cast
             } else {

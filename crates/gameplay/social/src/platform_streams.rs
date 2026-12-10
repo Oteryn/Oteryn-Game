@@ -349,6 +349,37 @@ pub fn enabled(
     }
 }
 
+/// Identity paths for active Platform peers. Each client validates its own activation
+/// settings and required inputs when it starts. Premium has no separate activation flag.
+pub fn enabled_identity_paths(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    use enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR};
+    use profile_b::transport::{
+        AUTHORITY_ENABLED_VAR, AUTHORITY_IDENTITY_VAR, CHANGES_ENABLED_VAR, CHANGES_IDENTITY_VAR,
+    };
+    [
+        (Some(SANCTIONS_ENABLED_VAR), SANCTION_IDENTITY_VAR),
+        (Some(LOYALTY_ENABLED_VAR), LOYALTY_IDENTITY_VAR),
+        (
+            Some(SECURITY_REVOCATIONS_ENABLED_VAR),
+            SECURITY_REVOCATION_IDENTITY_VAR,
+        ),
+        (None, IDENTITY_VAR),
+        (Some(enforcement::ENABLED_VAR), READER_IDENTITY_VAR),
+        (Some(enforcement::ENABLED_VAR), RESULTS_IDENTITY_VAR),
+        (Some(AUTHORITY_ENABLED_VAR), AUTHORITY_IDENTITY_VAR),
+        (Some(CHANGES_ENABLED_VAR), CHANGES_IDENTITY_VAR),
+    ]
+    .into_iter()
+    .filter_map(move |(flag, key)| {
+        if flag.is_some_and(|flag| !enabled(flag, lookup(flag)).unwrap_or(false)) {
+            return None;
+        }
+        lookup(key).map(|path| (key, path))
+    })
+}
+
 /// The base64 body of the first certificate (the leaf) of a PEM identity, whitespace removed.
 fn leaf_certificate(pem: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(pem).ok()?;

@@ -48,6 +48,7 @@ impl<S: SessionStream> Session<S> {
             self.deadline,
             self.connection_generation,
             &begin,
+            &self.selected_capabilities,
         )
         .await?;
         if let Some(changed) = self.adopt_activity_snapshot(&body).await? {

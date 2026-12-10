@@ -43,6 +43,67 @@ impl Outbox {
         }
     }
 
+    pub(in crate::play) async fn exchange_party_hunt_reset(
+        &self,
+        session: &mut impl crate::play::Stepper,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        use crate::play::mailbox::outcome_notices::{Attempt, Receipt};
+        use oteryn_session::{
+            CommandStatus, ResumeReceipt, SessionError, analyser_party::HuntInterval,
+        };
+
+        let kind = ResumeReceipt::PartyHuntReset;
+        let Some(key) = session
+            .receipt_resume_available(kind)
+            .then(|| session.next_receipt_key())
+            .flatten()
+        else {
+            return session.feature(command).await;
+        };
+        let progress = lock(&self.0).receipt_progress();
+        let mut attempt = Attempt::new(&self.0, Receipt::PartyHuntReset, key, progress.clone());
+        let error = match session.feature_exchange(command, None, &progress).await {
+            Ok(reply)
+                if reply.status == CommandStatus::Rejected
+                    || reply.status == CommandStatus::Accepted
+                        && HuntInterval::decode(&reply.payload).is_ok() =>
+            {
+                attempt.settle();
+                return Ok(reply);
+            }
+            Ok(_) => SessionError::SessionUnusable,
+            Err(error) => error,
+        };
+        if progress.command_id() == Some(key.original_command_id.get())
+            && let Ok(Some(reply)) = session.recover_receipt(kind, key).await
+        {
+            use oteryn_session::refusal_detail::{
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+            };
+            let detail = (session.feature_selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                && session.feature_selected(CAPABILITY_REFUSAL_DETAIL_V1))
+                .then(|| oteryn_client_ui::analyser::protocol::refusal_feedback(reply.status, &reply.payload))
+                .flatten();
+            let message = if let Some(detail) = detail {
+                Some(detail)
+            } else if reply.payload.is_empty() {
+                Some(tr!("The party hunt reset did not complete."))
+            } else if HuntInterval::decode(&reply.payload).is_ok() {
+                self.analyser_result(command, &reply);
+                Some(tr!("Party hunt reset confirmed."))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                let mut mailbox = lock(&self.0);
+                attempt.settle_in(&mut mailbox);
+                Receipt::report(&mut mailbox, message);
+            }
+        }
+        Err(error)
+    }
+
     pub(crate) fn analyser_catalogue_result(
         &self,
         result: &oteryn_session::GatedCommandResult,

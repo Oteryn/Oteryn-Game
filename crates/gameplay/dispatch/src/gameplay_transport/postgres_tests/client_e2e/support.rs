@@ -238,9 +238,12 @@ fn body(case: Case, admin: String) -> TestResult {
                 .0;
         if matches!(
             case,
-            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet | Case::HotkeyEquipOpenPvp
+            Case::DailyBoost
+                | Case::HotkeyEquip
+                | Case::HotkeyEquipLeatherHelmet
+                | Case::HotkeyEquipOpenPvp
         ) {
-            // Equipment clock checkpoints fence the actor against the durable lease.
+            // Boost replies and equipment checkpoints fence the actor against the durable lease.
             deps.runtime.lock().await.bind_attacker_lease(
                 deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
             ).map_err(debug)?;
@@ -249,6 +252,7 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));

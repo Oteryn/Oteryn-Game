@@ -76,7 +76,7 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
         .unwrap_or(source);
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "qstep_step_in", false, false).await?;
-        prepare_current_session(&h).await?;
+        let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -207,12 +207,23 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             .map_err(|()| "fence")?
             .ok_or("character fence")?;
         admitted.item_fence = Some(fence.item_fence());
+        deps.bind_lease(fence.item_fence()).await?;
 
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(deps.admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(deps.admitted.channel_id.as_bytes().as_slice())
             .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
+            h.root
+                .initialize_admission_equipment(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    server,
+                    request.operation(),
+                )
+                .await
+                .map_err(debug)?;
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         if eligible {

@@ -84,6 +84,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     publish(&mut session, &outbox, &mut held);
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
+    let mut read_command_receipts = true;
+    super::mailbox::lock(&outbox.0).surface_previous_resume_advice();
     let mut bar_fallback = None;
     'session: loop {
         outbox.flush_support_settlements();
@@ -131,6 +133,28 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         let scope_waiting = outbox.scope_waiting();
+        if !scope_waiting && !outbox.logout_pending() && std::mem::take(&mut read_command_receipts)
+        {
+            let recovered = async {
+                outbox.recover_npc_sale(&mut session).await?;
+                outbox.recover_bed_sleep(&mut session).await
+            }
+            .await;
+            if let Err(error) = recovered {
+                read_command_receipts = matches!(
+                    error,
+                    oteryn_session::SessionError::LogoutInterrupted { .. }
+                        | oteryn_session::SessionError::ScopeChanged
+                        | oteryn_session::SessionError::ActivityScopeChanged
+                );
+                if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
+                    continue 'session;
+                }
+                outbox.end_with_error(&error);
+                return;
+            }
+            publish(&mut session, &outbox, &mut held);
+        }
         if !scope_waiting
             && !outbox.logout_pending()
             && let Some(id) = proficiency_admission.register(&outbox)
@@ -175,7 +199,15 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             )
             .then(std::time::Instant::now);
             loop {
-                let reply = registered_exchange(&mut session, &exchange).await;
+                let reply = {
+                    use super::feature_0450_server_modal::protocol::BedAnswerReceipt;
+                    let mut receipt = BedAnswerReceipt::begin(&session, &outbox, &exchange);
+                    let reply = registered_exchange(&mut session, &exchange).await;
+                    if let (Some(receipt), Ok(reply)) = (receipt.as_mut(), &reply) {
+                        receipt.observe(reply);
+                    }
+                    reply
+                };
                 if matches!(&reply, Ok(ExchangeReply::DecodeFailed { .. }))
                     && matches!(&exchange.command, ExchangeCommand::Feature(command) if command.capability == 451)
                 {
@@ -318,7 +350,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         290 if request.command_type==505 => outbox.cast_chat_result(&response),
                         290 => outbox.cast_control_result(&response),
                         291 => outbox.cast_chat_result(&response),
-                        292 => outbox.cast_consent_result(&response),
+                        292 => outbox.cast_consent_result(&request, &response),
                         63 if request.command_type==oteryn_client_runtime::coin_market::COMMAND => outbox.coin_market_result(&response),
                         64 => outbox.target_move_result(&request, &response),
                         82 => outbox.creature_push_result(&response),
@@ -437,7 +469,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::TaskBoard(command)) => match session.task_board(&command).await {
                 Ok(response) => {
-                    outbox.task_board_result(&response);
+                    outbox.task_board_result(&command, &response);
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }

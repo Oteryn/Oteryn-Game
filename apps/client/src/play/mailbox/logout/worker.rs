@@ -1,7 +1,7 @@
 use super::*;
 
 impl Outbox {
-    pub(in crate::play) fn begin_exchange_admission(&self) {
+    pub(crate) fn begin_exchange_admission(&self) {
         ExchangeRegistry::begin_admission(&mut lock(&self.0));
     }
 

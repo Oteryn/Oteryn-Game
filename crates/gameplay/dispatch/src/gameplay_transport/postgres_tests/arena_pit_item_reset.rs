@@ -228,6 +228,7 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
                 .0;
         let mut admitted = deps.admitted;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("arena session fence")?).await?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,

@@ -1064,6 +1064,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
+            deps.bind_lease(fence).await?;
             walk(
                 &owner,
                 &mut admitted,

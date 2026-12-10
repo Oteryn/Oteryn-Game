@@ -901,3 +901,6 @@ mod audit_c05 {
         Ok(())
     }
 }
+
+#[path = "receipt_resume.rs"]
+mod receipt_resume;

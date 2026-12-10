@@ -112,6 +112,7 @@ impl<S: SessionStream> Session<S> {
             self.deadline,
             receipt.connection_generation,
             &begin,
+            &receipt.selection,
         )
         .await?;
         let destination_domains = decode_snapshot_body(&destination)?;

@@ -15,9 +15,11 @@ impl PlayLink {
         submit(&mut mailbox, &self.commands, action, fields)
     }
     pub fn open_coin_market(&self) {
-        let fields = lock(&self.mailbox).market.coins.fields.clone();
-        self.coin_market_control(0, fields);
-        lock(&self.mailbox).market.coins.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::CoinMarket, &self.commands, |mailbox, commands| {
+            let fields = mailbox.market.coins.fields.clone();
+            submit(mailbox, commands, 0, fields);
+        });
     }
 }
 fn operation() -> Option<[u8; 16]> {

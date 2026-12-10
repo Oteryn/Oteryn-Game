@@ -148,6 +148,7 @@ impl DurabilityRoot {
     }
 
     /// One bounded finalization pass. It competes with cancel under the same portfolio/root locks.
+    /// The G56 hold pauses finalization after restore until Platform-backed cancel reconciliation lands (G56 redesign, PR #3898).
     pub async fn finalize_character_service_deletion(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -161,6 +162,9 @@ impl DurabilityRoot {
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            if recovery.recovery_generation > 1 {
+                return Ok(false);
+            }
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }
             let obligations = deletion_obligations();
             // Skip blocked rows before taking ownership locks so the oldest
