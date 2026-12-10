@@ -39,3 +39,10 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - The existing membership fixture failed on the pre-merge code during the initial snapshot and busy-holder probe. It now sequences cold snapshots and sends the busy attempt through the existing retry budget.
 - Open in `BUGS.md` is repopulating the relogged editor from the retained template without advertising it.
 - Validation passed with all touched crates checked for all targets and 27 tests passed (6 new, 21 existing).
+
+## S19 Player typing
+
+- `crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs` queues a stop for observers that already received a start when the author reconnects. `resumed_author_cannot_republish_from_the_old_generation_and_observer_gets_stop` failed because no stop reached the observer with the old runtime.
+- `crates/client-ui/src/features/0233-player-typing/state.rs` clears the previous typing indicators when initializing a new session view. `resumed_snapshot_clears_lost_stop_and_ignores_a_predecessor_start` found a stale indicator in the resumed view with the old initialization.
+- All production changes from this member are retained. Both of its `BUGS.md` entries are fixed.
+- Validation passed with all touched crates checked for all targets and 24 tests passed (5 new, 19 existing).
