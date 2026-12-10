@@ -1,3 +1,4 @@
+pub(super) use super::super::weather_wire_fixtures::fixture_access::with_client;
 use super::super::fixture::{Harness, debug, id, run};
 use super::super::{Dependencies, prepare_current_session, reset};
 use super::TestResult;
@@ -579,70 +580,6 @@ pub(super) async fn events(
         at += size;
     }
     Ok(frames)
-}
-
-/// Join the fixture's committed lease through Session, then exchange live dispatch frames.
-pub(super) async fn with_client<T>(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    character: wire::CharacterId,
-    exercise: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
-) -> TestResult<T> {
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
-    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-    use std::time::Duration;
-
-    let (mut server, stream) = tokio::io::duplex(256 * 1024);
-    let capabilities = admitted.continuity.selected_capabilities.as_slice();
-    let serving = async {
-        let bootstrap = read_frame(&mut server).await?;
-        assert_eq!(
-            wire::decode_wire_envelope(&bootstrap)
-                .map_err(debug)?
-                .message_type(),
-            wire::MessageType::ClientBootstrap,
-        );
-        let acceptance = wire::encode_server_accepted(&wire::ServerAcceptedValue {
-            game_session_id: admitted.game_session_id,
-            world_id: admitted.world_id,
-            channel_id: admitted.channel_id,
-            connection_generation: admitted.continuity.connection_generation,
-            current_server_sequence: admitted.continuity.server_sequence,
-            next_command_id: admitted.continuity.next_command_id,
-            schema_revision: 1,
-            selected_capabilities: capabilities,
-        })
-        .map_err(debug)?;
-        write_frame(&mut server, &acceptance).await?;
-        Ok::<_, Box<dyn std::error::Error>>(
-            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
-        )
-    };
-    let driving = async {
-        let session = oteryn_session::Session::admit(
-            stream,
-            oteryn_session::Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: character,
-                admission_material: b"committed fixture admission",
-                client_build_id: "ce2e-s",
-                supported_capabilities: capabilities,
-                deadline: Duration::from_secs(10),
-            },
-        )
-        .await?;
-        exercise(session).await
-    };
-    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::try_join!(serving, driving)
-    })
-    .await??;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_) | ConnectionEnd::AdmittedThenLoggedOut(_)),
-        "{end:?}"
-    );
-    Ok(result)
 }
 
 pub(super) async fn open_pvp(h: &Harness) -> TestResult {

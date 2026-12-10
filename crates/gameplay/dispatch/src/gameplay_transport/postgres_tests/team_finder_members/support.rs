@@ -184,7 +184,7 @@ async fn busy_holder<T>(
         .ok_or_else(|| "command lost the returned holder".into())
 }
 
-pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::TeamClientExercise>) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -327,6 +327,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             &AdmissionPosition::FirstLogin,
             fence,
         ));
+    }
+    if let Some(exercise) = client {
+        return exercise(h, &owner, [admitted[0], admitted[1]]).await;
     }
     if case == Case::Cancel {
         // A concurrent owner work item owns the Root lane. A cold bootstrap

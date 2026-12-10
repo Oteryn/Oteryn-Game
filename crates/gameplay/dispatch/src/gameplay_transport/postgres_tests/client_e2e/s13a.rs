@@ -51,6 +51,7 @@ async fn exercise(
         ..admitted
     };
     let caster = admitted.item_fence.ok_or("caster fence")?.character_id;
+    let caster = oteryn_session::CharacterId::decode(caster.as_bytes()).map_err(debug)?;
     support::with_client(owner, admitted, caster, async |mut client| {
         place(
             owner,
