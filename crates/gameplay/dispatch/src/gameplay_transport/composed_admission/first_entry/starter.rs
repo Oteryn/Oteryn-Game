@@ -63,7 +63,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn initialize_starter_items(
         &self,
         native: &crate::content::native_gameplay::NativeGameplayState,
-        character_id: domain::CharacterId,
+        newhaven_template: bool,
         fence: CurrentCharacterItemFence,
         build: &crate::durability::character_build::DurableBuildState,
         vocation: crate::spell::Vocation,
@@ -75,17 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 eprintln!("SEAM_EVIDENCE spell_first_entry stage={name}");
             }
         };
-        phase.set("interpretation");
-        let interpretation = self
-            .root
-            .read_character_root_interpretation(self.character, character_id)
-            .await;
-        let Ok(Some(interpretation)) = interpretation else {
-            return Err(FirstEntryOutcome::RefusedStaleAuthority);
-        };
-        if interpretation.revisions()[3]
-            == oteryn_gameplay_items::starter_grant::NEWHAVEN_STARTER_TEMPLATE_REVISION
-        {
+        if newhaven_template {
             // Newhaven roots get the donor's first-login backpack (send_first_items for a
             // Character without vocation: rope and shovel), then their own profession kit.
             // Never also execute a vocation's legacy send_first_items loadout.

@@ -23,3 +23,11 @@ Base commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` on `staging`.
 - Reverted fixes and tests. None.
 - Validation. All-targets check passed with dispatch PostgreSQL shard 13 of 13 after the unsharded attempt exceeded memory. Ten new PostgreSQL cases, one new client recording, nine existing crosshair PostgreSQL cases, and 19 existing dispatch unit tests passed.
 - Open findings. None for this mechanic.
+
+## C19b First-login starter inventory
+
+- Kept the starter interpretation lookup before equipment setup in `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs` so an incompatible root returns `RefusedStaleAuthority`. The PostgreSQL test `first_login_refuses_stale_authority_without_root_interpretation` received `RefusedUnavailable` before the fix and passed with `RefusedStaleAuthority` after it.
+- Kept the matching handoff in `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry/starter.rs` so starter initialization consumes the template decision from the earlier lookup. The same regression proves the combined change. The starter inventory cases exercise both the legacy and Newhaven paths.
+- Dropped the incoming reclassification of interpretation read errors. That path keeps the public `RefusedUnavailable` outcome. The incoming regression covers a successful read with no compatible interpretation. It has no separate read-error case to drop.
+- Validation. All-targets check passed with dispatch PostgreSQL shard 9 of 16. Seven new and six existing PostgreSQL cases passed.
+- Open findings. None for this mechanic.
