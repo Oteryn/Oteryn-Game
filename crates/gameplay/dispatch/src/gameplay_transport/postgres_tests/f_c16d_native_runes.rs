@@ -11,9 +11,7 @@ use crate::foundation::{
     ChannelContentPin, CharacterLease, MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 use crate::gameplay_transport::actor_spell::NativeCastDispatch;
-use crate::gameplay_transport::capabilities::{
-    RUNE_USE_OFFERED, SelectedCapabilities, test_command,
-};
+use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
     serve_admitted,
@@ -190,7 +188,15 @@ fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
 }
 
 async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResult {
-    prepare_current_session(harness).await?;
+    use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+    let recovery = if delivery == Delivery::LostAck {
+        let recovery = RecoverySource::start(harness).await?;
+        prepare_owned_session(harness).await?;
+        Some(recovery)
+    } else {
+        prepare_current_session(harness).await?;
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -251,6 +257,10 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
     }
     let mut owner = dependencies.owner(harness, &authority);
     owner.active_generation = Some(active);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+        owner.states.test_owner_time.store(10_000_001, std::sync::atomic::Ordering::Relaxed);
+    }
     install_source_rune_rooms(&mut owner, &room);
     owner.movement_cells = cells.into();
     let wire_target = {
@@ -577,8 +587,13 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
         if delivery == Delivery::LostAck {
             test_faults::arm(Point::AfterCommit);
         }
-
-        send_use(&mut client, command.command_id, &intent).await?;
+        send_use(
+            &mut client,
+            admitted.continuity.connection_generation,
+            command.command_id,
+            &intent,
+        )
+        .await?;
         if delivery == Delivery::LostAck {
             assert_no_ack(&mut client).await?;
         } else if let Some(disposition) = expected_refusal {
@@ -602,8 +617,13 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
                 UseDisposition::Committed,
             )
             .await?;
-
-            send_use(&mut client, command.command_id, &intent).await?;
+            send_use(
+                &mut client,
+                admitted.continuity.connection_generation,
+                command.command_id,
+                &intent,
+            )
+            .await?;
             expect_reply(
                 &mut client,
                 command.command_id,
@@ -674,13 +694,78 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
         assert!(original_look.is_some());
     }
 
-    // Rejoin through a new transport carrying the same continuity. An unresolved
-    // ingress entry closes without a terminal ack and must be reconciled by its owner.
     if owner.root.has_ready_demand() {
         owner.root.maintain_ready_once().await.map_err(debug)?;
     }
+    let mut resumed = resumed;
+    let retained_look = if delivery == Delivery::LostAck {
+        use crate::gameplay_transport::connection::{ControlLossResult, ResumeAttempt};
+        owner.states.test_owner_time.fetch_add(3_000_000, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            owner
+                .lose_control(resumed, std::time::Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded
+        );
+        let mut settled = resumed;
+        owner
+            .states
+            .command_ingress
+            .recover_trade_continuity(&mut settled)
+            .ok_or("retained rune command continuity")?;
+        assert!(
+            owner.states.command_ingress.resumable(&settled),
+            "control loss settles the original rune command"
+        );
+        let token = RecoverySource::token(71)?;
+        let successor = owner
+            .resume(ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[71; 16])
+                    .map_err(debug)?,
+                last_applied_server_sequence: resumed.continuity.server_sequence,
+                supported_capabilities: resumed.continuity.selected_capabilities.as_slice(),
+            })
+            .await
+            .map_err(|error| format!("resume after rune acknowledgement loss: {error:?}"))?;
+        assert_eq!(
+            successor.continuity.connection_generation,
+            resumed.continuity.connection_generation + 1
+        );
+        assert_eq!(successor.continuity.next_command_id, command.command_id + 1);
+        assert!(owner.states.command_ingress.resumable(&successor));
+        resumed = successor;
+        let started = appearance_started(&owner, &dependencies, look).await?;
+        if rune == 3178 {
+            assert_eq!(started, Some(committed_at));
+        } else {
+            assert_eq!(started, None);
+        }
+        let access = owner.refresh_spell_access(actor, session).await;
+        assert!(
+            owner
+                .reconcile_pending_native_for_control_loss(actor, session, &access)
+                .await
+                .is_none()
+        );
+        assert_eq!(
+            appearance_started(&owner, &dependencies, look).await?,
+            started
+        );
+        started
+    } else {
+        original_look
+    };
+
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    send_use(&mut client, command.command_id, &intent).await?;
+    send_use(
+        &mut client,
+        resumed.continuity.connection_generation,
+        command.command_id,
+        &intent,
+    )
+    .await?;
     let serving = async {
         let end = serve_admitted(&mut server, resumed, &owner, IDLE_LIVENESS).await;
         assert!(
@@ -688,55 +773,24 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResul
             "{end:?}"
         );
         drop(server);
-        Ok::<_, Box<dyn std::error::Error>>(())
     };
     let replaying = async {
-        if delivery == Delivery::LostAck {
-            assert_no_ack(&mut client).await?;
-        } else {
-            expect_reply(
-                &mut client,
-                command.command_id,
-                CommandStatus::DuplicateReplay,
-                UseDisposition::Committed,
-            )
-            .await?;
-            client.shutdown().await?;
-        }
+        expect_reply(
+            &mut client,
+            command.command_id,
+            CommandStatus::DuplicateReplay,
+            UseDisposition::Committed,
+        )
+        .await?;
+        client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (served, replayed) = join_two(serving, replaying).await;
-    served?;
+    let ((), replayed) = join_two(serving, replaying).await;
     replayed?;
-    assert_debit(&harness.pool, true).await?;
-    if owner.root.has_ready_demand() {
-        owner.root.maintain_ready_once().await.map_err(debug)?;
-    }
-    if delivery == Delivery::LostAck {
-        owner.clock_origin -= std::time::Duration::from_secs(1);
-        let access = owner.refresh_and_apply_spell_access(actor, session).await;
-        let _ = owner
-            .reconcile_pending_native_for_control_loss(actor, session, &access)
-            .await;
-        let started = appearance_started(&owner, &dependencies, look).await?;
-        if rune == 3178 {
-            assert!(started.is_some_and(|start| start <= committed_at));
-        } else {
-            assert_eq!(started, None);
-        }
-        let _ = owner
-            .reconcile_pending_native_for_control_loss(actor, session, &access)
-            .await;
-        assert_eq!(
-            appearance_started(&owner, &dependencies, look).await?,
-            started
-        );
-    } else {
-        assert_eq!(
-            appearance_started(&owner, &dependencies, look).await?,
-            original_look
-        );
-    }
+    assert_eq!(
+        appearance_started(&owner, &dependencies, look).await?,
+        retained_look
+    );
     assert_debit(&harness.pool, true).await?;
     assert_eq!(
         tile_items(&harness.pool, &ground_target.spatial_position).await?,
@@ -1021,9 +1075,22 @@ async fn assert_debit(pool: &sqlx::PgPool, committed: bool) -> TestResult {
     Ok(())
 }
 
-async fn send_use(client: &mut DuplexStream, command: u64, intent: &UseIntent) -> TestResult {
+async fn send_use(
+    client: &mut DuplexStream,
+    generation: u64,
+    command: u64,
+    intent: &UseIntent,
+) -> TestResult {
     let payload = encode_item_use_intent(intent).map_err(debug)?;
-    let bytes = test_command(command, COMMAND_TYPE_USE_INTENT, &payload);
+    let bytes = oteryn_protocol_oteryn::encode_client_command(
+        generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: command,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
     client.write_u32(u32::try_from(bytes.len())?).await?;
     client.write_all(&bytes).await?;
     Ok(())
