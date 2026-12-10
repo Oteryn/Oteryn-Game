@@ -1,13 +1,17 @@
 use super::super::fixture::Harness;
+use super::super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::TestResult;
-use super::support::{
-    self, Case, count, equip_for_player, item_ref, runtime, wait_inventory, with_step_peer,
-};
+use super::support::{self, Case, count, equip_for_player, item_ref, play_selected, runtime};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
-use std::sync::atomic::Ordering;
+
+#[path = "combat_wait.rs"]
+mod combat_wait;
 
 #[test]
 fn client_e2e_i17d_ring_equips_and_refuses_while_jewelry_cools_down() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::I17d)
 }
 
@@ -17,17 +21,23 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
 ) -> TestResult {
     let ring = "oteryn:item.tibia.i3051";
+    // Admit the equip before probing the jewelry cooldown.
+    support::seed_build(h, "knight", 0).await?;
     super::super::item_forge_fixtures::support::seed_items(
         h,
         &[(90, ring, 1, 0), (91, ring, 1, 0)],
     )
     .await?;
     let definition = item_ref(owner, ring)?;
-    with_step_peer(owner, admitted, async |mut client| {
+    play_selected(owner, admitted, async |mut client| {
         // Hold the owner clock fixed across both requests, regardless of PostgreSQL latency.
-        owner.states.test_owner_time.store(owner.owner_now().get() + 1, Ordering::Relaxed);
+        let clock = NativeOwnerClock::new(owner);
+        let now = owner.owner_now().get();
+        clock.set(now);
         assert_eq!(equip_for_player(&mut client, definition).await?, "Equipment updated");
-        wait_inventory(&mut client, |inventory| inventory.equipment.len() == 1).await?;
+        combat_wait::for_client_state(&mut client, "equipped ring", |client| {
+            client.inventory().is_some_and(|inventory| inventory.equipment.len() == 1)
+        }).await?;
         let equipped = client.inventory().ok_or("equipped ring")?.clone();
         assert_eq!(equipped.equipment[0].slot, runtime::equipment::EquipmentSlot::Ring);
         assert_eq!(equipped.entries.iter().filter(|item| item.item_definition_ref == definition).count(), 1);
