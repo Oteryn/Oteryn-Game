@@ -31,3 +31,9 @@ The existing coin parser unit test and all 14 `bundle_gates_tests` passed in a t
 - All-targets checks passed for the client, game-server, dispatch, and durability crates with a dispatch shard selected. Seven new cases passed (two client and five PostgreSQL), as did nine existing mail-posting PostgreSQL cases, three recipient PostgreSQL cases, and both dispatch mail units in a temporary focused harness.
 
 The existing dispatch mail replay PostgreSQL test also passed.
+
+## f-i04 · Writing
+
+- Retained the fix in `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs` that sends zero writing handles to the existing typed refusal. `f_i04_zero_handle_is_rejected_and_leaves_text_revision_unchanged` failed with `early eof` before the fix and passed with a rejection and unchanged revision afterward.
+- All-targets checks passed for client and dispatch with the selected dispatch shard. Ten new cases passed (one client and nine PostgreSQL), plus five existing command-124 PostgreSQL route cases. No fixes were reverted.
+- Open in `BUGS.md`: Crystal uses a UTF-8 byte limit for inscriptions. The current public protocol expresses the limit in Unicode scalar values.
