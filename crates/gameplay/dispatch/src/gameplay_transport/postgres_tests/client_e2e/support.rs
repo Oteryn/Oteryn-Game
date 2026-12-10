@@ -32,6 +32,8 @@ pub(super) enum Case {
     M01,
     M03,
     M05,
+    P01,
+    P02,
     P03,
     P04,
     P05,
@@ -47,6 +49,7 @@ pub(super) enum Case {
     P18,
     P22a,
     P22b,
+    P22c,
     Store,
 }
 
@@ -101,6 +104,11 @@ fn body(case: Case, admin: String) -> TestResult {
         reset();
         let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
         prepare_current_session(&h).await?;
+        let recovery = if matches!(case, Case::P22c) {
+            Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        } else {
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -270,7 +278,9 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        seed_values(&h).await?;
+        if !matches!(case, Case::P01) {
+            seed_values(&h).await?;
+        }
         if matches!(case, Case::P03 | Case::P09 | Case::P10) {
             super::super::daily_reward_fixtures::epoch(&h, 2).await?;
         }
@@ -307,6 +317,9 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if !matches!(case, Case::Hireling) {
@@ -381,6 +394,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
             Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            Case::P01 => wire::charm_progression::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+            Case::P02 => wire::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             Case::P03 => wire::prey::CAPABILITY_PREY_V1,
             Case::P04 | Case::P05 => wire::task_board::CAPABILITY_TASK_BOARD_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
@@ -392,11 +407,17 @@ fn body(case: Case, admin: String) -> TestResult {
                 wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1
             }
             Case::P17 => wire::exiva::CAPABILITY_EXIVA_SETTINGS_V1,
-            Case::P22a | Case::P22b => wire::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+            Case::P22a | Case::P22b | Case::P22c => {
+                wire::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1
+            }
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
-        let mut supported = vec![capability];
+        let mut supported = if matches!(case, Case::P22c) {
+            super::p22c::CAPS.to_vec()
+        } else {
+            vec![capability]
+        };
         if matches!(case, Case::M01 | Case::M03 | Case::M05) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
@@ -479,6 +500,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M01 => super::m01::exercise(&h, &owner, admitted).await?,
             Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
             Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
+            Case::P01 => super::p01::exercise(&h, &owner, admitted).await?,
+            Case::P02 => super::p02::exercise(&h, &owner, admitted).await?,
             Case::P03 => super::p03::exercise(&h, &owner, admitted).await?,
             Case::P04 => super::p04::exercise(&h, &owner, admitted).await?,
             Case::P05 => super::p05::exercise(&h, &owner, admitted).await?,
@@ -494,6 +517,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::P18 => super::p18::exercise(&h, &owner, admitted).await?,
             Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,
             Case::P22b => super::p22b::exercise(&h, &owner, admitted).await?,
+            Case::P22c => super::p22c::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);

@@ -19,6 +19,10 @@ mod m01;
 mod m03;
 #[path = "client_e2e/m05.rs"]
 mod m05;
+#[path = "client_e2e/p01.rs"]
+mod p01;
+#[path = "client_e2e/p02.rs"]
+mod p02;
 #[path = "client_e2e/p03.rs"]
 mod p03;
 #[path = "client_e2e/p04.rs"]
@@ -49,6 +53,8 @@ mod p18;
 mod p22a;
 #[path = "client_e2e/p22b.rs"]
 mod p22b;
+#[path = "client_e2e/p22c.rs"]
+mod p22c;
 #[path = "client_e2e/store.rs"]
 mod store;
 #[path = "client_e2e/support.rs"]

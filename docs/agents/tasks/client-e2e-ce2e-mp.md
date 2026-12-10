@@ -13,6 +13,8 @@ needs CI.
 | M01 | Covered | `m01::client_e2e_m01_paced_walk` observes a paced step, rejects a blocked destination, and saves the observed position on logout. |
 | M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
 | M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
+| P01 | Covered | `p01::client_e2e_p01_bestiary_completion_and_locked_charm` shows the completed race and charm-point balance, refuses assignment of a locked charm and checks the durable race count. |
+| P02 | Covered | `p02::client_e2e_p02_boss_points_and_slot_gate` shows the boss-point balance and locked slot refusal, with unchanged boss progress and no slot row. |
 | P03 | Covered | `p03::client_e2e_p03_prey_select` selects an offered creature, retains it when a locked slot refuses reroll, and checks its durable hunting timer. |
 | P04 | Covered | `p04::client_e2e_p04_weekly_board_start` starts a weekly board and refuses to replace it, preserving the player view and the entire durable board. |
 | P05 | Covered | `p05::client_e2e_p05_talisman_upgrade` shows a rank-one upgrade and insufficient points on the next attempt, with the exact durable rank and balance. |
@@ -28,3 +30,4 @@ needs CI.
 | P18 | Covered | `p18::client_e2e_p18_dust_to_slivers` displays the committed conversion and insufficient-dust refusal, with one applied operation and exact resource balances. |
 | P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
 | P22b | Covered | `p22b::client_e2e_p22b_bosstiary_kill_gate` refuses an uncredited boss and shows Ferumbras at one kill after credit, with the matching durable membership. |
+| P22c | Covered | `p22c::client_e2e_p22c_tracker_survives_reconnect` restores the tracker from the successor join snapshot and retains it after a refused edit. |
