@@ -121,6 +121,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(_) => Some(wire::encode_house_result(D::Ok, 0)),
                 Err(HouseOwnershipError::Unavailable(error)) if error.is_holder_unavailable() => refuse(Reason::Busy),
+                Err(HouseOwnershipError::Unavailable(
+                    crate::durability::DurabilityError::CommitTransactionTimeout,
+                )) => refuse(Reason::Unavailable),
                 Err(HouseOwnershipError::Unavailable(error)) => {
                     #[cfg(test)]
                     eprintln!("House bid unavailable: {error:?}");
@@ -305,6 +308,9 @@ fn reply_selected(result: Result<u64, HouseManagementError>, selected: &[u32]) -
         Err(Error::InvalidNoticeWindow) => Reason::InvalidNoticeWindow,
         Err(Error::NoCancellableNotice) => Reason::NoCancellableNotice,
         Err(Error::Unavailable(error)) if error.is_holder_unavailable() => Reason::Busy,
+        Err(Error::Unavailable(crate::durability::DurabilityError::CommitTransactionTimeout)) => {
+            Reason::Unavailable
+        }
         Err(Error::Unavailable(_)) => return None,
     };
     Some(rejected(selected, reason))
