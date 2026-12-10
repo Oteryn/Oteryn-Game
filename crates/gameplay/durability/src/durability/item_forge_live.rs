@@ -422,12 +422,19 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                         Ok(None) => {}
                     }
-                    let reserved = if let Some(reserved) =
-                        storage::load(&mut tx, fence.character_id, request.occurrence).await?
+                    let reserved =
+                        storage::load(&mut tx, fence.character_id, request.occurrence).await?;
+                    if reserved.as_ref().is_some_and(|row| row.intent != reserve_intent) {
+                        return Ok(Err(ForgeDustLimitError::ConflictingOccurrence));
+                    }
+                    if storage::preparation_blocks_session(
+                        &mut tx, fence, request.occurrence, reserved.is_some(),
+                    )
+                    .await?
                     {
-                        if reserved.intent != reserve_intent {
-                            return Ok(Err(ForgeDustLimitError::ConflictingOccurrence));
-                        }
+                        return Ok(Err(ForgeDustLimitError::AuthorityRejected));
+                    }
+                    let reserved = if let Some(reserved) = reserved {
                         reserved
                     } else {
                         let Some(content) = current_dust_limit_content(

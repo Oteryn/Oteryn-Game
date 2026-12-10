@@ -13,7 +13,7 @@ import tempfile
 
 PLANNER = runpy.run_path(str(Path(__file__).with_name("plan_pg_partitions.py")))
 ARTIFACT_PREFIX = "pr-postgres-test-archives-"
-ARCHIVE_ROLES = ("e2e", "lib", "lib-1", "lib-2", "lib-3", "lib-4")
+ARCHIVE_ROLES = ("e2e", "lib", "lib-1", "lib-2", "lib-3", "lib-4", "lib-5")
 ARTIFACT_NAMES = {f"pg-{role}": ARTIFACT_PREFIX + role for role in ARCHIVE_ROLES}
 FILTER = re.compile(r"--filterset=binary_id\(=([A-Za-z0-9_:-]+)\) & test\(=([A-Za-z0-9_:]+)\)")
 
