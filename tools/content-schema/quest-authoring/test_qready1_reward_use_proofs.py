@@ -104,6 +104,38 @@ class Qready1RewardUseProofTest(unittest.TestCase):
             with self.subTest(log=bad_log), self.assertRaises(ValueError):
                 lane.generate(ROOT, bad_log)
 
+    def nextest_log(self):
+        prefix = "2026-12-10T12:06:55Z         {} [  18.339s] ( 1/9) oteryn-gameplay-dispatch "
+        path = "gameplay_transport::monk_save::postgres_tests::qready1_reward_claims::"
+        lines = [prefix.format("PASS") + f"{path}{marker}_exact_reward_once" for marker in self.markers]
+        lines.append(prefix.format("PASS") + path + "outfox_shipped_cache_mints_mining_helmet_once")
+        lines.append(prefix.format("FAIL") + "gameplay_transport::postgres_tests::prey_store::retry")
+        return lines
+
+    def test_ci_nextest_partition_logs_qualify_every_owned_claim(self):
+        lines = self.nextest_log()
+        proof = lane.generate(ROOT, "\n".join(lines[8:]) + "\n" + "\n".join(lines[:8]), nextest=True)
+        expected = lane.generate(ROOT, self.log)
+        self.assertEqual([{k: v for k, v in case.items() if k != "duration_seconds"} for case in proof["cases"]],
+                         [{k: v for k, v in case.items() if k != "duration_seconds"} for case in expected["cases"]])
+        self.assertEqual({case["duration_seconds"] for case in proof["cases"]}, {18.339})
+        with self.assertRaises(ValueError):
+            lane.generate(ROOT, "\n".join(lines), nextest=False)
+
+    def test_ci_nextest_missing_failed_retried_or_duplicated_case_is_rejected(self):
+        lines = self.nextest_log()
+        bad_logs = (
+            lines[1:],
+            [lines[0].replace(" PASS ", " FAIL ")] + lines[1:],
+            [lines[0].replace(" PASS ", " TRY 2 PASS ")] + lines[1:],
+            [lines[0].replace(" PASS ", " TIMEOUT ")] + lines[1:],
+            lines + [lines[0]],
+            [lines[0].replace("18.339s", "0.000s")] + lines[1:],
+        )
+        for bad in bad_logs:
+            with self.subTest(first=bad[0][-60:]), self.assertRaises(ValueError):
+                lane.generate(ROOT, "\n".join(bad), nextest=True)
+
     def test_focused_refresh_preserves_unselected_evidence(self):
         previous = lane.generate(ROOT, self.log)
         selected = "qready1_circle_room_quest_exact_reward_once"
