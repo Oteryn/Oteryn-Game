@@ -23,7 +23,6 @@ pub(super) struct Peer {
     after_answer_calls: Arc<AtomicUsize>,
 }
 impl Peer {
-    #[cfg(bevy_shell)]
     pub(super) fn queue_dialog(&mut self, dialog: Dialog) -> Result<(), SessionError> {
         self.query_results.push_back(Ok(GatedCommandResult {
             command_id: 1,
@@ -507,7 +506,6 @@ fn rejected_modal_query_reaches_console_without_opening_a_dialog()
         })
 }
 
-#[cfg(bevy_shell)]
 #[tokio::test(start_paused = true)]
 async fn hireling_answers_leave_an_honest_checkout_summary_without_notification() -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{mailbox::lock, play_channel};
@@ -539,11 +537,12 @@ async fn hireling_answers_leave_an_honest_checkout_summary_without_notification(
         outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
         let summary = link.terminal_outcomes();
         assert!(!summary.contains("Hireling purchase confirmed."), "{summary}");
-        assert_eq!(
-            summary.contains("Hireling checkout answered. Check Store Purchase History for the outcome."),
-            button != 2,
-            "{summary}",
-        );
+        let expected = if button == 2 {
+            ""
+        } else {
+            "Hireling checkout answered. The purchase outcome is unknown."
+        };
+        assert_eq!(summary, expected);
     }
     Ok(())
 }

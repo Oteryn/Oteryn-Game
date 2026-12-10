@@ -634,9 +634,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             });
         }
-        let base_changes = self
-            .house_base_decoration_facts(&context, map.overlay.base().digest())
-            .await?;
+        let Some(base_changes) = self
+            .house_base_decoration_facts_checked(&context, map.overlay.base().digest())
+            .await
+            .ok()?
+        else {
+            // Access changed while the player was inside. Publish no House map update.
+            return Some(Ok(None));
+        };
         let base_facts = map.facts.base_only();
         let facts = super::world_map::DecoratedFacts {
             base: &base_facts,

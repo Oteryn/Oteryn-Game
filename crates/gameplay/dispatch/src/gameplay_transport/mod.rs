@@ -1914,6 +1914,14 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        #[cfg(test)]
+        eprintln!(
+            "[DBG-STGPG] retries_unavailable refusal={refusal:?} left_ms={} root={}",
+            self.deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .as_millis(),
+            self.root.is_some()
+        );
         if refusal == AdmissionRefusal::Unavailable {
             if holder_wait_guarded() {
                 return false;
@@ -1982,6 +1990,13 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     async fn retries_observation(&self) -> bool {
+        #[cfg(test)]
+        eprintln!(
+            "[DBG-STGPG] retries_observation left_ms={}",
+            self.deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .as_millis()
+        );
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
         }

@@ -33,6 +33,7 @@ use oteryn_protocol_oteryn::{
 #[derive(Clone, Copy)]
 enum Case {
     Occupied,
+    RevokedAcl,
     ExpiredPremium,
     LostReply,
 }
@@ -42,6 +43,17 @@ fn served_bed_modal_refuses_an_occupied_reciprocal_pair() -> TestResult {
     run(
         "served_bed_modal_refuses_an_occupied_reciprocal_pair",
         Case::Occupied,
+    )
+}
+
+#[test]
+fn served_bed_modal_rechecks_acl_at_answer_time() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run(
+        "served_bed_modal_rechecks_acl_at_answer_time",
+        Case::RevokedAcl,
     )
 }
 
@@ -131,9 +143,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     source.continuity.selected_capabilities =
         crate::gameplay_transport::connection::fresh_capability_selection(
             &owner,
-            &[
-                3, 4, 6, 11, 15, 18, 21, 30, 37, 49, 51, 62, 86, 92, 207, 450,
-            ],
+            &[3, 4, 6, 11, 15, 18, 21, 30, 37, 49, 51, 62, 86, 92, 207, 450],
         )
         .await
         .ok_or("bed modal capability selection")?;
@@ -270,6 +280,44 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                      VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,32310,32804,7,1,'male',1,NULL,NULL)",
                 )
                 .bind(other.as_slice()).bind(id(42).as_slice()).bind(HOUSE).execute(&h.pool).await?;
+            }
+            Case::RevokedAcl => {
+                // Install a coherent historical ownership change after the offer.
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "UPDATE game_house_properties p SET owner_character_id=r.character_id,
+                        owner_account_id=r.account_id,ownership_generation=p.ownership_generation+1,
+                        revision=p.revision+1,acl_revision=p.acl_revision+1
+                     FROM game_character_roots r WHERE r.character_id=encode($1,'hex')::uuid
+                       AND p.world_id=r.world_id AND p.house_key=$2",
+                )
+                .bind(other.as_slice())
+                .bind(HOUSE)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE game_house_ownership o SET owner_character_id=r.character_id,
+                        ownership_revision=o.ownership_revision+1
+                     FROM game_character_roots r WHERE r.character_id=encode($1,'hex')::uuid
+                       AND o.world_id=r.world_id AND o.house_key=$2",
+                )
+                .bind(other.as_slice())
+                .bind(HOUSE)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE game_account_housing_slots s SET account_id=r.account_id
+                     FROM game_character_roots r WHERE r.character_id=encode($1,'hex')::uuid
+                       AND s.world_id=r.world_id AND s.house_key=$2",
+                )
+                .bind(other.as_slice())
+                .bind(HOUSE)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
             }
             Case::ExpiredPremium => expire(),
             Case::LostReply => return Err("sleep reply loss was not exercised".into()),

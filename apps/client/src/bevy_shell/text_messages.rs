@@ -262,7 +262,7 @@ fn project(
             if let Some(receipts) = play.link.take_live_receipt_results() {
                 state.show(Area::Bottom, &receipts, [255; 3], now);
             }
-        } else {
+        } else if owner.settings.preferences.panel_visible("chat") {
             play.link.present_receipt_results_in_chat();
         }
         (banners, popups)
