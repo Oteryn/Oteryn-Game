@@ -372,7 +372,6 @@ pub(super) async fn drive(
         tx.commit().await?;
     }
     if scenario == 15 {
-        let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         set(client, 1, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         let before = health(owner, victim).await?;
@@ -383,28 +382,6 @@ pub(super) async fn drive(
         target(client, 3, None, Accepted).await?;
         let after = health(owner, victim).await?;
         assert!(after > 0 && after < before, "surviving player was hit");
-        let runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        let conditions = states.get(&runtime, victim, target_session).ok_or("victim")?.owned_conditions();
-        let source = crate::spell::combat_execution::actor_atom(actor);
-        let poison = conditions.instances().iter().find(|condition| {
-            condition.provenance().source.as_ref() == Some(&source)
-        }).ok_or("reconciled PvP arrow hit omitted attributed poison")?;
-        use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
-        let Some(DamageSchedule::Fixed { delayed, segments }) = poison.definition().source_damage_schedule() else {
-            return Err("poison schedule missing".into());
-        };
-        assert!(*delayed);
-        assert_eq!(segments.iter().map(|s| (s.count, s.amount, s.interval_ms)).collect::<Vec<_>>(),
-            [(4, 3, 4_000), (9, 2, 4_000), (20, 1, 4_000)]);
-        // Periodic evaluation uses millisecond precision.
-        let first_tick = poison.started_at().div_ceil(1_000) * 1_000 + 4_000_000;
-        drop(states);
-        drop(runtime);
-        let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick);
-        owner.tick_spell_periodic_at(victim, target_session, due).await
-            .ok_or("first PvP poison tick")?;
-        assert_eq!(health(owner, victim).await?, after - 3);
         return Ok(());
     }
     // Malformed command is refused by dispatch without modifying authoritative modes.
@@ -518,5 +495,63 @@ pub(super) async fn drive(
     delta(client, modes(ExpertMode::Dove)).await?;
     next += 1;
     target(client, next, Some(&entity), Rejected).await?;
+    Ok(())
+}
+
+pub(super) async fn qualify_poison_tick(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    source_actor: ExactActorRef,
+    victim: ExactActorRef,
+    target_session: GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
+    use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
+
+    let after = health(owner, victim).await?;
+    let first_tick = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let conditions = states
+            .get(&runtime, victim, target_session)
+            .ok_or("victim")?
+            .owned_conditions();
+        let source = crate::spell::combat_execution::actor_atom(source_actor);
+        let poison = conditions
+            .instances()
+            .iter()
+            .find(|condition| condition.provenance().source.as_ref() == Some(&source))
+            .ok_or("reconciled PvP arrow hit omitted attributed poison")?;
+        let Some(DamageSchedule::Fixed { delayed, segments }) =
+            poison.definition().source_damage_schedule()
+        else {
+            return Err("poison schedule missing".into());
+        };
+        assert!(*delayed);
+        assert_eq!(
+            segments
+                .iter()
+                .map(|s| (s.count, s.amount, s.interval_ms))
+                .collect::<Vec<_>>(),
+            [(4, 3, 4_000), (9, 2, 4_000), (20, 1, 4_000)]
+        );
+        // Periodic evaluation uses millisecond precision.
+        poison.started_at().div_ceil(1_000) * 1_000 + 4_000_000
+    };
+    let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick);
+    AdmissionRetryBudget::for_command(owner.root)
+        .retry_unavailable(async || {
+            let (tick, busy) = crate::durability::observe_checkout_refusal(
+                owner.tick_spell_periodic_at(victim, target_session, due),
+            )
+            .await;
+            if tick.is_none() && busy.is_some() {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            Ok(tick)
+        })
+        .await
+        .map_err(debug)?
+        .ok_or("first PvP poison tick")?;
+    assert_eq!(health(owner, victim).await?, after - 3);
     Ok(())
 }

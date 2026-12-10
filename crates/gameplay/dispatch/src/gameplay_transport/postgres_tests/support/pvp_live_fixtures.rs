@@ -1393,6 +1393,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let (_, result) =
             tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
         result?;
+        if mode == 15 {
+            // The wire phase proved hit reconciliation and cleared the attack.
+            // Its cadence must stop before the victim snapshots a lane predecessor
+            // and releases the lane for the periodic tick's SQL read.
+            expert_cases::qualify_poison_tick(&owner, actor, target, target_session).await?;
+        }
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
