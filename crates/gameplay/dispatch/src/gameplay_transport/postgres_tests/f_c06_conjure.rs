@@ -6,8 +6,8 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
-use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::{Vocation, cast::CharacterCastFacts};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::{num::NonZeroU32, sync::atomic::Ordering};
@@ -353,7 +353,7 @@ async fn scenario(
         owner.evidence = &recovery.evidence;
     }
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(room), Some(room));
+    super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, room, true);
     let formula = native.training_formula().ok_or("training formula")?;
     let default_build = DurableBuildState::default();
     let build = if matches!(case, Case::HealVocation) {

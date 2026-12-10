@@ -203,7 +203,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     owner.premium_coordinator = premium.as_ref();
     owner.active_generation = Some(active);
     if matches!(case, Case::Refusals) {
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+        super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &room, true);
     }
     if let Some(source) = &recovery {
         owner.evidence = &source.evidence;

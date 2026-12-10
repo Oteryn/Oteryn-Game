@@ -28,9 +28,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     LogoutReply, ResumeAttempt, UseCommand, serve_admitted,
 };
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms, item_fence_of,
-};
+use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, item_fence_of};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_gameplay_domain::domain::condition::{ConditionType, ConditionValues, SpeedRange};
 use oteryn_gameplay_foundation::foundation::condition::{
@@ -195,7 +193,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
     }
-    owner.rooms = SeamRooms::new(Some(&room), Some(&room));
+    super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &room, true);
     let clock = NativeOwnerClock::new(&owner);
     clock.set(1_000_000);
     let victim = if !player {

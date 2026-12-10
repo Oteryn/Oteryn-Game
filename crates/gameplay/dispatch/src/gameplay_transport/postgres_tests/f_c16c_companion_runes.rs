@@ -19,7 +19,7 @@ use crate::gameplay_transport::connection::{
     ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     ResumeAttempt, UseCommand, serve_admitted,
 };
-use crate::gameplay_transport::{SeamRooms, item_fence_of};
+use crate::gameplay_transport::item_fence_of;
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::{
@@ -403,7 +403,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[11, 30], crate::foundation::RuntimeScopeRefV1::channel(world, dependencies.admitted.channel_id),
         1, "policy-1", BUNDLE_WORLD_OFFERED_CAPABILITIES).map_err(debug)?;
-    owner.rooms = SeamRooms::new(None, Some(&room));
+    super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &room, false);
     owner.movement_cells = (&cells).into();
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
