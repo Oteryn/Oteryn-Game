@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from quest_completion_matrix import load_reward_claims
-from quest_reward_use_proofs import digest
+from quest_reward_use_proofs import assert_run_source, digest, nextest_passes
 
 TEST = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs"
 BINDINGS = (
@@ -16,39 +16,13 @@ BINDINGS = (
 )
 
 
-NEXTEST_LINE = re.compile(
-    r"\b(PASS|FAIL|TIMEOUT|SIG\w+|ABORT|LEAK(?:-FAIL)?|TRY \d+ \w+|FLAKY \d+/\d+)"
-    r"\s+\[\s*([0-9.]+)s\]\s+\([^)]*\)\s+oteryn-gameplay-dispatch\s+"
-    r"\S*::postgres_tests::qready1_reward_claims::(\w+)\s*$"
-)
-
-
-def nextest_results(text, names):
-    """Exactly one PASS per owned case from CI nextest partition logs, nothing else.
-
-    The CI PostgreSQL harness runs these cases under nextest, which prints a
-    PASS line with the case duration instead of the case's stdout marker.
-    """
-    seen = {}
-    for line in text.splitlines():
-        if "::postgres_tests::qready1_reward_claims::" not in line:
-            continue
-        match = NEXTEST_LINE.search(line)
-        if match is None:
-            continue
-        status, duration, name = match.groups()
-        if name not in names:
-            continue
-        if status != "PASS" or name in seen or float(duration) < 0.01:
-            raise ValueError("Missing, failed, duplicated or skipped PG case: " + name)
-        seen[name] = float(duration)
-    if set(seen) != names:
-        missing = sorted(names - set(seen))
-        raise ValueError("Missing, failed, duplicated or skipped PG case: " + ", ".join(missing))
-    return seen
-
-
-def generate(root, text, *, selected=None, previous=None, nextest=False):
+def generate(root, text, *, selected=None, previous=None, nextest=False, run_sha=None):
+    """Import one libtest PG log (text), or CI nextest partition logs (a list) with run_sha."""
+    if nextest:
+        if not run_sha:
+            raise ValueError("CI nextest evidence requires the run commit")
+        assert_run_source(root, TEST, run_sha)
+        logs, text = ([text] if isinstance(text, str) else list(text)), ""
     source = (root / TEST).read_text()
     functions = re.findall(
         r"fn (qready1_\w+_exact_reward_once)\(\)(.*?)(?=\n#\[test\]|\Z)",
@@ -67,7 +41,7 @@ def generate(root, text, *, selected=None, previous=None, nextest=False):
                 or previous.get('test_sha256') != hashlib.sha256((root / TEST).read_bytes()).hexdigest()):
             raise ValueError("Retained test evidence changed; rerun all qready1 cases")
         functions = [(name, body) for name, body in functions if name in selected]
-    passed = nextest_results(text, {name for name, _ in functions}) if nextest else None
+    passed = nextest_passes(logs, Path(TEST).stem, {name for name, _ in functions}) if nextest else None
     if passed is None and summaries != [("ok", str(len(functions)), "0")]:
         # A mixed libtest run has one aggregate summary. Require its test
         # headers to account for every passing case, including the full selection.
@@ -150,6 +124,7 @@ def generate(root, text, *, selected=None, previous=None, nextest=False):
         "test_file": TEST,
         "test_sha256": hashlib.sha256((root / TEST).read_bytes()).hexdigest(),
         "cases": cases,
+        **({"run_sha": run_sha} if nextest else {}),
     }
 
 
@@ -207,6 +182,7 @@ if __name__ == "__main__":
                         help="PG run log; repeat with --nextest for CI partition logs")
     parser.add_argument("--nextest", action="store_true",
                         help="Read nextest PASS lines from the CI PostgreSQL harness partition logs")
+    parser.add_argument("--run-sha", help="CI head commit whose PostgreSQL harness produced the --nextest logs")
     parser.add_argument("--rebind-m35-completion", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--test", action="append", help="Refresh only this passing test; retain unchanged output evidence")
@@ -222,11 +198,12 @@ if __name__ == "__main__":
         parser.error("--log is required for PG qualification")
     if len(args.log) > 1 and not args.nextest:
         parser.error("Several logs are accepted only with --nextest")
+    logs = [log.read_text() for log in args.log]
     proof = generate(Path(__file__).resolve().parents[3],
-                     "\n".join(log.read_text() for log in args.log),
+                     logs if args.nextest else logs[0],
                      selected=set(args.test) if args.test else None,
                      previous=json.loads(args.output.read_text()) if args.test else None,
-                     nextest=args.nextest)
+                     nextest=args.nextest, run_sha=args.run_sha)
     args.output.write_text(json.dumps(proof, indent=2) + "\n")
     print(
         f"Qualified {len(proof['cases'])} qready1 reward claims; refreshed {len(args.test) if args.test else 17} PostgreSQL cases"

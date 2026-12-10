@@ -12,6 +12,9 @@ import quest_reward_use_proofs as proofs
 from quest_completion_matrix import load_reward_claims
 
 ROOT = Path(__file__).resolve().parents[3]
+NEXTEST_PG_ENV = "2026-12-10T11:55:01Z   OTERYN_TEST_POSTGRES_ADMIN_URL: ***"
+NEXTEST_SUMMARY = ("2026-12-10T12:15:02Z      Summary [ 592.081s] 116 tests run: "
+                   "113 passed (2 slow), 3 failed, 1788 skipped")
 
 
 class Qready1RewardUseProofTest(unittest.TestCase):
@@ -112,9 +115,15 @@ class Qready1RewardUseProofTest(unittest.TestCase):
         lines.append(prefix.format("FAIL") + "gameplay_transport::postgres_tests::prey_store::retry")
         return lines
 
+    @staticmethod
+    def pg_log(lines):
+        return "\n".join([NEXTEST_PG_ENV, *lines, NEXTEST_SUMMARY])
+
     def test_ci_nextest_partition_logs_qualify_every_owned_claim(self):
         lines = self.nextest_log()
-        proof = lane.generate(ROOT, "\n".join(lines[8:]) + "\n" + "\n".join(lines[:8]), nextest=True)
+        proof = lane.generate(ROOT, [self.pg_log(lines[8:]), self.pg_log(lines[:8])],
+                              nextest=True, run_sha="HEAD")
+        self.assertEqual(proof["run_sha"], "HEAD")
         expected = lane.generate(ROOT, self.log)
         self.assertEqual([{k: v for k, v in case.items() if k != "duration_seconds"} for case in proof["cases"]],
                          [{k: v for k, v in case.items() if k != "duration_seconds"} for case in expected["cases"]])
@@ -128,13 +137,21 @@ class Qready1RewardUseProofTest(unittest.TestCase):
             lines[1:],
             [lines[0].replace(" PASS ", " FAIL ")] + lines[1:],
             [lines[0].replace(" PASS ", " TRY 2 PASS ")] + lines[1:],
+            [lines[0].replace(" PASS ", " TRY 2 FL+LK ")] + lines[1:],
             [lines[0].replace(" PASS ", " TIMEOUT ")] + lines[1:],
+            [lines[0].replace(" PASS ", " TIMEOUT-PASS ")] + lines[1:],
+            [lines[0].replace(" PASS ", " XFAIL ")] + lines[1:],
             lines + [lines[0]],
             [lines[0].replace("18.339s", "0.000s")] + lines[1:],
         )
         for bad in bad_logs:
             with self.subTest(first=bad[0][-60:]), self.assertRaises(ValueError):
-                lane.generate(ROOT, "\n".join(bad), nextest=True)
+                lane.generate(ROOT, [self.pg_log(bad)], nextest=True, run_sha="HEAD")
+        for logs, run_sha in (([self.pg_log(lines)], None), ([self.pg_log(lines)], "0" * 40),
+                              (["\n".join(lines + [NEXTEST_SUMMARY])], "HEAD"),
+                              (["\n".join([NEXTEST_PG_ENV] + lines)], "HEAD")):
+            with self.subTest(run_sha=run_sha), self.assertRaises(ValueError):
+                lane.generate(ROOT, logs, nextest=True, run_sha=run_sha)
 
     def test_focused_refresh_preserves_unselected_evidence(self):
         previous = lane.generate(ROOT, self.log)
