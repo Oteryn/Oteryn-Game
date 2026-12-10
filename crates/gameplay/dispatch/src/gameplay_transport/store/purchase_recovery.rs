@@ -66,6 +66,7 @@ tokio::task_local! {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
     pub(in crate::gameplay_transport) static LOSE_TOKEN_COMMIT: ();
+    pub(in crate::gameplay_transport) static NONCOMMIT_PROBE_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 fn update(f: impl FnOnce(&mut State)) {
@@ -364,6 +365,11 @@ async fn resolve_noncommit_probe(
         };
         journal
     };
+    #[cfg(test)]
+    if let Ok(barrier) = NONCOMMIT_PROBE_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     // A replay may also COMMIT after reading an earlier saved debit. Serialize
     // with its request lock before treating the retry's rollback as absence.
     match owner.root.read_store_purchase_answer(journal).await {
