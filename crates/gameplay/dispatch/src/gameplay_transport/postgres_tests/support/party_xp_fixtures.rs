@@ -648,7 +648,7 @@ async fn scenario(
         return super::srx2_charm_consumers_fixtures::carnage(&mut owner, h, &players).await;
     }
     if matches!(case, Case::Offence) {
-        return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
+        return super::equipped_offence_fixtures::qualify(&owner, h, &players).await;
     }
     owner
         .states
