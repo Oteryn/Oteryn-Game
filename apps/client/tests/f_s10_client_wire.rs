@@ -280,3 +280,99 @@ async fn replay() -> Result<(), Error> {
     tokio::time::timeout(TIMEOUT, run).await??;
     Ok(())
 }
+
+#[test]
+fn repeated_balance_commands_deliver_two_identical_npc_replies() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(TIMEOUT, repeated_balance_replay()).await
+                })?
+        })?
+        .join()
+        .map_err(|_| "NPC balance client thread panicked")?
+}
+
+async fn repeated_balance_replay() -> Result<(), Error> {
+    let (session, mut peer) = connect(1, PORT).await?;
+    let mut view = PlayView::from_join(session.join_snapshot())?;
+    let origin = view.scene().view().origin();
+    let (link, commands, outbox) = play_channel();
+    let run = tokio::spawn(run_session(session, commands, outbox));
+    let balance = "Your account balance is 100 gold.";
+    let reply = npc_service::encode_npc_conversation(&NpcConversation {
+        open: Some((PETROS, NpcConversationState::Open)),
+        lines: vec![balance.into()],
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for command_id in 1..=2 {
+        until(|| Ok(link.npc_dialogue_submit(PETROS, "balance"))).await?;
+        let frame = read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_id, command_id);
+        assert_eq!(
+            command.command_type,
+            npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+        );
+        let intent = npc_service::decode_npc_talk_intent(command.payload)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            (intent.npc_actor, intent.text.as_str()),
+            (PETROS, "balance")
+        );
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                2 * command_id,
+                command_id,
+                wire::CommandStatus::Accepted,
+                &npc_service::encode_npc_intent_result(npc_service::NpcIntentDisposition::Ok),
+            )?,
+        )
+        .await?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(
+                1,
+                2 * command_id + 1,
+                7,
+                command_id,
+                command_id + 1,
+                1,
+                &reply,
+            )?,
+        )
+        .await?;
+        if command_id == 1 {
+            until(|| Ok(link.chat_panel().console.npc_lines == [balance])).await?;
+            link.chat_channel_dialog_open();
+            link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+            assert!(link.chat_channel_dialog_confirm());
+            assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+            link.chat_channel_cycle(true);
+            assert_ne!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+            assert!(!link.chat_panel().console.tab_unread(Some(&ChannelTab::Npc)));
+        }
+    }
+    write_frame(
+        &mut peer,
+        &wire::encode_state_delta(1, 6, 1, 1, 2, 1, &spatial(ARRIVAL))?,
+    )
+    .await?;
+    until(|| {
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        Ok(view.scene().view().origin().x - origin.x == ARRIVAL.x - PORT.x)
+    })
+    .await?;
+    let chat = link.chat_panel();
+    assert_eq!(chat.console.npc_lines, [balance, balance]);
+    assert!(chat.console.tab_unread(Some(&ChannelTab::Npc)));
+    drop(peer);
+    run.await?;
+    Ok(())
+}
