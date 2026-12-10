@@ -14,3 +14,15 @@ Scope is the eight P1s from #3944 and #3945 round one. P2s are deferred to the b
 | P20 purchase retransmission | `renewal_before_relocation_publication_and_stale_purchase_replay_settle_once`, `promotion_receipt_recovers_after_lost_reply_and_premium_expiry_for_exactly_one_fee` | Save the exact original wire confirmation. On the purchase connection assert DuplicateReplay and one debit, then retransmit those saved bytes on the resumed later session and require StaleConnectionGeneration. The lost-reply case injects a failed frame write at the committed reply and checks the original durable receipt. |
 
 For CI, run each named filter with the PostgreSQL URL and again with it unset. Run `bundle_gates_tests` and dispatch test Clippy. For red controls, keep the regression assertions and restore the old guard or fixture behavior described in the table on a disposable checkout. No dispatch builds or red/green runs were performed in Cloud under the owner's execution rule.
+
+## PR #3955 round-one repair
+
+The repair starts at `a46cde67720a5f6f8a2ee5dafb3450ba6e16b124`, which already exposes the direct-companion predicate to the rune bridge.
+
+- `convince_checks_level_and_support_cooldown_before_empty_tile` uses a level-15 caster with matching durable and runtime facts, and a level-50 caster with a frozen support cooldown. The pre-fix no-target shortcut should fail both cases. Keep `convince_checks_skull_and_magic_level_before_empty_tile` as the three existing controls.
+- The M02 tests leave the live session ingress idle while the stale predecessor continues under a test-owned stream. They require a real same-session resume to publish the matching successor before checking the cancelled walk and retry.
+- The Task Board test installs an active native generation and matching runtime content. It still checks the absent quest catalogue before installing it for the nine guard rows.
+- The rune cleanup test calls the shared offensive rune case through its real transport, holds the peer after it validates the USE reply, and checks the fixture database after the shared serving timeout. Success-only cleanup should leave the database visible and fail the assertion.
+- P20 maps the duplicate-reply decoder error explicitly. The exact-frame replay and lost-reply assertions stay in place.
+
+The owner kept dispatch and PostgreSQL red/green runs in CI. Local non-dispatch checks passed for the three spell-rule spatial legality tests and 32 NPC-service protocol tests.

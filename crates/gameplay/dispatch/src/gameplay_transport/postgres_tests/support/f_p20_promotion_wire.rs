@@ -206,7 +206,7 @@ pub(super) async fn assert_promotion_dialogue(
                                 (command_id, CommandStatus::DuplicateReplay)
                             );
                             assert_eq!(
-                                decode_npc_intent_result(reply.payload)?,
+                                decode_npc_intent_result(reply.payload).map_err(debug)?,
                                 NpcIntentDisposition::Ok
                             );
                             break;

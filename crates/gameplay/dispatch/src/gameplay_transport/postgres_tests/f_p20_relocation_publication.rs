@@ -38,6 +38,9 @@ fn wire_promotion_survives_expired_premium_relogin_in_the_thais_temple() -> Test
 
 #[test]
 fn renewal_before_relocation_publication_and_stale_purchase_replay_settle_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("p20_renewal_and_stale_purchase", (11, 14), true, true)
 }
 
