@@ -9,7 +9,7 @@ use std::{future::Future, pin::Pin};
 
 #[test]
 fn client_e2e_e12_hireling_summon_updates_panel_and_refuses_wrong_tile() -> TestResult {
-    run_case(Case::LegacyClient(drive))
+    run_case(Case::LegacyClientWithExercise(drive))
 }
 
 fn drive<'a>(

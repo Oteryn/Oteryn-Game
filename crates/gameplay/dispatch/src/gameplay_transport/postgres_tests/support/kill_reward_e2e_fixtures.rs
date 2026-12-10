@@ -223,7 +223,9 @@ fn scenario_with_creature_observed(
     analyser: bool,
     letter_creature: Option<&str>,
 ) -> TestResult {
-    let rat_bundle = matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+    let client_loot = super::w22a_loot_fixtures::CLIENT_LOOT.get();
+    let rat_bundle = client_loot.is_some()
+        || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
         floor: if rat_bundle { -position.floor } else { position.floor },
         ..position
@@ -1617,6 +1619,12 @@ fn scenario_with_creature_observed(
             assert!(owner.analyser_next(admitted).await.is_none());
         }
         super::w22a_loot_fixtures::qualify(&mut owner, &harness).await?;
+        if let Some(expected) = client_loot {
+            if !matches!(super::w22a_loot_fixtures::CASE.get(), Some(super::w22a_loot_fixtures::Case::DuplexOn | super::w22a_loot_fixtures::Case::DuplexOnlineSpent)) {
+                super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+            }
+            super::w22a_loot_fixtures::client_corpse(&owner, &harness, admitted, expected).await?;
+        }
         if let Some(expected) = daily_expected_loot {
             let actual: Vec<(String,i64)> = sqlx::query_as("SELECT i.definition_production_key,i.quantity FROM game_item_corpse_container_entries e JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id JOIN game_item_mint_receipts r ON r.item_instance_id=i.item_instance_id ORDER BY r.draw_ordinal LIMIT 17").fetch_all(&harness.pool).await?;
             assert_eq!(

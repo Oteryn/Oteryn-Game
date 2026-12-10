@@ -31,7 +31,6 @@ pub(super) enum Case {
     E09,
     E10,
     E11,
-    Hireling,
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
@@ -478,25 +477,20 @@ fn body(case: Case, admin: String) -> TestResult {
             pin,
         )
         .map_err(debug)?;
-        if matches!(case, Case::Hireling) {
-            deps.actor =
-                super::hireling::prepare(h.pool.clone(), &mut runtime, deps.admitted).await?;
-        } else {
-            let reservation = runtime
-                .reserve_fresh_session(deps.admitted.game_session_id)
-                .map_err(debug)?;
-            deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-            runtime
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    MovementLocalPosition {
-                        x: 7,
-                        y: 0,
-                        floor: 7,
-                    },
-                )
-                .map_err(debug)?;
-        }
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
+        deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                deps.actor,
+                MovementLocalPosition {
+                    x: 7,
+                    y: 0,
+                    floor: 7,
+                },
+            )
+            .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         use crate::gameplay_transport::spell_premium_coordinator::{
             SpellPremiumCoordinator, purchase_fixture,
@@ -549,9 +543,7 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        if !matches!(case, Case::Hireling) {
-            deps.initialize(&owner).await;
-        }
+        deps.initialize(&owner).await;
         if market_premium {
             owner.admit_premium(id(40), deps.admitted.game_session_id);
             owner
@@ -664,7 +656,6 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
             Case::E09 => u32::from(wire::mail::CAPABILITY_MAIL_V1),
             Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
-            Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
             }
@@ -845,7 +836,6 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E09 => super::e09::exercise(&h, &owner, admitted).await?,
             Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
             Case::E11 => super::e11::exercise(&h, &owner, admitted).await?,
-            Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquipLeatherHelmet => {
                 super::hotkey_equip::exercise_leather_helmet(&h, &owner, admitted).await?;

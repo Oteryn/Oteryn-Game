@@ -1,3 +1,6 @@
+#[path = "client_e2e/w20b.rs"]
+mod client_e2e;
+
 use super::autowalk_fixtures::read;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
@@ -34,7 +37,7 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 fn f_uispellbar_native_casts_publish_exact_sparse_timers_and_commit_conjure_cost() -> TestResult {
     run_case(
         "f_uispellbar_native_casts_publish_exact_sparse_timers_and_commit_conjure_cost",
-        false,
+        Case::Bar,
     )
 }
 
@@ -43,18 +46,25 @@ fn f_uispellbar_unacknowledged_conjure_replays_once_after_resume_and_fences_old_
 -> TestResult {
     run_case(
         "f_uispellbar_unacknowledged_conjure_replays_once_after_resume_and_fences_old_commands",
-        true,
+        Case::LostAck,
     )
 }
 
-fn run_case(name: &str, lose_ack: bool) -> TestResult {
+#[derive(Clone, Copy)]
+enum Case {
+    Bar,
+    LostAck,
+    ClientLight,
+}
+
+fn run_case(name: &str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| scenario(admin, lose_ack).await).map_err(|error| error.to_string())
+            run(async |admin| scenario(admin, case).await).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "spell bar PostgreSQL thread panicked")??;
@@ -62,7 +72,8 @@ fn run_case(name: &str, lose_ack: bool) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, lose_ack: bool) -> TestResult {
+async fn scenario(admin: String, case: Case) -> TestResult {
+    let lose_ack = matches!(case, Case::LostAck);
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -241,6 +252,14 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
     let light = index("exura")?;
     let clock = NativeOwnerClock::new(&owner);
     clock.set(1_000_000);
+    if matches!(case, Case::ClientLight) {
+        client_e2e::exercise(&h, &owner, admitted, index("utevo lux")?).await?;
+        drop(clock);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     let (mana_before, soul_before) = if lose_ack {
         lose_cast_ack_and_replay(&owner, admitted, arrow).await?
     } else {
