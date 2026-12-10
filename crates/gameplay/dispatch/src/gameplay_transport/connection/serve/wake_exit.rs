@@ -284,14 +284,15 @@ pub(super) fn finish(
 ) -> Result<Dispatch, ServeEnd> {
     if command.command_type == COMMAND_TYPE_USE_INTENT
         && match write {
-            WriteState::IssuedUnknown(pending) => pending.matches(admitted.game_session_id, command),
+            WriteState::IssuedUnknown(pending) => {
+                pending.matches(admitted.game_session_id, command)
+            }
             WriteState::ReceiptReadFailed(_) => true,
             _ => false,
         }
         && let Dispatch::Use(ref outcome) = result
-        && commands.is_some_and(|commands| {
-            commands.has_proven_item_use(command, outcome.disposition)
-        })
+        && commands
+            .is_some_and(|commands| commands.has_proven_item_use(command, outcome.disposition))
     {
         // The owner handed this exact original's result to the live ingress.
         // The earlier issuance marker no longer requires command recovery.

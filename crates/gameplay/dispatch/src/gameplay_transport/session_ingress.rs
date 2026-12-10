@@ -939,7 +939,8 @@ impl SessionCommandStream {
                     && state.pending_delivery.is_some_and(|pending| {
                         pending.command == command.command_id
                             && pending.binding.command_type == command.command_type
-                            && pending.proven_native == Some(ProvenNativeReply::ItemUse(disposition))
+                            && pending.proven_native
+                                == Some(ProvenNativeReply::ItemUse(disposition))
                     })
                     && state.pending_use.as_ref().is_some_and(|pending| {
                         pending.command.command_id().get() == command.command_id
