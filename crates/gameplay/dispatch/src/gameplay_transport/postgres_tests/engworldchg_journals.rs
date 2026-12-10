@@ -700,6 +700,7 @@ async fn hive_journey(
     h: &Harness,
 ) -> TestResult<u64> {
     use super::{qengine_kill_stories_fixtures::move_actor, qengine_rewards_fixtures::talk};
+    use crate::durability::{DB_PASS_DEADLINE, world_event::changes};
     use oteryn_gameplay_quests::quest::{hive_access, shared_world_progress};
     use oteryn_gameplay_world_change::counter::CounterKind;
     use oteryn_protocol_oteryn::npc_service::{
@@ -710,11 +711,16 @@ async fn hive_journey(
 
     let world = admitted.world_id;
     let kind = CounterKind::HiveBorn;
+    // Inspect fixture state while the wire connection owns the game holder.
     let world_changes = |epoch| async move {
-        crate::gameplay_transport::AdmissionRetryBudget::for_command(&h.root)
-            .retry_durability("hive_world_changes", || h.root.world_changes(world, epoch))
-            .await?
-            .ok_or_else(|| Box::<dyn std::error::Error>::from("world changes"))
+        tokio::time::timeout(DB_PASS_DEADLINE, async {
+            let mut tx = h.pool.begin().await?;
+            let day = changes::load(&mut tx, world, epoch).await?.ok_or("world changes")?;
+            tx.commit().await?;
+            Ok::<_, Box<dyn std::error::Error>>(day)
+        })
+        .await
+        .map_err(|_| "fixture world changes timed out")?
     };
     for epoch in 1..=3_i64 {
         sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06')")
@@ -902,6 +908,7 @@ async fn hive_journey(
                             h.root.world_changes(world, 2).await,
                             Err(crate::durability::DurabilityError::RootNotReady)
                         ));
+                        assert_eq!(world_changes(2).await?.counter_stages[kind.index()], 2);
                         // Hold the connection only during NPC talk so wire ingress can run normally.
                         let unavailable = owner
                             .npc_talk(

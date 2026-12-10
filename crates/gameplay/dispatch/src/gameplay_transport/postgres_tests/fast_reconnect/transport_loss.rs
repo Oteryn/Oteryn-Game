@@ -351,7 +351,11 @@ pub(super) async fn reconnect_overlap(
             Overlap::PreframedTimeout => STALL_FRAME_WRITE.scope(is_cooldown_delta, serve).await,
             Overlap::FramedTimeout => STALL_FRAME_WRITE.scope(is_liveness_probe, serve).await,
             Overlap::BeforeEnd(Failure::Write) => {
-                FAIL_FRAME_WRITE.scope(is_liveness_probe, serve).await;
+                // The real proof must be on ServerAccepted before we induce the
+                // framed write failure. Don't start the unrelated title pass.
+                crate::gameplay_transport::connection::OMIT_OPTIONAL_JOIN_ENRICHMENT
+                    .scope((), Box::pin(FAIL_FRAME_WRITE.scope(is_liveness_probe, serve)))
+                    .await;
             }
             _ => serve.await,
         }
