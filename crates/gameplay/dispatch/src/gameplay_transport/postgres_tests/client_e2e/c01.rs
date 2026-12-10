@@ -12,8 +12,7 @@ use oteryn_client_runtime::{
     spell::SpellFeedback,
 };
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_c01_melee_uses_fight_modes_and_awards_one_kill() -> TestResult {
