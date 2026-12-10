@@ -107,3 +107,9 @@ Each test below failed twice against local PostgreSQL in a clean detached checko
 - `crates/gameplay/durability/src/durability/character_equipment/hotkey.rs` uses the configured main-backpack fallback when a managed destination leaves carried custody. `revoked_managed_bag_uses_configured_main_backpack_fallback` observed `Rejected` before the fix and verified `Moved` with a single backpack entry after it.
 
 - The all-targets check passed. Seven new tests passed, including six PostgreSQL cases. Seven existing tests passed, including one hotkey equipment PostgreSQL case. Nine existing cases reproduced their failures twice on clean staging. The production fix was retained.
+
+## Final checks
+
+- `cargo fmt --all` and `cargo fmt --all --check` passed.
+- Clippy with `-D warnings` passed for the client, client UI, game server, gameplay dispatch, and gameplay durability crates.
+- Focused PostgreSQL dispatch tests and later all-targets checks used the repository's test shards. Three inline unit-test modules were mounted temporarily in a narrow shard to fit the local memory limit. The unit-test bodies and production code were exercised as written. The temporary mounts were restored before commit.
