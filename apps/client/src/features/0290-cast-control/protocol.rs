@@ -5,8 +5,10 @@ impl Outbox {
     }
 
     pub(in crate::play) fn cast_control_initialize(&self, selected: bool) {
-        lock(&self.0).cast_control = oteryn_client_ui::cast_control::Panel {
+        let mut mailbox = lock(&self.0);
+        mailbox.cast_control = oteryn_client_ui::cast_control::Panel {
             selected,
+            open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::CastControl),
             ..Default::default()
         };
     }

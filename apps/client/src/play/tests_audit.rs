@@ -35,6 +35,21 @@ pub(in crate::play) async fn wire_admission(
     ),
     WireError,
 > {
+    wire_admission_with_scope(generation, caps, queued, None).await
+}
+
+pub(in crate::play) async fn wire_admission_with_scope(
+    generation: u64,
+    caps: &[u32],
+    queued: Option<oteryn_session::AdmissionQueue>,
+    scope: Option<oteryn_session::activity_scope::ActivityScopeSnapshot>,
+) -> Result<
+    (
+        Result<oteryn_session::Session<DuplexStream>, SessionError>,
+        DuplexStream,
+    ),
+    WireError,
+> {
     use crate::play::feature_0011_world_interaction::protocol::use_receipts::identity;
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let position = ActorPosition {
@@ -118,6 +133,11 @@ pub(in crate::play) async fn wire_admission(
                 })
                 .transpose()
                 .map_err(|error| format!("{error:?}"))?;
+            let scope = scope
+                .as_ref()
+                .map(oteryn_session::activity_scope::encode_activity_scope)
+                .transpose()
+                .map_err(|error| format!("{error:?}"))?;
             let mut domains = vec![DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
@@ -154,6 +174,14 @@ pub(in crate::play) async fn wire_admission(
                     revision: 1,
                     snapshot_type: 1,
                     payload: map,
+                });
+            }
+            if let Some(scope) = &scope {
+                domains.push(DomainSnapshot {
+                    domain_id: oteryn_session::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: scope,
                 });
             }
             for frame in wire::encode_single_chunk_snapshot(generation, 1, 40, &domains)? {

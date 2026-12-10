@@ -538,3 +538,121 @@ fn soulpit_ack_result_must_be_correlated_before_destination_is_installed() -> Re
         .join()
         .map_err(|_| "activity ack thread failed")?
 }
+
+#[test]
+fn receipt_resume_keeps_proof_bound_to_its_admitted_session() -> Result<(), BoxError> {
+    block_on(async {
+        let caps = &[63, 117];
+        let (client, mut server) = tokio::io::duplex(64 << 10);
+        let (replacement, mut resume_peer) = tokio::io::duplex(16 << 10);
+        let peer = tokio::spawn(async move {
+            read_frame(&mut server).await?;
+            write_frame(
+                &mut server,
+                &oteryn_protocol_oteryn::encode_server_accepted_with_reconnect_material(
+                    &ServerAcceptedValue {
+                        game_session_id: GameSessionId::decode(&uuid_v7(1))?,
+                        world_id: WorldId::decode(&uuid_v7(2))?,
+                        channel_id: ChannelId::decode(&uuid_v7(3))?,
+                        connection_generation: 1,
+                        current_server_sequence: 0,
+                        next_command_id: 7,
+                        schema_revision: 1,
+                        selected_capabilities: caps,
+                    },
+                    None,
+                    Some(b"source proof"),
+                )?,
+            )
+            .await?;
+            let initial = spatial(0);
+            let overlay =
+                encode_world_object_overlay_snapshot(&[]).map_err(|e| format!("{e:?}"))?;
+            for frame in encode_single_chunk_snapshot(
+                1,
+                1,
+                40,
+                &[
+                    DomainSnapshot {
+                        domain_id: 1,
+                        revision: 1,
+                        snapshot_type: 1,
+                        payload: &initial,
+                    },
+                    DomainSnapshot {
+                        domain_id: 2,
+                        revision: 1,
+                        snapshot_type: 1,
+                        payload: &overlay,
+                    },
+                ],
+            )? {
+                write_frame(&mut server, &frame).await?;
+            }
+            let mut entered = receipt(1, 4, 2, false);
+            entered.selection = caps.to_vec();
+            transfer(&mut server, 1, 41, &entered, &entered, 0, true).await?;
+            let original = read_frame(&mut server).await?;
+            assert_eq!(
+                decode_wire_envelope(&original)?
+                    .client_command(2)?
+                    .command_id,
+                1
+            );
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission_with(caps)?).await?;
+        let dialed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = dialed.clone();
+        let replacement = std::sync::Mutex::new(Some(replacement));
+        session.configure_receipt_resume(1, "receipt-test".into(), move || {
+            observed.store(true, std::sync::atomic::Ordering::SeqCst);
+            let stream = replacement.lock().ok().and_then(|mut slot| slot.take());
+            async move { stream.ok_or_else(|| std::io::ErrorKind::NotConnected.into()) }
+        });
+        session.wait_for_events(DEADLINE).await?;
+        let key = session.next_command_receipt_key()?;
+        assert_eq!(key.original_session, GameSessionId::decode(&uuid_v7(4))?);
+        let body = market::encode_request(market::MarketRequest {
+            action: 5,
+            definition: 42,
+            offer: [0; 16],
+            amount: 1,
+            price: 25,
+            anonymous: false,
+            page: 0,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            session
+                .gated_command(63, market::COMMAND_TYPE_MARKET, &body)
+                .await
+                .is_err()
+        );
+        peer.await??;
+        // If pre-fix recovery dials, answer immediately so the assertion diagnoses the stale proof.
+        let refused = tokio::spawn(async move {
+            if read_frame(&mut resume_peer).await.is_ok() {
+                write_frame(
+                    &mut resume_peer,
+                    &oteryn_protocol_oteryn::encode_protocol_error(
+                        FoundationProtocolError::ReconnectHealthyBindingPresent,
+                        0,
+                    )?,
+                )
+                .await?;
+            }
+            Ok::<(), BoxError>(())
+        });
+        let _ = session
+            .recover_receipt(crate::ResumeReceipt::Market, key)
+            .await;
+        assert!(
+            !dialed.load(std::sync::atomic::Ordering::SeqCst),
+            "admission proof was used for a different GameSessionId"
+        );
+        drop(session);
+        refused.await??;
+        Ok(())
+    })?
+}

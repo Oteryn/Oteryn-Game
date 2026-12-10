@@ -1,4 +1,6 @@
 use super::*;
+use crate::GameplayEntryError;
+use oteryn_platform_client::native_login::PublicClass;
 use std::path::Path;
 use std::time::Duration;
 

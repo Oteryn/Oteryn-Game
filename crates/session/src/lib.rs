@@ -389,7 +389,7 @@ pub struct GatedDelta {
 /// Dropping the session closes the connection.
 #[derive(Debug)]
 pub struct Session<S> {
-    reconnect_material: Option<recovery::ReconnectMaterial>,
+    reconnect_material: Option<recovery::ReconnectProof>,
     receipt_reconnect: Option<recovery::ReceiptReconnect<S>>,
     bulletin: Option<String>,
     admission_connection_trace: Option<[u8; 16]>,

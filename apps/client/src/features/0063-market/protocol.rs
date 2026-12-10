@@ -38,6 +38,14 @@ fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
     }
     Some(refresh)
 }
+fn mutation_reply_matches(request: &wire::MarketRequest, reply: &wire::MarketReply) -> bool {
+    if reply.code == 1 {
+        reply.action == request.action && (request.action < 7 || reply.offer == request.offer)
+    } else {
+        reply.action == request.action || reply.action == 0
+    }
+}
+
 impl Outbox {
     pub(in crate::play) fn market_initialize(&self, selected: bool) {
         lock(&self.0).market.selected = selected;
@@ -146,7 +154,7 @@ impl Outbox {
             Ok(reply) => {
                 if reply.status == CommandStatus::Accepted
                     && let Ok(result) = wire::decode_reply(&reply.payload)
-                    && (result.action == request.0.action || result.action == 0 && result.code != 1)
+                    && mutation_reply_matches(&request.0, &result)
                 {
                     attempt.settle();
                     return Ok(MarketResponse {
@@ -160,11 +168,9 @@ impl Outbox {
         };
 
         if progress.command_id() == Some(key.original_command_id.get())
-            && !self.logout_pending()
             && let Ok(Some(result)) = session.recover_receipt(ResumeReceipt::Market, key).await
             && let Ok(reply) = wire::decode_reply(&result.payload)
-            && reply.action == request.0.action
-            && (reply.code != 1 || request.0.action < 7 || reply.offer == request.0.offer)
+            && mutation_reply_matches(&request.0, &reply)
         {
             let mut mailbox = lock(&self.0);
             let response = MarketResponse {
@@ -174,8 +180,8 @@ impl Outbox {
             if mailbox.market.pending.as_ref() == Some(request) {
                 apply_market_response(&mut mailbox, &response);
                 if let Some(feedback) = mailbox.market.feedback {
-                    Receipt::Market.report(&mut mailbox, feedback);
-                    attempt.settle();
+                    attempt.settle_in(&mut mailbox);
+                    Receipt::report(&mut mailbox, feedback);
                 }
             }
         }

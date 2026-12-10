@@ -365,19 +365,24 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         session.configure_receipt_resume(
             SCHEMA_REVISION,
             self.config.client_build.clone(),
-            move || async move {
-                let addresses: Vec<_> =
-                    tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
-                        .await?
-                        .collect();
-                let stream = oteryn_session_tcp::connection::connect_any(
-                    &addresses,
-                    &endpoint.tls_server_name,
-                    &root,
-                )
-                .await
-                .ok_or(std::io::ErrorKind::NotConnected)?;
-                Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+            move || {
+                let endpoint = endpoint.clone();
+                let root = root.clone();
+                let reconnect_traffic = reconnect_traffic.clone();
+                async move {
+                    let addresses: Vec<_> =
+                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
+                            .await?
+                            .collect();
+                    let stream = oteryn_session_tcp::connection::connect_any(
+                        &addresses,
+                        &endpoint.tls_server_name,
+                        &root,
+                    )
+                    .await
+                    .ok_or(std::io::ErrorKind::NotConnected)?;
+                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                }
             },
         );
         Ok(AdmittedSession {

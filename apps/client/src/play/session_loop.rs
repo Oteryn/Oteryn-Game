@@ -85,6 +85,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
     let mut read_command_receipts = true;
+    super::mailbox::lock(&outbox.0).surface_previous_resume_advice();
     let mut bar_fallback = None;
     'session: loop {
         outbox.flush_support_settlements();
@@ -140,6 +141,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             .await;
             if let Err(error) = recovered {
+                read_command_receipts = matches!(
+                    error,
+                    oteryn_session::SessionError::LogoutInterrupted { .. }
+                        | oteryn_session::SessionError::ScopeChanged
+                        | oteryn_session::SessionError::ActivityScopeChanged
+                );
                 if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
                     continue 'session;
                 }

@@ -262,6 +262,7 @@ fn scenario(case: Case) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         if matches!(case, Case::AtomicDeathFault) {
             owner.admit_progression_session(&mut admitted).await;
             assert!(

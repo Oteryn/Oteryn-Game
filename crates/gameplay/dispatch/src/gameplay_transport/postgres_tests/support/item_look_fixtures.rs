@@ -540,6 +540,8 @@ fn scenario_inner(inspection: Option<bool>, goblets: bool, overlap: bool) -> Tes
             .current_session_at(admitted.game_session_id)
             .await?;
         admitted.item_fence = item_fence_of(current);
+        super::bind_admitted_lease(&runtime, actor, admitted.item_fence.ok_or("item fence")?)
+            .await?;
 
         if goblets {
             super::arena_goblet_look_fixtures::seed_goblets(&harness).await?;

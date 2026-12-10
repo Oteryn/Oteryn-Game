@@ -76,10 +76,18 @@ impl Outbox {
             Err(error) => error,
         };
         if progress.command_id() == Some(key.original_command_id.get())
-            && !self.logout_pending()
             && let Ok(Some(reply)) = session.recover_receipt(kind, key).await
         {
-            let message = if reply.payload.is_empty() {
+            use oteryn_session::refusal_detail::{
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+            };
+            let detail = (session.feature_selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                && session.feature_selected(CAPABILITY_REFUSAL_DETAIL_V1))
+                .then(|| oteryn_client_ui::analyser::protocol::refusal_feedback(reply.status, &reply.payload))
+                .flatten();
+            let message = if let Some(detail) = detail {
+                Some(detail)
+            } else if reply.payload.is_empty() {
                 Some(tr!("The party hunt reset did not complete."))
             } else if HuntInterval::decode(&reply.payload).is_ok() {
                 self.analyser_result(command, &reply);
@@ -88,8 +96,9 @@ impl Outbox {
                 None
             };
             if let Some(message) = message {
-                Receipt::PartyHuntReset.report(&mut lock(&self.0), message);
-                attempt.settle();
+                let mut mailbox = lock(&self.0);
+                attempt.settle_in(&mut mailbox);
+                Receipt::report(&mut mailbox, message);
             }
         }
         Err(error)

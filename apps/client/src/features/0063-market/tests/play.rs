@@ -243,31 +243,77 @@ fn market_mutations_read_retired_command_after_signed_resume() -> Result<(), Err
                 (Intent::CancelOffer, 7),
                 (Intent::AcceptOffer, 8),
             ] {
-                market_lost_ack(intent, action, None)?;
-                market_lost_ack(intent, action, Some(CommandStatus::DuplicateReplay))?;
+                market_lost_ack(intent, action, MarketReceiptCase::Legacy)?;
+                market_lost_ack(intent, action, MarketReceiptCase::Committed)?;
             }
             market_lost_ack(
                 Intent::CreateOffer,
                 5,
-                Some(CommandStatus::DuplicateOutcomeExpired),
+                MarketReceiptCase::Expired,
             )
         })?
         .join()
         .map_err(|_| "Market receipt scenario panicked")?
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarketReceiptCase {
+    Legacy,
+    Committed,
+    Expired,
+    Refused(u8),
+    LogoutPending,
+    HealthyBinding,
+}
+
+#[test]
+fn signed_market_replay_preserves_live_refusal_shapes() -> Result<(), Error> {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        for (intent, action) in [
+            (Intent::CreateOffer, 5),
+            (Intent::CancelOffer, 7),
+            (Intent::AcceptOffer, 8),
+        ] {
+            for code in [6, 12] {
+                market_lost_ack(intent, action, MarketReceiptCase::Refused(code))?;
+            }
+        }
+        Ok(())
+    })?.join().map_err(|_| "market refusal test panicked")?
+}
+
+#[test]
+fn signed_market_receipt_runs_after_logout_fences_an_issued_write() -> Result<(), Error> {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        market_lost_ack(Intent::CreateOffer, 5, MarketReceiptCase::LogoutPending)
+    })?.join().map_err(|_| "market logout test panicked")?
+}
+
+#[test]
+fn signed_market_receipt_retries_while_binding_is_healthy() -> Result<(), Error> {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        market_lost_ack(Intent::CreateOffer, 5, MarketReceiptCase::HealthyBinding)
+    })?.join().map_err(|_| "healthy binding test panicked")?
+}
+
 fn market_lost_ack(
     intent: Intent,
     action: u8,
-    receipt: Option<CommandStatus>,
+    case: MarketReceiptCase,
 ) -> Result<(), Error> {
     use crate::native_entry::test_support::Stack;
     use std::sync::atomic::Ordering;
     let (sent, received) = std::sync::mpsc::channel();
+    let written = Arc::new(tokio::sync::Notify::new());
+    let close = Arc::new(tokio::sync::Notify::new());
+    let peer_written = written.clone();
+    let peer_close = close.clone();
     let stack = Stack::start_with_game_script(Box::new(move |stream, index, first| {
         let sent = sent.clone();
+        let written = peer_written.clone();
+        let close = peer_close.clone();
         Box::pin(async move {
-            let outcome = market_receipt_peer(stream, index, first, action, receipt)
+            let outcome = market_receipt_peer(stream, index, first, action, case, (written, close))
                 .await
                 .map_err(|error| error.to_string());
             let _ = sent.send(outcome);
@@ -294,6 +340,11 @@ fn market_lost_ack(
                 link.market_select_offer(0);
             }
             link.market_request(intent);
+            if case == MarketReceiptCase::LogoutPending {
+                written.notified().await;
+                link.request_logout();
+                close.notify_one();
+            }
             loop {
                 if matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_))) {
                     break;
@@ -307,15 +358,24 @@ fn market_lost_ack(
     received.recv_timeout(Duration::from_secs(1))??;
     assert_eq!(
         stack.admissions.load(Ordering::SeqCst),
-        if receipt.is_some() { 2 } else { 1 },
+        match case {
+            MarketReceiptCase::Legacy => 1,
+            MarketReceiptCase::HealthyBinding => 3,
+            _ => 2,
+        },
         "signed Market recovery should open exactly one replacement connection"
     );
-    if let Some(status) = receipt {
+    if case != MarketReceiptCase::Legacy {
         received.recv_timeout(Duration::from_secs(1))??;
-        let expected = if status == CommandStatus::DuplicateReplay {
-            "The server confirmed the market request"
-        } else {
-            "Check your Market offers and history before trying again. The change may have completed."
+        if case == MarketReceiptCase::HealthyBinding {
+            received.recv_timeout(Duration::from_secs(1))??;
+        }
+        let expected = match case {
+            MarketReceiptCase::Expired =>
+                "Check your Market offers and history before trying again. The change may have completed.",
+            MarketReceiptCase::Refused(6) => "Market refused: offer is no longer available",
+            MarketReceiptCase::Refused(12) => "Market refused: Premium required",
+            _ => "The server confirmed the market request",
         };
         assert_eq!(link.chat_panel().feedback.as_deref(), Some(expected));
         #[cfg(bevy_shell)]
@@ -333,19 +393,30 @@ async fn market_receipt_peer(
     index: usize,
     first: Vec<u8>,
     action: u8,
-    receipt: Option<CommandStatus>,
+    case: MarketReceiptCase,
+    (written, close): (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>),
 ) -> Result<(), Error> {
     use oteryn_protocol_oteryn as wire;
     use oteryn_session::{read_frame, write_frame};
     use tokio::io::AsyncWriteExt;
 
     let ordinal = if action == 5 { 1 } else { 2 };
+    if case == MarketReceiptCase::HealthyBinding && index == 1 {
+        let envelope = wire::decode_wire_envelope(&first)?;
+        let resume = envelope.client_resume()?;
+        assert_eq!(resume.reconnect_material, b"fixture original reconnect proof");
+        write_frame(&mut stream, &wire::encode_protocol_error(
+            wire::FoundationProtocolError::ReconnectHealthyBindingPresent, 0,
+        )?).await?;
+        stream.shutdown().await?;
+        return Ok(());
+    }
     let generation = crate::native_entry::test_support::receipt_join(
         &mut stream,
-        index,
+        if index == 2 && case == MarketReceiptCase::HealthyBinding { 1 } else { index },
         &first,
         &[63],
-        receipt.is_some(),
+        case != MarketReceiptCase::Legacy,
         ordinal,
     )
     .await?;
@@ -399,22 +470,27 @@ async fn market_receipt_peer(
                 .action,
             action
         );
+        if case == MarketReceiptCase::LogoutPending {
+            written.notify_one();
+            close.notified().await;
+        }
     } else {
         assert!(
             command.payload.is_empty(),
             "receipt lookup must carry no mutation"
         );
-        let status = receipt.ok_or("missing receipt fixture result")?;
-        let reply = if status == CommandStatus::DuplicateReplay {
-            market::encode_reply(&market::MarketReply {
-                action,
-                code: 1,
-                offer: offer_id(),
-                rows: Vec::new(),
-            })
-            .map_err(|error| format!("{error:?}"))?
-        } else {
-            Vec::new()
+        let (status, reply) = match case {
+            MarketReceiptCase::Expired => (CommandStatus::DuplicateOutcomeExpired, Vec::new()),
+            _ => {
+                let (action, code, offer) = match case {
+                    MarketReceiptCase::Refused(code) => (0, code, [0; 16]),
+                    _ => (action, 1, offer_id()),
+                };
+                let reply = market::encode_reply(&market::MarketReply {
+                    action, code, offer, rows: Vec::new(),
+                }).map_err(|error| format!("{error:?}"))?;
+                (CommandStatus::DuplicateReplay, reply)
+            }
         };
         write_frame(
             &mut stream,

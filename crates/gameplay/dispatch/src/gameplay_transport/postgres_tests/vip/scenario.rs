@@ -69,7 +69,9 @@ pub(super) fn run_scenario() -> TestResult {
         let mut target_owner = target_deps.owner(&h, &target_authority);
         target_owner.root = &target_root;
         deps.initialize(&owner).await;
+        deps.bind_lease(base).await?;
         target_deps.initialize(&target_owner).await;
+        target_deps.bind_lease(target).await?;
         owner
             .runtime
             .lock()

@@ -80,9 +80,7 @@ impl ExchangeProjection for Move {
             return ExchangeReduction::Applied;
         };
         let feedback = oteryn_client_ui::localization::tr(inventory::feedback(Some(response)));
-        if mailbox.terminal_claimed() {
-            mailbox.connection.notices.confirm(Family::ItemMove, feedback);
-        }
+        mailbox.connection.notices.confirm(ExchangeSlot::ItemMove, feedback);
         if current {
             match self.feedback {
                 Feedback::Item => {

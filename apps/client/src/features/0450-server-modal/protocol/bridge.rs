@@ -366,6 +366,8 @@ impl BedAnswerReceipt {
         {
             return None;
         }
+        let input = panel.input;
+        drop(mailbox);
         let attempt = Attempt::new(
             &outbox.0,
             Receipt::Sleep,
@@ -375,7 +377,7 @@ impl BedAnswerReceipt {
         Some(Self {
             attempt,
             answer,
-            input: panel.input,
+            input,
         })
     }
 
@@ -405,26 +407,26 @@ impl Outbox {
         }
         let keys = Receipt::Sleep.pending(&mut lock(&self.0));
         for key in keys {
+            let progress = lock(&self.0).receipt_progress();
             let reply = session
-                .feature(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                .feature_exchange(&oteryn_client_runtime::raw_feature::FeatureCommand {
                     capability: wire::CAPABILITY_SERVER_MODAL_V1,
                     kind: wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
                     payload: wire::encode_bed_receipt_query(key).to_vec(),
-                })
+                }, None, &progress)
                 .await?;
-            let Some(receipt) = (reply.status == CommandStatus::Accepted)
-                .then(|| wire::BedReceiptReply::decode(&reply.payload))
-                .flatten()
-            else {
+            if reply.status != CommandStatus::Accepted {
                 continue;
-            };
+            }
+            let receipt = wire::BedReceiptReply::decode(&reply.payload)
+                .ok_or(oteryn_session::FoundationProtocolError::MalformedEnvelope)?;
             let mut mailbox = lock(&self.0);
             if Receipt::Sleep.resolve(&mut mailbox, key) {
                 let message = match receipt {
                     wire::BedReceiptReply::Committed { .. } => tr!("Offline training started."),
                     wire::BedReceiptReply::NotFound => tr!("The sleep action did not complete."),
                 };
-                Receipt::Sleep.report(&mut mailbox, message);
+                Receipt::report(&mut mailbox, message);
             }
         }
         Ok(())

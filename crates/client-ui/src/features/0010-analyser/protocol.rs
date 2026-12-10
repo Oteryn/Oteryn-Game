@@ -427,7 +427,8 @@ pub fn npc_prices_result(
     false
 }
 
-pub(super) fn refusal_feedback(
+/// Reads the detail-only refusal shared by live Party Hunt replies and retired replays.
+pub fn refusal_feedback(
     status: oteryn_client_runtime::CommandStatus,
     payload: &[u8],
 ) -> Option<&'static str> {

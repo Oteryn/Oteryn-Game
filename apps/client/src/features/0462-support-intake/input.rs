@@ -4,7 +4,7 @@ use crate::play::{
         Mailbox, lock,
         logout::{
             ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
-            ExchangeReply, ExchangeRequest, Release,
+            ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
         },
     },
 };
@@ -70,7 +70,19 @@ impl ExchangeProjection for SupportDelivery {
         _: bool,
     ) -> ExchangeReduction {
         let result = match reply {
-            ExchangeReply::Feature(reply) => DeliveryResult::Reply(reply),
+            ExchangeReply::Feature(reply) => {
+                if matches!(reply.status, oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay)
+                    && reply.payload == [1]
+                {
+                    let text = if self.command.kind == oteryn_client_runtime::support_intake::CRASH {
+                        "Crash report delivered."
+                    } else {
+                        "Survey delivered."
+                    };
+                    mailbox.connection.notices.confirm(ExchangeSlot::Support, text);
+                }
+                DeliveryResult::Reply(reply)
+            }
             _ => DeliveryResult::Interrupted,
         };
         self.settle(mailbox, result);

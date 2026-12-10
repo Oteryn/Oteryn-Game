@@ -473,3 +473,79 @@ fn qualification_imbue_send_accepts_query_apply_and_clear_reply_shapes() -> Resu
         Ok(())
     })
 }
+
+#[test]
+fn rem01c_held_imbue_survives_item_removal_and_logout_refusal() -> Result<(), Error> {
+    rem01c_imbue_without_binding(true)
+}
+
+#[test]
+fn rem01c_issued_imbue_survives_closing_and_reopening_shrine() -> Result<(), Error> {
+    rem01c_imbue_without_binding(false)
+}
+
+fn rem01c_imbue_without_binding(logout_pending: bool) -> Result<(), Error> {
+    use wire::imbuement::{ImbuementReply, ImbuementResult, encode_imbuement_reply};
+    use wire::logout::{LogoutResult, encode_logout_result};
+    scenario(async move {
+        let mut shrine = Shrine::start(&[4, 6, 21, 68], false).await?;
+        shrine.quote().await?;
+        assert!(shrine.bound(ImbueViewAction::Request(Intent::Apply)));
+        let apply = command(&mut shrine.peer, 1, 85).await?;
+        let mut sequence = 43;
+        if logout_pending {
+            shrine.link.request_logout();
+            let empty = wire::item_view::encode_character_inventory(&Default::default())
+                .map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut shrine.peer,
+                &wire::encode_state_delta(1, sequence, 9, 2, 3, 1, &empty)?,
+            )
+            .await?;
+            sequence += 1;
+        } else {
+            assert!(shrine.bound(ImbueViewAction::Close));
+            shrine.link.open_imbue();
+        }
+        let body = encode_imbuement_reply(&ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        result(
+            &mut shrine.peer,
+            1,
+            sequence,
+            apply,
+            CommandStatus::Accepted,
+            &body,
+        )
+        .await?;
+        if logout_pending {
+            let logout = command(&mut shrine.peer, 1, 23).await?;
+            let busy =
+                encode_logout_result(LogoutResult::Busy).map_err(|error| format!("{error:?}"))?;
+            result(
+                &mut shrine.peer,
+                1,
+                sequence + 1,
+                logout,
+                CommandStatus::Rejected,
+                &busy,
+            )
+            .await?;
+        }
+        write_frame(&mut shrine.peer, &wire::encode_liveness_probe(1, 1)?).await?;
+        let frame = read_frame(&mut shrine.peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(1)?
+                .probe_id,
+            1
+        );
+        let panel = shrine.link.imbue_panel();
+        assert_eq!(panel.feedback, Some("Imbuement confirmed."));
+        assert!(panel.window.is_none());
+        shrine.lose(false).await
+    })
+}

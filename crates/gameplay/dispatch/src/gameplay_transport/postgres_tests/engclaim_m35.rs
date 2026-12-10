@@ -172,6 +172,7 @@ fn claim_case(quest: &'static str) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let targets = claim_keys
             .iter()
             .map(|claim| -> TestResult<_> {

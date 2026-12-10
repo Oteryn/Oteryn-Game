@@ -158,6 +158,7 @@ fn scenario(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let key = oteryn_world_bundle::bundle::placement_key(
             chest.position.2,
             chest.position.0,

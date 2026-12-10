@@ -4,6 +4,7 @@ use crate::premium::client::{
     ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
 };
 use oteryn_gameplay_node_files::secure_file::FileClass;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::{ffi::OsString, time::Duration};
 
 pub const READER_IDENTITY_VAR: &str = "OTERYN_PLATFORM_ENFORCEMENT_READER_CLIENT_IDENTITY_PEM";
@@ -16,7 +17,7 @@ pub struct Clients {
     reader: reqwest::Client,
     results: reqwest::Client,
     origin: reqwest::Url,
-    leaves: Vec<(&'static str, String)>,
+    leaves: Vec<(&'static str, CertificateDer<'static>)>,
 }
 impl Clients {
     pub fn from_lookup(
@@ -30,17 +31,10 @@ impl Clients {
         let reader = read(READER_IDENTITY_VAR)?;
         let results = read(RESULTS_IDENTITY_VAR)?;
         let mut identities = Vec::new();
-        for var in [
-            super::super::SANCTION_IDENTITY_VAR,
-            super::super::LOYALTY_IDENTITY_VAR,
-            super::super::SECURITY_REVOCATION_IDENTITY_VAR,
-            crate::premium::client::IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::AUTHORITY_IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::CHANGES_IDENTITY_VAR,
-        ] {
-            if lookup(var).is_some() {
-                identities.push((var, read(var)?));
-            }
+        for (var, path) in super::super::enabled_identity_paths(&lookup)
+            .filter(|(var, _)| ![READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR].contains(var))
+        {
+            identities.push((var, read_platform_pem(Some(path), var, FileClass::Secret)?));
         }
         identities.push((READER_IDENTITY_VAR, reader.clone()));
         identities.push((RESULTS_IDENTITY_VAR, results.clone()));
@@ -54,9 +48,9 @@ impl Clients {
         let leaves = identities[identities.len() - 2..]
             .iter()
             .map(|(key, pem)| {
-                super::super::leaf_certificate(pem)
+                CertificateDer::from_pem_slice(pem)
                     .map(|leaf| (*key, leaf))
-                    .ok_or(ClientConfigError::Invalid(key))
+                    .map_err(|_| ClientConfigError::Invalid(key))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let rename = |identity_var| {
@@ -97,13 +91,17 @@ impl Clients {
             leaves,
         }))
     }
+    pub fn serving_leaves(&self) -> impl Iterator<Item = &CertificateDer<'static>> {
+        self.leaves.iter().map(|(_, leaf)| leaf)
+    }
+
     pub fn check_other_identities(
         &self,
         others: &[(&'static str, Vec<u8>)],
     ) -> Result<(), ClientConfigError> {
         for (key, pem) in others {
             let leaf =
-                super::super::leaf_certificate(pem).ok_or(ClientConfigError::Invalid(key))?;
+                CertificateDer::from_pem_slice(pem).map_err(|_| ClientConfigError::Invalid(key))?;
             if let Some((key, _)) = self.leaves.iter().find(|(_, own)| own == &leaf) {
                 return Err(ClientConfigError::Invalid(key));
             }
@@ -267,6 +265,10 @@ mod tests {
                 (RESULTS_IDENTITY_VAR, results.clone().into_os_string()),
             ]);
             if results == &second {
+                values.insert(
+                    super::super::super::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    OsString::from("true"),
+                );
                 values.insert(
                     super::super::super::SECURITY_REVOCATION_IDENTITY_VAR,
                     second.clone().into_os_string(),

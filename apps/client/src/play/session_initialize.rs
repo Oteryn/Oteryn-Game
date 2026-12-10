@@ -8,7 +8,15 @@ pub(super) fn initialize_admission<T: Stepper>(
     outbox.begin_exchange_admission();
     initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
-    outbox.scope_initialized();
+    #[cfg(test)]
+    BEFORE_ADMISSION_INITIALIZED.with(|hook| {
+        if let Some(open) = hook.take() {
+            open();
+        }
+    });
+    if session.feature_snapshot(99).is_none() {
+        outbox.scope_initialized();
+    }
     Ok(())
 }
 
@@ -345,4 +353,10 @@ impl Outbox {
     pub(crate) fn bevy_self_origin_fixture(&self, selected: bool) {
         mailbox::lock(&self.0).bar_actions.self_origin_selected = selected;
     }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(super) static BEFORE_ADMISSION_INITIALIZED: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
 }

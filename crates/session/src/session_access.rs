@@ -166,7 +166,13 @@ impl<S: SessionStream> Session<S> {
         let reconnect_material = accepted_envelope
             .reconnect_material()
             .map_err(|error| AdmissionError::after_acceptance(accepted_session, error.into()))?
-            .map(recovery::ReconnectMaterial::new);
+            .map(|bytes| {
+                recovery::ReconnectProof::new(
+                    bytes,
+                    accepted_fields.game_session_id,
+                    session_generation,
+                )
+            });
         let mut session = Self::read_join(
             stream,
             admission.deadline,

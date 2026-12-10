@@ -4,6 +4,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.guild = oteryn_client_ui::guild::GuildPanel {
             selected,
+            open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::Guild),
             channel_names: std::mem::take(&mut mailbox.guild.channel_names),
             ..Default::default()
         };

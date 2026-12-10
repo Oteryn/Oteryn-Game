@@ -8,6 +8,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         request: &[u8],
         result: &GatedCommandResult,
+        preserve_ack: bool,
     ) -> Result<(), SessionError> {
         if !matches!(
             result.status,
@@ -29,6 +30,20 @@ impl<S: SessionStream> Session<S> {
         {
             return Err(SessionError::SessionUnusable);
         }
+        match self.read_house_destination(&request, &ack).await {
+            Err(error) if preserve_ack => Err(SessionError::HouseDestination {
+                acknowledgement: result.clone(),
+                error: Box::new(error),
+            }),
+            outcome => outcome,
+        }
+    }
+
+    async fn read_house_destination(
+        &mut self,
+        request: &wire::HouseTransferIntent,
+        ack: &wire::HouseTransferAck,
+    ) -> Result<(), SessionError> {
         let mut frame = self.read_house_handoff_frame().await?;
         let envelope = decode_wire_envelope(&frame)?;
         let mut snapshot_sequence = if request.exit { 0 } else { 1 };
@@ -100,7 +115,7 @@ impl<S: SessionStream> Session<S> {
                 .ok_or(SessionError::MissingDomain(wire::STATE_DOMAIN_HOUSE_SCOPE))?;
             let scope = wire::decode_house_transfer_ack(&snapshot.payload)
                 .map_err(|_| SessionError::SessionUnusable)?;
-            if scope != ack {
+            if &scope != ack {
                 return Err(SessionError::SessionUnusable);
             }
         }

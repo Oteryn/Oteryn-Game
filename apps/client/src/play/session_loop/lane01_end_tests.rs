@@ -134,9 +134,30 @@ fn pending_logout_preserves_a_command_path_diagnostic_without_trace() -> Result<
 #[cfg(bevy_shell)]
 #[test]
 fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Result<(), Error> {
+    house_destination_fault(false, false)
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn rem01c_house_ack_survives_destination_snapshot_fault() -> Result<(), Error> {
+    house_destination_fault(true, false)
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn rem01c_destination_protocol_error_instead_of_chunk_reaches_login() -> Result<(), Error> {
+    house_destination_fault(false, true)
+}
+
+#[cfg(bevy_shell)]
+fn house_destination_fault(expect_transfer: bool, during_body: bool) -> Result<(), Error> {
     use oteryn_session::property_services::house_transfer as house;
     use std::time::Duration;
-    for destination_generation in [2, 3] {
+    let mut cases = vec![(2, false), (3, false)];
+    if expect_transfer {
+        cases.push((2, true));
+    }
+    for (destination_generation, exit) in cases {
         scenario(async move {
             let caps = [
                 6,
@@ -151,7 +172,8 @@ fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Re
             }
             let key = "oteryn:content.house.test";
             link.house_transfer_edit(0, key.into());
-            link.house_transfer_request(oteryn_client_ui::house_transfer::Intent::Enter);
+            use oteryn_client_ui::house_transfer::Intent;
+            link.house_transfer_request(if exit { Intent::Exit } else { Intent::Enter });
             let frame = oteryn_session::read_frame(&mut peer).await?;
             let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
             assert_eq!(command.command_type, house::COMMAND_TYPE_HOUSE_TRANSFER);
@@ -160,7 +182,7 @@ fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Re
                 session: id(5),
                 world: id(20),
                 channel: id(21),
-                house: Some(key.into()),
+                house: (!exit).then(|| key.into()),
                 scope_generation: 2,
                 connection_generation: 2,
                 lease_generation: 2,
@@ -179,6 +201,23 @@ fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Re
                 )?,
             )
             .await?;
+            if during_body {
+                let begin = wire::encode_single_chunk_snapshot(
+                    2,
+                    1,
+                    1,
+                    &[wire::DomainSnapshot {
+                        domain_id: 1,
+                        revision: 1,
+                        snapshot_type: 1,
+                        payload: &[1],
+                    }],
+                )?
+                .into_iter()
+                .next()
+                .ok_or("snapshot begin")?;
+                write_frame(&mut peer, &begin).await?;
+            }
             let error = FoundationProtocolError::MalformedFrame;
             write_frame(
                 &mut peer,
@@ -196,6 +235,13 @@ fn house_destination_protocol_error_reaches_login_with_destination_trace() -> Re
                 destination_generation == 2,
                 "only a validated House destination terminal error supplies diagnostics: {status:?}"
             );
+            if expect_transfer {
+                let destination = if exit { "Channel at 102,200,7" } else { key };
+                assert!(
+                    status.contains("Transfer committed") && status.contains(destination),
+                    "{status}"
+                );
+            }
             Ok(())
         })?;
     }
@@ -440,6 +486,144 @@ fn issued_move_advice_survives_a_committed_activity_handoff_without_replay() -> 
             status.contains("Check both locations before moving the item again."),
             "handoff lost issued-move advice: {status:?}"
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn rem01c_held_quest_titles_survive_logout_refusal() -> Result<(), Error> {
+    use oteryn_session::read_frame;
+    use wire::server_info::{COMMAND_TYPE_SERVER_INFO_QUERY, Query, Reply};
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6, 21, 500], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox.clone()));
+        write_frame(&mut peer, &wire::encode_liveness_probe(1, 1)?).await?;
+        read_frame(&mut peer).await?;
+        outbox.quest_initialize(oteryn_client_runtime::quest_log::QuestState {
+            revision: Some(1),
+            ..Default::default()
+        });
+        let frame = read_frame(&mut peer).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(query.command_type, COMMAND_TYPE_SERVER_INFO_QUERY);
+        assert_eq!(Query::decode(query.payload), Some(Query::Quests));
+        link.request_logout();
+        let reply = Reply::Quests(vec![(1, "A recovered title".into())])
+            .encode()
+            .ok_or("titles")?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                41,
+                query.command_id,
+                wire::CommandStatus::Accepted,
+                &reply,
+            )?,
+        )
+        .await?;
+        let frame = read_frame(&mut peer).await?;
+        let logout = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(logout.command_type, 23);
+        let busy = wire::logout::encode_logout_result(wire::logout::LogoutResult::Busy)
+            .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                42,
+                logout.command_id,
+                wire::CommandStatus::Rejected,
+                &busy,
+            )?,
+        )
+        .await?;
+        write_frame(&mut peer, &wire::encode_liveness_probe(1, 2)?).await?;
+        let frame = read_frame(&mut peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(1)?
+                .probe_id,
+            2
+        );
+        assert_eq!(
+            link.quest_panel().titles.get(&1).map(String::as_str),
+            Some("A recovered title")
+        );
+        drop(peer);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn rem01c_recovered_admission_dispatches_first_stash_read() -> Result<(), Error> {
+    use crate::play::{
+        feature_0011_world_interaction::protocol::use_receipts::identity,
+        session_initialize::BEFORE_ADMISSION_INITIALIZED,
+        tests::tests_audit::wire_admission_with_scope,
+    };
+    use oteryn_session::{
+        activity_scope::{ActivityScope, ActivityScopeSnapshot},
+        read_frame,
+        stash::COMMAND_TYPE_STASH_INTENT,
+    };
+    scenario(async {
+        let caps = [6, 62, 117];
+        let scope = ActivityScopeSnapshot {
+            handoff: identity(9),
+            source_session: identity(8),
+            session: identity(1),
+            scope: ActivityScope::Instance {
+                world: identity(20),
+                instance: identity(7),
+            },
+            scope_generation: 2,
+            connection_generation: 1,
+            lease_generation: 2,
+            selection: caps.to_vec(),
+            requires_ack: false,
+        };
+        let (session, mut peer) = wire_admission_with_scope(1, &caps, None, Some(scope)).await?;
+        let (link, commands, outbox) = play_channel();
+        let link = std::sync::Arc::new(link);
+        let opening = link.clone();
+        BEFORE_ADMISSION_INITIALIZED.with(|hook| {
+            hook.replace(Some(Box::new(move || opening.open_stash())));
+        });
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        write_frame(&mut peer, &wire::encode_liveness_probe(1, 1)?).await?;
+        let frame = read_frame(&mut peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(1)?
+                .probe_id,
+            1
+        );
+
+        let mut view =
+            crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])?;
+        super::lane01_marks_tests::tick(&mut view, &link)?;
+        write_frame(&mut peer, &wire::encode_liveness_probe(1, 2)?).await?;
+        let frame = read_frame(&mut peer).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        // The idle read can answer the probe before the command loop resumes.
+        let frame = if envelope.message_type() == wire::MessageType::LivenessAck {
+            tokio::time::timeout(std::time::Duration::from_secs(2), read_frame(&mut peer))
+                .await
+                .map_err(|_| "recovered admission lost the first Stash read")??
+        } else {
+            frame
+        };
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .client_command(1)?
+                .command_type,
+            COMMAND_TYPE_STASH_INTENT,
+        );
+        drop(peer);
+        task.await?;
         Ok(())
     })
 }

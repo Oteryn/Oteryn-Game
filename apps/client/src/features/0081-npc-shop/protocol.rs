@@ -288,7 +288,14 @@ impl Outbox {
             .as_ref()
             .filter(|result| result.disposition == NpcIntentDisposition::Stale)
             .map(|_| (intent.npc_actor, intent.catalogue_revision));
-        self.npc_shop_follow_up(
+        if sell_all
+            && let Some(result) = response.result.as_ref().filter(|result| result.disposition == NpcIntentDisposition::Ok)
+        {
+            lock(&self.0).connection.notices.hold_sale_ack(lfmt!(
+                "Sold {} units for {} gold", result.sold_units, result.total_gold_units,
+            ));
+        }
+        let refreshed = self.npc_shop_follow_up(
             session,
             Some(pending.request_id),
             stale_quote,
@@ -297,7 +304,15 @@ impl Outbox {
                 npc_shop_result(panel, &response, refusal);
             },
         )
-        .await
+        .await;
+        let mut mailbox = lock(&self.0);
+        if !mailbox.terminal_claimed()
+            && let Some(message) = mailbox.connection.notices.take_sale_ack()
+            && refreshed.is_err()
+        {
+            Receipt::report(&mut mailbox, message);
+        }
+        refreshed
     }
 
     pub(in crate::play) async fn recover_npc_sale(
@@ -309,19 +324,19 @@ impl Outbox {
         }
         let keys = Receipt::Sale.pending(&mut lock(&self.0));
         for key in keys {
+            let progress = lock(&self.0).receipt_progress();
             let reply = session
-                .feature(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                .feature_exchange(&oteryn_client_runtime::raw_feature::FeatureCommand {
                     capability: wire::CAPABILITY_NPC_SHOP_V1,
                     kind: wire::COMMAND_TYPE_NPC_SHOP,
                     payload: wire::encode_receipt_query(key).to_vec(),
-                })
+                }, None, &progress)
                 .await?;
-            let Some(receipt) = (reply.status == CommandStatus::Accepted)
-                .then(|| wire::ReceiptReply::decode(&reply.payload))
-                .flatten()
-            else {
+            if reply.status != CommandStatus::Accepted {
                 continue;
-            };
+            }
+            let receipt = wire::ReceiptReply::decode(&reply.payload)
+                .ok_or(oteryn_session::FoundationProtocolError::MalformedEnvelope)?;
             let mut mailbox = lock(&self.0);
             if Receipt::Sale.resolve(&mut mailbox, key) {
                 let message = match receipt {
@@ -340,7 +355,7 @@ impl Outbox {
                         message.to_owned()
                     }
                 };
-                Receipt::Sale.report(&mut mailbox, message);
+                Receipt::report(&mut mailbox, message);
             }
         }
         Ok(())

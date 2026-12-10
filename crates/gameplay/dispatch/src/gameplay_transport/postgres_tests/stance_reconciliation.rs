@@ -81,6 +81,7 @@ fn scenario(case: Case) -> TestResult {
         // Neither a receipt nor a session/current-revision row is fabricated.
         choose_elite_knight(&owner, session, formula).await?;
         let initial_fence = current_fence(&owner, session).await?;
+        deps.bind_lease(initial_fence.item_fence()).await?;
         let CastFactsLoad::Ready { facts, .. } =
             load_character_cast_facts(owner.root, owner.character, initial_fence.character_id)
                 .await

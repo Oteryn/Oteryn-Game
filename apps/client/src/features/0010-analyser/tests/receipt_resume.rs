@@ -1,6 +1,22 @@
 #[test]
 fn party_reset_reads_retired_command_after_signed_resume()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    party_reset_resume(false, None)?;
+    party_reset_resume(true, None)
+}
+
+#[test]
+fn signed_party_reset_replay_preserves_live_refusal_details()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_session::refusal_detail::RefusalDetail;
+    for detail in [RefusalDetail::NotPartyLeader, RefusalDetail::NotInParty, RefusalDetail::Busy] {
+        party_reset_resume(true, Some(detail))?;
+    }
+    Ok(())
+}
+
+fn party_reset_resume(signed: bool, refusal: Option<oteryn_session::refusal_detail::RefusalDetail>)
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use crate::native_entry::test_support::Stack;
     use oteryn_protocol_oteryn::{self as wire, analyser_party as hunt};
     use oteryn_session::{CommandStatus, read_frame, write_frame};
@@ -10,8 +26,7 @@ fn party_reset_reads_retired_command_after_signed_resume()
     type Error = Box<dyn std::error::Error + Send + Sync>;
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            for signed in [false, true] {
+        .spawn(move || {
                 let (sent, received) = std::sync::mpsc::channel();
                 let stack =
                     Stack::start_with_game_script(Box::new(move |mut stream, index, first| {
@@ -22,7 +37,7 @@ fn party_reset_reads_retired_command_after_signed_resume()
                                     &mut stream,
                                     index,
                                     &first,
-                                    &[10, 42, 597],
+                                    &[10, 42, 66, 597, 744],
                                     signed,
                                     1,
                                 )
@@ -51,13 +66,20 @@ fn party_reset_reads_retired_command_after_signed_resume()
                                         )
                                         .is_err()
                                     );
-                                    let result = hunt::HuntInterval {
-                                        number: 2,
-                                        elapsed_seconds: 0,
-                                        source: hunt::ValuationSource::Market,
-                                        members: Vec::new(),
-                                    }
-                                    .encode()?;
+                                    let result = if let Some(detail) = refusal {
+                                        let mut bytes = Vec::new();
+                                        wire::refusal_detail::append_command_refusal_detail(
+                                            &mut bytes, &[66, 744], detail,
+                                        );
+                                        bytes
+                                    } else {
+                                        hunt::HuntInterval {
+                                            number: 2,
+                                            elapsed_seconds: 0,
+                                            source: hunt::ValuationSource::Market,
+                                            members: Vec::new(),
+                                        }.encode()?
+                                    };
                                     write_frame(
                                         &mut stream,
                                         &wire::encode_command_result(
@@ -108,21 +130,18 @@ fn party_reset_reads_retired_command_after_signed_resume()
                 );
                 if signed {
                     received.recv_timeout(std::time::Duration::from_secs(1))??;
-                    assert_eq!(
-                        link.chat_panel().feedback.as_deref(),
-                        Some("Party hunt reset confirmed.")
-                    );
+                    let expected = refusal.map_or("Party hunt reset confirmed.", |detail| detail.reference_message());
+                    assert_eq!(link.chat_panel().feedback.as_deref(), Some(expected));
                     #[cfg(bevy_shell)]
                     assert!(
                         link.terminal_outcomes()
-                            .contains("Party hunt reset confirmed.")
+                            .contains(expected)
                     );
                 } else {
                     assert!(link.chat_panel().feedback.is_none());
                 }
                 client.shutdown();
                 stack.finish();
-            }
             Ok(())
         })?
         .join()

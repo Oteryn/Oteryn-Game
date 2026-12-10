@@ -17,8 +17,24 @@ impl std::fmt::Debug for ReconnectMaterial {
     }
 }
 
-type Dial<S> =
-    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = io::Result<S>> + Send>> + Send + Sync>;
+#[derive(Debug)]
+pub(super) struct ReconnectProof {
+    material: ReconnectMaterial,
+    session: GameSessionId,
+    generation: u64,
+}
+
+impl ReconnectProof {
+    pub(super) fn new(bytes: &[u8], session: GameSessionId, generation: u64) -> Self {
+        Self {
+            material: ReconnectMaterial::new(bytes),
+            session,
+            generation,
+        }
+    }
+}
+
+type Dial<S> = Box<dyn Fn() -> Pin<Box<dyn Future<Output = io::Result<S>> + Send>> + Send + Sync>;
 
 pub(super) struct ReceiptReconnect<S> {
     dial: Dial<S>,
@@ -274,7 +290,13 @@ impl<S: SessionStream> Session<S> {
         {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
-        resumed.reconnect_material = accepted_material.map(ReconnectMaterial::new);
+        resumed.reconnect_material = accepted_material.map(|bytes| {
+            ReconnectProof::new(
+                bytes,
+                accepted.game_session_id,
+                accepted.connection_generation,
+            )
+        });
         Ok(resumed)
     }
 
@@ -283,7 +305,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         schema: u32,
         build: String,
-        dial: impl FnOnce() -> F + Send + Sync + 'static,
+        dial: impl Fn() -> F + Send + Sync + 'static,
     ) where
         F: Future<Output = io::Result<S>> + Send + 'static,
     {
@@ -293,7 +315,7 @@ impl<S: SessionStream> Session<S> {
                 .any(|kind| self.is_selected(kind.route().0))
         {
             self.receipt_reconnect = Some(ReceiptReconnect {
-                dial: Box::new(|| Box::pin(dial())),
+                dial: Box::new(move || Box::pin(dial())),
                 build,
                 schema,
             });
@@ -315,7 +337,10 @@ impl<S: SessionStream> Session<S> {
         if !self.receipt_resume_available(kind)
             || self.join_snapshot.game_session_id != key.original_session
             || self.next_command_id != ordinal.saturating_add(1)
-            || self.logout_gate.is_closed()
+            || self.reconnect_material.as_ref().is_none_or(|proof| {
+                proof.session != key.original_session
+                    || proof.generation != self.connection_generation
+            })
         {
             return Ok(None);
         }
@@ -331,25 +356,33 @@ impl<S: SessionStream> Session<S> {
         let recovered = async {
             // Ask the old stream to close before the node checks the control-loss record.
             let _ = bounded(deadline / 4, "receipt source close", self.stream.shutdown()).await;
-            let replacement = (reconnect.dial)().await?;
-            if self.logout_gate.is_closed() {
-                return Ok(None);
-            }
-            let mut resumed = Self::resume(
-                replacement,
-                previous,
-                Recovery {
-                    reconnect_material: &material.0,
-                    schema_revision: reconnect.schema,
-                    client_build_id: &reconnect.build,
-                    deadline,
-                    appearance_items: None,
-                },
-            )
-            .await?;
+            let mut resumed = loop {
+                let replacement = (reconnect.dial)().await?;
+                match Self::resume(
+                    replacement,
+                    previous.clone(),
+                    Recovery {
+                        reconnect_material: &material.material.0,
+                        schema_revision: reconnect.schema,
+                        client_build_id: &reconnect.build,
+                        deadline,
+                        appearance_items: None,
+                    },
+                )
+                .await
+                {
+                    Err(SessionError::ServerProtocolError { code, .. })
+                        if code
+                            == FoundationProtocolError::ReconnectHealthyBindingPresent.code() =>
+                    {
+                        // A healthy-binding refusal precedes preparation and leaves this proof valid.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    outcome => break outcome?,
+                }
+            };
             if resumed.join_snapshot.game_session_id != key.original_session
                 || resumed.next_command_id <= ordinal
-                || self.logout_gate.is_closed()
             {
                 return Ok(None);
             }
