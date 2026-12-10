@@ -963,6 +963,16 @@ async fn move_equipment_inner(
                 error,
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
+                // Receipt replay must rebuild the clock and effects if this move committed.
+                admission
+                    .states
+                    .timed_items
+                    .sessions
+                    .lock()
+                    .await
+                    .entry(session)
+                    .or_default()
+                    .equipment_move_refresh_pending = true;
                 super::record_unresolved();
                 admission.states.command_ingress.record_write(
                     scoped_command.0,

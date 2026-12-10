@@ -37,3 +37,9 @@ The existing dispatch mail replay PostgreSQL test also passed.
 - Retained the fix in `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs` that sends zero writing handles to the existing typed refusal. `f_i04_zero_handle_is_rejected_and_leaves_text_revision_unchanged` failed with `early eof` before the fix and passed with a rejection and unchanged revision afterward.
 - All-targets checks passed for client and dispatch with the selected dispatch shard. Ten new cases passed (one client and nine PostgreSQL), plus five existing command-124 PostgreSQL route cases. No fixes were reverted.
 - Open in `BUGS.md`: Crystal uses a UTF-8 byte limit for inscriptions. The current public protocol expresses the limit in Unicode scalar values.
+
+## f-i15 · Energy Ring
+
+- Retained the fix in `crates/gameplay/dispatch/src/gameplay_transport/equipment_move.rs` that marks equipment for refresh when an equipment move's commit acknowledgement is lost. On PostgreSQL, `energy_ring_equip_ack_loss_replays_once_and_expiry_rejects_the_old_fence` yielded HP and MP `(995, 102)` before the fix and `(1000, 92)` afterward.
+- All-targets checks passed for client and dispatch with the selected dispatch shard. Five new cases passed (one client and four PostgreSQL), as did the two existing equipment-move unit tests. The unit tests ran in the PostgreSQL shard using a temporary local change to their mount condition. The merge contains the original condition. No fixes were reverted.
+- Existing `energy_ring_postgres_dispatch_equip_damage_pause_and_expiry` returned `Rejected` where it expected `Moved`. The same assertion failed on clean `origin/staging` (`f0f2db01c9277b6d82d637c70cd818c876461706`).
