@@ -854,6 +854,7 @@ async fn lost_coin_acceptance(
     assert!(stalled, "the acceptance COMMIT reached PostgreSQL");
     let result = || sqlx::query_scalar::<_, i16>("SELECT result FROM game_coin_exchange_receipts").fetch_one(&h.pool);
     assert_eq!(result().await?, 0);
+    super::maintain_ready(&h.root).await?;
     let before = h.root.read_character_backpack(owner.character, fence.character_id).await?.ok_or("gold stack")?;
     assert_eq!(before.entries.len(), 1);
     assert_eq!(before.entries[0].item.quantity, 100);

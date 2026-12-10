@@ -33,10 +33,8 @@ pub(super) async fn missing_participant(
     .await?;
     rollback_cases::finish_fault_witness(harness, 3).await?;
     let (end, replies) = result?;
-    assert_unavailable(owner, end, &replies, admitted, command);
+    assert_rollback_refusal(owner, end, &replies, admitted, command);
     assert_eq!(quest_receipts(harness).await?, receipts);
-    // An unavailable command remains outstanding. Read the durable owners directly;
-    // this isolated scenario ends here instead of fabricating a resumable stream.
     assert_eq!(value_snapshot(harness).await?, before);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts")

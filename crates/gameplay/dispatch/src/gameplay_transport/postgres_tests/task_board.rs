@@ -51,7 +51,7 @@ mod rollback_cases;
 mod scenarios;
 #[path = "task_board/token_case.rs"]
 mod token_case;
-use rollback_cases::{RollbackFault, assert_unavailable};
+use rollback_cases::{RollbackFault, assert_rollback_refusal};
 use scenarios::*;
 
 const OPEN_PLAYER: MovementLocalPosition = MovementLocalPosition {
@@ -258,10 +258,11 @@ async fn task_board_lost_ack(
     assert!(matches!(receipt, UseReceipt::TaskBoard));
     if matches!(case, LostAckCase::WeeklyExpiry) {
         use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
+        let character = id(41);
         let route = || sqlx::query_scalar::<_, i64>(
             "SELECT COALESCE((SELECT value FROM game_character_quest_tracks
              WHERE character_id=encode($1,'hex')::uuid AND track_key=$2), 0)",
-        ).bind(id(41).as_slice()).bind("oteryn:quest-progress/m01c-feral-trappers-route")
+        ).bind(character.as_slice()).bind("oteryn:quest-progress/m01c-feral-trappers-route")
             .fetch_one(&harness.pool);
         assert_eq!(route().await?, 0, "the work after the board commit remains outstanding");
         assert!(owner.track_restored(

@@ -164,7 +164,9 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
+        if !lost_ack {
+            deps.initialize(&owner).await;
+        }
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
         )
@@ -358,11 +360,32 @@ async fn lost_catch(
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
     use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, FISHING_LOST_ACK};
+    use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
     use std::cell::Cell;
 
     let actor = admitted.runtime_actor.ok_or("fishing actor")?;
     let session = admitted.game_session_id;
-    owner.runtime.lock().await.bind_attacker_lease(actor, session, lease).map_err(debug)?;
+    let character = admitted.item_fence.ok_or("fishing fence")?.character_id;
+    let formula = owner.active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay)
+        .and_then(|native| native.training_formula())
+        .ok_or("fishing training formula")?;
+    let build = h.root.read_character_build_state(owner.character, character).await.map_err(debug)?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.bind_attacker_lease(actor, session, lease).map_err(debug)?;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.initialize(
+            &runtime, actor, session,
+            crate::spell::cast::CharacterCastFacts {
+                vocation: crate::spell::Vocation::from_key(build.vocation()).ok_or("fishing vocation")?,
+                magic_level: u32::from(build.magic().0),
+                ..crate::gameplay_transport::actor_spell::tests::FACTS
+            },
+            (0, 0), owner.owner_now(),
+        ).ok_or("fishing player training")?;
+        state.enable_owned_training(&build, formula).map_err(debug)?;
+    }
     assert!(owner.track_restored(
         session, actor,
         &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
@@ -384,6 +407,13 @@ async fn lost_catch(
                     assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 0);
                     assert_eq!(owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await, ControlLossResult::Recorded);
                     assert_eq!(Box::pin(owner.expire_session_control_loss(admitted)).await, GraceExpiryResult::Released);
+                    let after = h.root.read_character_build_state(owner.character, character).await.map_err(debug)?;
+                    let fishing = SkillFamily::Fishing.index();
+                    let expected = oteryn_gameplay_progression::mana_training::advance(
+                        formula, build.vocation(), fishing + 1, build.skills()[fishing],
+                        command_id * FISHING_TRIES_PER_USE,
+                    );
+                    assert_eq!(after.skills()[fishing], expected, "expiry must save the committed catch's try");
                     assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1);
                     assert!(!owner.states.command_ingress.pending_reconciliation(reference));
                     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);

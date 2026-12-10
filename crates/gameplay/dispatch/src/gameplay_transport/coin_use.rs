@@ -501,7 +501,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<UseDisposition> {
         use crate::durability::coin_exchange::CoinUseReceipt;
 
-        let receipt = self.root.read_coin_use_receipt(self.character, fence, reference).await.ok()?;
+        let receipt = self
+            .root
+            .read_coin_use_receipt(self.character, fence, reference)
+            .await
+            .ok()?;
         let changed = match receipt {
             None => return Some(UseDisposition::Rejected),
             Some(CoinUseReceipt::Finalized(changed)) => changed,
@@ -510,8 +514,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let converter = match converter {
                     None => None,
                     Some(tool @ CoinConverter::Gold(id)) => {
-                        let inventory = self.root.read_item_use_inventory(self.character, self.holder, fence).await.ok()?;
-                        let definition = inventory.backpack.iter().flat_map(|bag| &bag.entries)
+                        let inventory = self
+                            .root
+                            .read_item_use_inventory(self.character, self.holder, fence)
+                            .await
+                            .ok()?;
+                        let definition = inventory
+                            .backpack
+                            .iter()
+                            .flat_map(|bag| &bag.entries)
                             .find(|entry| entry.item.item_instance_id == id)
                             .map(|entry| entry.item.definition.clone());
                         let definition = match definition {
@@ -532,13 +543,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::npc_command::bank_coin_definitions(self, &runtime)
                         .map(|(gold, platinum, crystal)| [gold, platinum, crystal])
                 };
-                self.root.exchange_carried_coins(
-                    permit, self.character, self.holder, fence, reference,
-                    None, Some(source), Some(&content), coins, converter,
-                ).await.ok()??.changed
+                self.root
+                    .exchange_carried_coins(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference,
+                        None,
+                        Some(source),
+                        Some(&content),
+                        coins,
+                        converter,
+                    )
+                    .await
+                    .ok()??
+                    .changed
             }
         };
-        Some(if changed { UseDisposition::Committed } else { UseDisposition::NotPossible })
+        Some(if changed {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::NotPossible
+        })
     }
 
     pub(super) async fn use_coin(

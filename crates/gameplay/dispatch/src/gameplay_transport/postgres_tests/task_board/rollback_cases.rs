@@ -1,6 +1,5 @@
 //! Each injected commit failure owns its admitted session and isolated database.
-//! An unavailable command remains outstanding: no fixture resets ingress or resumes
-//! that stream. The scenario checks rollback through the durable readers, then ends.
+//! Deferred faults must roll back every participant and produce a sequenced refusal.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +36,8 @@ impl RollbackFault {
     }
 }
 
-/// The production route maps TaskBoardReply::Unavailable to a disconnect without a
-/// terminal result. The advanced command watermark proves the command was reserved,
-/// rather than rejected before dispatch. This session must never be reused afterward.
-pub(super) fn assert_unavailable(
+/// A confirmed rollback consumes the original ordinal and preserves resumable continuity.
+pub(super) fn assert_rollback_refusal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     end: ConnectionEnd,
     replies: &[(u64, CommandStatus, Vec<u8>)],
@@ -48,9 +45,9 @@ pub(super) fn assert_unavailable(
     command: u64,
 ) {
     assert_eq!(end, ConnectionEnd::AdmittedThenDisconnected(*admitted));
-    assert!(replies.is_empty(), "{end:?}; {replies:?}");
+    assert_eq!(replies, &[(command, CommandStatus::Rejected, Vec::new())]);
     assert_eq!(admitted.continuity.next_command_id, command + 1);
-    assert!(!owner.states.command_ingress.resumable(admitted));
+    assert!(owner.states.command_ingress.resumable(admitted));
 }
 
 /// Sequences survive rollback. This isolated fixture counter proves the injected
@@ -82,28 +79,28 @@ fn run_fault(name: &str, scenario: fn() -> TestResult) -> TestResult {
 }
 
 #[test]
-fn task_board_real_dispatch_token_ledger_omission_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_token_ledger_omission_rolls_back_and_sequences_refusal() -> TestResult {
     run_fault("task-board-token-rollback", || {
         scenario_with_fault(Some(RollbackFault::TokenLedger))
     })
 }
 
 #[test]
-fn task_board_real_dispatch_stash_audit_omission_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_stash_audit_omission_rolls_back_and_sequences_refusal() -> TestResult {
     run_fault("task-board-stash-missing-rollback", || {
         scenario_with_fault(Some(RollbackFault::StashAuditMissing))
     })
 }
 
 #[test]
-fn task_board_real_dispatch_stash_audit_event_mismatch_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_stash_audit_event_mismatch_rolls_back_and_sequences_refusal() -> TestResult {
     run_fault("task-board-stash-event-rollback", || {
         scenario_with_fault(Some(RollbackFault::StashAuditEvent))
     })
 }
 
 #[test]
-fn task_board_real_dispatch_stash_audit_envelope_mismatch_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_stash_audit_envelope_mismatch_rolls_back_and_sequences_refusal() -> TestResult {
     run_fault("task-board-stash-envelope-rollback", || {
         scenario_with_fault(Some(RollbackFault::StashAuditEnvelope))
     })
@@ -131,7 +128,7 @@ fn task_board_real_dispatch_talisman_timeout_rolls_back_and_sequences_refusal() 
 }
 
 #[test]
-fn task_board_real_dispatch_cosmetic_participant_omission_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_cosmetic_participant_omission_rolls_back_and_sequences_refusal() -> TestResult {
     run_fault("task-board-cosmetic-rollback", || {
         scenario_with_fault(Some(RollbackFault::CosmeticGrant))
     })

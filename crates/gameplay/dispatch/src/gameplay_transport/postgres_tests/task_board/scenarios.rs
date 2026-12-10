@@ -514,7 +514,7 @@ pub(super) async fn delivery_cases(
         sqlx::raw_sql("DROP TRIGGER task_board_test_stash_audit_fault ON game_character_stash_audit_outbox; DROP FUNCTION task_board_test_stash_audit_fault();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = attempted?;
-        assert_unavailable(owner, end, &replies, admitted, command);
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             (
                 experience(harness).await?,
@@ -710,10 +710,7 @@ pub(super) async fn item_shop_and_talisman_cases(
         sqlx::raw_sql("DROP TRIGGER task_board_test_refuse_talisman ON game_task_board_receipts; DROP FUNCTION task_board_test_refuse_talisman();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = failed?;
-        assert_eq!(end, ConnectionEnd::AdmittedThenDisconnected(*admitted));
-        assert_eq!(replies, vec![(command, CommandStatus::Rejected, Vec::new())]);
-        assert_eq!(admitted.continuity.next_command_id, command + 1);
-        assert!(owner.states.command_ingress.resumable(admitted));
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"
