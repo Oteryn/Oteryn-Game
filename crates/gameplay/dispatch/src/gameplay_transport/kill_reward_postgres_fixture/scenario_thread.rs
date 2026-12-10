@@ -54,10 +54,10 @@ pub(in crate::gameplay_transport) async fn with_fixture(
     let cleanup = harness.cleanup().await;
     match result {
         Ok(result) => result.and(cleanup),
+        // The assertion panic is the primary failure; a cleanup error after it
+        // is dropped so the original panic payload reaches the test runner.
         Err(panic) => {
-            if cleanup.is_err() {
-                eprintln!("PostgreSQL scenario cleanup also failed");
-            }
+            drop(cleanup);
             resume_unwind(panic)
         }
     }
