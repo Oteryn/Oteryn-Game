@@ -9,6 +9,9 @@ use oteryn_client_runtime::{
 
 #[test]
 fn client_e2e_add0012_equip_unequip_drop_and_wrong_slot() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::Add0012)
 }
 
