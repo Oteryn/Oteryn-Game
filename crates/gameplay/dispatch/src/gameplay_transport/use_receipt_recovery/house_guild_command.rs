@@ -1,15 +1,16 @@
 //! Read-only settlement of retained House and Guild command ordinals.
 use super::{CommandRef, ComposedFreshAdmission, UseReceipt};
 use crate::durability::{
-    guild::GuildResignRequest, house_management::HouseManagementRequest,
-    house_ownership::HouseBidRequest, house_scope_handoff::HouseId,
-    item_transfer::CurrentCharacterItemFence,
+    guild::GuildResignRequest, guild_bank::GuildBankRequest,
+    house_management::HouseManagementRequest, house_ownership::HouseBidRequest,
+    house_scope_handoff::HouseId, item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::ControlLossEpochRefV1;
 use oteryn_gameplay_housing::house_move_out::HouseMoveOutCommand;
-use oteryn_protocol_oteryn::{guild_war, house, house_move_out};
+use oteryn_protocol_oteryn::{guild_bank, guild_war, house, house_move_out};
 
 pub(in crate::gameplay_transport) enum HouseGuildCommandReceipt {
+    Bank(GuildBankRequest),
     MoveOut(HouseId, HouseMoveOutCommand),
     War {
         digest: [u8; 32],
@@ -50,6 +51,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let authority = self.character;
         let node = self.holder;
         match request {
+            Receipt::Bank(request) => {
+                let receipt = self
+                    .root
+                    .read_guild_bank_receipt(authority, node, fence, request.clone())
+                    .await
+                    .ok()?;
+                receipt
+                    .map(|reply| guild_bank::encode_guild_bank_reply(&reply))
+                    .transpose()
+                    .ok()
+            }
             Receipt::MoveOut(house, action) => {
                 let receipt = self
                     .root
