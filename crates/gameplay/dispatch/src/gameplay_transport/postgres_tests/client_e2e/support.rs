@@ -48,9 +48,12 @@ pub(super) enum Case {
     P12b,
     P12c,
     P13,
+    P14,
+    P15,
     P16,
     P17,
     P18,
+    P21,
     P22a,
     P22b,
     P22c,
@@ -148,6 +151,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M06 => "oteryn:item.tibia.i1628",
             Case::M08 => "oteryn:item.tibia.i867",
             Case::M09 => "oteryn:item.tibia.i7236",
+            Case::P14 => "oteryn:item.tibia.i16198",
+            Case::P15 => "oteryn:item.tibia.i28558",
+            Case::P21 => "oteryn:item.tibia.i25060",
             _ => "oteryn:item.tibia.i2854",
         };
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -162,7 +168,7 @@ fn body(case: Case, admin: String) -> TestResult {
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
-        if matches!(case, Case::P10) {
+        if matches!(case, Case::P10 | Case::P14 | Case::P15) {
             sector
                 .tiles
                 .iter_mut()
@@ -212,7 +218,15 @@ fn body(case: Case, admin: String) -> TestResult {
                 }
             }
             Case::M06 => object.attrs.action = Some(4321),
-            Case::M05 | Case::M08 | Case::M09 => {}
+            Case::P14 | Case::P15 => {
+                sector
+                    .tiles
+                    .iter_mut()
+                    .find(|tile| tile.x == 6)
+                    .ok_or("training tile")?
+                    .flags = 1;
+            }
+            Case::M05 | Case::M08 | Case::M09 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
@@ -261,6 +275,15 @@ fn body(case: Case, admin: String) -> TestResult {
                         && matches!(case, Case::M02 | Case::M03 | Case::M05 | Case::M06)
                 {
                     return crate::map::boot::native_item_definition(Some(native), key);
+                }
+                if key == fixture_object && matches!(case, Case::P14 | Case::P15 | Case::P21) {
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: reference(key)?,
+                        solid: Some(matches!(case, Case::P21)),
+                        blocks_projectile: matches!(case, Case::P21),
+                        pickupable: false,
+                        door: false,
+                    });
                 }
                 let policy = native.item_policy(key, "definition-r1")?.record();
                 let crate::content::ReferenceItemField::Known(physical) =
@@ -341,7 +364,43 @@ fn body(case: Case, admin: String) -> TestResult {
                 .map_err(debug)?;
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        let premium = if matches!(case, Case::P14 | Case::P21) {
+            use crate::gameplay_transport::spell_premium_coordinator::{
+                SpellPremiumCoordinator, purchase_fixture,
+            };
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+            Some(SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            ))
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = premium.as_ref();
+        if matches!(case, Case::P14 | Case::P15) {
+            use oteryn_gameplay_progression::loop_training::TrainingRates;
+            let rates = TrainingRates::from_json(include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../rulesets/training/crystal-201189f-v1.json"
+            )))
+            .map_err(debug)?;
+            std::sync::Arc::get_mut(&mut owner.states)
+                .ok_or("training fixture state")?
+                .training
+                .config = Some(std::sync::Arc::new(rates));
+            seed_build(&h, "druid", 1600).await?;
+        }
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
@@ -360,6 +419,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost
                 | Case::P09
                 | Case::P10
+                | Case::P14
+                | Case::P15
+                | Case::P21
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
@@ -386,6 +448,9 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.store = Some(super::super::store_fixtures::platform(
                 admitted.world_id.as_bytes(),
             ));
+        }
+        if matches!(case, Case::P14 | Case::P15) {
+            owner.admit_loop_training(&mut admitted).await;
         }
         let mut offers = owner.offered_capabilities().to_vec();
         offers =
@@ -427,6 +492,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::P04 | Case::P05 => wire::task_board::CAPABILITY_TASK_BOARD_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
             Case::P10 => wire::rest_status::CAPABILITY_REST_STATUS_V1,
+            Case::P14 | Case::P15 => wire::loop_training::CAPABILITY_TRAINING_V1,
+            Case::P21 => wire::imbuement::CAPABILITY_IMBUE_V1,
             Case::P13 => wire::loyalty_skills::CAPABILITY_LOYALTY_SKILLS_V1,
             Case::P16 => wire::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
             Case::P12a => wire::character_info::CAPABILITY_CHARACTER_INFO_V1,
@@ -456,6 +523,12 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09
         ) {
             supported.extend([11, 13, 15]);
+        }
+        if matches!(case, Case::P14 | Case::P15 | Case::P21) {
+            supported.extend([4, 6, 18]);
+        }
+        if matches!(case, Case::P21) {
+            supported.extend([11, 15, 470]);
         }
         if matches!(case, Case::P09) {
             supported.push(1); // Query also attempts the shrine USE.
@@ -549,9 +622,12 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::P12b => super::p12b::exercise(&h, &owner, admitted).await?,
             Case::P12c => super::p12c::exercise(&h, &owner, admitted).await?,
             Case::P13 => super::p13::exercise(&h, &owner, admitted).await?,
+            Case::P14 => super::p14::exercise(&h, &owner, admitted).await?,
+            Case::P15 => super::p15::exercise(&h, &owner, admitted).await?,
             Case::P16 => super::p16::exercise(&h, &owner, admitted).await?,
             Case::P17 => super::p17::exercise(&h, &owner, admitted).await?,
             Case::P18 => super::p18::exercise(&h, &owner, admitted).await?,
+            Case::P21 => super::p21::exercise(&h, &owner, admitted).await?,
             Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,
             Case::P22b => super::p22b::exercise(&h, &owner, admitted).await?,
             Case::P22c => super::p22c::exercise(&h, &owner, admitted).await?,
@@ -916,13 +992,47 @@ pub(super) fn use_tool(
     appearance: u16,
 ) -> TestResult<client::world_interaction::Command> {
     let mut command = object_use(session, position)?;
-    let tool = session
+    command.action = client::world_interaction::Action::UseOn(carried_handle(session, appearance)?);
+    Ok(command)
+}
+
+pub(super) fn carried_handle(
+    session: &ClientSession,
+    appearance: u16,
+) -> TestResult<oteryn_session::ItemHandle> {
+    session
         .inventory()
         .ok_or("tool inventory")?
         .entries
         .iter()
         .find(|entry| entry.appearance_id == appearance)
-        .ok_or("carried tool")?;
-    command.action = client::world_interaction::Action::UseOn(tool.handle);
-    Ok(command)
+        .map(|entry| entry.handle)
+        .ok_or_else(|| "carried tool not found".into())
+}
+
+pub(super) fn map_handle(
+    session: &ClientSession,
+    appearance: u16,
+) -> TestResult<oteryn_session::ItemHandle> {
+    use oteryn_session::world_map::MapOrigin;
+    session
+        .world_map_snapshot()
+        .ok_or("training map")?
+        .tiles
+        .iter()
+        .flat_map(|tile| &tile.items)
+        .find_map(|item| match item.origin {
+            MapOrigin::Handle(handle) if item.appearance_id == appearance => Some(handle),
+            _ => None,
+        })
+        .ok_or_else(|| "training object has no map handle".into())
+}
+
+pub(super) fn varint_field(out: &mut Vec<u8>, tag: u8, mut value: u64) {
+    out.push(tag);
+    while value >= 128 {
+        out.push((value as u8 & 127) | 128);
+        value >>= 7;
+    }
+    out.push(value as u8);
 }

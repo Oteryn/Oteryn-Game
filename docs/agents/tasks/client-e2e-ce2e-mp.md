@@ -31,9 +31,12 @@ needs CI.
 | P12b | Covered | `p12b::client_e2e_p12b_badge_visibility` hides an earned badge, verifies the rendered public visibility and the durable visibility and receipt, and refuses a foreign query. |
 | P12c | Covered | `p12c::client_e2e_p12c_private_kill_history` shows the recorded PvP kill and refuses a foreign history query without consent. |
 | P13 | Covered | `p13::client_e2e_p13_loyalty_skill_projection` displays base and boosted magic levels, preserves the confirmed view on refusal and checks the durable projection and build. |
+| P14 | Covered | `p14::client_e2e_p14_offline_training_statue` refuses an unresolved handle, confirms the statue logout and verifies the durable training marker and selected skill. |
+| P15 | Covered | `p15::client_e2e_p15_exercise_last_charge` refuses an unresolved weapon, shows training running and settling, and verifies the one-charge checkpoint. |
 | P16 | Covered | `p16::client_e2e_p16_blessing_holdings` shows a durable blessing and clears the holdings result on a refused refresh. |
 | P17 | Covered | `p17::client_e2e_p17_exiva_privacy` confirms the saved allow-all mode and refuses to add an unresolved player. |
 | P18 | Covered | `p18::client_e2e_p18_dust_to_slivers` displays the committed conversion and insufficient-dust refusal, with one applied operation and exact resource balances. |
+| P21 | Covered | `p21::client_e2e_p21_imbuement_scroll_and_occupied_slot` shows Basic Strike after applying a scroll, refuses an occupied slot and verifies the durable imbuement and scroll debit. |
 | P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
 | P22b | Covered | `p22b::client_e2e_p22b_bosstiary_kill_gate` refuses an uncredited boss and shows Ferumbras at one kill after credit, with the matching durable membership. |
 | P22c | Covered | `p22c::client_e2e_p22c_tracker_survives_reconnect` restores the tracker from the successor join snapshot and retains it after a refused edit. |

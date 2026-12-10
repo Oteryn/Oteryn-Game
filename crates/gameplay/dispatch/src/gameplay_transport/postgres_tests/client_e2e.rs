@@ -55,12 +55,18 @@ mod p12b;
 mod p12c;
 #[path = "client_e2e/p13.rs"]
 mod p13;
+#[path = "client_e2e/p14.rs"]
+mod p14;
+#[path = "client_e2e/p15.rs"]
+mod p15;
 #[path = "client_e2e/p16.rs"]
 mod p16;
 #[path = "client_e2e/p17.rs"]
 mod p17;
 #[path = "client_e2e/p18.rs"]
 mod p18;
+#[path = "client_e2e/p21.rs"]
+mod p21;
 #[path = "client_e2e/p22a.rs"]
 mod p22a;
 #[path = "client_e2e/p22b.rs"]
