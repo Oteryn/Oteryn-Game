@@ -7,6 +7,7 @@ use oteryn_client_runtime::{condition_status, raw_feature};
 use oteryn_client_ui::condition_status::{ConditionStatusPanel, panel_text, request};
 use oteryn_protocol_oteryn::{
     item_view::CAPABILITY_ITEM_VIEW_MOVE_V1, world_object::CAPABILITY_ITEM_USE_V1,
+    world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
 };
 use oteryn_session::CommandStatus;
 
@@ -27,6 +28,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let supported = &[
         CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
         CAPABILITY_ITEM_USE_V1,
         condition_status::CAPABILITY_CONDITION_STATUS_V1,
     ];
