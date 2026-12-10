@@ -83,6 +83,15 @@ pub(super) fn unavailable_payload(
             );
             payload
         }
+        oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT => {
+            encode_item_look_result_for(
+                &ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+                ItemLookSelection {
+                    extended: selected.contains(CAPABILITY_ITEM_LOOK_V1),
+                },
+            )
+            .map_err(|_| ServeEnd::Disconnected)?
+        }
         oteryn_protocol_oteryn::chat::COMMAND_TYPE_CHAT_INTENT => {
             encode_chat_intent_result(&ChatIntentResult {
                 disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,

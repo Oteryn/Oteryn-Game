@@ -99,7 +99,43 @@ async fn authorize_retained_command(
     admitted: AdmittedSession,
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
     frame: &[u8],
+    item_view: Option<&SessionItemView>,
 ) -> Result<bool, ServeEnd> {
+    if let Some(handle) = binding.item_look {
+        let selection = ItemLookSelection {
+            extended: admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_ITEM_LOOK_V1),
+        };
+        let reply = decode_wire_envelope(frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+            .map_err(|_| ServeEnd::Disconnected)?;
+        if let Ok(ItemLookResult::Text(_)) =
+            oteryn_protocol_oteryn::item_look::decode_item_look_result_for(reply.payload, selection)
+        {
+            let (Some(actor), Some(views)) = (admitted.runtime_actor, item_view) else {
+                return Ok(false);
+            };
+            if !binding.matches(&admitted) {
+                return Ok(false);
+            }
+            // A retained LOOK can replay its original text only while the
+            // ordinary read owner still authorizes the originally bound handle.
+            return Ok(matches!(
+                authority
+                    .look_item(
+                        actor,
+                        admitted.game_session_id,
+                        admitted.item_fence,
+                        views,
+                        handle
+                    )
+                    .await,
+                ItemLookResult::Text(_)
+            ));
+        }
+    }
     if let Some(capability) = binding.receipt_capability {
         return Ok(admitted
             .continuity
@@ -167,6 +203,7 @@ pub(super) async fn replay(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     frame: Vec<u8>,
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+    item_view: Option<&SessionItemView>,
 ) -> Result<(), ServeEnd> {
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
     let selected = admitted.continuity.selected_capabilities;
@@ -183,7 +220,7 @@ pub(super) async fn replay(
     let frame = if house_transfer_capability_refusal
         || (retry_selected
             && selected.command_selected(binding.command_type)
-            && authorize_retained_command(authority, *admitted, binding, &frame).await?)
+            && authorize_retained_command(authority, *admitted, binding, &frame, item_view).await?)
     {
         frame
     } else {

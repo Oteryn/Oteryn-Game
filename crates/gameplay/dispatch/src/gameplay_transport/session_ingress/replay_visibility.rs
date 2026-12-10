@@ -1,15 +1,22 @@
 //! The consent check is bound to the original accepted request.
-use oteryn_protocol_oteryn::{ClientCommandView, character_info, cyclopedia_character as wire};
+use oteryn_protocol_oteryn::{
+    ClientCommandView, character_info, cyclopedia_character as wire,
+    item_look::{ItemLookSelection, ItemLookTarget, decode_item_look_intent_for},
+    item_view::ItemHandle,
+};
 
 use super::{AdmittedSession, ExactActorRef, SelectedCapabilities};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ConnectionGeneration;
+use crate::gameplay_transport::capabilities::CAPABILITY_ITEM_LOOK_V1;
+use oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT;
 
 #[derive(Clone, Copy)]
 pub(in crate::gameplay_transport) struct RetainedCommand {
     pub command_type: u32,
     pub target: Option<[u8; 16]>,
     pub receipt_capability: Option<u32>,
+    pub item_look: Option<ItemHandle>,
     foreign_badges: bool,
     selected: SelectedCapabilities,
     actor: Option<ExactActorRef>,
@@ -51,10 +58,25 @@ impl RetainedCommand {
             }
             _ => None,
         };
+        let item_look = if command.command_type == COMMAND_TYPE_ITEM_LOOK_INTENT
+            && selected.command_selected(command.command_type)
+            && let Ok(intent) = decode_item_look_intent_for(
+                command.payload,
+                ItemLookSelection {
+                    extended: selected.contains(CAPABILITY_ITEM_LOOK_V1),
+                },
+            )
+            && let ItemLookTarget::Item(handle) = intent.target
+        {
+            Some(handle)
+        } else {
+            None
+        };
         Self {
             command_type: command.command_type,
             target,
             receipt_capability,
+            item_look,
             foreign_badges,
             selected,
             actor: admitted.runtime_actor,
@@ -114,6 +136,7 @@ impl RetainedCommand {
             command_type: 0,
             target: None,
             receipt_capability: None,
+            item_look: None,
             foreign_badges: false,
             selected,
             actor: None,
