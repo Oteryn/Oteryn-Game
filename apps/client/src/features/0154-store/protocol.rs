@@ -30,10 +30,11 @@ impl crate::play::mailbox::Mailbox {
             return;
         }
         self.connection.recovering_hireling_purchase = false;
-        if answer.button_id == 1 && answer.choice_id.is_some() {
+        // The dialog ACK confirms the choice. The purchase result arrives separately.
+        if matches!(answer.button_id, 1 | 3) && answer.choice_id.is_some() {
             self.connection.notices.confirm(
                 crate::play::mailbox::logout::ExchangeSlot::HirelingCheckout,
-                tr!("Hireling purchase confirmed."),
+                tr!("Hireling checkout answered. Check Store Purchase History for the outcome."),
             );
         }
         if let (Some(record), Some(confirmation)) = (

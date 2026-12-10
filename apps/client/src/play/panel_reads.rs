@@ -218,7 +218,13 @@ impl Mailbox {
         {
             return;
         }
-        while let Some(entry) = self.pending_panel_reads.pop_front() {
+        while !matches!(
+            self.pending_panel_reads.front(),
+            Some(PendingPanelRead::Cyclopedia(_)) if self.cyclopedia_active.is_some()
+        ) {
+            let Some(entry) = self.pending_panel_reads.pop_front() else {
+                break;
+            };
             match entry {
                 PendingPanelRead::Panel {
                     panel,

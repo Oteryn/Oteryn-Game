@@ -381,18 +381,29 @@ impl BedAnswerReceipt {
         })
     }
 
-    pub(in crate::play) fn observe(&mut self, reply: &ExchangeReply) {
+    pub(in crate::play) fn observe(
+        &mut self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        reply: &ExchangeReply,
+    ) {
         let ExchangeReply::Feature(reply) = reply else {
             return;
         };
-        if reply.status == CommandStatus::Rejected
-            || matches!(
-                oteryn_client_ui::server_modal_input::decode_reply(self.input, &reply.payload),
-                Ok((wire::Reply::AnsweredAndLoggedOut(answer) | wire::Reply::Answered(answer), _))
-                    if answer == self.answer
-            )
-        {
-            self.attempt.settle();
+        if reply.status == CommandStatus::Rejected {
+            self.attempt.settle_in(mailbox);
+            return;
+        }
+        match oteryn_client_ui::server_modal_input::decode_reply(self.input, &reply.payload) {
+            Ok((wire::Reply::AnsweredAndLoggedOut(answer), _))
+                if answer == self.answer && reply.status == CommandStatus::Accepted =>
+            {
+                mailbox.connection.notices.confirm(ExchangeSlot::Modal, tr!("Offline training started."));
+                self.attempt.settle_in(mailbox);
+            }
+            Ok((wire::Reply::Answered(answer), _)) if answer == self.answer => {
+                self.attempt.settle_in(mailbox);
+            }
+            _ => {}
         }
     }
 }
