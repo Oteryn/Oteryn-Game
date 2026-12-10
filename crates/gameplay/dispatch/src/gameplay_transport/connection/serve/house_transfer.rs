@@ -494,7 +494,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 return Err(end);
                             }
                         }
-                        PodiumTurn::TargetUnavailable => return Err(ServeEnd::Disconnected),
                     }
                     continue;
                 }
@@ -1102,18 +1101,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Ok(Approach::NoPath) => {
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
-                        Ok(Approach::Unavailable) => {
-                            if write.is_not_issued() {
-                                let _ = commands.cancel_undispatched(
-                                    command.command_id,
-                                    generation,
-                                    admitted.continuity.server_sequence,
-                                    true,
-                                    &[],
-                                );
-                            }
-                            return Err(ServeEnd::Disconnected);
-                        }
+                        Ok(Approach::Unavailable) => Dispatch::Interrupted(
+                            WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+                        ),
                         Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                             ReceiptReadFailure::Deadline,
                         )),
@@ -1407,7 +1397,6 @@ enum PodiumTurn {
     },
     Finish(Dispatch),
     ReadComplete(Dispatch),
-    TargetUnavailable,
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1500,7 +1489,9 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => return Ok(PodiumTurn::TargetUnavailable),
+                Ok(Approach::Unavailable) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                )),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),

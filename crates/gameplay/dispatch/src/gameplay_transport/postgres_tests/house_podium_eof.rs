@@ -1060,7 +1060,7 @@ fn final_read_arbitrates_declined_retry() -> TestResult {
             (Target::Ready, Some(Accepted)),
             (Target::Walk, Some(Rejected)),
             (Target::NoPath, Some(Rejected)),
-            (Target::Unavailable, None),
+            (Target::Unavailable, Some(Rejected)),
         ] {
             let live = Owner {
                 final_target: target,
@@ -1075,6 +1075,22 @@ fn final_read_arbitrates_declined_retry() -> TestResult {
                 .collect();
             assert_eq!(live.replies(), expected);
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn initial_unavailable_approach_settles_without_step() -> TestResult {
+    run(|| async {
+        let owner = Owner {
+            first: Target::Unavailable,
+            ..Owner::new()
+        };
+        let ended = single_query(&owner).await?;
+        assert_eq!(owner.replies(), [(1, Rejected)]);
+        assert_eq!(owner.attempts.get(), 0);
+        assert_eq!(ended.continuity.next_command_id, 2);
+        assert!(owner.commands.resumable(&ended));
         Ok(())
     })
 }
