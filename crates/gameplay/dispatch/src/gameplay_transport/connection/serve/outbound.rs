@@ -948,3 +948,142 @@ fn evaluated_combat_refusal(command_type: u32, frame: &[u8]) -> bool {
                 )
         })
 }
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod look_replay_tests {
+    use super::*;
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, SessionCommands,
+    };
+    use oteryn_protocol_oteryn::item_look::{
+        ItemLookIntent, ItemLookTarget, decode_item_look_result_for, encode_item_look_intent_for,
+        encode_item_look_result_for,
+    };
+    use oteryn_protocol_oteryn::item_view::ItemHandle;
+    use oteryn_protocol_oteryn::{ClientCommandView, decode_command_result, encode_command_result};
+
+    struct RingLook {
+        handle: ItemHandle,
+        text: &'static str,
+    }
+
+    impl FreshAdmissionAuthority for RingLook {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn look_item(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+            _: Option<CurrentCharacterItemFence>,
+            _: &SessionItemView,
+            handle: ItemHandle,
+        ) -> ItemLookResult {
+            assert_eq!(handle, self.handle);
+            ItemLookResult::Text(self.text.into())
+        }
+    }
+
+    #[test]
+    fn retained_look_withholds_engraving_when_current_read_omits_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        super::super::run_connection_test(|| async {
+            let mut admitted =
+                super::super::poll::tests::admitted().map_err(|error| error.to_string())?;
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 18, 28])
+                    .ok_or("LOOK capabilities")?;
+            let views = SessionItemView::resume(admitted.continuity.item_view);
+            let handle = ItemHandle::new(1).ok_or("ring handle")?;
+            let selection = ItemLookSelection { extended: true };
+            let command_payload = encode_item_look_intent_for(
+                ItemLookIntent {
+                    target: ItemLookTarget::Item(handle),
+                },
+                selection,
+            )
+            .map_err(|error| format!("encode LOOK intent: {error:?}"))?;
+            let command = ClientCommandView {
+                command_id: 1,
+                command_type:
+                    oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT,
+                payload: &command_payload,
+            };
+            let owner = SessionCommands::default();
+            let mut commands =
+                SessionCommandStream::open(Some(&owner), &admitted).ok_or("command stream")?;
+            let reserve = |error| format!("LOOK ingress: {error:?}");
+            assert!(matches!(
+                commands
+                    .begin_command(command, &admitted, 0, false)
+                    .map_err(reserve)?,
+                CommandAction::Execute
+            ));
+            let ordinary = "You see a wedding ring.";
+            let engraved = "You see a wedding ring.\nAda and Bela";
+            let original = ItemLookResult::Text(engraved.into());
+            let payload = encode_item_look_result_for(&original, selection)
+                .map_err(|error| format!("encode retained LOOK result: {error:?}"))?;
+            let frame = encode_command_result(
+                admitted.continuity.connection_generation,
+                1,
+                1,
+                CommandStatus::Accepted,
+                &payload,
+            )?;
+            commands.terminalize(1, &frame).ok_or("retain LOOK reply")?;
+            admitted.continuity.server_sequence = 1;
+            let (mut server, mut client) = tokio::io::duplex(4096);
+            // The read owner includes the engraving in range and returns ordinary text
+            // after the observer moves out of reading range while the ring stays visible.
+            for (current_text, expected) in [
+                (engraved, original),
+                (
+                    ordinary,
+                    ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+                ),
+            ] {
+                let CommandAction::Replay(frame, binding) = commands
+                    .begin_command(
+                        command,
+                        &admitted,
+                        admitted.continuity.server_sequence,
+                        false,
+                    )
+                    .map_err(reserve)?
+                else {
+                    return Err("LOOK retry did not reach retained replay".into());
+                };
+                replay(
+                    &mut server,
+                    &RingLook {
+                        handle,
+                        text: current_text,
+                    },
+                    &mut admitted,
+                    command,
+                    frame,
+                    &binding,
+                    Some(&views),
+                )
+                .await
+                .map_err(|_| "send retained LOOK reply")?;
+                let received = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&received)?;
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+                assert_eq!(
+                    decode_item_look_result_for(reply.payload, selection)
+                        .map_err(|error| format!("decode replayed LOOK result: {error:?}"))?,
+                    expected
+                );
+            }
+            Ok(())
+        })
+    }
+}
