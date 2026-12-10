@@ -537,9 +537,6 @@ fn body(case: Case, admin: String) -> TestResult {
                 .ok_or("training fixture state")?
                 .training
                 .config = Some(std::sync::Arc::new(rates));
-            if matches!(case, Case::P15) {
-                seed_build(&h, "druid", 1600).await?;
-            }
         }
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
@@ -618,6 +615,9 @@ fn body(case: Case, admin: String) -> TestResult {
             ));
         }
         if matches!(case, Case::P14 | Case::P15) {
+            if matches!(case, Case::P15) {
+                super::p15::prepare_build(&owner, admitted.game_session_id).await?;
+            }
             owner.admit_loop_training(&mut admitted).await;
         }
         if matches!(case, Case::E11) {
@@ -786,6 +786,9 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(case, Case::P14 | Case::P15 | Case::P21) {
             supported.extend([4, 6, 18]);
+        }
+        if matches!(case, Case::P15) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
         }
         if matches!(case, Case::P21) {
             supported.extend([11, 15, 470, wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1]);
