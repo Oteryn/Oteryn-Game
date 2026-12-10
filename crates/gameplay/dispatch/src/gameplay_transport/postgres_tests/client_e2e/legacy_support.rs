@@ -638,6 +638,12 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.daily_reward_available(),
             );
         }
+        if matches!(case, Case::P01) {
+            offers = crate::gameplay_transport::charm_progression::offered_for_sources(
+                &offers,
+                owner.charm_progression_offers_available(),
+            );
+        }
         if matches!(case, Case::P03) {
             offers = crate::gameplay_transport::prey::offered(&offers, owner.prey_available());
         }
