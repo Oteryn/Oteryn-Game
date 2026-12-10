@@ -307,6 +307,15 @@ impl Outbox {
                 })
             {
                 observe(&mut mailbox, reply);
+                #[cfg(all(test, bevy_shell))]
+                if let Some(run) =
+                    crate::play::session_loop::SLEEP_ACK_BOUNDARY.with(|hook| hook.take())
+                {
+                    // Expose the observed reply to Force Disconnect before terminal publication.
+                    drop(mailbox);
+                    run();
+                    mailbox = lock(&self.0);
+                }
             }
             ExchangeRegistry::hold(&mut mailbox, id, result)?;
             open && mailbox.terminal_claimed()

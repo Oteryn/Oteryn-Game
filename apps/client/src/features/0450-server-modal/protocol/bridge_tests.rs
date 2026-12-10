@@ -334,11 +334,9 @@ fn force_disconnect_after_sleep_ack_keeps_training_confirmation()
                 crate::play::session_loop::SLEEP_ACK_BOUNDARY.with(|hook| {
                     hook.replace(Some(Box::new(move || {
                         link.request_logout();
-                        let sent = lock(&link.mailbox).logout_gate().requested_at();
-                        if let Some(sent) = sent {
-                            link.force_disconnect(sent);
-                        }
-                        let _ = observed.send(link.terminal_outcomes());
+                        let forced = lock(&link.mailbox).logout_gate().requested_at();
+                        let forced = forced.is_some_and(|sent| link.force_disconnect(sent));
+                        assert!(observed.send((forced, link.terminal_report(), link.terminal_outcomes())).is_ok());
                     })));
                 });
                 let reply = bed::Reply::AnsweredAndLoggedOut(answer).encode()
@@ -346,7 +344,10 @@ fn force_disconnect_after_sleep_ack_keeps_training_confirmation()
                 write_frame(&mut peer, &wire::encode_command_result(
                     1, 42, sent.command_id, CommandStatus::Accepted, &reply,
                 )?).await?;
-                let summary = tokio::time::timeout(Duration::from_secs(2), outcomes).await??;
+                let (forced, report, summary) =
+                    tokio::time::timeout(Duration::from_secs(2), outcomes).await??;
+                assert!(forced, "Force Disconnect must claim the terminal state");
+                assert_eq!(report.ok_or("terminal report")?.end, crate::play::PlayEnd::LogoutUnconfirmed);
                 assert!(summary.contains("Offline training started"), "{summary}");
                 assert!(!summary.contains("The sleep action may have completed"), "{summary}");
                 if let Err(error) = task.await {
