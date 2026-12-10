@@ -13,3 +13,7 @@
 
 - Verified locally (non-dispatch) `recorded_settlement_and_ledger_pages_match_guild_panels_and_refusals_keep_the_view` failed at `apps/client/tests/f_s03_client_replay.rs:257` because the confirmed summary was empty. It passed with `ec8f17b51`.
 - Unverified, needs CI. The dispatch build stopped before the lost withdrawal acknowledgement case ran. Run the case with the isolated receipt fix reverted, then on the candidate head. The expected proof is one durable debit and the replayed original response.
+
+## S07 beds
+
+- **NOT FIXED** `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:707` and `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/map.rs:14`. Revoking House access after the bed skill modal opens should return an empty `Rejected` result and preserve the active session and reservation. PostgreSQL reproduced `early eof` before the bed answer reply. Keeping the connection alive requires handling access loss in the shared House map refresh, outside S07. The unchanged reproducer is `served_bed_modal_rechecks_acl_at_answer_time` from `247359145`.
