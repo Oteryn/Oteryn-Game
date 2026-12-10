@@ -40,7 +40,13 @@ impl Mailbox {
                 let console = &mut self.chat.console;
                 if continues && !self.dialogue.lines.is_empty() {
                     let mut history = console.npc_lines.clone();
-                    history.extend_from_slice(&self.dialogue.lines);
+                    // The wire can repeat lines at the start of a conversation snapshot.
+                    let lines = &self.dialogue.lines;
+                    let overlap = (0..=history.len().min(lines.len()))
+                        .rev()
+                        .find(|&n| history[history.len() - n..] == lines[..n])
+                        .unwrap_or(0);
+                    history.extend_from_slice(&lines[overlap..]);
                     let limit =
                         usize::from(console.presentation.limit).max(self.dialogue.lines.len());
                     history.drain(..history.len().saturating_sub(limit));
