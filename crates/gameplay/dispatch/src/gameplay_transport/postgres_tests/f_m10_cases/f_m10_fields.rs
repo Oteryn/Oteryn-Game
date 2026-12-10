@@ -17,6 +17,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
+use crate::gameplay_transport::{AdmissionRetryBudget, tcp_tls::write_frame};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::{
@@ -30,7 +31,10 @@ use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent,
 };
-use oteryn_protocol_oteryn::{decode_command_result, decode_snapshot_chunk};
+use oteryn_protocol_oteryn::{
+    decode_command_result, decode_liveness_probe, decode_snapshot_chunk, encode_liveness_ack,
+};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
@@ -316,7 +320,7 @@ async fn scenario(admin: String, field: Field) -> TestResult {
     let driving = async {
         let mut handle = None;
         loop {
-            let frame = read_frame(&mut client).await?;
+            let frame = read_gameplay_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::SnapshotChunk {
                 for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
@@ -413,45 +417,63 @@ async fn scenario(admin: String, field: Field) -> TestResult {
                 None
             }
         };
-        if let Some(started) = started {
-            let charges = async || -> TestResult<(i32, i64)> {
-                Ok(sqlx::query_as(
-                    "SELECT t.charges, (SELECT count(*) FROM game_item_timed_state_writes w \
-                                        WHERE w.item_instance_id = t.item_instance_id) \
-                     FROM game_item_timed_states t WHERE t.item_instance_id = encode($1,'hex')::uuid",
-                ).bind(id(180).as_slice()).fetch_one(&harness.pool).await?)
-            };
-            assert_eq!(charges().await?, (19, 1));
-            let tick = |now| {
-                owner.tick_spell_periodic_at(
-                    actor,
-                    session,
-                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
-                )
-            };
-            let due = started.div_ceil(1_000) * 1_000 + 9_000_000;
-            tick(due - 1_000).await;
-            assert_eq!(charges().await?, (19, 1), "a premature tick spends nothing");
-            let (_, hit) = tick(due).await.ok_or("first residual fire hit")?;
-            assert_eq!(hit.health, before.health - 8 - 4);
-            assert_eq!(charges().await?, (18, 2));
-            assert_eq!(tick(due).await, None);
-            assert_eq!(
-                charges().await?,
-                (18, 2),
-                "repeated tick spends no second charge"
-            );
-        }
-        assert_eq!(rune_quantity().await?, 2);
-        assert_eq!(placed_fields().await?, 1);
-        drop(client);
-        Ok::<(), Box<dyn std::error::Error>>(())
+        // Let the server finish STEP publication before ending the wire phase.
+        client.shutdown().await?;
+        tokio::io::copy(&mut client, &mut tokio::io::sink()).await?;
+        Ok::<_, Box<dyn std::error::Error>>(started.map(|at| (at, before.health)))
     };
     let ((), driven) = tokio::time::timeout(Duration::from_secs(25), async {
         tokio::join!(serving, driving)
     })
     .await?;
-    driven?;
+    if let Some((started, health_before)) = driven? {
+        let charges = async || -> TestResult<(i32, i64)> {
+            Ok(sqlx::query_as(
+                "SELECT t.charges, (SELECT count(*) FROM game_item_timed_state_writes w \
+                                    WHERE w.item_instance_id = t.item_instance_id) \
+                 FROM game_item_timed_states t WHERE t.item_instance_id = encode($1,'hex')::uuid",
+            )
+            .bind(id(180).as_slice())
+            .fetch_one(&harness.pool)
+            .await?)
+        };
+        // Drive the exact semantic deadlines after the connection's SQL reads have ended.
+        let tick = async |at| {
+            AdmissionRetryBudget::for_root(&session, owner.root)
+                .retry_command_guard(async || {
+                    owner.root.await_ready().await?;
+                    let (result, busy) =
+                        crate::durability::observe_checkout_refusal(owner.tick_spell_periodic_at(
+                            actor,
+                            session,
+                            SemanticTimeMicros::from_micros(at),
+                        ))
+                        .await;
+                    match (result, busy) {
+                        (None, Some(busy)) => {
+                            Err(crate::durability::DurabilityError::HolderBusy(busy))
+                        }
+                        (result, _) => Ok(result),
+                    }
+                })
+                .await
+        };
+        assert_eq!(charges().await?, (19, 1));
+        let due = started.div_ceil(1_000) * 1_000 + 9_000_000;
+        tick(due - 1_000).await?;
+        assert_eq!(charges().await?, (19, 1), "a premature tick spends nothing");
+        let (_, hit) = tick(due).await?.ok_or("first residual fire hit")?;
+        assert_eq!(hit.health, health_before - 8 - 4);
+        assert_eq!(charges().await?, (18, 2));
+        assert_eq!(tick(due).await?, None);
+        assert_eq!(
+            charges().await?,
+            (18, 2),
+            "repeated tick spends no second charge"
+        );
+    }
+    assert_eq!(rune_quantity().await?, 2);
+    assert_eq!(placed_fields().await?, 1);
     drop(owner);
     drop(authority);
     drop(seal);
@@ -468,7 +490,7 @@ async fn command(
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
     loop {
-        let frame = read_frame(client).await?;
+        let frame = read_gameplay_frame(client).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         assert_ne!(envelope.message_type(), MessageType::ProtocolError);
         if envelope.message_type() == MessageType::CommandResult {
@@ -476,5 +498,18 @@ async fn command(
             assert_eq!(result.command_id, id);
             return Ok(result.payload.to_vec());
         }
+    }
+}
+
+async fn read_gameplay_frame(client: &mut DuplexStream) -> TestResult<Vec<u8>> {
+    loop {
+        let bytes = read_frame(client).await?;
+        let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+        if frame.message_type() != MessageType::LivenessProbe {
+            return Ok(bytes);
+        }
+        let probe = decode_liveness_probe(frame.payload()).map_err(debug)?;
+        let ack = encode_liveness_ack(frame.connection_generation(), probe, 0).map_err(debug)?;
+        write_frame(client, &ack).await?;
     }
 }
