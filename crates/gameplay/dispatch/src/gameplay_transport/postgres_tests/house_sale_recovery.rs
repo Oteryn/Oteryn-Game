@@ -3,7 +3,7 @@ use super::{
     Dependencies, TestResult,
     fixture::{Harness, debug, run},
     house_transfer_fixtures::{TRANSFER_TEST_HOUSE, prepare_owned_session},
-    initialize_positioned_actor_with_lease, maintain_ready,
+    initialize_positioned_actor_with_lease,
 };
 use crate::durability::{
     fresh_admission::FreshAdmissionStore, observe_house_command_commit, with_commit_transport_loss,
@@ -193,7 +193,7 @@ async fn scenario(h: &Harness, fault: SaleFault) -> TestResult {
             .command_ingress
             .pending_reconciliation(reference)
     );
-    maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     assert_eq!(
         owner
             .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
@@ -223,7 +223,7 @@ async fn scenario(h: &Harness, fault: SaleFault) -> TestResult {
             .command_ingress
             .pending_reconciliation(reference)
     );
-    maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     owner
         .recover_pending_use_receipt_at_loss(&admitted, Some(epoch))
         .await
