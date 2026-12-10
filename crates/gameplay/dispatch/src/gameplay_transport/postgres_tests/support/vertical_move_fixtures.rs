@@ -59,7 +59,14 @@ pub(super) async fn rope_client_scenario(
         NonZeroU32,
     ) -> Option<TestResult>,
 ) -> TestResult {
-    run(admin, 3, true, Some(("oteryn:item.tibia.i3003", 386, RopeUse::Climb)), drive).await
+    run(
+        admin,
+        3,
+        true,
+        Some(("oteryn:item.tibia.i3003", 386, RopeUse::Climb)),
+        drive,
+    )
+    .await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,7 +156,14 @@ impl RopeUse {
 }
 
 pub(super) async fn physical_rope(admin: String, tool: &str, appearance: u32) -> TestResult {
-    run(admin, 3, true, Some((tool, appearance, RopeUse::Climb)), async |_, _, _, _| None).await
+    run(
+        admin,
+        3,
+        true,
+        Some((tool, appearance, RopeUse::Climb)),
+        async |_, _, _, _| None,
+    )
+    .await
 }
 
 pub(super) async fn agent_rope(
@@ -158,7 +172,14 @@ pub(super) async fn agent_rope(
     appearance: u32,
     action: RopeUse,
 ) -> TestResult {
-    run(admin, 3, true, Some((tool, appearance, action)), async |_, _, _, _| None).await
+    run(
+        admin,
+        3,
+        true,
+        Some((tool, appearance, action)),
+        async |_, _, _, _| None,
+    )
+    .await
 }
 
 async fn run(
@@ -222,11 +243,7 @@ async fn run(
                 ));
                 bundle
             }
-            Some((
-                _,
-                _,
-                RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback,
-            )) => {
+            Some((_, _, RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback)) => {
                 let coin_definition = native
                     .item_index()
                     .and_then(|index| {
@@ -795,19 +812,17 @@ async fn run(
                         &[4, 6, 11, 15, 18],
                     )
                     .ok_or("rope capability offer")?;
-                let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
-                    &UseIntent {
+                let payload =
+                    oteryn_protocol_oteryn::world_object::encode_item_use_intent(&UseIntent {
                         target: UseTarget::ItemByDefinition(definition),
                         ..intent
-                    },
-                )
-                .map_err(debug)?;
+                    })
+                    .map_err(debug)?;
                 let frame = oteryn_protocol_oteryn::encode_client_command(
                     admitted.continuity.connection_generation,
                     &oteryn_protocol_oteryn::ClientCommandValue {
                         command_id,
-                        command_type:
-                            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
                         payload: &payload,
                     },
                 )
@@ -985,9 +1000,12 @@ async fn run(
                             })
                             .collect::<Result<Vec<_>, _>>()?;
                         framed.sort_by_key(|(index, _)| *index);
-                        let body = framed.into_iter().flat_map(|(_, body)| body).collect::<Vec<_>>();
-                        let domains = oteryn_protocol_oteryn::decode_snapshot_body(&body)
-                            .map_err(debug)?;
+                        let body = framed
+                            .into_iter()
+                            .flat_map(|(_, body)| body)
+                            .collect::<Vec<_>>();
+                        let domains =
+                            oteryn_protocol_oteryn::decode_snapshot_body(&body).map_err(debug)?;
                         let map = domains
                             .iter()
                             .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW)
@@ -1038,7 +1056,9 @@ async fn run(
                 let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                     .map_err(debug)?;
                 let reply_received = tokio::sync::Notify::new();
-                use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
+                use super::item_craft_fixtures::{
+                    ExchangeOperands, SelectedTarget, exchange_with_operands,
+                };
                 let exchange = exchange_with_operands(
                     &owner,
                     admitted,
@@ -1048,7 +1068,8 @@ async fn run(
                         current_source: matches!(
                             action,
                             RopeUse::GroundHandleExplicit | RopeUse::GroundHandleCraftBusy
-                        ).then_some(definition),
+                        )
+                        .then_some(definition),
                         selected_target: (action != RopeUse::GroundHandleCraftBusy)
                             .then_some(SelectedTarget::OnMap(10, 10, 8, 3031)),
                         reply_received: contend_rope.then_some(&reply_received),
@@ -1069,10 +1090,8 @@ async fn run(
                     let command = DurabilityRoot::with_holder_owner(
                         ROPE_HOLDER_REGISTRATIONS.scope(
                             registered,
-                            ROPE_TOOL_ENTERED.scope(
-                                RefCell::new(Some(Arc::clone(&entered))),
-                                exchange,
-                            ),
+                            ROPE_TOOL_ENTERED
+                                .scope(RefCell::new(Some(Arc::clone(&entered))), exchange),
                         ),
                     );
                     let contend = async {
@@ -1084,7 +1103,10 @@ async fn run(
                         }
                         let holder = owner.root.issue_ready_semantic_pass().await?;
                         entered.1.notify_one();
-                        for expected in [RopeHolderRegistration::Inner, RopeHolderRegistration::Command] {
+                        for expected in [
+                            RopeHolderRegistration::Inner,
+                            RopeHolderRegistration::Command,
+                        ] {
                             tokio::select! {
                                 biased;
                                 registration = registrations.recv() => assert_eq!(registration, Some(expected)),
@@ -1101,21 +1123,19 @@ async fn run(
                         }
                         Ok::<_, Box<dyn std::error::Error>>(())
                     };
-                    let (result, ()) = tokio::time::timeout(
-                        COMMAND_HOLDER_WINDOW * 5,
-                        async { tokio::try_join!(Box::pin(command), contend) },
-                    )
+                    let (result, ()) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 5, async {
+                        tokio::try_join!(Box::pin(command), contend)
+                    })
                     .await??;
                     result
                 } else {
                     exchange.await?
                 };
                 let (_, disposition, _) = result;
-                let expected = if contend_rope {
-                    // The outer receipt-aware USE turn refuses a park that expires before a write.
+                let expected = if exhausted {
+                    // Both busy probes park the original USE. The receipt-aware turn
+                    // reports Rejected when the park expires before a write (#3860).
                     UseDisposition::Rejected
-                } else if probe_exhausted {
-                    UseDisposition::Exhausted
                 } else {
                     UseDisposition::Committed
                 };
@@ -1674,9 +1694,8 @@ pub(super) async fn queue_movement_policy<T: std::fmt::Debug>(
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), async {
-        Some(operation.await)
-    });
+    let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT
+        .scope(Arc::clone(&barrier), async { Some(operation.await) });
     queue_behind_busy_holder_then(owner, &barrier, operation, 0, async || {
         assert!(owner.spell_lane.try_acquire().is_some());
         Ok(())
