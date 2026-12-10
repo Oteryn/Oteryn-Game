@@ -176,6 +176,7 @@ pub(super) fn park_retry(
     let eof_recovery = buffered_step
         || (write.is_not_issued()
             && (commands.has_buffered_guard(command.command_id, command.command_type)
+                || commands.buffer_guard(command)
                 || crate::gameplay_transport::command_write::prewrite_checkout_parked()));
     Ok(BufferedStep {
         frame,
