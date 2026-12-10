@@ -28,6 +28,20 @@ async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
+    // The historical character seed predates native appearance creation.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_character_roots SET sex=1
+         WHERE character_id=encode($1,'hex')::uuid AND sex IS NULL",
+    )
+    .bind(id(41).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+
     support::with_client(
         owner,
         admitted,
