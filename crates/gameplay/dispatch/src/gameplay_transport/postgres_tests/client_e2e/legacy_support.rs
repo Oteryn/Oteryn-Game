@@ -1,3 +1,4 @@
+pub(super) use super::super::client_e2e_runtime::{join_selected, play_selected};
 use super::super::fixture::{Harness, debug, id, run};
 pub(super) use super::super::weather_wire_fixtures::fixture_access::with_client;
 use super::super::{Dependencies, prepare_current_session, reset};
@@ -6,12 +7,16 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPositi
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
+    AdmittedSession, FirstEntryOutcome,
 };
 use oteryn_protocol_oteryn as wire;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Case {
+    Add0012,
+    Add0066,
+    Add0083,
+    Add0146,
     BrowseField,
     DailyBoost,
     DepotDetail,
@@ -309,7 +314,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 .0;
         if matches!(
             case,
-            Case::DailyBoost
+            Case::Add0012
+                | Case::Add0066
+                | Case::DailyBoost
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
@@ -355,6 +362,10 @@ fn body(case: Case, admin: String) -> TestResult {
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         let capability = match case {
+            Case::Add0012 => 12,
+            Case::Add0066 => 66,
+            Case::Add0083 => 83,
+            Case::Add0146 => 146,
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
             Case::DepotDetail | Case::DepotSearch => 153,
@@ -395,6 +406,9 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::S09) {
             supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
         }
+        if matches!(case, Case::Add0066) {
+            supported.push(12);
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -428,6 +442,10 @@ fn body(case: Case, admin: String) -> TestResult {
             "{case:?} is not offered by composed server"
         );
         match case {
+            Case::Add0012 => super::add0012::exercise(&h, &owner, admitted).await?,
+            Case::Add0066 => super::add0066::exercise(&h, &owner, admitted).await?,
+            Case::Add0083 => super::add0083::exercise(&h, &owner, admitted).await?,
+            Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
@@ -624,5 +642,19 @@ pub(super) async fn open_pvp(h: &Harness) -> TestResult {
         .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'ce2e-s02')")
         .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    Ok(())
+}
+
+pub(super) type Client = oteryn_session::Session<tokio::io::DuplexStream>;
+pub(super) const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub(super) async fn wait_for_session_events(session: &mut Client, ready: impl Fn(&Client) -> bool) -> TestResult {
+    tokio::time::timeout(WAIT, async {
+        while !ready(session) {
+            session.wait_for_events(WAIT).await?;
+        }
+        Ok::<_, oteryn_session::SessionError>(())
+    })
+    .await??;
     Ok(())
 }

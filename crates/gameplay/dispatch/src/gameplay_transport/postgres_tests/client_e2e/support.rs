@@ -1,6 +1,6 @@
 use super::TestResult;
 use super::fixture::{debug, id};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{ComposedFreshAdmission, connection::{AdmittedSession, FreshAdmissionAuthority}};
 use oteryn_protocol_oteryn as wire;
 
 // Some shards carry no client-runtime cases.
@@ -10,7 +10,7 @@ pub(super) async fn play<T>(
     admitted: AdmittedSession,
     drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
 ) -> TestResult<T> {
-    join(owner, admitted, false, async move |result| {
+    join(owner, admitted, false, false, async move |result| {
         drive(result?).await
     })
     .await
@@ -22,7 +22,7 @@ pub(super) async fn refused_join(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    join(owner, admitted, true, async |result| {
+    join(owner, admitted, true, false, async |result| {
         assert!(matches!(
             result,
             Err(oteryn_session::SessionError::ServerProtocolError { code, .. })
@@ -33,10 +33,32 @@ pub(super) async fn refused_join(
     .await
 }
 
+// The ADD cases offer exactly the capabilities selected by their fixtures.
+#[allow(dead_code)]
+pub(super) async fn play_selected<T>(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
+    join_selected(owner, admitted, async move |result| drive(result?).await).await
+}
+
+#[allow(dead_code)]
+pub(super) async fn join_selected<T>(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(
+        Result<oteryn_session::Session<tokio::io::DuplexStream>, oteryn_session::SessionError>,
+    ) -> TestResult<T>,
+) -> TestResult<T> {
+    join(owner, admitted, false, true, drive).await
+}
+
 async fn join<T>(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     refused: bool,
+    selected_only: bool,
     drive: impl AsyncFnOnce(
         Result<oteryn_session::Session<tokio::io::DuplexStream>, oteryn_session::SessionError>,
     ) -> TestResult<T>,
@@ -53,7 +75,11 @@ async fn join<T>(
     let serving = async {
         // The fixture has already acquired the PostgreSQL controller. Only bootstrap
         // acceptance is supplied here. Dispatch writes every snapshot and gameplay frame.
-        read_frame(&mut server).await?;
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&bootstrap)?.message_type(),
+            wire::MessageType::ClientBootstrap
+        );
         let acceptance = wire::encode_server_accepted(&wire::ServerAcceptedValue {
             game_session_id: admitted.game_session_id,
             world_id: admitted.world_id,
@@ -96,16 +122,17 @@ async fn join<T>(
                         .map_or_else(|| id(41), |fence| *fence.character_id.as_bytes()),
                 )
                 .map_err(debug)?,
-                admission_material: b"client e2e fixture",
+                admission_material: if selected_only { b"client-e2e" } else { b"client e2e fixture" },
                 client_build_id: "client-e2e",
-                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                supported_capabilities: if selected_only { continuity.selected_capabilities.as_slice() } else { CLIENT_SUPPORTED_CAPABILITIES },
                 deadline: Duration::from_secs(10),
             },
         )
         .await;
         drive(session).await
     };
-    tokio::time::timeout(Duration::from_secs(45), async {
+    let timeout = Duration::from_secs(if selected_only { 30 } else { 45 });
+    tokio::time::timeout(timeout, async {
         let (result, ()) = tokio::try_join!(Box::pin(driving), Box::pin(serving))?;
         Ok(result)
     })
