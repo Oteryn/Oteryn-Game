@@ -32,3 +32,9 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`.
 
 - Kept `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs`. Refuse Paralyze on an immune creature before committing the rune charge. `paralyze_refuses_an_immune_creature_without_spending_a_charge` returned `Committed` before the fix and passed with `TargetIllegal` and no charge or receipt afterward.
 - All-targets check passed for client and dispatch. All 6 PostgreSQL cases, 1 client replay, and 19 existing ordinary combat tests passed.
+
+## f-c16c
+
+- Kept `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs` and `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs`. Publish the existing magic-blue cue at the appropriate position after a committed Animate Dead or Convince Creature cast. `animate_corpse_tile_creates_owned_skeleton_and_retires_body` and `convince_exact_entity_at_species_mana_and_last_summon_slot` timed out waiting for the cue before the fix and passed its exact effect and position assertions afterward.
+- Reverted the low-mana refusal fix in `crates/gameplay/spell/src/spell/companion_lifecycle.rs` and `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs` and removed `convince_one_mana_short_preserves_creature_and_charge`. The fix added a variant to the public `CompanionExecutionError` enum. The open refusal discrepancy is in [BUGS.md](BUGS.md).
+- All-targets check passed for client, dispatch, and spell. All 11 retained PostgreSQL cases, 2 client replays, 9 existing dispatch tests, and 15 existing companion lifecycle tests passed. The existing dispatch tests ran in a narrow local partition after the primary partition exceeded the Cloud memory limit. The temporary test-module configuration was removed before the PostgreSQL run and commit.

@@ -7,6 +7,22 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
+const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
+
+pub(super) fn publish_success_effect(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    caster: crate::foundation::ExactActorRef,
+    position: MovementLocalPosition,
+) {
+    use crate::gameplay_transport::spell_presentations::{Cue, resolve_source_cue};
+    if let Some(Cue::Effect(effect)) = resolve_source_cue(SUCCESS_EFFECT) {
+        states
+            .sounds
+            .record_item_effect(runtime, caster, position, effect, false);
+    }
+}
+
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution,Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"]=="acquire_summon" && profile.spell()["execution"]["native_behavior"]["parameters"]["source"]=="corpse_tile")
 }
@@ -420,7 +436,7 @@ pub(super) async fn prepare_direct(
         });
     }
     cues.push(LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: CueTarget::Actor(b.actor),
     });
     if named {
@@ -684,7 +700,7 @@ pub(super) async fn prepare_with_current_restrictions(
         );
     }
     cues.push(crate::gameplay_transport::spell_presentations::LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(
             crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(room,runtime,&target_fact)
                 .map_err(|_|SpellCastDisposition::NotAvailable)?,

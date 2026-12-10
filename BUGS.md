@@ -24,3 +24,9 @@
 
 - `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:922` — Expected `TargetIllegal` with no charge or receipt for a creature immune to paralysis. The admitted entity-target USE returned `Committed`. Fix `550ff6278e5c341642a4997208007e9ff0b91b01`.
   Before the fix the PostgreSQL case failed with `left: Committed` and `right: TargetIllegal`. After the fix it printed `POSTGRES_CASE_COMPLETED paralyze_refuses_an_immune_creature_without_spending_a_charge`.
+
+## C16c findings
+
+- `crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:684` — Expected a magic-blue presentation frame after a committed Animate Dead cast. The capture loop forwards only sounds. Fix commit `f8ac56ef3f5fb6c148375d20f347e3be2145d951`. Temporarily suppressing only the C16c visual with presentation negotiated reproduced `Error: "deadline has elapsed"`. The published effect passed the exact effect and position assertions and produced the captured wire payload.
+
+- **Open.** Convince Creature with 199 of the Rat’s required 200 mana returns `TargetIllegal`. The member's `RequirementNotMet` fix and its one-mana-short test were reverted because the fix adds a variant to the public `CompanionExecutionError` enum.
