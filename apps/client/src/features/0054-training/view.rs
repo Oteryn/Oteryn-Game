@@ -1,4 +1,4 @@
-use oteryn_client_ui::training::{self, Intent};
+use oteryn_client_ui::training::{self, Intent, Panel};
 use oteryn_session::property_services::loop_training::OfflineTrainingSkill;
 
 use crate::play::{PlayLink, mailbox::lock};
@@ -20,11 +20,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         buttons: {
             let mailbox = lock(&link.mailbox);
             let panel = &mailbox.properties.training;
-            if panel.choice_selected {
-                training::choice_buttons(panel.skills.is_some())
-            } else {
-                &["Offline", "Start", "Status", "Stop"]
-            }
+            training_buttons(panel)
         },
         snapshot: |mailbox| {
             let panel = &mailbox.properties.training;
@@ -44,6 +40,8 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             for (index, value) in values.into_iter().enumerate() {
                 super::input::edit(panel, index, value);
             }
+            // With Stop hidden, the optional offline choices start one slot sooner.
+            let action = action + usize::from(!can_stop(panel) && action >= 3);
             let intent = match action {
                 0 => Intent::Offline,
                 1 => Intent::Start,
@@ -55,5 +53,34 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             };
             super::input::submit(mailbox, commands, intent);
         },
+    }
+}
+
+fn can_stop(panel: &Panel) -> bool {
+    panel.charges != Some(0)
+}
+
+fn training_buttons(panel: &Panel) -> &'static [&'static str] {
+    match (
+        can_stop(panel),
+        panel.choice_selected,
+        panel.skills.is_some(),
+    ) {
+        (true, false, _) => &["Offline", "Start", "Status", "Stop"],
+        (true, true, ready) => training::choice_buttons(ready),
+        (false, false, _) => &["Offline", "Start", "Status"],
+        (false, true, false) => &["Offline", "Start", "Status", "Compare skills"],
+        (false, true, true) => &[
+            "Offline",
+            "Start",
+            "Status",
+            "Compare skills",
+            "Train Magic",
+            "Train Fist",
+            "Train Club",
+            "Train Sword",
+            "Train Axe",
+            "Train Distance",
+        ],
     }
 }

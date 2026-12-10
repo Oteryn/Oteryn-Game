@@ -12,8 +12,7 @@ fn hunting_stamina_postgres_logout_login_preserves_pending_minutes() -> TestResu
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
         let deps = Dependencies::new()?;
         let owner = deps.owner(&h,&authority);
-        deps.initialize(&owner).await;
-        owner.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        super::super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         track(&owner,&deps)?;
         let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
         let current = store.current_session(deps.admitted.game_session_id).await?;

@@ -21,6 +21,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+use std::num::NonZeroU64;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -243,6 +244,36 @@ pub(super) fn transform(map: &BundleMap, key: u64, appearance: u16) -> bool {
         false,
         None,
     )
+}
+
+// Crystal items.xml:4473-4491 and 77102-77110 give both states the same duration.
+pub(super) fn transform_trap(
+    map: &BundleMap,
+    key: u64,
+    before: EntryFacts,
+    appearance: u16,
+    now: u64,
+    wake: &tokio::sync::Notify,
+) -> bool {
+    let period = match before.appearance_id {
+        2145 | 2146 | 44529 | 44530 => NonZeroU64::new(10_000_000),
+        2147 | 2148 => NonZeroU64::new(4_000_000),
+        _ => None,
+    };
+    let Some(period) = period.filter(|_| key >> 62 != 2) else {
+        return transform(map, key, appearance);
+    };
+    let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    let expected = map.facts.object_revision(key);
+    let changed = map
+        .facts
+        .cycle_base_movement_item(key, expected, after, before, now, period);
+    if changed {
+        wake.notify_one();
+    }
+    changed
 }
 
 fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>, HolderBusy> {
@@ -926,7 +957,14 @@ impl ChannelSpellStates {
                 if !origin_protection_zone
                     && matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530)
                 {
-                    transform(map, key, entry.appearance_id - 1);
+                    changed |= transform_trap(
+                        map,
+                        key,
+                        entry,
+                        entry.appearance_id - 1,
+                        now,
+                        &self.owner_wake,
+                    );
                 }
             }
         }
@@ -945,7 +983,7 @@ impl ChannelSpellStates {
                     continue;
                 }
                 // trap.lua:35 transforms before combat (:44), including a blocked hit.
-                if !transform(map, *key, rule.closed) {
+                if !transform_trap(map, *key, *entry, rule.closed, now, &self.owner_wake) {
                     continue;
                 }
                 changed = true;

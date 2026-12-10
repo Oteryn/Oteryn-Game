@@ -108,6 +108,7 @@ fn scenario() -> TestResult {
         };
         let bought = purchase(&owner, &mut admitted, store_command(&request)?).await?;
         assert_eq!(bought.code, store::StorePurchaseCode::Accepted);
+        assert_eq!(ledger.lock().map_err(|_| "Platform ledger")?.receipts, 1);
 
         let selected = serve(&owner, &mut admitted, &[select]).await?;
         assert_eq!(selected[0].0, CommandStatus::Accepted);
@@ -124,7 +125,10 @@ fn scenario() -> TestResult {
             let ledger = ledger.lock().map_err(|_| "Platform ledger")?;
             assert_eq!(ledger.purchases, 1);
             assert_eq!(ledger.debits, [900]);
-            assert_eq!(ledger.receipts, 2);
+            assert_eq!(
+                ledger.receipts, 1,
+                "request replay returns the retained result without republishing delivery"
+            );
         }
         let operation = bought.operation_id.ok_or("accepted Store operation")?;
         let proof: bool = sqlx::query_scalar(

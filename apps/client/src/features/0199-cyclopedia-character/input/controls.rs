@@ -122,9 +122,41 @@ impl PlayLink {
         if !mailbox.cyclopedia_character.open {
             mailbox.cyclopedia_openings.begin(Window::Character);
             mailbox.cyclopedia_character.open = true;
+            #[cfg(bevy_shell)]
+            if mailbox.shared_frontend
+                && (mailbox.cyclopedia_character.selected
+                    || mailbox.scope_initialize
+                    || mailbox.scope_pending)
+            {
+                let opening = Window::Character.opening(&mailbox);
+                let intent = Intent::SelectTab(CharacterTab::GeneralStats);
+                mailbox.cyclopedia_visible_tab = Some(FeedbackTab::Character(CharacterTab::GeneralStats));
+                if enqueue_request(
+                    &mut mailbox,
+                    &self.commands,
+                    intent.into(),
+                    opening,
+                    QueuedRequest::FromCurrentCapabilities(intent),
+                ) {
+                    mailbox.cyclopedia_openings.initial_read = opening;
+                    mailbox.drain_panel_reads();
+                }
+            }
         }
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_project_initial_read(&self, intent: Intent) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(opening) = mailbox.cyclopedia_openings.initial_read.take()
+            && opening.is_current(&mailbox)
+            && intent == Intent::SelectTab(CharacterTab::GeneralStats)
+        {
+            return true;
+        }
+        submit(&mut mailbox, &self.commands, intent)
+    }
+
     /// Open the remote custody summary and request the buyer's Store claim entries.
     pub fn store_inbox_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);

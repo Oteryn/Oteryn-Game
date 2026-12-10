@@ -636,6 +636,20 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
+async fn pause_durability_retry(stage: &str) {
+    if let Ok(Some(barrier)) = DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
+        if *target == stage {
+            barrier.take()
+        } else {
+            None
+        }
+    }) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
+#[cfg(test)]
 async fn pause_durability_retry(stage: &'static str) {
     if let Ok(Some(barrier)) = DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
         if *target == stage {

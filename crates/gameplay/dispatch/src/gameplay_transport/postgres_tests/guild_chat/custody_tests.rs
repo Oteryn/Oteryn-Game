@@ -32,6 +32,7 @@ pub(super) async fn accept_before_exclude(
             leader,
             GuildCommand::Exclude(admitted.item_fence.ok_or("fence")?.character_id),
         )?;
+        h.root.await_ready().await?;
         let excluded = tokio::time::timeout(
             Duration::from_secs(5),
             writer.commit_guild_membership(&authority, &h.node, leader, exclusion),

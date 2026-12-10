@@ -10,8 +10,8 @@ fn r4_c02_poison_daggers_quest_source_claims_refuse_and_replay() -> TestResult {
     }
 
     super::kill_reward_e2e_fixtures::scenario_thread::run("poison_daggers_quest", || {
-        // Approach offsets select adjacent ground from the retained source regions.
-        let sources = [("oteryn:reward-claim.kv.poisondaggers", -1, 0)];
+        // In the retained source the east tile is ground; the west tile is blocking terrain.
+        let sources = [("oteryn:reward-claim.kv.poisondaggers", 1, 0)];
         let cases = cases_including(|claim| sources.iter().any(|(key, _, _)| *key == claim))?;
         let world_id = crate::foundation::WorldId::decode(&super::fixture::id(42))
             .map_err(super::fixture::debug)?;

@@ -90,6 +90,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(receipt))) => {
+                // This live owner must still hold the named-House actor. The
+                // receipt itself also serves historical recovery after exit.
+                let current = {
+                    let runtime = self.runtime.lock().await;
+                    HouseActionContext::from_native_owner(
+                        &runtime,
+                        actor,
+                        command.game_session_id,
+                        fence,
+                    )
+                    .is_ok()
+                };
+                if !current {
+                    return Ok(refuse(UseDisposition::StaleState));
+                }
                 let _ = self.finish_house_clue(actor, &request, &receipt).await;
                 return Ok(refuse(receipt.disposition));
             }

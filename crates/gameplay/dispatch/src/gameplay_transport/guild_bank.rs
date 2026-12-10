@@ -2,6 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
+use super::session_ingress::UseReceipt;
+use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
     GuildCommand, GuildDisbandJobRequest, GuildDisbandRequest, GuildError, GuildOperationIdentity,
@@ -144,6 +146,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(request) = GuildDisbandRequest::new(common, confirmation) else {
                 return GuildReply::Rejected;
             };
+            let _ = self.states.command_ingress.bind_use_receipt(
+                command,
+                payload,
+                UseReceipt::HouseGuildCommand(
+                    fence,
+                    std::sync::Arc::new(HouseGuildCommandReceipt::Disband(request.clone())),
+                ),
+            );
             let result = self
                 .root
                 .commit_guild_disband(self.character, self.holder, fence, request)
@@ -152,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(GuildOutcome::Committed(r) | GuildOutcome::Replayed(r)) => r,
                 Err(e) => return failure(e),
             };
-            let code = if receipt.result == GuildResult::Ok {
+            if receipt.result == GuildResult::Ok {
                 // One bounded World step pays out. Existing guild_scheduler resumes cleanup/restart.
                 if let Err(e) = self
                     .root
@@ -168,41 +178,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return failure(e);
                 }
-                1
-            } else if receipt.result == GuildResult::GuildDisbanding {
-                3
-            } else {
-                2
-            };
-            return reply(Ok(GuildBankReply {
-                code,
-                bank_balance: 0,
-                guild_balance: 0,
-                claim: 0,
-                entries: Vec::new(),
-                next: None,
-                claims: Vec::new(),
-                next_claim: None,
-            }));
+            }
+            return reply(Ok(disband_reply(receipt.result)));
         }
+        let request = GuildBankRequest {
+            operation_id: derive(b"oteryn:guild-bank-operation:v1"),
+            command,
+            occurred_at: now,
+            wire_digest: Sha256::digest(payload).into(),
+            intent,
+        };
+        let _ = self.states.command_ingress.bind_use_receipt(
+            command,
+            payload,
+            UseReceipt::HouseGuildCommand(
+                fence,
+                std::sync::Arc::new(HouseGuildCommandReceipt::Bank(request.clone())),
+            ),
+        );
         reply(
             self.root
-                .commit_guild_bank(
-                    self.character,
-                    self.holder,
-                    fence,
-                    GuildBankRequest {
-                        operation_id: derive(b"oteryn:guild-bank-operation:v1"),
-                        command,
-                        occurred_at: now,
-                        wire_digest: Sha256::digest(payload).into(),
-                        intent,
-                    },
-                )
+                .commit_guild_bank(self.character, self.holder, fence, request)
                 .await,
         )
     }
 }
+
+pub(super) fn disband_reply(result: GuildResult) -> GuildBankReply {
+    let code = match result {
+        GuildResult::Ok => 1,
+        GuildResult::GuildDisbanding => 3,
+        _ => 2,
+    };
+    GuildBankReply {
+        code,
+        bank_balance: 0,
+        guild_balance: 0,
+        claim: 0,
+        entries: Vec::new(),
+        next: None,
+        claims: Vec::new(),
+        next_claim: None,
+    }
+}
+
 fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
     match result {
         Ok(r) => {

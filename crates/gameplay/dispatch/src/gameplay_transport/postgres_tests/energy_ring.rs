@@ -125,6 +125,7 @@ fn scenario() -> TestResult {
             .await
             .map_err(|_| "fence")?
             .ok_or("current")?;
+        deps.bind_lease(fence.item_fence()).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)

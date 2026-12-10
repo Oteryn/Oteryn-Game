@@ -436,6 +436,7 @@ fn resolve_reply(
                     .retire(&mut mailbox.cyclopedia_character, active.statistics);
             }
             drain_cyclopedia_intents(mailbox);
+            mailbox.drain_panel_reads();
         }
         _ => {}
     }

@@ -363,6 +363,55 @@ mod tests {
         assert_eq!(mailbox.properties.raid_schedule.announcements, Some(false));
     }
 
+    #[cfg(bevy_shell)]
+    #[test]
+    fn store_history_hotkey_is_atomic_across_first_scope_reset()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        use crate::play::{
+            feature_0011_world_interaction::protocol::use_receipts::identity,
+            feature_0154_store::input::STORE_HISTORY_OPEN_BOUNDARY,
+            tests::tests_audit::wire_admission_with_scope,
+        };
+
+        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+            tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build()?
+                .block_on(async {
+                    let caps = [6, 117, 154, 285];
+                    let scope = ActivityScopeSnapshot {
+                        handoff: identity(9),
+                        source_session: identity(8),
+                        session: identity(1),
+                        scope: ActivityScope::Channel { world: identity(20), channel: identity(21) },
+                        scope_generation: 1,
+                        connection_generation: 1,
+                        lease_generation: 1,
+                        selection: caps.to_vec(),
+                        requires_ack: false,
+                    };
+                    let (session, _peer) = wire_admission_with_scope(1, &caps, None, Some(scope)).await?;
+                    let mut session = session?;
+                    let (link, mut commands, outbox) = crate::play::play_channel();
+                    outbox.begin_exchange_admission();
+                    outbox.bevy_store_initialize();
+                    let worker = outbox.clone();
+                    STORE_HISTORY_OPEN_BOUNDARY.with(|hook| {
+                        hook.replace(Some(Box::new(move || {
+                            assert!(worker.scope_publish(&mut session));
+                            worker.bevy_store_initialize();
+                        })));
+                    });
+                    link.store_open_history();
+                    link.scope_presented(identity(1));
+                    outbox.scope_initialized();
+                    assert_eq!(link.store_panel().page, oteryn_client_ui::store::StorePage::History);
+                    assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == oteryn_client_runtime::cui3::store::browse::COMMAND_TYPE));
+                    assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == 501));
+                    assert!(commands.try_recv().is_err());
+                    Ok(())
+                })
+        })?.join().map_err(|_| "Store History admission scenario panicked")?
+    }
+
     #[test]
     fn m25_presented_scope_preserves_first_destination_step_after_legacy_reset() {
         let (link, commands, outbox) = crate::play::play_channel();
