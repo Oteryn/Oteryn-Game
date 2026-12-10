@@ -39,6 +39,8 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_appearance_command(&mut tx, request.occurrence).await?;
                     let Some(row) = load_appearance_receipt(&mut tx, request.occurrence).await?
                     else {
                         commit_semantic_read(tx, deadline).await?;

@@ -556,6 +556,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let fence = lost.item_fence?;
+        if let UseReceipt::Appearance(original) = receipt {
+            if original != fence {
+                return None;
+            }
+            return self
+                .recover_appearance_command(reference, fence, &wire)
+                .await;
+        }
         if let UseReceipt::Vip(original, command_type) = receipt {
             if original != fence {
                 return None;
@@ -1220,7 +1228,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::StorePurchase(..)
+            UseReceipt::Appearance(_)
+            | UseReceipt::StorePurchase(..)
             | UseReceipt::StoreClaim(..)
             | UseReceipt::ItemMutation(_)
             | UseReceipt::RewardMint

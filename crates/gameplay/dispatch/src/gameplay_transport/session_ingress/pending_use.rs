@@ -6,6 +6,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
+    Appearance(CurrentCharacterItemFence),
     BankTalk,
     Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
