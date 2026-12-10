@@ -97,21 +97,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command,
                     Some(super::super::session_ingress::UseReceipt::CrystalPackage),
                 );
-                let receipt = self
-                    .root
-                    .consume_transform_on_ground(
-                        permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &NativeItemWeights(native).with_suspended_imbuements(self, None),
-                        &context,
-                    )
-                    .await
-                    .map_err(|_| ())?
-                    .ok_or(())?;
+                let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
+                let write = self.root.consume_transform_on_ground(
+                    permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    &context,
+                );
+                let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
                 if receipt.disposition == UseDisposition::Committed {
                     self.states.loop_ground.invalidate();
                 }

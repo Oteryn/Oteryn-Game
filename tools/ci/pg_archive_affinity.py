@@ -13,8 +13,8 @@ import tempfile
 
 
 # Keep the 55-worker budget and the existing E2E and shared library allocations.
-# Give the three balanced family archives equal shares and reserve slots for the unit archive.
-SLOTS = {"lib-1": 4, "lib-2": 14, "lib-3": 14, "lib-4": 14, "e2e": 6, "lib": 3}
+# Divide the 42 family slots as evenly as possible and reserve four slots for units.
+SLOTS = {"lib-1": 4, "lib-2": 11, "lib-3": 11, "lib-4": 10, "lib-5": 10, "e2e": 6, "lib": 3}
 TOTAL = sum(SLOTS.values())
 
 

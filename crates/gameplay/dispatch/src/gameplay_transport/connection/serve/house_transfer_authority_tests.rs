@@ -2503,6 +2503,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_PROJECTION,
         COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
         COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
+        u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL),
     ] {
         assert!(
             ids.contains(&required),
@@ -2556,7 +2557,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
                 );
             }
             Dispatch::Reply(CommandStatus::Accepted, expected)
-                if crate::durability::command_replay::ReceiptKey::covers(id) =>
+                if integrity::has_typed_guard_refusal(id) =>
             {
                 assert_eq!(
                     (status, payload),
