@@ -1031,6 +1031,12 @@ async fn run_fixture(
             Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
+    let native_hidden_stack = matches!(
+        case,
+        Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)
+    );
+    let _owner_clock = native_hidden_stack.then(|| owner.freeze_owner_clock_for_test());
+    let hidden_at = native_hidden_stack.then(|| owner.owner_now());
     let stacked_rat = if let Some(at) = stack_at {
         let mut runtime = owner.runtime.lock().await;
         runtime
@@ -1041,11 +1047,8 @@ async fn run_fixture(
             )
             .map_err(debug)?;
         let rat = runtime.visible_entities().creatures[0].actor;
-        if matches!(
-            case,
-            Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)
-        ) {
-            hide_native_creature(&mut runtime, rat, owner.owner_now())?;
+        if let Some(now) = hidden_at {
+            hide_native_creature(&mut runtime, rat, now)?;
         }
         let before = runtime.read_actor_position(rat).map_err(debug)?;
         runtime
@@ -1260,6 +1263,13 @@ async fn run_fixture(
         };
         if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
+        }
+        if let Some(now) = hidden_at {
+            assert_eq!(
+                owner.owner_now(),
+                now,
+                "native invisibility uses frozen owner time"
+            );
         }
         let cast = tokio::time::timeout(
             std::time::Duration::from_secs(30),
