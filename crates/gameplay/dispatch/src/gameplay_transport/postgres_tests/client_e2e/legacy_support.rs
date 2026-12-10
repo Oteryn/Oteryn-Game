@@ -771,9 +771,12 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(
             case,
-            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 | Case::M10
+            Case::M02 | Case::M05 | Case::M06 | Case::M09 | Case::M10
         ) {
             supported.extend([11, 13, 15]);
+        }
+        if matches!(case, Case::M08) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
         if matches!(case, Case::P14 | Case::P15 | Case::P21) {
             supported.extend([4, 6, 18]);
