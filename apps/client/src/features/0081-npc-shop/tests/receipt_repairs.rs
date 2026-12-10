@@ -129,3 +129,67 @@ fn confirmed_sale_survives_balance_read_failure_at_exit() -> Result<(), Error> {
         Ok(())
     })
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_sale_survives_refused_balance_without_a_live_frame() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task, key) =
+            issued_sale("sale-balance-refused", &[3, 6, 81, 148, 272, 745]).await?;
+        let sale = npc_shop::encode_npc_shop_result(&npc_shop::NpcShopResult {
+            disposition: NpcIntentDisposition::Ok, look_text: String::new(),
+            sold_units: 3, total_gold_units: 36,
+        }).map_err(|e| format!("{e:?}"))?;
+        write_frame(&mut peer, &wire::encode_command_result(
+            1, 41, key.original_command_id.get(), CommandStatus::Accepted, &sale,
+        )?).await?;
+        let frame = read_frame(&mut peer).await?;
+        let resources = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        write_frame(&mut peer, &wire::encode_command_result(
+            1, 42, resources.command_id, CommandStatus::Rejected, &[],
+        )?).await?;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while link.npc_shop_panel().pending {
+                tokio::task::yield_now().await;
+            }
+        }).await?;
+        drop(peer);
+        task.await?;
+        assert!(link.terminal_outcomes().contains("Sold 3 units for 36 gold"));
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_force_disconnect_between_sale_ack_and_balance_keeps_the_amount() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task, key) =
+            issued_sale("sale-ack-force", &[3, 6, 21, 81, 148, 272, 745]).await?;
+        link.set_session_task(task.abort_handle());
+        let sale = npc_shop::encode_npc_shop_result(&npc_shop::NpcShopResult {
+            disposition: NpcIntentDisposition::Ok, look_text: String::new(),
+            sold_units: 3, total_gold_units: 36,
+        }).map_err(|e| format!("{e:?}"))?;
+        let observer = link;
+        let (observed, outcomes) = tokio::sync::oneshot::channel();
+        crate::play::feature_0081_npc_shop::protocol::AFTER_SALE_SETTLEMENT.with(|hook| {
+            hook.replace(Some(Box::new(move || {
+                observer.request_logout();
+                let sent = crate::play::mailbox::lock(&observer.mailbox).logout_gate().requested_at();
+                assert!(sent.is_some_and(|sent| observer.force_disconnect(sent)));
+                let _ = observed.send(observer.terminal_outcomes());
+            })));
+        });
+        write_frame(&mut peer, &wire::encode_command_result(
+            1, 41, key.original_command_id.get(), CommandStatus::Accepted, &sale,
+        )?).await?;
+        let outcomes = outcomes.await?;
+        assert!(outcomes.contains("Sold 3 units for 36 gold"), "{outcomes}");
+        assert!(!outcomes.contains("The sale may have completed."), "{outcomes}");
+        if let Err(error) = task.await {
+            assert!(error.is_cancelled());
+        }
+        Ok(())
+    })
+}

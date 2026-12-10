@@ -350,7 +350,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         290 if request.command_type==505 => outbox.cast_chat_result(&response),
                         290 => outbox.cast_control_result(&response),
                         291 => outbox.cast_chat_result(&response),
-                        292 => outbox.cast_consent_result(&response),
+                        292 => outbox.cast_consent_result(&request, &response),
                         63 if request.command_type==oteryn_client_runtime::coin_market::COMMAND => outbox.coin_market_result(&response),
                         64 => outbox.target_move_result(&request, &response),
                         82 => outbox.creature_push_result(&response),
@@ -469,7 +469,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::TaskBoard(command)) => match session.task_board(&command).await {
                 Ok(response) => {
-                    outbox.task_board_result(&response);
+                    outbox.task_board_result(&command, &response);
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }

@@ -4,7 +4,7 @@ use crate::play::{
         Mailbox, lock,
         logout::{
             ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
-            ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+            ExchangeReply, ExchangeRequest, Release,
         },
     },
 };
@@ -75,11 +75,11 @@ impl ExchangeProjection for SupportDelivery {
                     && reply.payload == [1]
                 {
                     let text = if self.command.kind == oteryn_client_runtime::support_intake::CRASH {
-                        "Crash report delivered."
+                        tr!("Crash report delivered.")
                     } else {
-                        "Survey delivered."
+                        tr!("Survey delivered.")
                     };
-                    mailbox.connection.notices.confirm(ExchangeSlot::Support, text);
+                    mailbox.connection.notices.confirm_support(text);
                 }
                 DeliveryResult::Reply(reply)
             }
@@ -144,6 +144,58 @@ impl Outbox {
                 crate::play::feature_local_text_messages::view::NoticeKind::System,
                 text,
             );
+        }
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+mod tests {
+    use super::*;
+    use oteryn_client_runtime::support_intake::{CRASH, SURVEY};
+    use oteryn_client_ui::localization::{Language, with_language};
+    use oteryn_session::{CommandStatus, GatedCommandResult};
+
+    fn settle(mailbox: &mut Mailbox, kind: u32, id: u64) {
+        let mut delivery = SupportDelivery {
+            command: FeatureCommand { capability: 462, kind, payload: Vec::new() },
+            path: PathBuf::from(format!("support-{id}")),
+        };
+        assert!(matches!(delivery.reduce(mailbox, ExchangeReply::Feature(GatedCommandResult {
+            command_id: id,
+            server_sequence: id,
+            status: CommandStatus::Accepted,
+            payload: vec![1],
+        }), true), ExchangeReduction::Applied));
+    }
+
+    #[test]
+    fn s6fu1_support_exit_keeps_both_unpresented_receipts() {
+        let (link, _, outbox) = crate::play::play_channel();
+        with_language(Language::En, || {
+            let mut mailbox = lock(&outbox.0);
+            settle(&mut mailbox, CRASH, 1);
+            settle(&mut mailbox, SURVEY, 2);
+        });
+        let outcomes = link.terminal_outcomes();
+        assert!(outcomes.contains("Crash report delivered."), "{outcomes}");
+        assert!(outcomes.contains("Survey delivered."), "{outcomes}");
+    }
+
+    #[test]
+    fn s6fu1_support_exit_translates_both_receipts_in_every_locale() {
+        for (language, crash, survey) in [
+            (Language::De, "Absturzbericht übermittelt.", "Umfrage übermittelt."),
+            (Language::Es, "Informe de fallo enviado.", "Encuesta enviada."),
+            (Language::Pl, "Raport o awarii wysłany.", "Ankieta wysłana."),
+            (Language::Pt, "Relatório de falha enviado.", "Pesquisa enviada."),
+            (Language::Sv, "Kraschrapport skickad.", "Enkät skickad."),
+            (Language::En, "Crash report delivered.", "Survey delivered."),
+        ] {
+            for (kind, expected) in [(CRASH, crash), (SURVEY, survey)] {
+                let (link, _, outbox) = crate::play::play_channel();
+                with_language(language, || settle(&mut lock(&outbox.0), kind, 1));
+                assert_eq!(link.terminal_outcomes(), expected);
+            }
         }
     }
 }

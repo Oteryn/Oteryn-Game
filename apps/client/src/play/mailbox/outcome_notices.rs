@@ -46,7 +46,7 @@ pub(in crate::play) struct Journal {
     uncertain_receipts: [bool; 4],
     receipt_results: std::collections::VecDeque<String>,
     active_receipt: Option<ActiveReceipt>,
-    sale_ack: Option<String>,
+    support_receipts: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -234,12 +234,8 @@ impl Mailbox {
 }
 
 impl Journal {
-    pub(in crate::play) fn hold_sale_ack(&mut self, message: String) {
-        self.sale_ack = Some(message);
-    }
-
-    pub(in crate::play) fn take_sale_ack(&mut self) -> Option<String> {
-        self.sale_ack.take()
+    pub(in crate::play) fn confirm_support(&mut self, message: &str) {
+        self.support_receipts.push(message.into());
     }
 
     pub(in crate::play) fn uncertain_receipt(&mut self, receipt: Receipt) {
@@ -307,13 +303,43 @@ impl PlayLink {
         if mailbox.terminal_claimed() || notices.receipt_results.is_empty() {
             return None;
         }
-        let messages = mailbox
-            .connection
-            .notices
-            .receipt_results
-            .drain(..)
-            .collect::<Vec<_>>();
-        Some(messages.join("\n"))
+        let messages = std::mem::take(&mut mailbox.connection.notices.receipt_results);
+        if mailbox
+            .chat
+            .feedback
+            .as_ref()
+            .is_some_and(|text| messages.contains(text))
+        {
+            mailbox.chat.feedback = None;
+        }
+        Some(messages.into_iter().collect::<Vec<_>>().join("\n"))
+    }
+
+    pub(crate) fn present_receipt_results_in_chat(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.terminal_claimed() {
+            return;
+        }
+        let messages = std::mem::take(&mut mailbox.connection.notices.receipt_results);
+        if mailbox
+            .chat
+            .feedback
+            .as_ref()
+            .is_some_and(|text| messages.contains(text))
+        {
+            mailbox.chat.feedback = None;
+        }
+        let received = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        for message in messages {
+            mailbox.chat.console.push_notice(
+                oteryn_client_ui::chat::NoticeClass::Status,
+                &message,
+                received,
+            );
+        }
     }
 
     pub(crate) fn terminal_outcomes(&self) -> String {
@@ -324,7 +350,7 @@ impl PlayLink {
                 .confirmed
                 .values()
                 .chain(&notices.receipt_results)
-                .chain(&notices.sale_ack)
+                .chain(&notices.support_receipts)
                 .cloned()
                 .collect::<Vec<_>>()
         };
@@ -402,5 +428,14 @@ mod tests {
             assert_eq!(shown.matches(text).count(), 1);
             assert!(!link.terminal_outcomes().contains(text));
         }
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl super::Outbox {
+    pub(crate) fn report_test_receipts(&self) {
+        let mut mailbox = lock(&self.0);
+        Receipt::report(&mut mailbox, "Sold 3 units");
+        Receipt::report(&mut mailbox, "Offline training started");
     }
 }

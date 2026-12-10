@@ -527,3 +527,20 @@ fn vip_sidebar_sends_incoming_consent_and_visibility_commands() -> TestResult {
     assert_eq!((command.operation, command.number), (wire::Operation::Withdraw, 91));
     Ok(())
 }
+
+
+#[test]
+fn s6fu1_first_vip_hud_projection_queues_an_admission_read() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::unstarted_app(true, None)?;
+    outbox.begin_exchange_admission();
+    app.update();
+    outbox.finish_test_panel_admission();
+    let mut ops = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        if let crate::combat_input::PlayCommand::Vip(command) = command {
+            ops.push(wire::decode_request(command.kind, &command.payload).map_err(|_| "VIP query")?.operation);
+        }
+    }
+    assert_eq!(ops, [wire::Operation::Query]);
+    Ok(())
+}

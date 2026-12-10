@@ -183,9 +183,7 @@ impl<S: SessionStream> Session<S> {
             }
         }
         if house {
-            let handoff = self
-                .house_handoff(payload, &result, progress.is_some())
-                .await;
+            let handoff = self.house_handoff(payload, &result, progress).await;
             self.poison_on_error(handoff)?;
             if legacy && self.logout_gate.is_closed() {
                 return Err(

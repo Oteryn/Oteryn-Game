@@ -14,15 +14,25 @@ impl Outbox {
     }
     pub(in crate::play) fn cast_consent_result(
         &self,
+        request: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
         result: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
         let mut shared = lock(&self.0);
         let panel = &mut shared.cast_control;
         panel.pending = false;
-        if result.status != oteryn_session::CommandStatus::Accepted
-            || oteryn_client_ui::cast_consent::protocol::apply(panel, &result.payload).is_err()
+        if !matches!(result.status,
+            oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay
+        ) || oteryn_client_ui::cast_consent::protocol::apply(panel, &result.payload).is_err()
         {
             panel.feedback = tr!("Character consent unavailable; refresh and try again").into();
+        } else if matches!(
+            oteryn_client_runtime::cast::Message::decode(&request.payload),
+            Ok(oteryn_client_runtime::cast::Message::ConsentSet { .. })
+        ) {
+            shared.connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::CastConsent,
+                tr!("Cast consent updated."),
+            );
         }
     }
     pub(in crate::play) fn cast_control_result(

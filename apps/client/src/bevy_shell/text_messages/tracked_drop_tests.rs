@@ -446,3 +446,34 @@ async fn exercise_analyser_handoff(project_before_reinit: bool) -> TestResult {
     session.abort();
     Ok(())
 }
+
+#[test]
+fn s6fu1_receipts_presented_in_chat_are_removed_from_exit() -> TestResult {
+    let mut hud = Hud::new()?;
+    hud.app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .game_window
+        .messages = false;
+    hud.outbox.report_test_receipts();
+    hud.app.update();
+    let link = &hud
+        .app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let chat = link.chat_panel();
+    let notices = chat
+        .console
+        .notices
+        .text(chat.console.filters, chat.console.display);
+    assert!(notices.contains("Sold 3 units"), "{notices}");
+    assert!(notices.contains("Offline training started"), "{notices}");
+    assert!(link.terminal_outcomes().is_empty());
+    Ok(())
+}

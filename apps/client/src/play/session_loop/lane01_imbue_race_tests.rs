@@ -24,6 +24,10 @@ struct Shrine {
 
 impl Shrine {
     async fn start(caps: &[u32], equipped: bool) -> Result<Self, Error> {
+        Self::start_with_items(caps, equipped, false).await
+    }
+
+    async fn start_with_items(caps: &[u32], equipped: bool, second: bool) -> Result<Self, Error> {
         let (session, mut peer) = wire_admission(1, caps, None).await?;
         let (link, commands, outbox) = play_channel();
         let task = tokio::spawn(run_session(session?, commands, outbox));
@@ -34,13 +38,20 @@ impl Shrine {
             count: NonZeroU32::MIN,
             sub_type: 0,
         };
+        let mut entries = vec![item];
+        if second {
+            entries.push(wire::item_view::ItemEntry {
+                handle: ItemHandle::MIN.saturating_add(1),
+                ..item
+            });
+        }
         let inventory = wire::item_view::encode_character_inventory_with_equip_drop(
             &wire::item_view::CharacterInventory {
                 main_backpack: Some(wire::item_view::ItemEntry {
                     handle: ItemHandle::MAX,
                     ..item
                 }),
-                entries: vec![item],
+                entries,
                 equipment: if equipped {
                     vec![wire::item_view::EquippedItem {
                         slot: wire::item_view::EquipmentSlot::Head,
@@ -546,6 +557,54 @@ fn rem01c_imbue_without_binding(logout_pending: bool) -> Result<(), Error> {
         let panel = shrine.link.imbue_panel();
         assert_eq!(panel.feedback, Some("Imbuement confirmed."));
         assert!(panel.window.is_none());
+        shrine.lose(false).await
+    })
+}
+
+#[test]
+fn s6fu1_detached_imbue_ack_does_not_write_feedback_for_another_item() -> Result<(), Error> {
+    use wire::imbuement::{ImbuementReply, ImbuementResult, encode_imbuement_reply};
+    scenario(async {
+        let mut shrine = Shrine::start_with_items(&[4, 6, 21, 68], false, true).await?;
+        shrine.quote().await?;
+        assert!(shrine.bound(ImbueViewAction::Request(Intent::Apply)));
+        let apply = command(&mut shrine.peer, 1, 85).await?;
+        assert!(shrine.bound(ImbueViewAction::Close));
+        let other = ItemHandle::MIN.saturating_add(1);
+        shrine.link.open_imbue();
+        assert!(shrine.bound(ImbueViewAction::Item(other)));
+        assert_eq!(shrine.link.imbue_panel().item, Some(other));
+        let body = encode_imbuement_reply(&ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        result(
+            &mut shrine.peer,
+            1,
+            43,
+            apply,
+            CommandStatus::Accepted,
+            &body,
+        )
+        .await?;
+        write_frame(&mut shrine.peer, &wire::encode_liveness_probe(1, 1)?).await?;
+        let frame = read_frame(&mut shrine.peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .liveness_ack(1)?
+                .probe_id,
+            1
+        );
+        let panel = shrine.link.imbue_panel();
+        assert_eq!(panel.item, Some(other));
+        assert_ne!(panel.feedback, Some("Imbuement confirmed."));
+        assert!(
+            shrine
+                .link
+                .terminal_outcomes()
+                .contains("Imbuement confirmed.")
+        );
         shrine.lose(false).await
     })
 }

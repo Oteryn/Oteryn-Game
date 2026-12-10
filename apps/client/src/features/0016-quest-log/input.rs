@@ -207,12 +207,28 @@ impl PlayLink {
         }
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.quest.open {
-            mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Quest, &self.commands, |mailbox, commands| {
-                Self::enqueue_quest_request(commands, mailbox, &QuestLogQuery::List, Instant::now());
-            });
-            mailbox.quest.tracker.defer_list_poll(Instant::now());
+            self.queue_quest_open(&mut mailbox, false);
         }
         true
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn open_quest_log(&self, list_only: bool) {
+        self.queue_quest_open(&mut lock(&self.mailbox), list_only);
+    }
+
+    fn queue_quest_open(&self, mailbox: &mut crate::play::mailbox::Mailbox, list_only: bool) {
+        use crate::play::activity_scope::PanelRead;
+        mailbox.open_panel_read(PanelRead::Quest, &self.commands, if list_only {
+            |mailbox, commands| {
+                Self::enqueue_quest_request(commands, mailbox, &QuestLogQuery::ListOnly, Instant::now());
+            }
+        } else {
+            |mailbox, commands| {
+                Self::enqueue_quest_request(commands, mailbox, &QuestLogQuery::List, Instant::now());
+            }
+        });
+        mailbox.quest.tracker.defer_list_poll(Instant::now());
     }
 }
 

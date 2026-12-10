@@ -113,7 +113,9 @@ pub(super) struct Mailbox {
     pub(super) scope_reset_modal: bool,
     pub(super) scope_pending: bool,
     pub(super) scope_initialize: bool,
-    pub(super) pending_panel_reads: Vec<super::activity_scope::PendingPanelRead>,
+    pub(super) pending_panel_reads:
+        std::collections::VecDeque<super::activity_scope::PendingPanelRead>,
+    pub(super) cyclopedia_panel_read_id: u64,
     pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
     pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
@@ -352,6 +354,7 @@ impl Mailbox {
             },
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
+            cyclopedia_panel_read_id: self.cyclopedia_panel_read_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
             cyclopedia_commands: self.cyclopedia_commands.take(),
             #[cfg(bevy_shell)]
@@ -367,6 +370,8 @@ impl Mailbox {
             self.cyclopedia_character.inbox_items.open;
         destination.cyclopedia_character.blessings.open = self.cyclopedia_character.blessings.open;
         destination.properties.appearance.open = self.properties.appearance.open;
+        destination.properties.raid_schedule.announcements =
+            self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
         self.carry_exchanges_to(&mut destination);

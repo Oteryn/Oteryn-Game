@@ -222,6 +222,14 @@ impl ExchangeRegistry {
         }
         for (id, mut entry) in entries {
             let kind = entry.request.kind;
+            // A terminal claim can retire the exchange while the worker is still reading
+            // the destination snapshot.
+            if matches!(transition, Retirement::Acceptance | Retirement::Transport)
+                && entry.held.is_none()
+                && entry.request.projection.slot() == Some(ExchangeSlot::HouseTransfer)
+            {
+                entry.held = entry.progress.house_ack().map(ExchangeReply::Feature);
+            }
             if entry.held.is_some() && kind.durable() {
                 entry.request.projection.settling_retired_reply(true);
                 Self::apply(mailbox, id, entry);

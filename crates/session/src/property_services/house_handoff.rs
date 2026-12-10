@@ -8,7 +8,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         request: &[u8],
         result: &GatedCommandResult,
-        preserve_ack: bool,
+        progress: Option<&ExchangeProgress>,
     ) -> Result<(), SessionError> {
         if !matches!(
             result.status,
@@ -30,8 +30,11 @@ impl<S: SessionStream> Session<S> {
         {
             return Err(SessionError::SessionUnusable);
         }
+        if let Some(progress) = progress {
+            progress.record_house_ack(result);
+        }
         match self.read_house_destination(&request, &ack).await {
-            Err(error) if preserve_ack => Err(SessionError::HouseDestination {
+            Err(error) if progress.is_some() => Err(SessionError::HouseDestination {
                 acknowledgement: result.clone(),
                 error: Box::new(error),
             }),

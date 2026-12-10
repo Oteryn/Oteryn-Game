@@ -662,28 +662,33 @@ mod tests {
 
     #[test]
     fn managed_move_previews_and_confirms_without_an_open_destination() -> TestResult {
-        managed_move_test(CommandStatus::Accepted)
+        managed_move_test(CommandStatus::Accepted, false)
     }
 
     #[test]
     fn rem01c_managed_duplicate_replay_displays_committed_stacks() -> TestResult {
-        managed_move_test(CommandStatus::DuplicateReplay)
+        managed_move_test(CommandStatus::DuplicateReplay, false)
     }
 
-    fn managed_move_test(confirm_status: CommandStatus) -> TestResult {
+    #[test]
+    fn s6fu1_committed_managed_move_remains_presentable_after_picker_close() -> TestResult {
+        managed_move_test(CommandStatus::Accepted, true)
+    }
+
+    fn managed_move_test(confirm_status: CommandStatus, close_picker: bool) -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?
-                    .block_on(managed_move(confirm_status))
+                    .block_on(managed_move(confirm_status, close_picker))
             })?
             .join()
             .map_err(|_| "managed move test panicked")?
     }
 
-    async fn managed_move(confirm_status: CommandStatus) -> TestResult {
+    async fn managed_move(confirm_status: CommandStatus, close_picker: bool) -> TestResult {
         let view = ContainerView {
             view_id: 0,
             container_handle: 10.try_into()?,
@@ -773,6 +778,32 @@ mod tests {
                     .query::<&Text>()
                     .iter(world)
                     .any(|text| text.0 == "Moved 2 stacks.")
+            );
+        }
+        if close_picker {
+            tokio::time::timeout(TIMEOUT, async {
+                loop {
+                    app.update();
+                    let world = app.world_mut();
+                    if world
+                        .query::<&Text>()
+                        .iter(world)
+                        .any(|text| text.0 == "Moved 3 stacks.")
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            activate(&mut app, "Close")?;
+            app.update();
+            assert!(app.world().resource::<Picker>().pending.is_none());
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            assert_eq!(
+                link.take_live_receipt_results().as_deref(),
+                Some("Moved 3. 0 remaining.")
             );
         }
         task.abort();

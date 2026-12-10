@@ -287,3 +287,34 @@ mod tree;
 
 #[path = "soulseals.rs"]
 mod soulseals;
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_confirmed_talisman_purchase_survives_eof() -> Result<(), Error> {
+    use crate::play::tests::tests_audit::wire_admission;
+    use oteryn_protocol_oteryn as wire;
+    use oteryn_session::{read_frame, write_frame};
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                let (session, mut peer) = wire_admission(1, &[6, 72], None).await?;
+                let (link, commands, outbox) = play_channel();
+                let task = tokio::spawn(run_session(session?, commands, outbox));
+                selected(&link).await?;
+                assert!(link.task_board_talisman_request(oteryn_client_ui::task_board::talisman::Intent::Buy));
+                let frame = read_frame(&mut peer).await?;
+                let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                let request = task_board::full::decode_request(command.payload).map_err(|_| "talisman request")?;
+                assert_eq!(request.action, 17);
+                let payload = task_board::full::encode_reply(&full_reply()).map_err(|_| "talisman reply")?;
+                write_frame(&mut peer, &wire::encode_command_result(
+                    1, 41, command.command_id, CommandStatus::Accepted, &payload,
+                )?).await?;
+                drop(peer);
+                task.await?;
+                assert!(link.terminal_outcomes().contains("Bounty Talisman updated."));
+                Ok(())
+            }).await?
+        })
+    })?.join().map_err(|_| "talisman scenario panicked")?
+}

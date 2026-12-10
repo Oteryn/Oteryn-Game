@@ -255,6 +255,7 @@ async fn refresh_finished_raid(notices: bool) -> Result<(), Error> {
             let command = framing::decode_wire_envelope(&frame)?.client_command(1)?;
             assert_eq!(command.command_type, wire::COMMAND_TYPE_RAID_SUBSCRIBE);
             assert_eq!(command.payload, [u8::from(enabled)]);
+            assert_eq!(link.raid_schedule_panel().announcements, Some(!enabled));
             let reply = framing::encode_command_result(
                 1,
                 sequence,

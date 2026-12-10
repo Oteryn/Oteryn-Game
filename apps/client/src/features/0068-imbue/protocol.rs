@@ -88,11 +88,12 @@ impl ExchangeProjection for ImbueExchange {
                 };
                 let feedback = feedback.unwrap_or_else(|| tr!("Imbuement confirmed."));
                 mailbox.connection.notices.confirm(ExchangeSlot::Imbue, feedback);
-                if !current || mailbox.logout_pending() {
+                let different_item = mailbox.imbue.item.is_some_and(|item| item != self.item);
+                if (!current || mailbox.logout_pending()) && !different_item {
                     mailbox.imbue.feedback = Some(feedback);
                 }
                 #[cfg(bevy_shell)]
-                if !current && !mailbox.imbue.open && !mailbox.terminal_claimed() {
+                if !current && (different_item || !mailbox.imbue.open) && !mailbox.terminal_claimed() {
                     mailbox.window_notice(
                         crate::play::feature_local_text_messages::view::NoticeKind::System,
                         feedback.into(),

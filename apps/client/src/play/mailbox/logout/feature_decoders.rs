@@ -96,7 +96,13 @@ pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
         | Slot::Imbue
         | Slot::ItemMove
         | Slot::PersonalMapMarks
-        | Slot::Support => {
+        | Slot::Support
+        | Slot::CastConsent
+        | Slot::Guild
+        | Slot::HirelingCheckout
+        | Slot::HouseFurnitureWrap
+        | Slot::TaskBoard
+        | Slot::Vip => {
             return None;
         }
     })

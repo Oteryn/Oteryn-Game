@@ -209,8 +209,11 @@ impl PlayLink {
         if !oteryn_client_ui::inspection::open_key(events) {
             return false;
         }
-        if !lock(&self.mailbox).discovery.inspection.selected {
-            return false;
+        {
+            let mailbox = lock(&self.mailbox);
+            if !mailbox.discovery.inspection.selected && !mailbox.scope_initialize {
+                return false;
+            }
         }
         self.item_catalogue_open();
         true

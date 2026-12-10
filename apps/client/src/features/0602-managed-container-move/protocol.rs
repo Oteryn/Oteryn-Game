@@ -12,7 +12,7 @@ use crate::play::{
     },
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use crate::play::mailbox::outcome_notices::Family;
+use crate::play::mailbox::outcome_notices::{Family, Receipt};
 use oteryn_session::container_batch::{self as wire, Reply, Request};
 use oteryn_session::{CommandStatus, GatedCommandResult, ItemHandle};
 use std::num::NonZeroU64;
@@ -194,13 +194,15 @@ impl ExchangeProjection for ManagedMove {
     ) -> ExchangeReduction {
         if let ExchangeReply::Feature(reply) = reply {
             if self.phase == Status::Confirming {
-                let feedback = match (reply.status, Reply::decode(&reply.payload)) {
+                match (reply.status, Reply::decode(&reply.payload)) {
                     (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(Reply::Committed(stacks))) => {
-                        lfmt!("Moved {}. {} remaining.", stacks, 0)
+                        Receipt::report(mailbox, lfmt!("Moved {}. {} remaining.", stacks, 0));
                     }
-                    _ => tr!("The server refused the request").to_owned(),
-                };
-                mailbox.connection.notices.confirm(ExchangeSlot::ManagedMove, feedback);
+                    _ => mailbox.connection.notices.confirm(
+                        ExchangeSlot::ManagedMove,
+                        tr!("The server refused the request"),
+                    ),
+                }
             }
             if current {
                 mailbox.managed_move.settle(&reply);
