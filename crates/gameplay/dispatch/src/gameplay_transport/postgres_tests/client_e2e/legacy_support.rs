@@ -1669,8 +1669,13 @@ pub(super) fn vertical_scenario(
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "native-client-vertical",
+        if matches!(case, 3) {
+            super::super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES
+        } else {
+            super::super::kill_reward_e2e_fixtures::scenario_thread::DEFAULT_STACK_BYTES
+        },
         move || {
             run(async move |admin| {
                 super::super::vertical_move_fixtures::client_scenario(
@@ -1681,7 +1686,7 @@ pub(super) fn vertical_scenario(
                             super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
                                 .await?.item_fence(),
                         );
-                        let capabilities: &[u32] = if matches!(case, 0) {
+                        let capabilities: &[u32] = if matches!(case, 0 | 3) {
                             &[4, 6, 21, 608]
                         } else {
                             &[3, 4, 6, 21, 608]
@@ -1706,7 +1711,7 @@ pub(super) fn vertical_scenario(
                             assert_eq!(result.status, runtime::CommandStatus::Accepted);
                             let (_, cue) = spell_feedback(&mut session)?;
                             assert!(matches!(cue, Some(runtime::item_effects::PresentationEventKind::MagicEffect { effect_id: 11, .. })));
-                            if matches!(case, 0) {
+                            if matches!(case, 0 | 3) {
                                 let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;
                                 tokio::time::timeout(std::time::Duration::from_secs(20), async {
                                     loop {
