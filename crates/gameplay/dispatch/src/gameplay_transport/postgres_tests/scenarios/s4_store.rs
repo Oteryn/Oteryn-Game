@@ -164,6 +164,7 @@ fn scenario() -> TestResult {
                 "a retained delivery must not charge or publish again"
             );
         }
+        publish_pvp_field_policy(&h, fence.runtime_scope).await?;
         at_locker(&mut owner, admitted).await?;
         let retrieve = oteryn_protocol_oteryn::depot_search::Request::Retrieve {
             client_id: 28552,
