@@ -612,7 +612,10 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
             .await?;
-        if matches!(case, Case::M01 | Case::M02 | Case::M03 | Case::M05) {
+        if matches!(
+            case,
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06
+        ) {
             // These cases pre-position a fresh actor, bypassing the first-entry tracker.
             let fence = crate::gameplay_transport::AdmissionRetryBudget::for_root(
                 &admitted.game_session_id,
@@ -788,10 +791,13 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(case, Case::M05) {
+        if matches!(case, Case::M05 | Case::M06) {
             supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
         }
-        if matches!(case, Case::M06 | Case::M09 | Case::M10) {
+        if matches!(case, Case::M06) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::M09 | Case::M10) {
             supported.extend([11, 13, 15]);
         }
         if matches!(case, Case::M02) {
