@@ -1,26 +1,34 @@
 use super::*;
 
 #[test]
-fn service_waits_for_admission_before_holding_portfolio() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn service_waits_for_admission_before_holding_portfolio()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(false, false, false)
 }
 
 #[test]
-fn fresh_admission_waits_for_relations_before_holding_portfolio() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn fresh_admission_waits_for_relations_before_holding_portfolio()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(true, false, false)
 }
 
 #[test]
-fn busy_portfolio_does_not_hold_admission_relations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn busy_portfolio_does_not_hold_admission_relations()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(true, true, false)
 }
 
 #[test]
-fn concurrent_portfolio_insert_does_not_hold_admission_relations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn concurrent_portfolio_insert_does_not_hold_admission_relations()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     portfolio_lock_order(false, true, true)
 }
 
-fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, inserting: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn portfolio_lock_order(
+    fresh_admission: bool,
+    portfolio_blocked: bool,
+    inserting: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
             use sqlx::Connection;
@@ -44,6 +52,25 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                 sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table}(id integer)"))).execute(&mut admin).await?;
             }
             sqlx::raw_sql("CREATE TABLE game_character_account_guards(account_id uuid PRIMARY KEY); INSERT INTO game_character_account_guards VALUES('00000000-0000-7000-8000-000000000001')").execute(&mut admin).await?;
+            let migration = include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql",
+            ));
+            let (_, function_body) = migration
+                .split_once("CREATE OR REPLACE FUNCTION game_admin_lock_character_account")
+                .ok_or("missing account lock function in migration 3692")?;
+            let (function_body, _) = function_body
+                .split_once("\n$$;")
+                .ok_or("unterminated account lock function in migration 3692")?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE FUNCTION game_admin_lock_character_account{function_body}\n$$;"
+            )))
+            .execute(&mut admin)
+            .await?;
+            // Point the migrated function at this case's isolated portfolio table.
+            sqlx::query("ALTER FUNCTION game_admin_lock_character_account(uuid, boolean) SET search_path FROM CURRENT")
+                .execute(&mut admin)
+                .await?;
             let mut worker = sqlx::PgConnection::connect(&url).await?;
             sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}"))).execute(&mut worker).await?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut worker).await?;
@@ -80,9 +107,13 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                     let query_pattern = if inserting {
                         "INSERT INTO game_character_account_guards%"
                     } else {
-                        "%game_character_account_guards%"
+                        "SELECT game_admin_lock_character_account(%"
                     };
                     loop {
+                        if pending.is_finished() {
+                            (&mut pending).await??;
+                            return Err("worker finished before reaching the busy portfolio".into());
+                        }
                         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND query LIKE $2)")
                             .bind(pid).bind(query_pattern).fetch_one(&mut admin).await?;
                         if active { break; }
