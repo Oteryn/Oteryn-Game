@@ -331,6 +331,8 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 generation: placed.generation,
             }
         };
+        dependencies.initialize(&owner).await;
+        dependencies.bind_current_lease(&owner).await?;
         if reward_fixture {
             owner.refresh_quest_session(session, true).await;
         }
@@ -897,17 +899,6 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             }
         };
         if !reward_fixture {
-            dependencies.initialize(&owner).await;
-            let fence = owner.current_quest_fence(session).await
-                .map_err(|()| "current fence")?.ok_or("live session")?;
-            dependencies.runtime.lock().await.bind_attacker_lease(
-                dependencies.actor,
-                session,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                    fence.character_lease_generation,
-                ).map_err(debug)?,
-            ).map_err(debug)?;
             owner.quest_catalogue = Some(Arc::new(
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                     .map_err(debug)?.catalogue().clone(),
