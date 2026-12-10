@@ -407,6 +407,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Peer::new(client1, second),
         Peer::new(client2, third),
     ];
+    // `drive` takes the characters by move; the relog check below needs the first one.
+    let relog_character = characters[0];
     let driving = async move {
         // Each peer goes through cold bootstrap. Wait for its snapshot before
         // starting the next connection against the fixture's single Root.
@@ -451,7 +453,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     );
     if case == Case::Logout {
         eprintln!("S14BC tf_logout stage=successor_admission");
-        super::relog::check(h, &owner, admitted[0], characters[0], id(identities[0].1))
+        super::relog::check(h, &owner, admitted[0], relog_character, id(identities[0].1))
             .await
             .map_err(|error| format!("case Logout, successor admission/relog: {error}"))?;
     }
