@@ -215,7 +215,10 @@ pub(super) async fn qualify(
             .map_err(debug)?;
         assert_eq!(owner.runtime.lock().await.visible_corpses().len(), 1);
     }
-    for _ in 0..MAX_SWEEPS {
+    // A background pass may yield after committing only a prefix of the
+    // retirement. Allow one sweep per remaining item plus the existing slack.
+    let retire_sweeps = usize::try_from(children + 1)? + MAX_SWEEPS;
+    for _ in 0..retire_sweeps {
         owner_sweep(owner).await?;
         if retire_count(h).await? == children + 1
             && owner.runtime.lock().await.visible_corpses().is_empty()

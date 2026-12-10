@@ -22,7 +22,7 @@ use oteryn_protocol_oteryn::{
 };
 use tokio::{
     io::{AsyncWriteExt, DuplexStream},
-    sync::Mutex,
+    sync::{Mutex, oneshot},
 };
 
 pub(super) struct Peer {
@@ -166,20 +166,20 @@ impl Peer {
     }
 }
 
-// Force the background-read/command overlap without sleeps or a larger deadline.
+// A direct dispatch parks on a busy holder; the connection layer normally
+// replays that attempt after readiness. Exercise both attempts explicitly.
 async fn busy_holder<T>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    command: impl std::future::Future<Output = Option<T>>,
+    mut command: impl AsyncFnMut() -> Option<T>,
 ) -> TestResult<T> {
-    use std::task::Poll;
     let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
-    let mut command = std::pin::pin!(command);
-    let waiting =
-        std::future::poll_fn(|context| Poll::Ready(command.as_mut().poll(context).is_pending()))
-            .await;
-    assert!(waiting, "a busy holder must wait rather than disconnect");
+    assert!(
+        crate::gameplay_transport::detect_parked_command(command()).await.is_err(),
+        "a busy holder must park the command rather than disconnect"
+    );
     pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
-    tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, command)
+    owner.root.await_ready().await?;
+    tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, command())
         .await?
         .ok_or_else(|| "command lost the returned holder".into())
 }
@@ -358,13 +358,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
         let (accepted, bytes) = busy_holder(
             &owner,
-            owner.team_finder_members_command(
+            async || owner.team_finder_members_command(
                 admitted,
                 100,
                 wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
                 &query,
                 &mut view,
-            ),
+            ).await,
         )
         .await?;
         assert!(accepted);
@@ -378,12 +378,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert!(
             busy_holder(
                 &owner,
-                owner.team_finder_leader(admitted, 101, Some(super::cases::LISTING)),
+                async || owner.team_finder_leader(admitted, 101, Some(super::cases::LISTING)).await,
             )
             .await?
         );
         assert_eq!(h.count("game_team_finder_active_listings").await?, 1);
-        assert!(busy_holder(&owner, owner.team_finder_leader(admitted, 102, None)).await?);
+        assert!(busy_holder(&owner, async || owner.team_finder_leader(admitted, 102, None).await).await?);
         assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
     }
     let (mut server0, client0) = tokio::io::duplex(65_536);
@@ -391,22 +391,39 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (mut server2, client2) = tokio::io::duplex(65_536);
     let owner_ref = &owner;
     let (first, second, third) = (admitted[0], admitted[1], admitted[2]);
+    let (start1, wait1) = oneshot::channel();
+    let (start2, wait2) = oneshot::channel();
     let serve0 = async move { serve_admitted(&mut server0, first, owner_ref, IDLE_LIVENESS).await };
-    let serve1 =
-        async move { serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await };
-    let serve2 = async move { serve_admitted(&mut server2, third, owner_ref, IDLE_LIVENESS).await };
-    let peers = [
-        Peer::new(client0, admitted[0]),
-        Peer::new(client1, admitted[1]),
-        Peer::new(client2, admitted[2]),
+    let serve1 = async move {
+        let _ = wait1.await;
+        serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await
+    };
+    let serve2 = async move {
+        let _ = wait2.await;
+        serve_admitted(&mut server2, third, owner_ref, IDLE_LIVENESS).await
+    };
+    let mut peers = [
+        Peer::new(client0, first),
+        Peer::new(client1, second),
+        Peer::new(client2, third),
     ];
+    let driving = async move {
+        // Each peer goes through cold bootstrap. Wait for its snapshot before
+        // starting the next connection against the fixture's single Root.
+        peers[0].snapshot().await?;
+        start1.send(()).map_err(|_| "member connection dropped")?;
+        peers[1].snapshot().await?;
+        start2.send(()).map_err(|_| "third connection dropped")?;
+        peers[2].snapshot().await?;
+        super::cases::drive(h, owner_ref, &characters, case, peers).await
+    };
     let serving =
         super::super::fixture::join_two(super::super::fixture::join_two(serve0, serve1), serve2);
     let (ends, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
         super::super::fixture::join_two(
             serving,
-            super::cases::drive(h, &owner, &characters, case, peers),
+            driving,
         ),
     )
     .await

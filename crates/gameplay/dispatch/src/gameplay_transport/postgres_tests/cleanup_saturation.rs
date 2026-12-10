@@ -47,19 +47,14 @@ fn scenario() -> TestResult {
             &dependencies.admitted,
         )
         .ok_or("command stream")?;
-        let capacity = crate::foundation::MAX_OUTSTANDING_COMMANDS as u64;
-        for command in 1..=capacity {
-            assert!(matches!(
-                stream.begin(command, 1, 0, false),
-                Ok(CommandAction::Execute)
-            ));
-        }
+        // The connection's command stream admits one unresolved original at a time.
+        assert!(matches!(stream.begin(1, 1, 0, false), Ok(CommandAction::Execute)));
         assert_eq!(
-            stream.begin(capacity + 1, 1, 0, false).err(),
-            Some((FoundationProtocolError::TooManyOutstandingCommands, capacity + 1))
+            stream.begin(2, 1, 0, false).err(),
+            Some((FoundationProtocolError::TooManyOutstandingCommands, 2))
         );
         assert!(matches!(
-            stream.begin(capacity, 1, 0, false),
+            stream.begin(1, 1, 0, false),
             Ok(CommandAction::Pending)
         ));
         // Seed an expired loss with the existing fixture, so cleanup is eligible

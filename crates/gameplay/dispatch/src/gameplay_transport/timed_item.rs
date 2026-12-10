@@ -321,6 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let fence = match self.current_quest_fence(command.game_session_id).await {
             Ok(Some(fence)) => fence,
+            Ok(None) if intent.action == TimedAction::Inspect => return None,
             Ok(None) => return refusal(TimedDisposition::Rejected),
             Err(()) => return refusal(TimedDisposition::Rejected),
         };

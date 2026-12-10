@@ -52,6 +52,14 @@ fn portfolio_lock_order(
                 sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table}(id integer)"))).execute(&mut admin).await?;
             }
             sqlx::raw_sql("CREATE TABLE game_character_account_guards(account_id uuid PRIMARY KEY); INSERT INTO game_character_account_guards VALUES('00000000-0000-7000-8000-000000000001')").execute(&mut admin).await?;
+            // Use the production NOWAIT lock body with the fixture schema as its search path.
+            let migration = include_str!("../../../../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql");
+            let declaration = "CREATE OR REPLACE FUNCTION game_admin_lock_character_account(";
+            let (_, definition) = migration.split_once(declaration).ok_or("portfolio lock function")?;
+            let (definition, _) = definition.split_once("$$;").ok_or("portfolio lock function body")?;
+            let definition = definition.replace("SET search_path=pg_catalog,public,pg_temp", "SET search_path FROM CURRENT");
+            // Only compile-time migration text and fixture literals form this statement.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("{declaration}{definition}$$;"))).execute(&mut admin).await?;
             let migration = include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql",

@@ -127,12 +127,22 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
             let actor = admitted.runtime_actor.ok_or("Outburst source actor")?;
             if matches!(scenario, Scenario::Busy) {
                 use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
+                use crate::gameplay_transport::listener::{
+                    RECONNECT_PAUSES, ReconnectCheckpoint, ReconnectPause,
+                };
                 use crate::gameplay_transport::logout::RetryBarrier;
+                use std::rc::Rc;
                 let result = {
                     let barrier = RetryBarrier::default();
-                    let exchange = PRE_BOSS_PAD_QUALIFICATION.scope(
-                        barrier.clone(),
-                        super::boss_activity_fixtures::exchange(&owner, &mut admitted, "oteryn:boss.outburst", false),
+                    let teardown = Rc::new(ReconnectPause::default());
+                    let exchange = RECONNECT_PAUSES.scope(
+                        vec![(ReconnectCheckpoint::ServeEnded, Rc::clone(&teardown))],
+                        PRE_BOSS_PAD_QUALIFICATION.scope(
+                            barrier.clone(),
+                            super::boss_activity_fixtures::exchange(
+                                &owner, &mut admitted, "oteryn:boss.outburst", false,
+                            ),
+                        ),
                     );
                     tokio::pin!(exchange);
                     tokio::select! {
@@ -142,9 +152,13 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
                     super::boss_encounter_fixtures::maintain_ready(&owner).await?;
                     let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     barrier.1.notify_one();
-                    let result = exchange.await;
+                    tokio::select! {
+                        result = &mut exchange => return Err(format!("lever ended before teardown: {result:?}").into()),
+                        () = teardown.reached.notified() => {}
+                    }
                     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    result
+                    teardown.proceed.notify_one();
+                    exchange.await
                 };
                 let (_, reply, scope_switch) = result?;
                 assert_eq!(reply, wire::BossActivityReply::Refused(wire::BossActivityRefusal::ContentUnavailable));
@@ -205,8 +219,8 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
                 .bind(if matches!(scenario, Scenario::HistoricalBoost) { i64::MAX } else { 1_i64 })
                 .execute(&h.pool).await?;
             let mut blocker = h.pool.begin().await?;
-            let pid: i32 = sqlx::query_scalar(
-                "SELECT pg_backend_pid() FROM game_character_boss_cooldowns
+            sqlx::query(
+                "SELECT 1 FROM game_character_boss_cooldowns
                  WHERE character_id=encode($1,'hex')::uuid AND boss_key='oteryn:boss.outburst' FOR UPDATE",
             ).bind(character.as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
             let mut frames = Vec::new();
@@ -218,8 +232,8 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
                 tokio::pin!(enter);
                 let (source_free, destination_free) = tokio::select! {
                     result = &mut enter => return Err(format!("Outburst finished before its cooldown read: {result:?}").into()),
-                    waiting = contention.wait(&h.pool, pid) => {
-                        waiting?;
+                    () = contention.retry() => {
+                        // The NOWAIT read has observed the lock and returned its holder.
                         let instance = owner.activity_runtimes.get(destination, 1).ok_or("Outburst Instance")?;
                         let destination_free = instance.runtime.try_lock().is_ok();
                         (owner.runtime.try_lock().is_ok(), destination_free)
