@@ -114,10 +114,12 @@ fn paralyze_spends_one_charge_without_applying_an_immune_condition() -> TestResu
 }
 
 fn run_case(name: &'static str, case: Scenario) -> TestResult {
-    scenario_thread::run_async(async move |admin| {
-        scenario(admin, case).await?;
-        eprintln!("POSTGRES_CASE_COMPLETED {name}");
-        Ok(())
+    scenario_thread::run_with_stack("paralyze-postgres", 256 << 20, move || {
+        super::fixture::run(async move |admin| {
+            scenario(admin, case).await?;
+            eprintln!("POSTGRES_CASE_COMPLETED {name}");
+            Ok(())
+        })
     })
 }
 
