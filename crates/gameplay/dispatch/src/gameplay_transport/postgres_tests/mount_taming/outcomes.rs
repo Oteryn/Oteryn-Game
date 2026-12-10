@@ -400,6 +400,7 @@ pub(super) async fn recover_taming(
         .definition_ref("Item", source, index.revision(source).ok_or("sling revision")?)
         .ok_or("sling definition")?;
     let (bear, entity) = spawn(owner, actor, "oteryn:creature.bear", 1).await?;
+    let bear_position = owner.runtime.lock().await.read_actor_position(bear).map_err(debug)?.position();
     let payload = uses::encode_item_use_intent(&UseIntent {
         target: uses::UseTarget::ItemByDefinition(source),
         use_with: Some(entity),
@@ -455,9 +456,14 @@ pub(super) async fn recover_taming(
             tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
             GraceExpiryResult::Released,
         );
-        let runtime = owner.runtime.lock().await;
-        assert!(!runtime.actor_spell_reserved(bear), "retired session left the bear reserved");
-        assert!(runtime.current_live_creature_identity(bear).is_err());
+        let mut runtime = owner.runtime.lock().await;
+        assert!(runtime.current_live_creature_identity(bear).is_err(),
+            "retired session must settle the committed bear removal");
+        // Retired references report their mutation lane unavailable. Prove a
+        // live replacement can use the position without inheriting the hold.
+        let replacement = runtime.admit_source_pinned_lab_creature(bear_position, "oteryn:creature.bear", 100).map_err(debug)?;
+        assert_ne!(replacement, bear);
+        assert!(!runtime.actor_spell_reserved(replacement));
         drop(runtime);
         assert_eq!(h.count("game_mount_taming_attempts").await?, 1);
         return Ok(());
