@@ -793,6 +793,28 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
             .map_err(debug)?
             .is_empty()
     );
+    let marker_fence = recovered.item_fence.ok_or("recovered House fence")?;
+    let marker_transport = recovered.controller.ok_or("recovered controller")?.transport;
+    let (marker, stalled) = crate::durability::with_stalled_commit_response(
+        h.root.note_house_transfer_input(&h.node, marker_fence, marker_transport),
+    )
+    .await;
+    assert!(stalled, "the first-input marker must reach COMMIT");
+    assert!(matches!(marker, Err(crate::durability::DurabilityError::CommitOutcomeUnknown)));
+    super::maintain_ready(&h.root).await?;
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let unreadable = crate::durability::with_commit_transport_loss(
+        std::sync::Arc::clone(&armed),
+        h.root.house_transfer_recovery(recovered.game_session_id),
+    )
+    .await;
+    assert!(unreadable.is_err());
+    assert!(!armed.load(std::sync::atomic::Ordering::Acquire));
+    super::maintain_ready(&h.root).await?;
+    assert!(
+        h.root.house_transfer_recovery(recovered.game_session_id)
+            .await?.ok_or("retained first-input marker")?.started
+    );
     let (used, status, _) = drive(&restarted, recovered, false).await?;
     assert_eq!(status, CommandStatus::Rejected);
     let later_token = RecoverySource::token(9)?;
