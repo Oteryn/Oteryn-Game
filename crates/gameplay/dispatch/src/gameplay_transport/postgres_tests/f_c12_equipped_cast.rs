@@ -12,6 +12,7 @@ use super::{
     parameter_spell_fixtures::{exchange, exchange_from},
     prepare_current_session,
 };
+use crate::bestiary_postgres_harness::{configured_admin, runtime};
 use crate::{
     durability::{
         character_build::{
@@ -24,9 +25,11 @@ use crate::{
         ComposedFreshAdmission,
         actor_spell::tests::{FACTS, wound},
         connection::{
-            AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+            AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
             serve_admitted,
         },
+        item_move::{EquipmentMove, EquipmentMoveResult},
+        item_view::ItemKey,
         last_position::AdmissionPosition,
     },
 };
@@ -46,9 +49,7 @@ fn lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_async(async |admin| {
-        tokio::time::timeout(Duration::from_secs(120), exercise(admin, false)).await?
-    })?;
+    scenario_thread::run("equipped-cast", || scenario(false))?;
     println!(
         "POSTGRES_CASE_COMPLETED lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_training"
     );
@@ -60,21 +61,36 @@ fn stacked_critical_and_leech_augment_only_a_legal_spell_target() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_async(async |admin| {
-        tokio::time::timeout(Duration::from_secs(120), exercise(admin, true)).await?
-    })?;
+    scenario_thread::run("equipped-cast", || scenario(true))?;
     println!(
         "POSTGRES_CASE_COMPLETED stacked_critical_and_leech_augment_only_a_legal_spell_target"
     );
     Ok(())
 }
 
-async fn exercise(admin: String, combat: bool) -> TestResult {
+fn scenario(combat: bool) -> TestResult {
+    let admin = configured_admin().ok_or("PostgreSQL admin route")?;
+    let rt = runtime()?;
+    let h = rt.block_on(Harness::create_with_admission_seed(
+        admin,
+        "c12_equipped_cast",
+        false,
+        false,
+    ))?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(120), exercise(&h, combat)).await?
+        })
+    }));
+    rt.block_on(h.cleanup())?;
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+async fn exercise(h: &Harness, combat: bool) -> TestResult {
     use sha2::{Digest, Sha256};
 
-    let h = Harness::create_with_admission_seed(admin, "c12_equipped_cast", false, false).await?;
-    prepare_current_session(&h).await?;
-    let recovery = RecoverySource::start(&h).await?;
+    prepare_current_session(h).await?;
+    let recovery = RecoverySource::start(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -172,7 +188,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         ..FACTS
     };
     deps.combat_room = Some(room);
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.evidence = &recovery.evidence;
     owner
@@ -279,11 +295,11 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         .bind(pin.identity().server_artifact_digest().as_slice())
         .bind(pin.identity().client_artifact_digest().as_slice())
         .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-    seed_main_backpack(&h, &[(SWORD, 1), (HELMET, 1), (RESTRICTED, 1)]).await?;
+    seed_main_backpack(h, &[(SWORD, 1), (HELMET, 1), (RESTRICTED, 1)]).await?;
 
     if combat {
-        let peer = super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut admitted)
-            .await?;
+        let peer =
+            super::m25_ahau_push_fixtures::prepare_peer_and_party(h, &owner, &mut admitted).await?;
         admitted.continuity.selected_capabilities = select_capabilities()?;
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
             .bind(id(42).as_slice()).execute(&h.pool).await?;
@@ -296,10 +312,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
             .store(CAST_TIME + 1_000_001, Ordering::Relaxed);
         admitted = move_item(&owner, admitted, helmet, Move::Equip).await?;
         exercise_combat(&owner, admitted, peer, sword, helmet).await?;
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return h.cleanup().await;
+        return Ok(());
     }
     admitted = move_item(&owner, admitted, restricted, Move::Refused).await?;
     admitted = move_item(&owner, admitted, sword, Move::Equip).await?;
@@ -350,6 +363,35 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
     )
     .await?;
 
+    // An inventory command on the socket would replace the retained cast result.
+    // Change custody through the equipment owner before asking the successor to replay.
+    let occupied: Vec<i16> = sqlx::query_scalar(
+        "SELECT slot FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(71).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    let [slot] = occupied.as_slice() else {
+        return Err("expected exactly one equipped augment sword".into());
+    };
+    let slot = item_view::wire_slot(u8::try_from(*slot)?).ok_or("sword slot")?;
+    assert_eq!(
+        owner
+            .move_equipment(
+                deps.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: ordinal + 100,
+                    item_fence: admitted.item_fence,
+                },
+                EquipmentMove::Unequip {
+                    item: ItemKey::Instance(id(71)),
+                    from: slot
+                },
+            )
+            .await,
+        EquipmentMoveResult::Committed
+    );
     publish_loss(&owner, admitted).await?;
     let token = RecoverySource::token(72)?;
     let mut client_view = admitted;
@@ -368,10 +410,16 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
     )
     .await?;
     assert_eq!(recovered, result[0].1);
-    let [equipped] = inventory.equipment.as_slice() else {
-        return Err("resumed inventory should contain the augment sword".into());
-    };
-    assert_eq!(equipped.item.item_definition_ref, sword);
+    assert!(inventory.equipment.is_empty());
+    assert_eq!(
+        inventory
+            .entries
+            .iter()
+            .filter(|entry| entry.item_definition_ref == sword)
+            .count(),
+        1,
+        "successor sees the augment sword in the backpack before replay"
+    );
     let predecessor_generation = admitted.continuity.connection_generation;
     admitted = resumed;
     assert_eq!(
@@ -404,6 +452,23 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         .states
         .test_owner_time
         .store(stacked_time + 1, Ordering::Relaxed);
+    assert_eq!(
+        owner
+            .move_equipment(
+                deps.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: ordinal + 101,
+                    item_fence: admitted.item_fence,
+                },
+                EquipmentMove::Equip {
+                    item: ItemKey::Instance(id(71)),
+                    to: slot,
+                },
+            )
+            .await,
+        EquipmentMoveResult::Committed
+    );
     admitted = move_item(&owner, admitted, helmet, Move::Equip).await?;
     assert_cast_refused(
         &owner,
@@ -505,10 +570,7 @@ async fn exercise(admin: String, combat: bool) -> TestResult {
         .ok_or("saved position")?;
     let vitals = stored.record.vitals.ok_or("saved vitals")?;
     assert_eq!((vitals.health(), vitals.mana()), (after.health, after.mana));
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    h.cleanup().await
+    Ok(())
 }
 
 async fn assert_cooldown(
