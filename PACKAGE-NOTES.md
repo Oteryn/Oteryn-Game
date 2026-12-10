@@ -31,3 +31,9 @@ Base commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` on `staging`.
 - Dropped the incoming reclassification of interpretation read errors. That path keeps the public `RefusedUnavailable` outcome. The incoming regression covers a successful read with no compatible interpretation. It has no separate read-error case to drop.
 - Validation. All-targets check passed with dispatch PostgreSQL shard 9 of 16. Seven new and six existing PostgreSQL cases passed.
 - Open findings. None for this mechanic.
+
+## Final validation
+
+All 86 targeted tests passed. The PostgreSQL cases ran against local PostgreSQL 18.6. The four checkpoint commits were pushed in member order.
+
+`cargo fmt --all` completed with no formatting changes. `cargo clippy --locked -p oteryn-gameplay-spell-rules -p oteryn-gameplay-dispatch -p oteryn-client -- -D warnings` passed.
