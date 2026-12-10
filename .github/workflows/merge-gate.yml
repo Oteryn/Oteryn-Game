@@ -799,7 +799,8 @@ jobs:
                   for target in packages[dispatch]['targets']
               )
               checker = pathlib.Path('tools/repository/check_dispatch_pg_shards.py').read_text()
-              family_shards = 4 if 'DEFAULT_FAMILY_SHARDS = 4' in checker.splitlines() else 3
+              family_shards = next((count for count in (6, 4)
+                                    if f'DEFAULT_FAMILY_SHARDS = {count}' in checker.splitlines()), 3)
               if dedicated:
                   archive_roles = [f'dispatch-{shard}' for shard in range(1, family_shards + 1)]
                   if any(lib_kinds.intersection(target['kind'])

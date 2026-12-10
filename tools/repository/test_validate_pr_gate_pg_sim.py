@@ -245,22 +245,31 @@ sudo() { echo "sudo $*"; }
                 ("lib-3", "unset", "3/4", ["--lib", "-E", dispatch]),
                 ("lib-4", "unset", "4/4", ["--lib", "-E", dispatch]),
                 ("lib-5", "unset", "5/5", ["--lib", "-E", dispatch]),
+                ("lib-1", "unset", "1/7", ["--lib"]),
+                ("lib-6", "unset", "6/7", ["--lib", "-E", dispatch]),
+                ("lib-7", "unset", "7/7", ["--lib", "-E", dispatch]),
                 ("lib", "common", "unset", ["--lib", "-E", f"not {dispatch}"]),
                 ("dispatch-1", "dedicated", "1/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-2", "dedicated", "2/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-3", "dedicated", "3/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-4", "dedicated", "4/4", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-5", "dedicated", "5/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-6", "dedicated", "6/6", ["--test", "oteryn-gameplay-dispatch"]),
             ):
                 with self.subTest(mode=mode, role=role, shard=shard), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     (root / "nextest-bin").mkdir()
                     (root / "nextest-bin/cargo-nextest").touch()
-                    separate = role.startswith("lib-") and shard.endswith(("/4", "/5"))
-                    current = shard.endswith("/5") or role == "dispatch-4"
-                    if separate or current:
+                    separate = role.startswith("lib-") and shard.endswith(("/4", "/5", "/7"))
+                    family_shards = {"/4": 4 if scope == "dedicated" else None,
+                                     "/5": 4, "/6": 6, "/7": 6}.get(shard[-2:])
+                    if separate or family_shards:
                         checker = root / "tools/repository/check_dispatch_pg_shards.py"
                         checker.parent.mkdir(parents=True)
-                        checker.write_text(("DEFAULT_FAMILY_SHARDS = 4\n" if current else "") + "--units-separate")
+                        checker.write_text(
+                            (f"DEFAULT_FAMILY_SHARDS = {family_shards}\n" if family_shards else "")
+                            + "--units-separate"
+                        )
                     env = dict(os.environ, ARCHIVE=role, OTERYN_DISPATCH_PG_SHARD="9/9",
                                OTERYN_DISPATCH_PG_UNITS="stale",
                                OTERYN_DISPATCH_TEST_ARCHIVE="stale",
@@ -274,17 +283,17 @@ sudo() { echo "sudo $*"; }
                         scope, shard, "separate" if separate else "unset", "+1.100.1", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
-        for role in ("dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4"):
+        for role, shards in (("dispatch-1", 3), ("dispatch-2", 3), ("dispatch-3", 3),
+                             ("dispatch-4", 4), ("dispatch-5", 6), ("dispatch-6", 6)):
             with self.subTest(shared_role=role), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 helper = root / "tools/ci/shared_dispatch_archive.py"
                 helper.parent.mkdir(parents=True)
                 helper.touch()
-                shards = 4 if role == "dispatch-4" else 3
-                if shards == 4:
+                if shards > 3:
                     checker = root / "tools/repository/check_dispatch_pg_shards.py"
                     checker.parent.mkdir(parents=True)
-                    checker.write_text("DEFAULT_FAMILY_SHARDS = 4\n")
+                    checker.write_text(f"DEFAULT_FAMILY_SHARDS = {shards}\n")
                 # The build runs under a 25 min stall guard; the mock checks its arguments.
                 shared_script = ('python3() { printf "%s\\n" "$@"; }\n'
                                  'timeout() { [[ "$1" == --kill-after=60s && "$2" == 25m ]] || return 99; '
@@ -319,8 +328,10 @@ sudo() { echo "sudo $*"; }
             ("legacy", "packages", [dispatch], old_roles),
             ("separate", "packages", [dispatch], [*old_roles, "lib-4"]),
             ("five-shard", "packages", [dispatch], [*old_roles, "lib-4", "lib-5"]),
+            ("seven-shard", "packages", [dispatch], [*old_roles, "lib-4", "lib-5", "lib-6", "lib-7"]),
             ("dedicated", "workspace", [], ["lib", *new_roles, "bins"]),
-            ("current-dedicated", "workspace", [], ["lib", *new_roles, "dispatch-4", "bins"]),
+            ("four-dedicated", "workspace", [], ["lib", *new_roles, "dispatch-4", "bins"]),
+            ("six-dedicated", "workspace", [], ["lib", *new_roles, "dispatch-4", "dispatch-5", "dispatch-6", "bins"]),
             ("dedicated", "packages", [dispatch], new_roles),
             ("dedicated", "packages", [dispatch, "binary"], [*new_roles, "bins"]),
             ("dedicated", "packages", ["other"], ["all"]),
@@ -337,10 +348,12 @@ sudo() { echo "sudo $*"; }
                         path.touch()
                     if support == "separate":
                         path.write_text("--units-separate")
-                    if support in ("five-shard", "current-dedicated"):
+                    if support in ("five-shard", "four-dedicated"):
                         path.write_text("DEFAULT_FAMILY_SHARDS = 4\n--units-separate")
+                    if support in ("seven-shard", "six-dedicated"):
+                        path.write_text("DEFAULT_FAMILY_SHARDS = 6\n--units-separate")
                 dispatch_targets = [{"kind": ["lib"], "test": True}]
-                if support in ("dedicated", "current-dedicated"):
+                if support in ("dedicated", "four-dedicated", "six-dedicated"):
                     target = root / target_path
                     target.parent.mkdir()
                     target.touch()
@@ -384,18 +397,18 @@ sudo() { echo "sudo $*"; }
                       self.worker_step("Download this unit-test archive by immutable ID"))
         self.assertIn("name: rust-fast-unit-tests-${{ github.run_attempt }}-${{ inputs.archive }}",
                       self.archive_step("Upload unit-test archive"))
-        roles = ["lib", "dispatch-1", "dispatch-2", "dispatch-3", "bins"]
+        roles = ["lib", *(f"dispatch-{shard}" for shard in range(1, 7)), "bins"]
         for defect in (None, "missing", "duplicate-plan", "aliased-role"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 paths, env = self.result_fixture(root, roles, ["selected"], "image-1", "Linux-X64")
                 if defect == "missing":
-                    (paths["dispatch-2"] / "result.json").unlink()
+                    (paths["dispatch-6"] / "result.json").unlink()
                 elif defect == "duplicate-plan":
                     env["ARCHIVE_ROLES"] = json.dumps([*roles, "dispatch-1"])
                 elif defect == "aliased-role":
-                    (paths["dispatch-2"] / "result.json").write_bytes(
-                        (paths["dispatch-1"] / "result.json").read_bytes())
+                    (paths["dispatch-6"] / "result.json").write_bytes(
+                        (paths["dispatch-5"] / "result.json").read_bytes())
                 result = self.collect_results(root, env)
                 self.assertEqual(result.returncode == 0, defect is None, result.stderr)
                 if defect is None:

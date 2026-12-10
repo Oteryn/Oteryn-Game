@@ -52,6 +52,10 @@ on:
         value: ${{ jobs.durability_postgres.outputs.lib_4_sha256 }}
       lib_5_sha256:
         value: ${{ jobs.durability_postgres.outputs.lib_5_sha256 }}
+      lib_6_sha256:
+        value: ${{ jobs.durability_postgres.outputs.lib_6_sha256 }}
+      lib_7_sha256:
+        value: ${{ jobs.durability_postgres.outputs.lib_7_sha256 }}
 
 permissions:
   contents: read
@@ -80,6 +84,8 @@ jobs:
       lib_3_sha256: ${{ steps.digest.outputs.lib_3_sha256 }}
       lib_4_sha256: ${{ steps.digest.outputs.lib_4_sha256 }}
       lib_5_sha256: ${{ steps.digest.outputs.lib_5_sha256 }}
+      lib_6_sha256: ${{ steps.digest.outputs.lib_6_sha256 }}
+      lib_7_sha256: ${{ steps.digest.outputs.lib_7_sha256 }}
       workspace: ${{ steps.workspace.outputs.path }}
     steps:
       - name: Check out exact pull request head
@@ -354,7 +360,7 @@ jobs:
               --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
               --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"
           else
-            [[ "$ARCHIVE" =~ ^lib-([1-5])$ ]]
+            [[ "$ARCHIVE" =~ ^lib-([1-7])$ ]]
             shard="${BASH_REMATCH[1]}"
             (( shard <= PG_SHARDS ))
             export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
@@ -448,6 +454,8 @@ jobs:
       lib_3_sha256: ${{ steps.receipt.outputs.lib_3_sha256 }}
       lib_4_sha256: ${{ steps.receipt.outputs.lib_4_sha256 }}
       lib_5_sha256: ${{ steps.receipt.outputs.lib_5_sha256 }}
+      lib_6_sha256: ${{ steps.receipt.outputs.lib_6_sha256 }}
+      lib_7_sha256: ${{ steps.receipt.outputs.lib_7_sha256 }}
     # Each partition runs a disjoint share; together they run every test once.
     # These jobs install no toolchain and restore no cache: they cannot compile.
     strategy:
@@ -669,6 +677,8 @@ jobs:
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
           LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
+          LIB_6_SHA256: ${{ needs.build.outputs.lib_6_sha256 }}
+          LIB_7_SHA256: ${{ needs.build.outputs.lib_7_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
@@ -707,6 +717,8 @@ jobs:
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
           LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
+          LIB_6_SHA256: ${{ needs.build.outputs.lib_6_sha256 }}
+          LIB_7_SHA256: ${{ needs.build.outputs.lib_7_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
@@ -722,6 +734,8 @@ jobs:
               lib-3) digest="$LIB_3_SHA256" ;;
               lib-4) digest="$LIB_4_SHA256" ;;
               lib-5) digest="$LIB_5_SHA256" ;;
+              lib-6) digest="$LIB_6_SHA256" ;;
+              lib-7) digest="$LIB_7_SHA256" ;;
               *) echo "Unexpected PostgreSQL archive: $archive" >&2; exit 1 ;;
             esac
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
@@ -849,7 +863,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SELECTED_ARCHIVE" in
-            e2e|lib|lib-1|lib-2|lib-3|lib-4|lib-5) ;;
+            e2e|lib|lib-[1-7]) ;;
             *) echo 'unexpected PostgreSQL receipt archive' >&2; exit 1 ;;
           esac
           [[ "$ARCHIVE_DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo 'missing verified archive digest' >&2; exit 1; }

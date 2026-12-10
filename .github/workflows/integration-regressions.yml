@@ -163,9 +163,13 @@ jobs:
           if [[ -f tools/repository/check_dispatch_pg_shards.py ]] && \
               python3 tools/repository/check_dispatch_pg_shards.py --help 2>/dev/null | grep -q -- '--test'; then
             shards=3
-            if grep -qx 'DEFAULT_FAMILY_SHARDS = 4' tools/repository/check_dispatch_pg_shards.py; then shards=4; fi
+            if grep -qx 'DEFAULT_FAMILY_SHARDS = 6' tools/repository/check_dispatch_pg_shards.py; then
+              shards=6
+            elif grep -qx 'DEFAULT_FAMILY_SHARDS = 4' tools/repository/check_dispatch_pg_shards.py; then
+              shards=4
+            fi
             shard="$(python3 tools/repository/check_dispatch_pg_shards.py "$shards" --test "$DISPATCH_TEST_NAME")"
-            [[ "$shard" =~ ^([1-4])/$shards$ ]]
+            [[ "$shard" =~ ^([1-6])/$shards$ ]]
             (( BASH_REMATCH[1] <= shards ))
             echo "OTERYN_DISPATCH_PG_SHARD=$shard" >> "$GITHUB_ENV"
           else
