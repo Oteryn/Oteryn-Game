@@ -1818,7 +1818,6 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpaqueExit {
-    Cancelled,
     Pending,
     PendingThenReplay,
     Rejected,
@@ -1939,10 +1938,6 @@ fn assert_opaque_house_failure(
                     crate::foundation::CommandId::new(1).map_err(|error| format!("{error:?}"))?,
                 );
                 match expected {
-                    OpaqueExit::Cancelled => {
-                        assert!(!authority.commands.pending_reconciliation(reference));
-                        assert!(authority.commands.original_terminalized(reference));
-                    }
                     OpaqueExit::Pending => {}
                     OpaqueExit::PendingThenReplay => {
                         assert!(authority.commands.pending_reconciliation(reference));
@@ -1985,6 +1980,7 @@ fn assert_opaque_house_failure(
                     }
                     OpaqueExit::Rejected | OpaqueExit::RejectedAfterApproach => {
                         assert!(!authority.commands.pending_reconciliation(reference));
+                        assert!(authority.commands.original_terminalized(reference));
                     }
                 }
                 Ok(())
@@ -2039,14 +2035,14 @@ fn house_podium_set_opaque_mutation_failure_disconnects_without_result() -> Test
 }
 
 #[test]
-fn house_podium_query_unavailable_approach_disconnects_and_retains_refusal() -> TestResult {
+fn house_podium_query_unavailable_approach_sequences_and_retains_refusal() -> TestResult {
     use oteryn_protocol_oteryn::house_podium::{CAPABILITY_HOUSE_PODIUM_V1, COMMAND_QUERY};
     assert_opaque_house_failure(
         CAPABILITY_HOUSE_PODIUM_V1,
         COMMAND_QUERY,
         vec![7; 16],
         true,
-        OpaqueExit::Cancelled,
+        OpaqueExit::Rejected,
     )
 }
 
