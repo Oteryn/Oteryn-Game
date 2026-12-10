@@ -1210,6 +1210,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         if let UseReceipt::NpcCoinExchange(original) = receipt {
+            use crate::durability::coin_exchange::NpcCoinExchangeReceipt;
             use oteryn_protocol_oteryn::npc_service::{
                 NpcIntentDisposition, decode_npc_talk_intent,
             };
@@ -1218,7 +1219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             let intent = decode_npc_talk_intent(&wire).ok()?;
-            let line = self
+            let receipt = self
                 .root
                 .read_npc_coin_exchange_receipt(
                     self.character,
@@ -1229,15 +1230,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .ok()?;
-            let disposition = if let Some(line) = line {
-                self.states
-                    .npc_conversations
-                    .retain_recovered_bank_lines(reference, vec![line])?;
-                NpcIntentDisposition::Ok
-            } else {
-                NpcIntentDisposition::Rejected
+            let lines = match receipt {
+                None => return ingress.complete_npc(reference, NpcIntentDisposition::Rejected),
+                Some(NpcCoinExchangeReceipt::Settled(line)) => vec![line],
+                Some(NpcCoinExchangeReceipt::Pending) => {
+                    // Resume only this durably accepted exchange, without supplying a new request.
+                    let outcome = super::npc_command::resume_coin_exchange(
+                        self,
+                        lost.runtime_actor?,
+                        UseCommand {
+                            game_session_id: reference.game_session_id(),
+                            command_id: reference.command_id().get(),
+                            item_fence: Some(fence),
+                        },
+                    )
+                    .await?;
+                    if outcome.unknown {
+                        return None;
+                    }
+                    outcome.conversation?.lines
+                }
             };
-            return ingress.complete_npc(reference, disposition);
+            self.states
+                .npc_conversations
+                .retain_recovered_bank_lines(reference, lines)?;
+            return ingress.complete_npc(reference, NpcIntentDisposition::Ok);
         }
         if matches!(receipt, UseReceipt::BankTalk) {
             let original =

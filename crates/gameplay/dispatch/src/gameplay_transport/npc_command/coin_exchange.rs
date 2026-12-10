@@ -238,7 +238,7 @@ pub(super) async fn apply(
     }
 }
 
-pub(super) async fn resume(
+pub(in super::super) async fn resume(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,

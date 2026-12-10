@@ -35,6 +35,7 @@ enum BankCase {
     BusyEnqueue,
     LostAckUnreadableReceipt,
     CoinExchangeLostAck,
+    CoinExchangeAcceptanceLostAck,
     TradeOfferAfterEnqueue,
     RootLockAfterEnqueue,
 }
@@ -79,6 +80,11 @@ fn npc_coin_exchange_recovers_after_commit_and_unreadable_receipt_postgres() -> 
     run_bank("paulie", BankCase::CoinExchangeLostAck)
 }
 
+#[test]
+fn npc_coin_exchange_resume_finalizes_a_durably_accepted_request_postgres() -> TestResult {
+    run_bank("paulie", BankCase::CoinExchangeAcceptanceLostAck)
+}
+
 fn run_bank_case(stem: &'static str) -> TestResult {
     run_bank(stem, BankCase::DepositAndWithdraw)
 }
@@ -106,7 +112,7 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         let h =
             Harness::create_with_admission_seed(admin, &format!("s10_{stem}_bank"), true, false)
                 .await?;
-        let exchange = matches!(case, BankCase::CoinExchangeLostAck);
+        let exchange = matches!(case, BankCase::CoinExchangeLostAck | BankCase::CoinExchangeAcceptanceLostAck);
         let combined_fault = exchange || matches!(case, BankCase::LostAckUnreadableReceipt);
         let recovery = if combined_fault {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
@@ -209,7 +215,7 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
                     .bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice())
                     .execute(&h.pool).await?;
             }
-            deposit_after_lost_ack(&h, &owner, &deps, npc, exchange).await?;
+            deposit_after_lost_ack(&h, &owner, &deps, npc, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -537,7 +543,7 @@ async fn deposit_after_lost_ack(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
     npc: EntityRef,
-    exchange: bool,
+    case: BankCase,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::{
@@ -548,6 +554,8 @@ async fn deposit_after_lost_ack(
     };
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    let acceptance = matches!(case, BankCase::CoinExchangeAcceptanceLostAck);
+    let exchange = acceptance || matches!(case, BankCase::CoinExchangeLostAck);
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(
@@ -572,7 +580,11 @@ async fn deposit_after_lost_ack(
     let serving = async {
         let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
         let end = if exchange {
-            let (end, reached) = crate::durability::coin_exchange::with_stalled_coin_finalization(serve).await;
+            let (end, reached) = if acceptance {
+                crate::durability::coin_exchange::with_stalled_coin_acceptance(serve).await
+            } else {
+                crate::durability::coin_exchange::with_stalled_coin_finalization(serve).await
+            };
             ack_lost.store(reached, Ordering::Release);
             end
         } else { BANK_CONFIRMATION_ENQUEUE
@@ -685,6 +697,11 @@ async fn deposit_after_lost_ack(
         assert_eq!(owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
             .flatten().map(|pending| pending.0), Some(command), "NPC exchange must retain an owner before COMMIT");
     }
+    if acceptance {
+        let result = sqlx::query_scalar::<_, i16>("SELECT result FROM game_coin_exchange_receipts")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(result, 0, "only the accepted request survived the lost COMMIT acknowledgement");
+    }
     let table = if exchange { "game_coin_exchange_receipts" } else { "game_npc_bank_confirmations" };
     use sqlx::AssertSqlSafe;
     sqlx::query(AssertSqlSafe(format!("ALTER TABLE {table} RENAME TO unreadable_bank_receipts")))
@@ -712,6 +729,12 @@ async fn deposit_after_lost_ack(
     );
     if exchange {
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_coin_exchange_receipts WHERE result=1").fetch_one(&h.pool).await?, 1);
+        let counts = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COALESCE(sum(quantity) FILTER (WHERE definition_production_key = 'oteryn:item.tibia.i3031'), 0)::bigint,
+                    COALESCE(sum(quantity) FILTER (WHERE definition_production_key = 'oteryn:item.tibia.i3035'), 0)::bigint
+             FROM game_item_instances WHERE world_id=encode($1,'hex')::uuid",
+        ).bind(id(42).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(counts, (0, 1), "one platinum replaces the original 100 gold");
         return Ok(());
     }
     let balances: (i64, i64) = sqlx::query_as(

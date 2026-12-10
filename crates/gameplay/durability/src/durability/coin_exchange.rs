@@ -43,6 +43,12 @@ pub struct CoinExchangeReceipt {
     pub changed: bool,
 }
 
+/// The exact accepted state of a banker confirmation.
+pub enum NpcCoinExchangeReceipt {
+    Pending,
+    Settled(String),
+}
+
 #[derive(Debug)]
 pub struct CoinExchangeFailure {
     pub error: DurabilityError,
@@ -94,7 +100,7 @@ fn from_code(value: i16) -> Result<CoinExchange, DurabilityError> {
 }
 
 impl DurabilityRoot {
-    /// Read a settled banker response under the original command and NPC binding.
+    /// Read a banker request under its original command and NPC binding.
     pub async fn read_npc_coin_exchange_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -102,7 +108,7 @@ impl DurabilityRoot {
         command: CommandRef,
         npc_identity: [u8; 16],
         npc_generation: u64,
-    ) -> Result<Option<String>, DurabilityError> {
+    ) -> Result<Option<NpcCoinExchangeReceipt>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -121,11 +127,11 @@ impl DurabilityRoot {
                     return Err(DurabilityError::InvalidStoredState);
                 }
                 let result = row.try_get::<i16, _>("result")?;
-                if result == 0 {
-                    None
+                Some(if result == 0 {
+                    NpcCoinExchangeReceipt::Pending
                 } else {
-                    Some(receipt_line(from_code(row.try_get("exchange")?)?, result)?.to_owned())
-                }
+                    NpcCoinExchangeReceipt::Settled(receipt_line(from_code(row.try_get("exchange")?)?, result)?.to_owned())
+                })
             } else { None };
             super::db::commit_semantic_read(tx, deadline).await?;
             Ok(result)
@@ -325,6 +331,11 @@ fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, Dur
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_acceptance<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    with_stalled_coin_commit("acceptance", operation).await
 }
 
 #[cfg(any(test, feature = "test-support"))]
