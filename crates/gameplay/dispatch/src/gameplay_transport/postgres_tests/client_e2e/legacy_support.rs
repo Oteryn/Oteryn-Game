@@ -760,7 +760,7 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
-        if matches!(case, Case::E03) {
+        if matches!(case, Case::E03 | Case::M06 | Case::M08 | Case::M09) {
             supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
         }
         if matches!(
