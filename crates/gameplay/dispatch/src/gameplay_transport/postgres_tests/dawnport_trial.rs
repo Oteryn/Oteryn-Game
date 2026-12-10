@@ -10,15 +10,16 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId, MovementLocalPosition};
-use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, detect_parked_command, within_operation,
+};
+use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 use crate::spell::Vocation;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_simulation_determinism::ExactI64;
 use oteryn_world_bundle::writer::*;
-use std::time::Duration;
 
 #[test]
 fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twenty_postgres()
@@ -135,21 +136,26 @@ fn trial_row() -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
     ))
 }
 
-/// One production paced step onto `x`, then the owner clock moves past its pacing window.
-/// Returns the live vocation and the durable build vocation after the step.
-async fn step(
+/// Move once through the paced STEP owner, retrying only a parked checkout.
+async fn move_to_trial_tile(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    h: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
     direction: StepDirection,
     x: i32,
-) -> TestResult<(Vocation, String)> {
-    let (step, _) = owner.paced_step(actor, session, direction).await;
+) -> TestResult {
+    let (step, pacing) = AdmissionRetryBudget::for_root(&session, owner.root)
+        .retry_unavailable(async || {
+            detect_parked_command(owner.paced_step(actor, session, direction))
+                .await
+                .map_err(|_| AdmissionRefusal::Unavailable)
+        })
+        .await
+        .map_err(debug)?;
     assert_eq!(step.disposition, StepDisposition::Moved, "step to x {x}");
     owner.clock_origin = owner
         .clock_origin
-        .checked_sub(Duration::from_secs(2))
+        .checked_sub(pacing.ok_or("moved step pacing")?)
         .ok_or("clock")?;
     let runtime = owner.runtime.lock().await;
     assert_eq!(
@@ -159,17 +165,47 @@ async fn step(
             .position(),
         MovementLocalPosition { x, y: 0, floor: 7 }
     );
+    Ok(())
+}
+
+async fn trial_vocations(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult<(Vocation, String)> {
+    let runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     let state = states.get(&runtime, actor, session).ok_or("spell state")?;
     let vitals = state.vitals();
     assert!(vitals.health <= vitals.max_health && vitals.mana <= vitals.max_mana);
     let live = state.character_facts().vocation;
+    drop(states);
+    drop(runtime);
     // No build row is the seeded vocationless build.
     let durable: String = sqlx::query_scalar("SELECT vocation FROM game_character_build_state")
         .fetch_optional(&h.pool)
         .await?
         .unwrap_or_else(|| "none".into());
     Ok((live, durable))
+}
+
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    direction: StepDirection,
+    x: i32,
+) -> TestResult<(Vocation, String)> {
+    move_to_trial_tile(owner, actor, session, direction, x).await?;
+    // STEP can acknowledge the translation while its callback is still pending.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        within_operation(deadline, owner.settle_step_publications(actor, session)).await?,
+        "committed STEP publication settles at x {x}"
+    );
+    trial_vocations(owner, h, actor, session).await
 }
 
 async fn receipts(h: &Harness) -> TestResult<i64> {
@@ -296,9 +332,9 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
             };
             let (_, durable) = STEP_SPITE_RESOLUTION_FAULT
                 .scope((actor, session, std::cell::Cell::new(false)), async {
-                    let result = step(&mut owner, &h, actor, session, East, 2).await?;
+                    move_to_trial_tile(&mut owner, actor, session, East, 2).await?;
                     assert!(STEP_SPITE_RESOLUTION_FAULT.with(|(_, _, fired)| fired.get()));
-                    Ok::<_, Box<dyn std::error::Error>>(result)
+                    trial_vocations(&owner, &h, actor, session).await
                 })
                 .await?;
             let publication = TRIAL_TRAINING_UNRESOLVED
