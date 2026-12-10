@@ -169,7 +169,7 @@ pub(super) async fn prepare_direct(
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let mut creatures = Vec::new();
-    let (source, target) = if named {
+    let (source, target_position, target) = if named {
         if rune.is_some()
             || !matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
             || intent.target != SpellTarget::None
@@ -186,7 +186,7 @@ pub(super) async fn prepare_direct(
             .as_ref()
             .filter(|s| !s.is_empty())
             .ok_or(SpellCastDisposition::TargetRequired)?;
-        (AcquisitionSource::Named(name.clone()), None)
+        (Some(AcquisitionSource::Named(name.clone())), None, None)
     } else {
         if parameter.is_some()
             || rune.is_none()
@@ -260,36 +260,33 @@ pub(super) async fn prepare_direct(
                 }
             }
         }
-        let Some(snapshot) = visible.into_iter().min_by_key(|m| m.actor.actor_local_id()) else {
-            if selected.is_none() && legacy.is_some() {
-                // Positional USE reaches the cast owner even on an empty tile.
-                // The wrapper has checked skull; qualify magic before reporting no target.
-                if let crate::spell::Carrier::Rune { magic_level, .. } = spell.carrier
-                    && caster.magic_level < magic_level
-                {
-                    return Err(SpellCastDisposition::MagicLevelTooLow);
-                }
-                return Err(SpellCastDisposition::TargetRequired);
-            }
+        if let Some(snapshot) = visible.into_iter().min_by_key(|m| m.actor.actor_local_id()) {
+            let selected_actor = snapshot.actor;
+            let target = crate::spell::target::CastTarget {
+                caster: u64::from(b.actor.actor_local_id()),
+                creature: u64::from(snapshot.actor.actor_local_id()),
+                actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
+                master: snapshot
+                    .state
+                    .master
+                    .map(|m| u64::from(m.actor.actor_local_id())),
+            };
+            creatures.push(snapshot);
+            (
+                Some(AcquisitionSource::Target(selected_actor)),
+                Some(p),
+                Some(target),
+            )
+        } else if selected.is_none() && legacy.is_some() {
+            (None, Some(p), None)
+        } else {
             return Err(SpellCastDisposition::TargetIllegal);
-        };
-        let selected_actor = snapshot.actor;
-        let target = crate::spell::target::CastTarget {
-            caster: u64::from(b.actor.actor_local_id()),
-            creature: u64::from(snapshot.actor.actor_local_id()),
-            actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
-            master: snapshot
-                .state
-                .master
-                .map(|m| u64::from(m.actor.actor_local_id())),
-        };
-        creatures.push(snapshot);
-        (AcquisitionSource::Target(selected_actor), Some((p, target)))
+        }
     };
     let mut tiles = BTreeMap::new();
     tiles.insert(origin, origin_flags);
     let mut sight = true;
-    if let Some((p, _)) = &target {
+    if let Some(p) = &target_position {
         for (cell, exempt) in sight_steps(origin, *p)? {
             if let std::collections::btree_map::Entry::Vacant(e) = tiles.entry(cell) {
                 e.insert(read_tile(tx, authority, room, runtime, objects, cell).await?);
@@ -305,11 +302,10 @@ pub(super) async fn prepare_direct(
             );
         }
     }
-    let target_position = target.as_ref().map(|(p, _)| *p);
     let operational = OperationalCastFacts {
         caster_position: origin,
         target_position,
-        target: target.as_ref().map(|(_, t)| t.clone()),
+        target,
         line_of_sight_clear: Some(sight),
         direction_available: position.facing().is_some(),
         wheel_unlocked: None,
@@ -317,6 +313,24 @@ pub(super) async fn prepare_direct(
         target_tile_solid: target_position.map(|p| tiles[&p].solid),
         target_tile_creature: target_position
             .map(|p| roster.iter().any(|(_, v, _)| tile(v.position()) == p)),
+    };
+    let Some(source) = source else {
+        // The wrapper has already checked skull. Use the ordinary admission
+        // order with the real tile facts before diagnosing the missing creature.
+        return Err(
+            match crate::spell::resolve_native_callback_common(
+                spell,
+                &caster,
+                &before.cooldowns,
+                now,
+                &operational,
+            ) {
+                Ok(_) | Err(crate::spell::CastRejection::TargetFactsRequired) => {
+                    SpellCastDisposition::TargetRequired
+                }
+                Err(reason) => crate::spell::cast::disposition(&reason),
+            },
+        );
     };
     // The common spell checks precede the callback's summon cap and creature cost.
     let paid = crate::spell::cast::prepare_native_callback_owner_cast_with_caster(
