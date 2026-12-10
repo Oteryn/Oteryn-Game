@@ -1,4 +1,6 @@
-use super::super::{TestResult, client_e2e_runtime as support};
+use super::super::{
+    TestResult, client_e2e_combat_wait as combat_wait, client_e2e_runtime as support,
+};
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::world_interaction::Target;
@@ -41,7 +43,7 @@ pub(super) async fn exercise(
     output: u32,
     committed: bool,
 ) -> TestResult {
-    support::play(owner, admitted, async move |mut client| {
+    support::play_selected(owner, admitted, async move |mut client| {
         let tile = ActorPosition {
             x: start.x + 1,
             y: start.y,
@@ -68,17 +70,18 @@ pub(super) async fn exercise(
         };
         assert!(!has_field(&client));
         let source = rune(&client).ok_or("Fire Field rune")?;
+        // Bundle map tiles already carry the Global floor used by the rune intent.
         let text = support::use_rune(
             &mut client,
             source.handle,
             Target::Position(tile),
             tile,
-            true,
+            false,
         )
         .await?;
         if committed {
             assert_eq!(text, "Use with: completed");
-            support::wait_for(&mut client, |client| {
+            combat_wait::for_client_state(&mut client, "Fire Field and rune debit", |client| {
                 has_field(client)
                     && rune(client).is_some_and(|item| item.count.get() + 1 == source.count.get())
             })
