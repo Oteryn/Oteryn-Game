@@ -29,6 +29,9 @@ pub(super) enum Case {
     S01,
     S03,
     S04a,
+    S04c,
+    S05,
+    S11,
     S12,
     S14a,
     S18,
@@ -248,6 +251,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::S05
                 | Case::S14a
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
@@ -268,7 +272,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
-        let mut offers = if matches!(case, Case::S14a) {
+        let mut offers = if matches!(case, Case::S04c | Case::S14a) {
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
         } else {
             owner.offered_capabilities().to_vec()
@@ -296,6 +300,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S01 => wire::party::CAPABILITY_PARTY_V1,
             Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
             Case::S04a => wire::vip::CAPABILITY_VIP_V1,
+            Case::S04c => wire::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1,
+            Case::S05 => wire::house::CAPABILITY_HOUSE_V1,
+            Case::S11 => wire::highscores::CAPABILITY_HIGHSCORES_V1,
             Case::S12 => wire::player_report::CAPABILITY_PLAYER_REPORT_V1,
             Case::S14a => wire::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
             Case::S18 => wire::chat::CAPABILITY_CHAT_V1,
@@ -375,6 +382,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S01 => super::s01::exercise(&h, &owner, admitted).await?,
             Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
             Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
+            Case::S04c => super::s04c::exercise(&h, &owner, admitted).await?,
+            Case::S05 => super::s05::exercise(&h, &owner, admitted).await?,
+            Case::S11 => super::s11::exercise(&h, &owner, admitted).await?,
             Case::S12 => super::s12::exercise(&h, &owner, admitted).await?,
             Case::S14a => super::s14a::exercise(&h, &owner, admitted).await?,
             Case::S18 => super::s18::exercise(&h, &owner, admitted).await?,
