@@ -5,6 +5,9 @@ use std::num::NonZeroU32;
 
 #[test]
 fn client_e2e_c11_focus_serenity_fills_and_persists_the_harmony_display() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::client_focus(stringify!(
         client_e2e_c11_focus_serenity_fills_and_persists_the_harmony_display
     ))
@@ -15,7 +18,7 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
     spell: NonZeroU32,
 ) -> TestResult {
-    support::play(owner, admitted, async move |mut client| {
+    support::play_selected(owner, admitted, async move |mut client| {
         let mut feedback = SpellFeedback::default();
         let before = *client.actor_vitals().ok_or("initial Harmony display")?;
         assert_eq!((before.harmony, before.serene), (0, false));

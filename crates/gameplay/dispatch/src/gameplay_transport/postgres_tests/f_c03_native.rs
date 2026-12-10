@@ -151,12 +151,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     } else {
         None
     };
+    const FRESH_PLAYER_ACCOUNT: u8 = 62;
     let first = if source.is_some() {
         FreshAdmissionStore::from_root(h.root.clone())
             .current_session(GameSessionId::decode(&id(fixture::SESSION)).map_err(debug)?)
             .await?
     } else {
-        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 60, 62, 70, now)
+        crate::world_party_runtime_postgres_cases::committed_fresh_player(h, 60, FRESH_PLAYER_ACCOUNT, 70, now)
             .await?
     };
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -417,16 +418,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 first_entry: FirstEntryOutcome::Positioned,
                 controller: first.current_transport().map(|transport| ControllerBinding {
                     transport,
-                    account_id: id(40),
+                    account_id: id(FRESH_PLAYER_ACCOUNT),
                 }),
                 item_fence: crate::gameplay_transport::item_fence_of(first),
                 continuity: SessionContinuity {
-                    // The leech client opens a fresh command stream.
-                    next_command_id: if matches!(case, Case::ClientMelee) {
-                        28
-                    } else {
-                        SessionContinuity::FRESH.next_command_id
-                    },
                     selected_capabilities: SelectedCapabilities::select(
                         PRODUCTION_OFFERED_CAPABILITIES,
                         &[6, 17],

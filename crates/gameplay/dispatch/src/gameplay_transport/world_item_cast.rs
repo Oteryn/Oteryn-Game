@@ -1121,6 +1121,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let receipt=install_owner_batch(&mut runtime,&mut states,attempt.physical,Some(attempt.player),checked);
             if receipt.applied {
                 states.analyser.supplies(attempt.actor, attempt.session, &attempt.request.operations);
+                // Let the live inventory projection reread the applied grant and any reagent debit.
+                owner.states.tutorial_sessions.inventory_changed(attempt.session);
                 if let (Some(attack),Some(at))=(&mut attack,attempt.batch.now_us) {
                     attack.record_aggressive_spell(&runtime,attempt.actor,attempt.session,at);
                 }

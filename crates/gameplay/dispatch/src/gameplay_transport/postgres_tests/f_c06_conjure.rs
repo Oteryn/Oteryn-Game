@@ -641,8 +641,12 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         return Ok(());
     }
     if matches!(case, Case::ClientMint) {
-        use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
         use crate::gameplay_transport::connection::FirstEntryOutcome;
+        use oteryn_protocol_oteryn::{
+            item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        };
 
         let mut admitted = deps.admitted;
         let (current, _) =
@@ -653,9 +657,11 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?,
         );
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22])
-                .ok_or("native rune selection")?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+        )
+        .ok_or("conjure inventory capabilities")?;
         let index = native.item_index().ok_or("item index")?;
         let definition = |key| {
             index

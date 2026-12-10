@@ -1161,35 +1161,56 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 }
             }
             {
-                use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
-                let held = read_retry(&h.root, async || {
-                    crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
-                })
-                .await
-                .map_err(debug)?;
-                // On this current-thread runtime both locks are free before the
-                // first poll. Only the deliberately borrowed DB holder can wait.
-                {
-                    let runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
-                    drop(states);
-                    drop(runtime);
-                }
-                let mut read =
-                    std::pin::pin!(owner.inspection_trade_item(a_admitted, a.next, true, 0));
-                let first = std::future::poll_fn(|cx| {
-                    std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx))
-                })
-                .await;
-                assert!(
-                    first.is_pending(),
-                    "busy holder must wait, not hide the current offer: {first:?}"
-                );
+                use crate::gameplay_transport::{
+                    HOLDER_RETRY_FLOOR, HOLDER_TICKET_REGISTERED, fixture_checkout,
+                    player_trade::{CheckError, preflight::read_retry},
+                };
+                use std::sync::Arc;
+
+                // The peers' periodic staff refresh can own the lane even when
+                // the runtime and spell-state mutexes are free. Establish the
+                // preconditions together before deliberately borrowing the holder.
+                let checkout = read_retry(&h.root, async || {
+                    h.root
+                        .without_holder_reservation(async {
+                            while owner.spell_lane.try_observe_read_fence().is_none()
+                                || owner.runtime.try_lock().is_err()
+                                || owner.states.spell_states.try_lock().is_err()
+                                || owner.door.try_lock().is_err()
+                            {
+                                tokio::time::sleep(HOLDER_RETRY_FLOOR).await;
+                            }
+                        })
+                        .await;
+                    fixture_checkout(h.root.checkout_semantic_pass()).map_err(CheckError::from)
+                });
+                let held = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, checkout)
+                    .await
+                    .map_err(|_| "trade inspection preconditions did not become ready")?
+                    .map_err(debug)?;
+                let registered = Arc::new(tokio::sync::Notify::new());
+                let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    HOLDER_TICKET_REGISTERED.scope(
+                        Arc::clone(&registered),
+                        owner.inspection_trade_item(a_admitted, a.next, true, 0),
+                    ),
+                ));
+                // Poll the reader before its notification so the current-thread
+                // peers cannot take another turn between registration and the check.
+                tokio::task::unconstrained(async {
+                    tokio::select! {
+                        biased;
+                        result = &mut read => {
+                            Err(format!("busy holder must wait, not hide the current offer: {result:?}"))
+                        }
+                        () = registered.notified() => Ok(()),
+                    }
+                }).await?;
                 assert!(
                     owner.spell_lane.try_observe_read_fence().is_some(),
                     "the trade reader must release its live turn before waiting for the holder"
                 );
-                drop(held);
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 let (instance, definition, count) = read
                     .await
                     .ok_or("current counteroffer after holder return")?;
