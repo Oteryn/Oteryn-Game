@@ -36,6 +36,9 @@ use oteryn_protocol_oteryn::{attack, world_spatial_entities::EntityRef};
 use std::{num::NonZeroU32, time::Duration};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+#[path = "client_e2e/c04.rs"]
+mod c04;
+
 struct NonPremiumAccess;
 
 impl owner_registration::Registered for NonPremiumAccess {}
@@ -100,11 +103,16 @@ fn secondary_special_group_blocks_a_different_strike_after_attack_group_expires(
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     Payment,
     Deadline,
     LostReply,
     Refusals,
     Secondary,
+}
+
+pub(super) fn client_case(name: &'static str) -> TestResult {
+    pg_case(name, Case::Client)
 }
 
 fn pg_case(name: &'static str, case: Case) -> TestResult {
@@ -394,6 +402,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
 
     let exura = index(book, "exura")?;
     let exura_key = &book.indexed(exura).ok_or("indexed Exura")?.key;
+    if matches!(case, Case::Client) {
+        let before = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("initial vitals")?
+            .1;
+        c04::exercise(&owner, admitted, exura, before).await?;
+        return assert_exura_receipt(h, exura_key, before).await;
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
     let driving = async {
@@ -814,7 +831,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 );
                 assert_eq!(cast_vitals(&mut client).await?.mana, paid.mana - 70);
             }
-            Case::LostReply | Case::Refusals | Case::Secondary => {
+            Case::Client | Case::LostReply | Case::Refusals | Case::Secondary => {
                 return Err("unexpected C04 cast scenario".into());
             }
         }

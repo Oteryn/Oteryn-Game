@@ -12,12 +12,16 @@ use crate::spell::{Vocation, cast::CharacterCastFacts};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::{num::NonZeroU32, sync::atomic::Ordering};
 
+#[path = "client_e2e/c06.rs"]
+mod c06;
+
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const HEALING_RUNE: &str = "oteryn:item.tibia.i3152";
 const SUDDEN_DEATH: &str = "oteryn:item.tibia.i3155";
 
 #[derive(Clone, Copy, Debug)]
 enum Case {
+    ClientMint,
     Mint,
     Heal,
     HealLevel,
@@ -88,7 +92,8 @@ impl Case {
     fn refusal(self) -> Option<(u32, SpellCastDisposition)> {
         use SpellCastDisposition::{LevelTooLow, NotAvailable, NotEnoughMana, NotEnoughSoul};
         match self {
-            Self::Mint
+            Self::ClientMint
+            | Self::Mint
             | Self::Heal
             | Self::HealLevel
             | Self::HealMagic
@@ -193,6 +198,13 @@ fn aggressive_conjure_outside_protection_zone_pays_and_mints() -> TestResult {
         "aggressive_conjure_outside_protection_zone_pays_and_mints",
         &[Case::AggressiveConjure],
     )
+}
+
+pub(super) fn client_case(name: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_cases(name, &[Case::ClientMint])
 }
 
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
@@ -541,6 +553,43 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
             assert_eq!(receipt_count(h).await?, 1);
         }
+        return Ok(());
+    }
+    if matches!(case, Case::ClientMint) {
+        use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
+        use crate::gameplay_transport::connection::FirstEntryOutcome;
+
+        let mut admitted = deps.admitted;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        admitted.item_fence = Some(
+            crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?,
+        );
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22])
+                .ok_or("native rune selection")?;
+        let index = native.item_index().ok_or("item index")?;
+        let definition = |key| {
+            index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or("rune definition")
+        };
+        let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
+        clock.set(owner.owner_now().get());
+        c06::exercise(
+            &owner,
+            admitted,
+            intent.spell,
+            definition(BLANK)?,
+            definition(HEALING_RUNE)?,
+        )
+        .await?;
+        assert_eq!(quantity(h, BLANK).await?, 1);
+        assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+        assert_eq!(receipt_count(h).await?, 1);
         return Ok(());
     }
     if case.lost_reply() || matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
