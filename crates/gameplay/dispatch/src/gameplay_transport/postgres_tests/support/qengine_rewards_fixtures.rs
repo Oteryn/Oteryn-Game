@@ -45,6 +45,15 @@ const SPIRIT_STAGE: &str = "oteryn:quest-progress/l6/spirit/stage";
 const SPIRIT_COMPLETED_STAGE: i64 = 2;
 
 pub(super) fn scenario(name: &'static str) -> TestResult {
+    run_scenario(name, false)
+}
+
+// Composed reward and item dispatch can exceed the usual scenario stack in debug builds.
+pub(super) fn scenario_on_large_stack(name: &'static str) -> TestResult {
+    run_scenario(name, true)
+}
+
+fn run_scenario(name: &'static str, large_stack: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -118,14 +127,13 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
         )
     };
     use super::kill_reward_e2e_fixtures::scenario_thread;
-    let result = if matches!(
-        name,
-        super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
-            | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
-    ) {
-        // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
-        // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
-        // to a dedicated, sufficiently sized stack.
+    let result = if large_stack
+        || matches!(
+            name,
+            super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
+                | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
+        ) {
+        // The composed reward and item dispatch paths need room for their nested futures.
         scenario_thread::run_with_stack(name, 256 << 20, scenario)
     } else if name.starts_with("qengine-rewards-qb-")
         || name.starts_with("qengine-rewards-l12-cave-explorer")

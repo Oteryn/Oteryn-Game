@@ -87,7 +87,13 @@ pub(super) fn run(name: &'static str) -> TestResult {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    let stack_bytes = if name == "questpc7-friends" {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    let result = scenario_thread::run_with_stack(name, stack_bytes, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
             Position {
