@@ -7,6 +7,9 @@ use oteryn_client_ui::daily_reward::{self as ui, DailyRewardPanel, Intent};
 
 #[test]
 fn client_e2e_p09_remote_daily_reward() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P09)
 }
 
@@ -20,7 +23,13 @@ pub(super) async fn exercise(
         .ok_or("daily reward fence")?
         .character_id;
     support::with_step_peer(owner, admitted, async |mut session| {
-        let mut panel = DailyRewardPanel { selected: true, ..Default::default() };
+        let mut panel = DailyRewardPanel {
+            selected: session.is_selected(daily_reward::daily_reward::CAPABILITY_DAILY_REWARD_V2),
+            access_selected: session.is_selected(
+                daily_reward::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            ),
+            ..Default::default()
+        };
         let refused = daily_reward::send(&mut session, &DailyRewardCommand::RemoteClaim).await?;
         assert_eq!(refused.status, client::CommandStatus::Rejected);
         assert!(!ui::apply_result(&mut panel, &refused));
