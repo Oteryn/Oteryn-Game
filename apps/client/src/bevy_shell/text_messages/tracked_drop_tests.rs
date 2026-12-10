@@ -448,16 +448,43 @@ async fn exercise_analyser_handoff(project_before_reinit: bool) -> TestResult {
 }
 
 #[test]
-fn s6fu1_receipts_presented_in_chat_are_removed_from_exit() -> TestResult {
+fn receipts_are_retired_only_when_chat_renders_them() -> TestResult {
+    use crate::play::UtilityAction;
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+
     let mut hud = Hud::new()?;
-    hud.app
-        .world_mut()
-        .non_send_mut::<HostOwner>()
-        .settings
-        .preferences
-        .game_window
-        .messages = false;
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        owner.settings.preferences.game_window.messages = false;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        link.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+        assert!(
+            owner
+                .settings
+                .run_utility(link, UtilityAction::ToggleServerMessages)
+        );
+    }
+
     hud.outbox.report_test_receipts();
+    hud.app.update();
+    let messages = ["Sold 3 units", "Offline training started"];
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        let rows = crate::bevy_shell::game_ui::fixture_transcript_text(&link.chat_panel());
+        for message in messages {
+            assert!(!rows.contains(message), "{rows}");
+            assert!(link.terminal_outcomes().contains(message));
+        }
+        assert!(
+            owner
+                .settings
+                .run_utility(link, UtilityAction::ToggleServerMessages)
+        );
+    }
+
     hud.app.update();
     let link = &hud
         .app
@@ -467,13 +494,10 @@ fn s6fu1_receipts_presented_in_chat_are_removed_from_exit() -> TestResult {
         .as_ref()
         .ok_or("play")?
         .link;
-    let chat = link.chat_panel();
-    let notices = chat
-        .console
-        .notices
-        .text(chat.console.filters, chat.console.display);
-    assert!(notices.contains("Sold 3 units"), "{notices}");
-    assert!(notices.contains("Offline training started"), "{notices}");
+    let rows = crate::bevy_shell::game_ui::fixture_transcript_text(&link.chat_panel());
+    for message in messages {
+        assert_eq!(rows.matches(message).count(), 1, "{rows}");
+    }
     assert!(link.terminal_outcomes().is_empty());
     Ok(())
 }

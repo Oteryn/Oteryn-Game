@@ -15,6 +15,7 @@ mod soul_war_source;
 #[path = "item_use_temple_scroll.rs"]
 pub(super) mod temple_scroll;
 
+use std::future::Future;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -89,11 +90,17 @@ thread_local! {
 #[cfg(test)]
 thread_local! {
     static LOSE_PROMOTION_SCROLL_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static INTERRUPT_PROMOTION_SCROLL_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) fn lose_next_promotion_scroll_ack() {
     LOSE_PROMOTION_SCROLL_ACK.set(true);
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn interrupt_next_promotion_scroll_commit() {
+    INTERRUPT_PROMOTION_SCROLL_COMMIT.set(true);
 }
 
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
@@ -496,6 +503,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         matches!(error,
             crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(error)
             if super::command_write::record_use_error(error))
+    }
+
+    pub(super) async fn crystal_write_result(
+        &self,
+        command: UseCommand,
+        write: impl Future<
+            Output = Result<
+                Option<crate::durability::consume_transform::ConsumeTransformResult>,
+                crate::durability::DurabilityError,
+            >,
+        >,
+    ) -> Result<Option<crate::durability::consume_transform::ConsumeTransformResult>, ()> {
+        #[cfg(test)]
+        let write = super::command_write::test_use_writer(write);
+        self.transform_use_result(command, write.await)
     }
 
     pub(super) fn transform_use_result(
@@ -1072,50 +1094,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 Some(super::session_ingress::UseReceipt::CrystalPackage),
             );
-            let result = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &super::item_ref_admission::NativeItemWeights(native)
-                        .with_suspended_imbuements(self, None),
-                    false,
-                )
-                .await
-                .map_err(|_| UseDisposition::Rejected)?;
-            let disposition =
-                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
-            self.record_crystal_outcome(command, disposition);
-            return Ok(disposition);
-        }
-        if let Some(mut request) = crystal_request {
-            request.source = source;
-            self.mark_use_receipt(
-                command,
-                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            let content = super::item_ref_admission::NativeItemWeights(native)
+                .with_suspended_imbuements(self, None);
+            let write = self.root.unpack_crystal(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: fence,
+                },
+                request,
+                native,
+                &content,
+                false,
             );
             let result = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &super::item_ref_admission::NativeItemWeights(native),
-                    false,
-                )
+                .crystal_write_result(command, write)
                 .await
-                .map_err(|_| UseDisposition::Rejected)?;
+                .map_err(|()| UseDisposition::Rejected)?;
             let disposition =
                 result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
             self.record_crystal_outcome(command, disposition);
@@ -1301,10 +1297,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let commit = async {
             if scroll {
-                let outcome = self
-                    .root
-                    .redeem_promotion_scroll(self.character, self.holder, fence, request)
-                    .await?;
+                let redeem =
+                    self.root
+                        .redeem_promotion_scroll(self.character, self.holder, fence, request);
+                #[cfg(test)]
+                let redeem = async {
+                    use std::sync::{
+                        Arc,
+                        atomic::{AtomicBool, Ordering},
+                    };
+                    if INTERRUPT_PROMOTION_SCROLL_COMMIT.replace(false) {
+                        let armed = Arc::new(AtomicBool::new(true));
+                        let outcome = crate::durability::with_commit_transport_loss(
+                            Arc::clone(&armed),
+                            redeem,
+                        )
+                        .await;
+                        assert!(!armed.load(Ordering::Acquire), "scroll reached COMMIT");
+                        return outcome;
+                    }
+                    redeem.await
+                };
+                let outcome = redeem.await?;
                 #[cfg(test)]
                 if outcome == PromotionScrollOutcome::Redeemed
                     && LOSE_PROMOTION_SCROLL_ACK.replace(false)

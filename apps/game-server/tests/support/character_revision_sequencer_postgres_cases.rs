@@ -530,14 +530,34 @@ impl Harness {
         creation: CreationFixture,
         starter: &str,
     ) -> TestResult<Self> {
+        Self::create_with_recovery_opener(
+            database,
+            initialized,
+            seed_session,
+            creation,
+            starter,
+            |path| {
+                CharacterRecoveryStore::open(path, "character-primary", "game-ops").map_err(debug)
+            },
+        )
+        .await
+    }
+
+    async fn create_with_recovery_opener(
+        database: Database,
+        initialized: bool,
+        seed_session: bool,
+        creation: CreationFixture,
+        starter: &str,
+        open: impl FnOnce(&std::path::Path) -> TestResult<CharacterRecoveryStore>,
+    ) -> TestResult<Self> {
         let retained = fence_path(&database.name);
         let setup = catch_fixture(async {
             let root = DurabilityRoot::connect_test_runtime(&database.url)?;
             assert!(root.maintain_ready_once().await?);
             let pool = sqlx::PgPool::connect(&database.url).await?;
             fence_parent(&database.name)?;
-            let recovery = CharacterRecoveryStore::open(&retained, "character-primary", "game-ops")
-                .map_err(debug)?;
+            let recovery = open(&retained)?;
             {
                 let fresh = recovery.authorize_fresh_store(id(10), 100).map_err(debug)?;
                 root.admit_fresh_character_recovery(&fresh)
@@ -576,6 +596,54 @@ impl Harness {
         }
     }
 
+    #[allow(dead_code, reason = "run by the Dispatch fixture failure regression")]
+    pub(super) async fn verify_recovery_open_cleanup(admin: String) -> TestResult {
+        use std::os::unix::fs::PermissionsExt;
+
+        let database = Database::create(admin.clone(), "recovery_open").await?;
+        let name = database.name.clone();
+        let retained = fence_path(&name);
+        let mut reached_open = false;
+        let failure = Self::create_with_recovery_opener(
+            database,
+            true,
+            false,
+            CreationFixture::Historical,
+            "starter-1",
+            |path| {
+                assert_eq!(path, retained);
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o722))?;
+                reached_open = true;
+                CharacterRecoveryStore::open(path, "character-primary", "game-ops").map_err(debug)
+            },
+        )
+        .await;
+        let failure = match failure {
+            Ok(harness) => {
+                harness.cleanup().await?;
+                return Err("recovery store accepted a group-writable directory".into());
+            }
+            Err(error) => error,
+        };
+        assert!(reached_open);
+        assert_eq!(failure.to_string(), "Unavailable");
+        let mut observer = sqlx::PgConnection::connect(&admin).await?;
+        let database_present: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+                .bind(&name)
+                .fetch_one(&mut observer)
+                .await?;
+        assert!(
+            !database_present,
+            "failed setup left its PostgreSQL database"
+        );
+        assert!(
+            !retained.exists(),
+            "failed setup left its recovery directory"
+        );
+        Ok(())
+    }
+
     #[allow(dead_code, reason = "used by the coverage-fill dispatch cases")]
     pub(super) async fn run_clean(
         self,
@@ -594,10 +662,63 @@ impl Harness {
         Ok(DurabilityRoot::connect_test_runtime(&self.database.url)?)
     }
 
+    #[allow(
+        dead_code,
+        reason = "mounted in test targets that use explicit cleanup"
+    )]
+    pub(super) async fn run_case<T>(
+        self,
+        case: impl AsyncFnOnce(&Self) -> TestResult<T>,
+    ) -> TestResult<T> {
+        run_harness_case(self, case, Self::cleanup).await
+    }
+
     pub(super) async fn cleanup(self) -> TestResult {
         self.pool.close().await;
         let database = self.database.cleanup().await;
         database.and(remove_fence(&self.retained))
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "mounted in test targets that use explicit cleanup"
+)]
+pub(crate) async fn run_harness_case<H, T>(
+    harness: H,
+    case: impl AsyncFnOnce(&H) -> TestResult<T>,
+    cleanup: impl AsyncFnOnce(H) -> TestResult,
+) -> TestResult<T> {
+    let outcome = {
+        let mut case = std::pin::pin!(case(&harness));
+        std::future::poll_fn(|cx| {
+            use std::future::Future;
+            use std::panic::{AssertUnwindSafe, catch_unwind};
+            use std::task::Poll;
+
+            match catch_unwind(AssertUnwindSafe(|| case.as_mut().poll(cx))) {
+                Ok(Poll::Pending) => Poll::Pending,
+                Ok(Poll::Ready(result)) => Poll::Ready(Ok(result)),
+                Err(panic) => Poll::Ready(Err(panic)),
+            }
+        })
+        .await
+    };
+    let cleanup = cleanup(harness).await;
+    match outcome {
+        Ok(Ok(result)) => cleanup.map(|()| result),
+        Ok(Err(error)) => {
+            if cleanup.is_err() {
+                eprintln!("PostgreSQL case cleanup failed after a scenario error");
+            }
+            Err(error)
+        }
+        Err(panic) => {
+            if cleanup.is_err() {
+                eprintln!("PostgreSQL case cleanup failed after a scenario panic");
+            }
+            std::panic::resume_unwind(panic);
+        }
     }
 }
 

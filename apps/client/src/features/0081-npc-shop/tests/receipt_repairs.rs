@@ -193,3 +193,29 @@ fn s6fu1_force_disconnect_between_sale_ack_and_balance_keeps_the_amount() -> Res
         Ok(())
     })
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn legacy_sell_all_ack_survives_logout_requested_after_write() -> Result<(), Error> {
+    scenario(async {
+        let (link, mut peer, task, key) =
+            issued_sale("sale-legacy-logout", &[3, 6, 21, 81]).await?;
+        link.request_logout();
+        let sale = npc_shop::encode_npc_shop_result(&npc_shop::NpcShopResult {
+            disposition: NpcIntentDisposition::Ok,
+            look_text: String::new(),
+            sold_units: 3,
+            total_gold_units: 36,
+        }).map_err(|e| format!("{e:?}"))?;
+        write_frame(&mut peer, &wire::encode_command_result(
+            1, 41, key.original_command_id.get(), CommandStatus::Accepted, &sale,
+        )?).await?;
+        let frame = read_frame(&mut peer).await?;
+        let logout = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(logout.command_type, wire::logout::COMMAND_TYPE_LOGOUT_INTENT);
+        drop(peer);
+        task.await?;
+        assert!(link.terminal_outcomes().contains("Sold 3 units for 36 gold"));
+        Ok(())
+    })
+}

@@ -58,9 +58,29 @@ pub async fn read_expert_pvp_context_in_transaction(
     .await?
     .ok_or_else(refused)?;
     let world = policy.bind(tx).mode().combat_type();
-    let black = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())")
-        .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    Ok((world, black))
+    Ok((world, read_black_skull(tx, authority).await?))
+}
+
+/// Current Character skull under the same session and owner fence as the cast.
+pub async fn read_current_black_skull_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    check_transaction(tx, authority).await?;
+    read_black_skull(tx, authority).await
+}
+
+async fn read_black_skull(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state
+         WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())",
+    )
+    .bind(authority.character_id_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// Data sampled under current session, lease, scope, World policy and physical owner guards.

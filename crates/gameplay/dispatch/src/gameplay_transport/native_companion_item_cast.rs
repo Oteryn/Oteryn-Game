@@ -37,8 +37,8 @@ pub(super) struct PreparedDirectCompanionState {
     pub(super) restrictions: AcquisitionOwnerFacts,
 }
 
-/// Summon/Convince source scripts do not consume a skull predicate. Explicit
-/// source N/A is distinct from a current projection that says clear skull.
+/// The cast wrapper checks the caster's skull before entering the callback.
+/// Summon and Convince do not recheck it in the acquisition planner.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
@@ -143,9 +143,6 @@ pub(super) async fn prepare_direct(
     {
         return reject();
     }
-    let restrictions =
-        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
-            .await?;
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?
@@ -172,7 +169,7 @@ pub(super) async fn prepare_direct(
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let mut creatures = Vec::new();
-    let (source, target) = if named {
+    let (source, target_position, target) = if named {
         if rune.is_some()
             || !matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
             || intent.target != SpellTarget::None
@@ -189,7 +186,7 @@ pub(super) async fn prepare_direct(
             .as_ref()
             .filter(|s| !s.is_empty())
             .ok_or(SpellCastDisposition::TargetRequired)?;
-        (AcquisitionSource::Named(name.clone()), None)
+        (Some(AcquisitionSource::Named(name.clone())), None, None)
     } else {
         if parameter.is_some()
             || rune.is_none()
@@ -263,27 +260,33 @@ pub(super) async fn prepare_direct(
                 }
             }
         }
-        let snapshot = visible
-            .into_iter()
-            .min_by_key(|m| m.actor.actor_local_id())
-            .ok_or(SpellCastDisposition::TargetIllegal)?;
-        let selected_actor = snapshot.actor;
-        let target = crate::spell::target::CastTarget {
-            caster: u64::from(b.actor.actor_local_id()),
-            creature: u64::from(snapshot.actor.actor_local_id()),
-            actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
-            master: snapshot
-                .state
-                .master
-                .map(|m| u64::from(m.actor.actor_local_id())),
-        };
-        creatures.push(snapshot);
-        (AcquisitionSource::Target(selected_actor), Some((p, target)))
+        if let Some(snapshot) = visible.into_iter().min_by_key(|m| m.actor.actor_local_id()) {
+            let selected_actor = snapshot.actor;
+            let target = crate::spell::target::CastTarget {
+                caster: u64::from(b.actor.actor_local_id()),
+                creature: u64::from(snapshot.actor.actor_local_id()),
+                actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
+                master: snapshot
+                    .state
+                    .master
+                    .map(|m| u64::from(m.actor.actor_local_id())),
+            };
+            creatures.push(snapshot);
+            (
+                Some(AcquisitionSource::Target(selected_actor)),
+                Some(p),
+                Some(target),
+            )
+        } else if selected.is_none() && legacy.is_some() {
+            (None, Some(p), None)
+        } else {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
     };
     let mut tiles = BTreeMap::new();
     tiles.insert(origin, origin_flags);
     let mut sight = true;
-    if let Some((p, _)) = &target {
+    if let Some(p) = &target_position {
         for (cell, exempt) in sight_steps(origin, *p)? {
             if let std::collections::btree_map::Entry::Vacant(e) = tiles.entry(cell) {
                 e.insert(read_tile(tx, authority, room, runtime, objects, cell).await?);
@@ -299,11 +302,10 @@ pub(super) async fn prepare_direct(
             );
         }
     }
-    let target_position = target.as_ref().map(|(p, _)| *p);
     let operational = OperationalCastFacts {
         caster_position: origin,
         target_position,
-        target: target.as_ref().map(|(_, t)| t.clone()),
+        target,
         line_of_sight_clear: Some(sight),
         direction_available: position.facing().is_some(),
         wheel_unlocked: None,
@@ -312,6 +314,35 @@ pub(super) async fn prepare_direct(
         target_tile_creature: target_position
             .map(|p| roster.iter().any(|(_, v, _)| tile(v.position()) == p)),
     };
+    let Some(source) = source else {
+        // The wrapper has already checked skull. Use the ordinary admission
+        // order with the real tile facts before diagnosing the missing creature.
+        return Err(
+            match crate::spell::resolve_native_callback_common(
+                spell,
+                &caster,
+                &before.cooldowns,
+                now,
+                &operational,
+            ) {
+                Ok(_) | Err(crate::spell::CastRejection::TargetFactsRequired) => {
+                    SpellCastDisposition::TargetRequired
+                }
+                Err(reason) => crate::spell::cast::disposition(&reason),
+            },
+        );
+    };
+    // The common spell checks precede the callback's summon cap and creature cost.
+    let paid = crate::spell::cast::prepare_native_callback_owner_cast_with_caster(
+        &before,
+        spell,
+        &operational,
+        now,
+        &caster,
+    )?;
+    let restrictions =
+        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
+            .await?;
     // Dynamic Item/door blockers participate before selecting the extended
     // source position. Exclusions can only narrow the immutable map proof.
     let mut excluded = Vec::new();
@@ -373,14 +404,7 @@ pub(super) async fn prepare_direct(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    let paid = crate::spell::cast::prepare_direct_acquisition_owner_cast_with_caster(
-        &before,
-        spell,
-        &operational,
-        now,
-        &caster,
-        &reservation,
-    )?;
+    let paid = paid.pay_direct_acquisition(spell, &reservation)?;
     let training = before
         .prepare_direct_acquisition_training(
             &paid.next,

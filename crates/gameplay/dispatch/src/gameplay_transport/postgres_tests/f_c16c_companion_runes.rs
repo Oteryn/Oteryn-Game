@@ -59,8 +59,15 @@ const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 91];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
     ExactMana,
+    BlackSkull,
+    EmptyBlackSkull,
+    EmptyLowMagic,
+    EmptyLowLevel,
+    EmptyCoolingDown,
+    EmptyEligible,
     Cap,
     CapLowMana,
+    CapLowMagic,
     LowMana,
     Controlled,
     Pz,
@@ -82,18 +89,62 @@ fn convince_exact_entity_at_species_mana_and_last_summon_slot() -> TestResult {
 }
 
 #[test]
+fn black_skull_refuses_convince_without_payment() -> TestResult {
+    scenario(
+        Case::BlackSkull,
+        "black_skull_refuses_convince_without_payment",
+    )
+}
+
+#[test]
+fn convince_checks_skull_and_magic_level_before_empty_tile() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Case::EmptyBlackSkull, "convince_empty_black_skull")?;
+    scenario(Case::EmptyLowMagic, "convince_empty_low_magic")?;
+    scenario(Case::EmptyEligible, "convince_empty_eligible")
+}
+
+#[test]
+fn convince_checks_level_and_support_cooldown_before_empty_tile() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Case::EmptyLowLevel, "convince_empty_low_level")?;
+    scenario(Case::EmptyCoolingDown, "convince_empty_cooling_down")
+}
+
+#[test]
 fn convince_refuses_a_funded_cast_at_the_summon_cap() -> TestResult {
-    scenario(Case::Cap, "convince_refuses_a_funded_cast_at_the_summon_cap")
+    scenario(
+        Case::Cap,
+        "convince_refuses_a_funded_cast_at_the_summon_cap",
+    )
 }
 
 #[test]
 fn convince_one_mana_short_preserves_creature_and_charge() -> TestResult {
-    scenario(Case::LowMana, "convince_one_mana_short_preserves_creature_and_charge")
+    scenario(
+        Case::LowMana,
+        "convince_one_mana_short_preserves_creature_and_charge",
+    )
 }
 
 #[test]
 fn convince_reports_cap_before_insufficient_mana() -> TestResult {
-    scenario(Case::CapLowMana, "convince_reports_cap_before_insufficient_mana")
+    scenario(
+        Case::CapLowMana,
+        "convince_reports_cap_before_insufficient_mana",
+    )
+}
+
+#[test]
+fn convince_reports_magic_level_before_summon_cap() -> TestResult {
+    scenario(
+        Case::CapLowMagic,
+        "convince_reports_magic_level_before_summon_cap",
+    )
 }
 
 #[test]
@@ -179,10 +230,30 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
 
 async fn run_case(admin: String, case: Case) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        run_fixture(harness, case).await
+    })
+    .await
 }
 
 async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
+    let level = if case == Case::EmptyLowLevel {
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            "UPDATE game_character_progression_state SET level=15 WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+        15
+    } else {
+        50
+    };
     let animate = matches!(
         case,
         Case::Animate
@@ -191,6 +262,14 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             | Case::Stacked
             | Case::AnimateReplay
     );
+    let empty = matches!(
+        case,
+        Case::EmptyBlackSkull
+            | Case::EmptyLowMagic
+            | Case::EmptyLowLevel
+            | Case::EmptyCoolingDown
+            | Case::EmptyEligible
+    );
     let replay = matches!(case, Case::ConvinceReplay | Case::AnimateReplay);
     let expected = match case {
         Case::ExactMana
@@ -198,9 +277,18 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
-        Case::MissingRevision | Case::LowMana => UseDisposition::RequirementNotMet,
+        Case::BlackSkull | Case::EmptyBlackSkull => UseDisposition::Rejected,
+        Case::EmptyEligible => UseDisposition::NoTarget,
+        Case::EmptyCoolingDown => UseDisposition::Exhausted,
+        Case::MissingRevision
+        | Case::LowMana
+        | Case::CapLowMagic
+        | Case::EmptyLowMagic
+        | Case::EmptyLowLevel => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
-        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
+        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => {
+            UseDisposition::TargetIllegal
+        }
     };
     let committed = expected == UseDisposition::Committed;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
@@ -349,7 +437,18 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
         runtime
-            .realize_native_qualification_spawn(channel_pin.clone(), &target_key, target_position)
+            .realize_native_qualification_spawn(
+                channel_pin.clone(),
+                &target_key,
+                if empty {
+                    MovementLocalPosition {
+                        y: VICTIM.y + 1,
+                        ..VICTIM
+                    }
+                } else {
+                    target_position
+                },
+            )
             .map_err(debug)?;
         if case == Case::ExactMana {
             let first = runtime.visible_entities().creatures[0].actor;
@@ -387,7 +486,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         target_actor = creature.actor;
         let owned = match case {
             Case::ExactMana => 1,
-            Case::Cap | Case::CapLowMana => 2,
+            Case::Cap | Case::CapLowMana | Case::CapLowMagic => 2,
             _ => 0,
         };
         for x in (102..).take(owned) {
@@ -473,7 +572,11 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .map_err(debug)?,
         BuildCommitOutcome::Committed(_)
     ));
-    let magic_level = 10;
+    let magic_level = if matches!(case, Case::CapLowMagic | Case::EmptyLowMagic) {
+        4
+    } else {
+        10
+    };
     let trained = DurableBuildState::new(druid.vocation(), (magic_level, 0), druid.skills())
         .map_err(debug)?;
     harness
@@ -530,6 +633,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         )
         .await
         .map_err(debug)?;
+    let _clock = (case == Case::EmptyCoolingDown).then(|| owner.freeze_owner_clock_for_test());
     if animate {
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
             .bind(id(42).as_slice()).execute(&harness.pool).await?;
@@ -569,7 +673,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
                     actor,
                     session,
                     CharacterCastFacts {
-                        level: 50,
+                        level,
                         max_mana: match case {
                             Case::ExactMana | Case::Cap => RAT_MANA,
                             Case::CapLowMana | Case::LowMana | Case::Pz => RAT_MANA - 1,
@@ -584,11 +688,29 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &trained));
-        states
+        let state = states
             .get_mut(&runtime, actor, session)
-            .ok_or("present caster")?
+            .ok_or("present caster")?;
+        state
             .enable_owned_training(&trained, formula)
             .map_err(debug)?;
+        if case == Case::EmptyCoolingDown {
+            state.cooldowns.groups.insert(
+                "support".into(),
+                owner.owner_now().checked_add(1_000_000).map_err(debug)?,
+            );
+        }
+    }
+
+    if matches!(case, Case::BlackSkull | Case::EmptyBlackSkull) {
+        sqlx::query(
+            "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",
+        )
+        .bind(id(41).as_slice())
+        .bind(id(42).as_slice())
+        .execute(&harness.pool)
+        .await?;
     }
 
     let before = {
@@ -646,9 +768,9 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         };
         let intent = UseIntent {
             target: UseTarget::Item(source.ok_or("rune handle")?),
-            use_with: if animate { None } else { Some(victim) },
+            use_with: if animate || empty { None } else { Some(victim) },
             use_with_map_item: None,
-            use_with_position: if animate {
+            use_with_position: if animate || empty {
                 Some(SpellTargetPosition {
                     x: wire_victim.x,
                     y: wire_victim.y,
@@ -800,7 +922,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         usize::from(committed)
             + match case {
                 Case::ExactMana => 1,
-                Case::Cap | Case::CapLowMana => 2,
+                Case::Cap | Case::CapLowMana | Case::CapLowMagic => 2,
                 _ => 0,
             }
     );

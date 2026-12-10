@@ -83,11 +83,15 @@ pub(in crate::play) struct Opening {
 }
 
 #[derive(Debug, Default)]
-pub(in crate::play) struct Openings([u64; 6]);
+pub(in crate::play) struct Openings {
+    revisions: [u64; 6],
+    #[cfg(bevy_shell)]
+    initial_read: Option<Opening>,
+}
 
 impl Openings {
     pub(in crate::play) fn begin(&mut self, window: Window) {
-        let id = &mut self.0[window as usize];
+        let id = &mut self.revisions[window as usize];
         *id = id.wrapping_add(1);
     }
 }
@@ -107,7 +111,7 @@ impl Window {
         };
         open.then_some(Opening {
             window: self,
-            id: mailbox.cyclopedia_openings.0[self as usize],
+            id: mailbox.cyclopedia_openings.revisions[self as usize],
         })
     }
 }
@@ -139,14 +143,14 @@ pub(super) struct RequestContext {
 #[derive(Debug)]
 pub(in crate::play) enum QueuedRequest {
     Captured(PreparedRequest),
-    AchievementRefresh(Intent),
+    FromCurrentCapabilities(Intent),
 }
 
 impl QueuedRequest {
     fn captured(&self) -> Option<&PreparedRequest> {
         match self {
             Self::Captured(prepared) => Some(prepared),
-            Self::AchievementRefresh(_) => None,
+            Self::FromCurrentCapabilities(_) => None,
         }
     }
 }
@@ -295,7 +299,7 @@ fn submit_from(
             commands,
             Kind::FilteredAchievements,
             opening,
-            QueuedRequest::AchievementRefresh(intent),
+            QueuedRequest::FromCurrentCapabilities(intent),
         );
     }
     let Some(prepared) = PreparedRequest::character(panel, intent) else {
@@ -389,7 +393,9 @@ fn enqueue_request(
             return true;
         }
         if entry.context.opening.is_some()
-            && (mailbox.scope_initialize || mailbox.scope_pending)
+            && (mailbox.scope_initialize
+                || mailbox.scope_pending
+                || matches!(&entry.prepared, QueuedRequest::FromCurrentCapabilities(_)))
         {
             entry.context.panel_order = Some(mailbox.queue_cyclopedia_panel_read());
         }
@@ -415,14 +421,14 @@ fn dispatch(
     let panel = &mut mailbox.cyclopedia_character;
     let (kind, prepared) = match entry.prepared {
         QueuedRequest::Captured(prepared) => (entry.context.kind, prepared),
-        QueuedRequest::AchievementRefresh(intent) if entry.context.target == panel.target => {
+        QueuedRequest::FromCurrentCapabilities(intent) if entry.context.target == panel.target => {
             let Some(prepared) = PreparedRequest::character(panel, intent) else {
                 return false;
             };
             let kind = Kind::for_request(&prepared, intent.into());
             (kind, prepared)
         }
-        QueuedRequest::AchievementRefresh(_) => return false,
+        QueuedRequest::FromCurrentCapabilities(_) => return false,
     };
     let mut entry = PendingRequest {
         context: RequestContext {

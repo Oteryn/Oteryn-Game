@@ -550,6 +550,7 @@ async fn prepare_spatial(
         },
         roster,
         &mut candidates,
+        spell.key == "candidate:spell/challenge",
     )?;
     let caster_id = u64::from(actor.actor_local_id());
     if saved.is_none() && !bindings.iter().any(|b| b.actor == actor) {
@@ -749,6 +750,7 @@ fn collect_targets(
         Option<GameSessionId>,
     )],
     candidates: &mut BTreeSet<TilePosition>,
+    challenge: bool,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let mut bindings = Vec::new();
     let mut attackable = BTreeSet::new();
@@ -785,9 +787,12 @@ fn collect_targets(
                 if policy.flags.attackable {
                     attackable.insert(id);
                 }
-                let kind = match &creature.state.master {
-                    None => TargetKind::MasterlessMonster,
-                    Some(_) => TargetKind::PlayerSummon,
+                let kind = if creature.state.master.is_some()
+                    || (challenge && runtime.native_summon_master(*target).is_some())
+                {
+                    TargetKind::PlayerSummon
+                } else {
+                    TargetKind::MasterlessMonster
                 };
                 (
                     policy.display_name.clone(),

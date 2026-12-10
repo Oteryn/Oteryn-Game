@@ -79,15 +79,15 @@ fn bank_command_precedes_exchange(has_pending_exchange: bool, text: &str) -> boo
         }
 }
 fn quote(exchange: CoinExchange, amount: u64) -> String {
-    // Preserve the two reversed-quantity confirmation strings in pinned Canary. The actual
-    // conversion uses the correct 100:1 amounts, independently of this dialogue text.
+    // Crystal 201189f8 data-global/npc/paulie.lua:277-283,324-330 quotes
+    // the smaller input and larger output when changing to a lower denomination.
     match exchange {
         CoinExchange::GoldToPlatinum => format!(
             "So you would like me to change {} of your gold coins into {amount} platinum coins?",
             amount * 100
         ),
         CoinExchange::PlatinumToGold => format!(
-            "So you would like me to change {} of your platinum coins into {amount} gold coins for you?",
+            "So you would like me to change {amount} of your platinum coins into {} gold coins for you?",
             amount * 100
         ),
         CoinExchange::PlatinumToCrystal => format!(
@@ -95,7 +95,7 @@ fn quote(exchange: CoinExchange, amount: u64) -> String {
             amount * 100
         ),
         CoinExchange::CrystalToPlatinum => format!(
-            "So you would like me to change {} of your crystal coins into {amount} platinum coins for you?",
+            "So you would like me to change {amount} of your crystal coins into {} platinum coins for you?",
             amount * 100
         ),
     }
@@ -238,7 +238,7 @@ pub(super) async fn apply(
     }
 }
 
-pub(super) async fn resume(
+pub(in super::super) async fn resume(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,
@@ -298,6 +298,18 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let request_was_fresh = request.is_some();
+    if request_was_fresh
+        && !admission.bind_use_receipt_owner(
+            command,
+            Some(super::super::session_ingress::UseReceipt::NpcCoinExchange(
+                fence,
+            )),
+        )
+    {
+        return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+    }
+    let accepting = request.is_some();
     let result = admission
         .root
         .exchange_carried_coins(
@@ -315,8 +327,28 @@ async fn execute(
         .await;
     match result {
         Ok(None) => None,
+        Err(error) if request_was_fresh && !error.issued => {
+            super::super::command_write::record_prewrite_read_error(&error.error);
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
+        Err(error)
+            if request_was_fresh
+                && matches!(
+                    error.error,
+                    crate::durability::DurabilityError::CommitRejected
+                        | crate::durability::DurabilityError::CommitTransactionTimeout
+                ) =>
+        {
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
+            if accepting {
+                admission
+                    .states
+                    .npc_conversations
+                    .retain_recovered_bank_lines(reference, vec![receipt.line.clone()])?;
+            }
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {
                     identity: receipt.npc_identity,

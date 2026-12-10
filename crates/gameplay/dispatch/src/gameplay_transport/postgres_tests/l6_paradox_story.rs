@@ -5,7 +5,7 @@ fn run(name: &'static str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::qengine_rewards_fixtures::scenario(name)
+    super::qengine_rewards_fixtures::scenario_on_large_stack(name)
 }
 #[test]
 fn l6_paradox_story_native_ordered() -> TestResult {

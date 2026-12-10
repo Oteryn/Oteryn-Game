@@ -7,7 +7,11 @@ fn scenario(name: &'static str) -> TestResult {
         return Ok(());
     }
     eprintln!("POSTGRES_CASE_STARTED {name}");
-    super::qengine_rewards_fixtures::scenario(name)
+    if name == "qengine-rewards-questpc4-native-tower-first" {
+        super::qengine_rewards_fixtures::scenario_on_large_stack(name)
+    } else {
+        super::qengine_rewards_fixtures::scenario(name)
+    }
 }
 #[test]
 fn l6_paradox_native_first_grass_stair() -> TestResult {

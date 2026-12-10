@@ -3,6 +3,8 @@ use crate::play::{PlayLink, mailbox::lock};
 
 #[cfg(all(test, bevy_shell))]
 std::thread_local! {
+    pub(in crate::play) static STORE_HISTORY_OPEN_BOUNDARY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
     static STORE_OPEN_REPLY: std::cell::RefCell<Option<oteryn_client_runtime::server_mechanic::ServerMechanicResponse>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -36,13 +38,33 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn store_open_history(&self) {
-        self.store_change_open(|mailbox| {
+        {
+            let mut mailbox = lock(&self.mailbox);
+            // A fresh Home load can stage Products. An in-flight load leaves History selected.
             mailbox.store.page = oteryn_client_ui::store::StorePage::History;
-            mailbox.discovery.history.open = true;
-            true
+            self.store_change_open_locked(&mut mailbox, true);
+            self.request_store_history_locked(&mut mailbox);
+        }
+        #[cfg(test)]
+        STORE_HISTORY_OPEN_BOUNDARY.with(|hook| {
+            if let Some(run) = hook.take() {
+                run();
+            }
         });
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_select_history(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.store.open = true;
+        mailbox.store.page = oteryn_client_ui::store::StorePage::History;
+        self.request_store_history_locked(&mut mailbox)
+    }
+
+    #[cfg(bevy_shell)]
+    fn request_store_history_locked(&self, mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
         use crate::play::activity_scope::PanelRead;
-        lock(&self.mailbox).request_panel_read(PanelRead::StoreHistory, &self.commands, |mailbox, commands| {
+        mailbox.open_panel_read(PanelRead::StoreHistory, &self.commands, |mailbox, commands| {
             if let Some(command) = oteryn_client_ui::purchase_history::protocol::request(&mut mailbox.discovery.history, false)
                 && commands.send(PlayCommand::ServerMechanic(command)).is_err()
             {
@@ -50,40 +72,43 @@ impl PlayLink {
                 mailbox.discovery.history.feedback = tr!("Session ended").into();
             }
         });
+        mailbox.discovery.history.pending || mailbox.panel_read_pending(PanelRead::StoreHistory)
     }
 
     fn store_change_open(&self, open: impl FnOnce(&mut crate::play::mailbox::Mailbox) -> bool) {
-        {
-            let mut mailbox = lock(&self.mailbox);
-            let open = open(&mut mailbox);
-            let store = &mut mailbox.store;
-            // Admission and opening share this lock. A checkout refresh pending
-            // at admission already owns the load for this open.
-            let has_pending_load = store.pending;
-            #[cfg(all(test, bevy_shell))]
-            if open {
-                deliver_store_reply_before_open(store);
-            }
-            store.open = open;
-            if !open {
-                store.gift_open = false;
-                store.name_input = None;
-                mailbox.discovery.history.open = false;
-                #[cfg(bevy_shell)]
-                mailbox.cancel_panel_read(crate::play::activity_scope::PanelRead::StoreHistory);
-            } else if !has_pending_load && store.confirmed_purchase.is_none() {
-                mailbox.request_panel_read(crate::play::activity_scope::PanelRead::Store, &self.commands, |mailbox, commands| {
-                    let store = &mut mailbox.store;
-                    if store.pending || store.confirmed_purchase.is_some() {
-                        return;
-                    }
-                    if store.home_supported {
-                        Self::store_home_locked(store, commands);
-                    } else {
-                        Self::store_refresh_products_locked(store, commands);
-                    }
-                });
-            }
+        let mut mailbox = lock(&self.mailbox);
+        let open = open(&mut mailbox);
+        self.store_change_open_locked(&mut mailbox, open);
+    }
+
+    fn store_change_open_locked(&self, mailbox: &mut crate::play::mailbox::Mailbox, open: bool) {
+        let store = &mut mailbox.store;
+        // Admission and opening share this lock. A checkout refresh pending
+        // at admission already owns the load for this open.
+        let has_pending_load = store.pending;
+        #[cfg(all(test, bevy_shell))]
+        if open {
+            deliver_store_reply_before_open(store);
+        }
+        store.open = open;
+        if !open {
+            store.gift_open = false;
+            store.name_input = None;
+            mailbox.discovery.history.open = false;
+            #[cfg(bevy_shell)]
+            mailbox.cancel_panel_read(crate::play::activity_scope::PanelRead::StoreHistory);
+        } else if !has_pending_load && store.confirmed_purchase.is_none() {
+            mailbox.request_panel_read(crate::play::activity_scope::PanelRead::Store, &self.commands, |mailbox, commands| {
+                let store = &mut mailbox.store;
+                if store.pending || store.confirmed_purchase.is_some() {
+                    return;
+                }
+                if store.home_supported {
+                    Self::store_home_locked(store, commands);
+                } else {
+                    Self::store_refresh_products_locked(store, commands);
+                }
+            });
         }
     }
 

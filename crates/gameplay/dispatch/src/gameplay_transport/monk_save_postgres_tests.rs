@@ -120,6 +120,7 @@ struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
     clock_origin: std::time::Instant,
     room: crate::content::QualifiedNativeEntryRoom,
+    qualified_room: Option<crate::content::QualifiedNativeEntryRoom>,
     combat_room: Option<crate::content::QualifiedNativeEntryRoom>,
     door: Mutex<crate::world_runtime::LocalObjectRuntime>,
     evidence: FreshEvidenceSource,
@@ -226,6 +227,7 @@ impl Dependencies {
             runtime: Mutex::new(runtime),
             clock_origin: std::time::Instant::now(),
             room,
+            qualified_room: None,
             combat_room: None,
             door: Mutex::new(door),
             evidence: FreshEvidenceSource::new(descriptor),
@@ -292,7 +294,10 @@ impl Dependencies {
         // Rebuilt session projections share the retained runtime's monotonic clock.
         owner.clock_origin = self.clock_origin;
         // Combat suites (creature move, kill reward) install their bundle combat view here.
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, self.combat_room.as_ref());
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(
+            self.qualified_room.as_ref(),
+            self.combat_room.as_ref(),
+        );
         owner
     }
     /// Direct installs need the same admitted Character lease as normal first entry.
@@ -339,27 +344,44 @@ impl Dependencies {
         );
     }
     async fn loss(&self, harness: &Harness, horizon: i64) -> TestResult<i64> {
-        let now: i64 =
-            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                .fetch_one(&harness.pool)
-                .await?;
-        let deadline = now + horizon;
-        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
-            .bind(deadline).bind(id(50).as_slice()).execute(&harness.pool).await?;
-        self.runtime
-            .lock()
-            .await
-            .record_control_loss(
-                self.actor,
-                self.admitted.game_session_id,
-                crate::foundation::ControlLossMark {
-                    epoch: 1,
-                    grace_deadline: deadline,
-                },
-            )
-            .map_err(debug)?;
-        Ok(now)
+        seed_control_loss(
+            &harness.pool,
+            &self.runtime,
+            self.actor,
+            self.admitted.game_session_id,
+            horizon,
+        )
+        .await
     }
+}
+
+async fn seed_control_loss(
+    pool: &sqlx::PgPool,
+    runtime: &Mutex<ChannelRuntimeV1>,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    horizon: i64,
+) -> TestResult<i64> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let deadline = now + horizon;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
+        .bind(deadline).bind(session.as_bytes().as_slice()).execute(pool).await?;
+    runtime
+        .lock()
+        .await
+        .record_control_loss(
+            actor,
+            session,
+            crate::foundation::ControlLossMark {
+                epoch: 1,
+                grace_deadline: deadline,
+            },
+        )
+        .map_err(debug)?;
+    Ok(now)
 }
 async fn lock_character_root(
     pool: &sqlx::PgPool,

@@ -396,6 +396,25 @@ pub(super) fn scenario(
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        if !rottin && !unpushable && trap.is_none() {
+            let fence = crate::gameplay_transport::item_fence_of(current)
+                .ok_or("push fixture item fence")?;
+            super::f_m04_push_clock::prepare_push_policy(&h, fence.runtime_scope, &combat_room)
+                .await?;
+            let stored: Vec<u8> = sqlx::query_scalar(
+                "SELECT server_artifact_digest FROM game_content_activations
+                 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
+                 ORDER BY activation_sequence DESC LIMIT 1",
+            )
+            .bind(deps.admitted.world_id.as_bytes().as_slice())
+            .bind(deps.admitted.channel_id.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(
+                stored.as_slice(),
+                pin.identity().server_artifact_digest().as_slice()
+            );
+        }
         runtime
             .bind_attacker_lease(
                 deps.actor,

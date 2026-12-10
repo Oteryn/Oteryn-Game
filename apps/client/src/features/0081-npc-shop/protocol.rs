@@ -281,16 +281,14 @@ impl Outbox {
                     });
                 }
                 Ok(response)
-            } else if include_equipped {
-                let response = shop_reply(session.feature(&shop_command(command, true)?).await?)?;
+            } else if sell_all {
+                // The legacy wire command still has a correlated result after Logout queues.
+                let progress = lock(&self.0).receipt_progress();
+                let response = session.npc_shop_sell_all(command, include_equipped, &progress).await?;
                 self.settle_sale(&response, None);
                 Ok(response)
             } else {
-                let response = session.npc_shop(command).await?;
-                if sell_all {
-                    self.settle_sale(&response, None);
-                }
-                Ok(response)
+                session.npc_shop(command).await
             }
         }
         .await;

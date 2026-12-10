@@ -66,6 +66,7 @@ tokio::task_local! {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
     pub(in crate::gameplay_transport) static LOSE_TOKEN_COMMIT: ();
+    pub(in crate::gameplay_transport) static NONCOMMIT_PROBE_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 fn update(f: impl FnOnce(&mut State)) {
@@ -231,7 +232,7 @@ async fn checkout_attempt(
     recovery: &Recovery,
     modal: Option<&Completion>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    let pending_noncommit_probe = {
+    let (pending_noncommit_probe, was_issued, token, journal) = {
         let Ok(mut state) = recovery.0.lock() else {
             return unresolved();
         };
@@ -240,10 +241,29 @@ async fn checkout_attempt(
             state.definitive = false;
             state.attempt_value_issued = false;
         }
-        state.pending_noncommit_probe
+        (state.pending_noncommit_probe, state.issued, state.token, state.journal.clone())
     };
-    if pending_noncommit_probe {
+    // A token purchase has one atomic writer. After possible issuance it can
+    // only settle from the original receipt, including a locked miss.
+    if pending_noncommit_probe || (was_issued && token) {
         return resolve_noncommit_probe(owner, recovery).await;
+    }
+    if was_issued {
+        let Some(journal) = journal else {
+            return unresolved();
+        };
+        // Continue fulfilment only for a durably accepted request. In particular,
+        // a failed first reservation may never lead to a first Platform debit here.
+        match owner.root.read_store_purchase_state(journal).await {
+            Ok(Some(_)) => {}
+            Ok(None) | Err(StoreDurabilityError::ConflictingBinding) => {
+                return ReceiptOutcome::Committed(REJECTED);
+            }
+            Err(error) => {
+                flag(&error);
+                return unresolved();
+            }
+        }
     }
     let (execute_type, execute_payload) = match modal {
         Some(modal) => (wire::COMMAND_TYPE_STORE_PURCHASE, modal.purchase.as_slice()),
@@ -345,6 +365,11 @@ async fn resolve_noncommit_probe(
         };
         journal
     };
+    #[cfg(test)]
+    if let Ok(barrier) = NONCOMMIT_PROBE_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     // A replay may also COMMIT after reading an earlier saved debit. Serialize
     // with its request lock before treating the retry's rollback as absence.
     match owner.root.read_store_purchase_answer(journal).await {

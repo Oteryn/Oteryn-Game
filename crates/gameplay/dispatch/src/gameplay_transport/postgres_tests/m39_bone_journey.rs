@@ -6,9 +6,9 @@ use super::TestResult;
 
 #[test]
 fn m39_bone_pit_full_player_journey() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-m39-bone")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m39-bone")
 }
 #[test]
 fn m39_bone_pit_lost_sample_journey() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-m39-bone-lost")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m39-bone-lost")
 }

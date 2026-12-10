@@ -486,9 +486,11 @@ pub(super) fn scenario(_admin: String, mode: u8) -> TestResult {
             } else if mode == 5 {
                 super::source_boss_handoff_fixtures::with_unrelated_admission(
                     &owner,
+                    // The observer must stay off the five staging pads so it cannot join
+                    // the captured party between preparation and payment.
                     MovementLocalPosition {
-                        x: 33842,
-                        y: 32144,
+                        x: 33843,
+                        y: 32146,
                         floor: 3,
                     },
                     use_command,
@@ -974,6 +976,11 @@ async fn use_lever(
     let Some(actor) = admitted.runtime_actor else {
         return UseDisposition::Rejected;
     };
+    // Direct owner calls bypass connection ingress. Run the same controller
+    // gate so the stale-transport case cannot execute a lever on the live actor.
+    if !owner.command_controller_current(*admitted).await {
+        return UseDisposition::Rejected;
+    }
     owner
         .use_object(
             actor,

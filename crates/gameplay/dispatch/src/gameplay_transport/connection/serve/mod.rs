@@ -8,6 +8,8 @@ mod achievement_notices;
 mod activity_transfer;
 mod analyser;
 mod autowalk;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use autowalk::PAUSE_ITEM_WALK_AFTER_STEP;
 mod command;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use command::PARK_HOUSE_MOVE_GUARD;
@@ -289,6 +291,7 @@ impl Drop for ServeState {
     fn drop(&mut self) {
         if let Some(buffered) = &self.buffered {
             buffered.retain_store_read_refusal(&mut self.commands, &self.admitted);
+            buffered.retain_prewrite_refusal(&mut self.commands, &self.admitted, self.sequence);
         }
         if let Some(buffered) = &self.buffered
             && buffered.eof_recovery

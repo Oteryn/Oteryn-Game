@@ -128,6 +128,12 @@ pub(super) fn install(app: &mut App) {
             ),
         );
 }
+#[cfg(test)]
+pub(super) fn install_test_presenter(app: &mut App) {
+    app.init_resource::<ScreenMessages>()
+        .add_systems(Update, project);
+}
+
 // Attach the view's counter once when the connection is presented to the shell.
 fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option<u64>>) {
     let Some(play) = &owner.play else {

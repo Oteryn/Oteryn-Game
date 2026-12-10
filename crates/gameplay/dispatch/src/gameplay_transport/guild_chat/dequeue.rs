@@ -51,10 +51,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let ChatLine::Guild(line) = &candidate else {
+                let _tell_transport = if matches!(candidate, ChatLine::Private { .. }) {
+                    Some(
+                        self.await_current_join_transport(admitted.runtime_actor?, admitted)
+                            .await?,
+                    )
+                } else {
+                    None
+                };
                 let capabilities = admitted.continuity.selected_capabilities;
                 let mut line = self.states.chat.next_line(
                     admitted.game_session_id,
                     capabilities.contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1),
+                    Some(&candidate),
                 )?;
                 if let ChatLine::Local { mode, .. } = &mut line
                     && *mode == oteryn_protocol_oteryn::chat::ChatSpeechMode::MonsterSay

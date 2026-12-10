@@ -962,7 +962,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                     command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
+                    owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
+                } else { false };
+                let skull_allows=super::super::pvp_live::skull_allows_spell(
+                    &mut tx,&authority,spell,has_attacked_creature).await;
                 if pending.is_none(){
+                    if !skull_allows {
+                        Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
+                        return Ok(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()));
+                    }
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
                     let stream=oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(content.source_digest());
@@ -1005,8 +1014,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::Unavailable)?;
                 attempt.player.validate_current(runtime,states).map_err(|_|DurabilityError::Unavailable)?;
                 runtime.reserve_spell_batch(&mut attempt.physical).map_err(|_|DurabilityError::Unavailable)?;
-                owned.check_current_access(spell,owner.owner_now().get())
-                    .map_err(|_|items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                if skull_allows {
+                    owned.check_current_access(spell,owner.owner_now().get())
+                        .map_err(|_|items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                } else {
+                    Err(items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                }
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             *guards=None;
@@ -1094,12 +1107,24 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 if states.presentations.is_none(){return Err(DurabilityError::InvalidStoredState);}
                 checked
             };
+            // Keep the fight update in the same owner turn as the grant. Await the
+            // attack owner while cancellation can still park the committed attempt.
+            let mut attack=if spell.aggressive {
+                let mut attack=owner.states.attack.lock().await;
+                attack.prepare_shared_experience_record(&runtime,actor,session);
+                Some(attack)
+            } else { None };
             // Phase 2: no awaited work, allocation, new random draw or fallible branch.
             let mut attempt=window.install();
             attempt.training.install_into(&mut attempt.paid);
             attempt.player.install_rebind_training(attempt.paid);
             let receipt=install_owner_batch(&mut runtime,&mut states,attempt.physical,Some(attempt.player),checked);
-            if receipt.applied { states.analyser.supplies(attempt.actor, attempt.session, &attempt.request.operations); }
+            if receipt.applied {
+                states.analyser.supplies(attempt.actor, attempt.session, &attempt.request.operations);
+                if let (Some(attack),Some(at))=(&mut attack,attempt.batch.now_us) {
+                    attack.record_aggressive_spell(&runtime,attempt.actor,attempt.session,at);
+                }
+            }
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
                 presentations.install_preflighted(attempt.presentation,&receipt);
             }

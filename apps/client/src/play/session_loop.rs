@@ -15,6 +15,12 @@ use tokio::sync::mpsc::UnboundedReceiver;
 /// How long the idle session task serves liveness probes; well inside the server's probe cadence.
 const IDLE_SLICE: Duration = Duration::from_millis(20);
 
+#[cfg(all(test, bevy_shell))]
+std::thread_local! {
+    pub(super) static SLEEP_ACK_BOUNDARY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub use super::stepper::{Stepper, SubmissionStamp};
 
 mod feature_result;
@@ -199,15 +205,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             )
             .then(std::time::Instant::now);
             loop {
-                let reply = {
-                    use super::feature_0450_server_modal::protocol::BedAnswerReceipt;
-                    let mut receipt = BedAnswerReceipt::begin(&session, &outbox, &exchange);
-                    let reply = registered_exchange(&mut session, &exchange).await;
-                    if let (Some(receipt), Ok(reply)) = (receipt.as_mut(), &reply) {
-                        receipt.observe(reply);
-                    }
-                    reply
-                };
+                use super::feature_0450_server_modal::protocol::BedAnswerReceipt;
+                let mut receipt = BedAnswerReceipt::begin(&session, &outbox, &exchange);
+                let reply = registered_exchange(&mut session, &exchange).await;
                 if matches!(&reply, Ok(ExchangeReply::DecodeFailed { .. }))
                     && matches!(&exchange.command, ExchangeCommand::Feature(command) if command.capability == 451)
                 {
@@ -215,7 +215,27 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     // by this transport. A current fatal reply still retires through hold().
                     publish(&mut session, &outbox, &mut held);
                 }
-                if let Err(error) = outbox.hold_registered_reply(exchange.id, reply) {
+                let held_reply = if let Some(receipt) = receipt.as_mut() {
+                    outbox.hold_registered_reply_and_observe(
+                        exchange.id,
+                        reply,
+                        |mailbox, reply| {
+                            receipt.observe(mailbox, reply);
+                        },
+                    )
+                } else {
+                    outbox.hold_registered_reply(exchange.id, reply)
+                };
+                #[cfg(all(test, bevy_shell))]
+                if receipt.is_some() && held_reply.is_ok() {
+                    SLEEP_ACK_BOUNDARY.with(|hook| {
+                        if let Some(run) = hook.take() {
+                            run();
+                        }
+                    });
+                }
+                drop(receipt);
+                if let Err(error) = held_reply {
                     session.poison_registered_exchange(&error);
                     if publish_scope_transition(
                         &error,

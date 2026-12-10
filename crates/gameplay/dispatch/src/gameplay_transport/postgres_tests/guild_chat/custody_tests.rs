@@ -6,6 +6,15 @@ pub(super) async fn accept_before_exclude(
     admitted: AdmittedSession,
     leader: CurrentCharacterItemFence,
 ) -> TestResult<AdmittedSession> {
+    // The membership writer and the live connection have independent ready
+    // holders, so the race is decided by the database's custody locks.
+    let writer = h.independent_root()?;
+    assert!(writer.maintain_ready_once().await?);
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = writer
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
     let (server, mut client) = tokio::io::duplex(64);
     let serving = serve(server, admitted, owner);
     let driving = async {
@@ -23,10 +32,10 @@ pub(super) async fn accept_before_exclude(
             leader,
             GuildCommand::Exclude(admitted.item_fence.ok_or("fence")?.character_id),
         )?;
+        h.root.await_ready().await?;
         let excluded = tokio::time::timeout(
             Duration::from_secs(5),
-            h.root
-                .commit_guild_membership(owner.character, &h.node, leader, exclusion),
+            writer.commit_guild_membership(&authority, &h.node, leader, exclusion),
         )
         .await?
         .map_err(debug)?;

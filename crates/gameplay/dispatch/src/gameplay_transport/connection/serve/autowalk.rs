@@ -5,6 +5,16 @@ use crate::gameplay_transport::AutoWalkTarget;
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
 use std::time::Duration;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PAUSE_ITEM_WALK_AFTER_STEP:
+        (
+            std::cell::Cell<u8>,
+            std::sync::Arc<tokio::sync::Notify>,
+            crate::gameplay_transport::session_ingress::SessionCommands,
+        );
+}
+
 const WALK_USE_RETRY_DELAY: Duration = Duration::from_millis(400);
 
 #[must_use]
@@ -223,6 +233,9 @@ where
                 Ok(None) => return Err(WalkOutcome::InputDenied),
                 Err(_) => return Err(WalkOutcome::Unavailable),
             };
+            if !Box::pin(authority.command_controller_current(session.admitted)).await {
+                return Err(WalkOutcome::Cancelled);
+            }
             let step = crate::gameplay_transport::detect_parked_command(authority.item_walk_step(
                 session.actor,
                 session.admitted.game_session_id,
@@ -272,6 +285,16 @@ where
             }
         }
         effects::step(stream, authority, session, outcome).await?;
+        #[cfg(test)]
+        if moved
+            && let Ok(Some(release)) = PAUSE_ITEM_WALK_AFTER_STEP.try_with(|(steps, release, _)| {
+                let remaining = steps.get();
+                steps.set(remaining.saturating_sub(1));
+                (remaining == 1).then(|| std::sync::Arc::clone(release))
+            })
+        {
+            release.notified().await;
+        }
         let Some(current) = current.filter(|_| moved) else {
             return Ok(if disposition == StepDisposition::Blocked {
                 WalkOutcome::NoPath
@@ -306,6 +329,7 @@ where
                 queue.expected,
             )
             .await
+            && Box::pin(authority.command_controller_current(session.admitted)).await
         {
             WalkOutcome::Arrived
         } else {

@@ -624,8 +624,7 @@ fn coin_use_scenario() -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
-        deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         let fence = owner.current_quest_fence(deps.admitted.game_session_id).await.map_err(|_| "fence")?.ok_or("fence")?.item_fence();
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -1345,8 +1344,7 @@ fn magic_converter_wire_scenario() -> TestResult {
         // wire route publishes both handles. Seeding afterward leaves the wire view
         // stale even though direct owner calls can still read PostgreSQL custody.
         seed_converter_bag(&h, &[(180, "oteryn:item.tibia.i28525", 1, None), (184, "oteryn:item.tibia.i3035", 99, None)]).await?;
-        deps.initialize(&owner).await;
-        deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;

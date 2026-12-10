@@ -53,9 +53,18 @@ pub(super) async fn exercise(
         let _foreground = owner.root.foreground_demand()?;
         let _waiter = owner.root.holder_waiter().ok_or("foreground waiter")?;
         tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW).await;
-        crate::durability::DurabilityRoot::with_background_holder(
-            owner.drain_quest_timers(actor, admitted.game_session_id),
-        ).await;
+        // The fixture has no node maintenance loop. Restore the holder
+        // between scheduler turns if a nonblocking pass retired it.
+        for _ in 0..2 {
+            owner.root.await_ready().await?;
+            crate::durability::DurabilityRoot::with_background_holder(
+                owner.drain_quest_timers(actor, admitted.game_session_id),
+            )
+            .await;
+            if !owner.root.has_ready_demand() {
+                break;
+            }
+        }
         eprintln!("POSTGRES_CASE_EXECUTED background_expired_quest_timer");
     } else {
         owner.tick_timed_items().await;

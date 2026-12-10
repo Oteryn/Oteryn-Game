@@ -89,7 +89,7 @@ fn scenario() -> TestResult {
             .err()
             .ok_or("a connection without an item fence remained usable")?;
         assert!(
-            error.to_string().contains("AdmittedThenDisconnected"),
+            error.to_string().contains("AdmittedThenControlLost"),
             "{error}"
         );
         drop(owner);

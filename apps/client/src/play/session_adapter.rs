@@ -248,6 +248,16 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError> {
         oteryn_client_runtime::npc_shop::send(self, command).await
     }
+    async fn npc_shop_sell_all(
+        &mut self,
+        command: &oteryn_client_runtime::npc_shop::NpcShopCommand,
+        include_equipped: bool,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError> {
+        use oteryn_client_runtime::npc_shop::{shop_command, shop_reply};
+        let command = shop_command(command, include_equipped)?;
+        shop_reply(self.feature_exchange(&command, None, progress).await?)
+    }
     fn boss_rewards_selected(&self) -> bool {
         self.is_selected(oteryn_session::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)
     }

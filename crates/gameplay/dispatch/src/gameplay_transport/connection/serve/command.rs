@@ -64,6 +64,48 @@ pub(super) fn retain_store_read_refusal(
 }
 
 impl BufferedStep {
+    /// A mechanic's prewrite read refused checkout after entering dispatch.
+    /// The parked original never issued a write and can be refused on EOF.
+    pub(super) fn retain_prewrite_refusal(
+        &self,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        admitted: &AdmittedSession,
+        sequence: u64,
+    ) {
+        if !self.eof_recovery || !self.write.is_not_issued() {
+            return;
+        }
+        let generation = admitted.continuity.connection_generation;
+        let Ok(command) = decode_wire_envelope(&self.frame)
+            .and_then(|envelope| envelope.client_command(generation))
+        else {
+            return;
+        };
+        use oteryn_protocol_oteryn::{
+            imbuement::COMMAND_TYPE_IMBUEMENT, world_object::COMMAND_TYPE_USE_INTENT,
+        };
+        const COMMAND_TYPE_MAIL: u32 = oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL as u32;
+        let typed_prewrite_command = command.command_type == COMMAND_TYPE_IMBUEMENT
+            || command.command_type == COMMAND_TYPE_USE_INTENT
+            || command.command_type == COMMAND_TYPE_MAIL;
+        if !typed_prewrite_command || commands.requires_receipt(command.command_id) {
+            return;
+        }
+        if let Some((status, payload)) = wake_exit::discarded_guard_refusal(
+            admitted.continuity.selected_capabilities,
+            command.command_type,
+            None,
+        ) {
+            let _ = commands.cancel_undispatched(
+                command.command_id,
+                generation,
+                sequence,
+                status == CommandStatus::Rejected,
+                &payload,
+            );
+        }
+    }
+
     pub(super) fn retain_store_read_refusal(
         &self,
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
@@ -133,7 +175,8 @@ pub(super) fn park_retry(
     }
     let eof_recovery = buffered_step
         || (write.is_not_issued()
-            && commands.has_buffered_guard(command.command_id, command.command_type));
+            && (commands.has_buffered_guard(command.command_id, command.command_type)
+                || crate::gameplay_transport::command_write::prewrite_checkout_parked()));
     Ok(BufferedStep {
         frame,
         due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
@@ -216,6 +259,20 @@ pub(super) async fn selected_for_controller(
         .continuity
         .selected_capabilities
         .command_selected(command.command_type);
+    use oteryn_protocol_oteryn::cyclopedia_character as cyclopedia;
+    if selected
+        && admitted.controller.is_some()
+        && admitted.item_fence.is_none()
+        && matches!(
+            command.command_type,
+            cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+                | cyclopedia::COMMAND_TYPE_CYCLOPEDIA_BADGES
+                | cyclopedia::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                | cyclopedia::blessings_dialog::COMMAND_TYPE_BLESSINGS_HOLDINGS
+        )
+    {
+        return Err(ServeEnd::ControlLost("cyclopedia_character_fence_missing"));
+    }
     if !Box::pin(authority.command_controller_current(admitted)).await {
         return Err(ServeEnd::ControlLost("command_controller_stale"));
     }

@@ -681,6 +681,7 @@ mod tests {
             .spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
+                    .start_paused(true)
                     .build()?
                     .block_on(managed_move(confirm_status, close_picker))
             })?
@@ -799,12 +800,39 @@ mod tests {
             activate(&mut app, "Close")?;
             app.update();
             assert!(app.world().resource::<Picker>().pending.is_none());
+            {
+                let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                let owner = &mut *owner;
+                owner.settings.preferences.game_window.messages = false;
+                let link = &owner.play.as_ref().ok_or("play")?.link;
+                link.chat_open_entry(&oteryn_client_ui::chat::ChannelEntry::Local(
+                    oteryn_client_ui::chat::ChannelTab::ServerLog,
+                ));
+                assert!(
+                    owner
+                        .settings
+                        .run_utility(link, crate::play::UtilityAction::ToggleServerMessages)
+                );
+            }
+            crate::bevy_shell::text_messages::install_test_presenter(&mut app);
+            app.update();
+            {
+                let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                let owner = &mut *owner;
+                let link = &owner.play.as_ref().ok_or("play")?.link;
+                assert!(link.terminal_outcomes().contains("Moved 3. 0 remaining."));
+                assert!(
+                    owner
+                        .settings
+                        .run_utility(link, crate::play::UtilityAction::ToggleServerMessages)
+                );
+            }
+            app.update();
             let owner = app.world().non_send::<HostOwner>();
             let link = &owner.play.as_ref().ok_or("play")?.link;
-            assert_eq!(
-                link.take_live_receipt_results().as_deref(),
-                Some("Moved 3. 0 remaining.")
-            );
+            let rows = crate::bevy_shell::game_ui::fixture_transcript_text(&link.chat_panel());
+            assert_eq!(rows.matches("Moved 3. 0 remaining.").count(), 1, "{rows}");
+            assert!(!link.terminal_outcomes().contains("Moved 3. 0 remaining."));
         }
         task.abort();
         Ok(())
