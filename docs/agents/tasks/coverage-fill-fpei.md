@@ -23,3 +23,11 @@ The existing coin parser unit test and all 14 `bundle_gates_tests` passed in a t
 - Retained the fix in `crates/client-ui/src/features/0153-depot-search/protocol.rs` that preserves search results on a capacity refusal. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` returned an empty list with the fix removed and retained the expected depot and Inbox counts with it restored.
 - All-targets checks passed for client UI and dispatch using the selected dispatch PostgreSQL shard. Eleven new cases passed (one client UI and ten PostgreSQL), along with the existing depot-search UI test. No fixes were reverted.
 - Open in `BUGS.md`: Retrieve All takes two commands when stock spans the stash, depot and Inbox. A single recoverable command would require a shared durable transaction and receipt contract.
+
+## f-e09 · Mail
+
+- Reverted the changes in `crates/gameplay/durability/src/durability/mail.rs` and `crates/gameplay/dispatch/src/gameplay_transport/mail.rs`. Adding `NoAddress` to the public `MailPostRefusal` enum breaks exhaustive downstream matches.
+- Removed the member's dedicated `unaddressed_parcel_keeps_sender_custody` regression, which requires that new enum variant. The unaddressed-parcel outcome remains open in `BUGS.md`.
+- All-targets checks passed for the client, game-server, dispatch, and durability crates with a dispatch shard selected. Seven new cases passed (two client and five PostgreSQL), as did nine existing mail-posting PostgreSQL cases, three recipient PostgreSQL cases, and both dispatch mail units in a temporary focused harness.
+
+The existing dispatch mail replay PostgreSQL test also passed.
