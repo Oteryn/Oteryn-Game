@@ -29,15 +29,17 @@ pub(super) async fn channel_overlap(
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::item_view::{ItemKey, ViewItem};
-    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, durable_slot};
     use std::num::NonZeroU32;
 
+    let slot = EquipmentSlot::RightHand;
+    let storage_slot = durable_slot(slot).ok_or("durable inspection slot")?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    let equipped = sqlx::query("WITH item AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid RETURNING character_id,world_id,item_instance_id,placed_transaction_id) INSERT INTO game_character_equipment_slots(character_id,world_id,item_instance_id,placed_transaction_id,slot) SELECT character_id,world_id,item_instance_id,placed_transaction_id,4 FROM item")
-        .bind(id(71).as_slice()).execute(&mut *tx).await?;
+    let equipped = sqlx::query("WITH item AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid RETURNING character_id,world_id,item_instance_id,placed_transaction_id) INSERT INTO game_character_equipment_slots(character_id,world_id,item_instance_id,placed_transaction_id,slot) SELECT character_id,world_id,item_instance_id,placed_transaction_id,$2 FROM item")
+        .bind(id(71).as_slice()).bind(i16::from(storage_slot)).execute(&mut *tx).await?;
     assert_eq!(equipped.rows_affected(), 1);
     tx.commit().await?;
 
@@ -66,7 +68,7 @@ pub(super) async fn channel_overlap(
         inventory_from_backpack(backpack.as_ref(), |item| definition_ref(index, item))
             .ok_or("inspection backpack inventory")?;
     inventory.equipment.push((
-        EquipmentSlot::RightHand,
+        slot,
         ViewItem {
             appearance_id: crate::gameplay_transport::item_view::appearance_of(&item.definition),
             key: ItemKey::Instance(item.item_instance_id),
