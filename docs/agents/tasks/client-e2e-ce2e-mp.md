@@ -11,8 +11,11 @@ needs CI.
 | Mechanic | Status | Case and evidence |
 | --- | --- | --- |
 | M01 | Covered | `m01::client_e2e_m01_paced_walk` observes a paced step, rejects a blocked destination, and saves the observed position on logout. |
+| M02 | Covered | `m02::client_e2e_m02_far_door_use_walks_then_retries` observes an unreachable door refusal and a reachable door opened after automatic approach, and saves the final position. |
 | M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
 | M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
+| M11a | Covered | `m11a::client_e2e_m11a_levitate` renders an invalid-direction refusal and an upward teleport, then checks the durable position and mana. |
+| M11b | Covered | `m11b::client_e2e_m11b_magic_rope` rejects a parameter to Magic Rope and shows the teleport from a rope spot, with durable position and mana. |
 | P01 | Covered | `p01::client_e2e_p01_bestiary_completion_and_locked_charm` shows the completed race and charm-point balance, refuses assignment of a locked charm and checks the durable race count. |
 | P02 | Covered | `p02::client_e2e_p02_boss_points_and_slot_gate` shows the boss-point balance and locked slot refusal, with unchanged boss progress and no slot row. |
 | P03 | Covered | `p03::client_e2e_p03_prey_select` selects an offered creature, retains it when a locked slot refuses reroll, and checks its durable hunting timer. |

@@ -30,6 +30,7 @@ pub(super) enum Case {
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
     M01,
+    M02,
     M03,
     M05,
     P01,
@@ -140,7 +141,7 @@ fn body(case: Case, admin: String) -> TestResult {
         // E2E-WORLD-1 puts the interactive object on x=6, next to the actor.
         let fixture_object = match case {
             Case::M03 => "oteryn:item.tibia.i37001",
-            Case::M05 => super::super::autowalk_fixtures::DOOR,
+            Case::M02 | Case::M05 => super::super::autowalk_fixtures::DOOR,
             _ => "oteryn:item.tibia.i2854",
         };
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -188,6 +189,22 @@ fn body(case: Case, admin: String) -> TestResult {
                     tiles: vec![landing],
                 });
             }
+            Case::M02 => {
+                // Two doors share one appearance. The x=2 lava cuts off the far one.
+                let door = object.clone();
+                for tile in &mut sector.tiles {
+                    match tile.x {
+                        1 | 4 => {
+                            tile.items.truncate(1);
+                            tile.items[0].palette = 0;
+                            tile.items.push(door.clone());
+                        }
+                        2 => tile.items[0].palette = 1,
+                        5 | 6 => tile.items.truncate(1),
+                        _ => {}
+                    }
+                }
+            }
             Case::M05 => {}
             _ => object.attrs.depot = Some(0),
         }
@@ -233,7 +250,7 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.channel_id,
             |key| {
                 if key == FORGE_KEY
-                    || key == fixture_object && matches!(case, Case::M03 | Case::M05)
+                    || key == fixture_object && matches!(case, Case::M02 | Case::M03 | Case::M05)
                 {
                     return crate::map::boot::native_item_definition(Some(native), key);
                 }
@@ -393,7 +410,7 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
-            Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            Case::M02 | Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
             Case::P01 => wire::charm_progression::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
             Case::P02 => wire::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             Case::P03 => wire::prey::CAPABILITY_PREY_V1,
@@ -418,11 +435,11 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             vec![capability]
         };
-        if matches!(case, Case::M01 | Case::M03 | Case::M05) {
+        if matches!(case, Case::M01 | Case::M02 | Case::M03 | Case::M05) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(case, Case::M05) {
-            supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
+        if matches!(case, Case::M02 | Case::M05) {
+            supported.extend([11, 13, 15]);
         }
         if matches!(case, Case::P09) {
             supported.push(1); // Query also attempts the shrine USE.
@@ -498,6 +515,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
             Case::M01 => super::m01::exercise(&h, &owner, admitted).await?,
+            Case::M02 => super::m02::exercise(&h, &owner, admitted).await?,
             Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
             Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
             Case::P01 => super::p01::exercise(&h, &owner, admitted).await?,
@@ -750,4 +768,125 @@ pub(super) async fn task_board(
     let result = client::raw_feature::send(session, &command).await?;
     assert_eq!(result.status, client::CommandStatus::Accepted);
     Ok(ui::apply_full_result(panel, &result))
+}
+
+pub(super) fn door_pose(
+    session: &ClientSession,
+    position: oteryn_session::ActorPosition,
+) -> TestResult<(oteryn_session::world_map::MapViewHeader, u16, u64)> {
+    let map = session.world_map_snapshot().ok_or("native map view")?;
+    let tile = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .ok_or("door tile")?;
+    let door = tile.items.get(1).ok_or("door item")?;
+    let oteryn_session::world_map::MapOrigin::BaseOrdinal {
+        ordinal: 1,
+        object_revision,
+    } = door.origin
+    else {
+        return Err("door lost its stable map ordinal".into());
+    };
+    Ok((map.header, door.appearance_id, object_revision))
+}
+
+pub(super) fn door_use(
+    session: &ClientSession,
+    position: oteryn_session::ActorPosition,
+) -> TestResult<client::world_interaction::Command> {
+    use super::super::autowalk_fixtures;
+    use client::world_interaction as interaction;
+    let (header, _, revision) = door_pose(session, position)?;
+    let target = autowalk_fixtures::object(
+        header.bundle_digest,
+        autowalk_fixtures::pos(u16::try_from(position.x)?, u16::try_from(position.y)?),
+        revision,
+    )?;
+    Ok(interaction::Command {
+        target: interaction::Target::Object(target),
+        action: interaction::Action::Use,
+        selection: Some(interaction::Selection {
+            position,
+            binding: Some((
+                header.content_generation,
+                header.bundle_digest,
+                header.reset_epoch,
+            )),
+        }),
+    })
+}
+
+pub(super) fn vertical_scenario(
+    case: u8,
+    parameter: Option<&'static str>,
+    refusal: &'static str,
+    destination: (i32, i32, i16),
+    mana_cost: u32,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "native-client-vertical",
+        move || {
+            run(async move |admin| {
+                super::super::vertical_move_fixtures::client_scenario(
+                admin, case, async |h, owner, mut admitted, spell| {
+                    Some(async {
+                        admitted.first_entry = FirstEntryOutcome::Positioned;
+                        admitted.item_fence = Some(
+                            super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+                                .await?.item_fence(),
+                        );
+                        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                            owner.offered_capabilities(), &[3, 4, 6, 21, 608],
+                        ).ok_or("vertical spell client capabilities")?;
+                        assert!(admitted.continuity.selected_capabilities.contains(608));
+                        with_client(owner, admitted, async |mut session| {
+                            let start = session.world_spatial().actor_position;
+                            let mana = session.actor_vitals().ok_or("caster vitals")?.mana;
+                            let invalid = client::spell::parameter_cast(spell, Some("sideways".into())).ok_or("invalid-direction cast")?;
+                            let result = client::raw_feature::send(&mut session, &invalid).await?;
+                            assert_eq!(result.status, client::CommandStatus::Rejected);
+                            let (message, _) = spell_feedback(&mut session)?;
+                            assert_eq!(message, refusal);
+                            assert_eq!(session.world_spatial().actor_position, start);
+                            assert_eq!(session.actor_vitals().ok_or("retained caster vitals")?.mana, mana);
+
+                            let command = client::spell::parameter_cast(spell, parameter.map(str::to_owned)).ok_or("vertical cast")?;
+                            let result = client::raw_feature::send(&mut session, &command).await?;
+                            assert_eq!(result.status, client::CommandStatus::Accepted);
+                            let (_, cue) = spell_feedback(&mut session)?;
+                            assert!(matches!(cue, Some(client::item_effects::PresentationEventKind::MagicEffect { effect_id: 11, .. })));
+                            session.service_liveness(std::time::Duration::from_millis(50)).await?;
+                            let at = session.world_spatial().actor_position;
+                            assert_eq!((at.x, at.y, at.floor), destination);
+                            let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;
+                            assert_eq!(session.actor_vitals().ok_or("updated caster vitals")?.mana, remaining);
+                            logout_position(h, &mut session, destination).await?;
+                            assert_eq!(count(h, "SELECT mana::bigint FROM game_character_last_positions").await?, i64::from(remaining));
+                            Ok(())
+                        }).await
+                    }.await)
+                },
+            ).await
+            })
+        },
+    )
+}
+
+fn spell_feedback(
+    session: &mut ClientSession,
+) -> TestResult<(String, Option<client::item_effects::PresentationEventKind>)> {
+    session
+        .take_events()
+        .into_iter()
+        .find_map(|event| match event {
+            oteryn_session::SessionEvent::ParameterSpellCast { result, position } => Some(
+                oteryn_client_ui::spell_action_bar::parameter_cast_feedback(&result, position),
+            ),
+            _ => None,
+        })
+        .ok_or_else(|| "parameter spell was not projected to the client".into())
 }

@@ -34,7 +34,20 @@ fn at(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
 }
 
 pub(super) async fn scenario(admin: String, case: u8, use_bundle: bool) -> TestResult {
-    run(admin, case, use_bundle, None).await
+    run(admin, case, use_bundle, None, async |_, _, _, _| None).await
+}
+
+pub(super) async fn client_scenario(
+    admin: String,
+    case: u8,
+    drive: impl AsyncFnOnce(
+        &Harness,
+        &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+        super::AdmittedSession,
+        NonZeroU32,
+    ) -> Option<TestResult>,
+) -> TestResult {
+    run(admin, case, true, None, drive).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,7 +137,7 @@ impl RopeUse {
 }
 
 pub(super) async fn physical_rope(admin: String, tool: &str, appearance: u32) -> TestResult {
-    run(admin, 3, true, Some((tool, appearance, RopeUse::Climb))).await
+    run(admin, 3, true, Some((tool, appearance, RopeUse::Climb)), async |_, _, _, _| None).await
 }
 
 pub(super) async fn agent_rope(
@@ -133,7 +146,7 @@ pub(super) async fn agent_rope(
     appearance: u32,
     action: RopeUse,
 ) -> TestResult {
-    run(admin, 3, true, Some((tool, appearance, action))).await
+    run(admin, 3, true, Some((tool, appearance, action)), async |_, _, _, _| None).await
 }
 
 async fn run(
@@ -141,6 +154,12 @@ async fn run(
     case: u8,
     use_bundle: bool,
     tool: Option<(&str, u32, RopeUse)>,
+    drive: impl AsyncFnOnce(
+        &Harness,
+        &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+        super::AdmittedSession,
+        NonZeroU32,
+    ) -> Option<TestResult>,
 ) -> TestResult {
     let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
         .try_with(std::cell::Cell::get)
@@ -1363,6 +1382,12 @@ async fn run(
                 .is_some_and(|(spell, enabled)| enabled && spell.name == name)
         })
         .ok_or("source spell")?;
+    if let Some(result) = drive(&h, &owner, admitted, spell).await {
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return result.and(h.cleanup().await);
+    }
     let intent = ParameterSpellCastIntent {
         intent: SpellCastIntent {
             spell,

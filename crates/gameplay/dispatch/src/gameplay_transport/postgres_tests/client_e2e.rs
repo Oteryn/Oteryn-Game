@@ -15,10 +15,16 @@ mod hotkey_equip;
 mod item_forge;
 #[path = "client_e2e/m01.rs"]
 mod m01;
+#[path = "client_e2e/m02.rs"]
+mod m02;
 #[path = "client_e2e/m03.rs"]
 mod m03;
 #[path = "client_e2e/m05.rs"]
 mod m05;
+#[path = "client_e2e/m11a.rs"]
+mod m11a;
+#[path = "client_e2e/m11b.rs"]
+mod m11b;
 #[path = "client_e2e/p01.rs"]
 mod p01;
 #[path = "client_e2e/p02.rs"]
