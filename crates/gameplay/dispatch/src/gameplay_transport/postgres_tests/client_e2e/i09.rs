@@ -45,7 +45,7 @@ pub(super) async fn exercise(
     .ok_or("authored rotation successor")?;
     let next = item_ref(owner, &successor.production_key)?;
     with_client(owner, admitted, async |mut client| {
-        let mut chairs = client.inventory().ok_or("initial inventory")?.entries.iter()
+        let mut chairs = client.inventory().ok_or("initial inventory")?.entries.iter().rev()
             .filter(|entry| entry.item_definition_ref == definition).map(|entry| entry.handle);
         let rotatable = chairs.next().ok_or("rotatable chair")?;
         let keyed = chairs.next().ok_or("keyed chair")?;

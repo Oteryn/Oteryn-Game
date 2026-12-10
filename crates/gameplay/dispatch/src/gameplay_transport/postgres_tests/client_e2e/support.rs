@@ -15,12 +15,15 @@ pub(super) enum Case {
     DailyBoost,
     DepotDetail,
     DepotSearch,
+    E01,
+    E02,
     E03,
     E05,
     E06,
     E07,
     E08,
     E10,
+    E11,
     Hireling,
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
@@ -297,6 +300,9 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E10 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
         }
+        if matches!(case, Case::E11) {
+            owner.store = Some(super::e11::platform(&h).await?);
+        }
         let mut offers = owner.offered_capabilities().to_vec();
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
@@ -304,6 +310,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
             Case::DepotDetail | Case::DepotSearch | Case::E08 => wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+            Case::E01 | Case::E02 => wire::npc_service::CAPABILITY_NPC_SERVICE_V1,
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
             Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
             Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
@@ -312,7 +319,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I17a | Case::I17b | Case::I17c | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
-            Case::E10 => wire::store::CAPABILITY_STORE_V1,
+            Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -331,6 +338,9 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::E01 | Case::E02) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
+        }
         if matches!(case, Case::E05 | Case::E06 | Case::E07) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
         }
@@ -380,12 +390,15 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
+            Case::E02 => super::e02::exercise(&h, &owner, admitted).await?,
             Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
             Case::E05 => super::e05::exercise(&h, &owner, admitted).await?,
             Case::E06 => super::e06::exercise(&h, &owner, admitted).await?,
             Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
             Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
             Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
+            Case::E11 => super::e11::exercise(&h, &owner, admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquipLeatherHelmet => {
@@ -678,7 +691,8 @@ pub(super) async fn reward_bag_case(
 
     with_client(owner, admitted, async |mut client| {
         let inventory = client.inventory().ok_or("initial backpack")?;
-        let mut handles = inventory.entries.iter().filter(|entry| entry.item_definition_ref == reference).map(|entry| entry.handle);
+        // Backpack rows are newest-first, while the draw fixture uses the older seed.
+        let mut handles = inventory.entries.iter().rev().filter(|entry| entry.item_definition_ref == reference).map(|entry| entry.handle);
         let first = handles.next().ok_or("first bag")?;
         let second = handles.next().ok_or("second bag")?;
         assert!(handles.next().is_none());
@@ -795,4 +809,55 @@ pub(super) async fn sell_offer(
         assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_character_inbox_locations WHERE item_instance_id=encode($1,'hex')::uuid", 90).await?, 1);
         Ok(())
     }).await
+}
+
+pub(super) async fn banker(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<runtime::npc_shop::EntityRef> {
+    use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+    use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
+    use crate::gameplay_transport::npc_talk::NpcTalkBook;
+
+    let catalogue = NpcDataCatalogue::load(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+        std::ffi::OsStr::new("world"),
+        npc_catalogue_preproduction_limits(),
+    ).map_err(debug)?;
+    let model = catalogue.service_model_for_project().map_err(debug)?;
+    owner.states.chat.install_npc_talk(std::sync::Arc::new(NpcTalkBook::from_model(&model)));
+    owner.states.chat.admit(admitted.game_session_id, "Fixture Hero", owner.owner_now());
+    owner.states.chat.set_npc_service(admitted.game_session_id);
+
+    let mut world = owner.runtime.lock().await;
+    let position = world.read_actor_position(admitted.runtime_actor.ok_or("bank customer")?).map_err(debug)?.position();
+    world.place_npcs(&NpcPlacementTable { npcs: vec![NpcPlacements {
+        key: "oteryn:npc.paulie".into(),
+        placements: vec![NpcPlacement { floor: -i8::try_from(position.floor)?, x: u16::try_from(position.x + 1)?, y: u16::try_from(position.y)?, direction: MovementFacing::South }],
+    }] }, |_| true, true).map_err(debug)?;
+    let npc = world.visible_entities().npcs.first().copied().ok_or("placed banker")?;
+    Ok(runtime::npc_shop::EntityRef { identity: npc.actor.placement_identity(), generation: npc.generation })
+}
+
+pub(super) async fn npc_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    client: &mut Client,
+    panel: &mut oteryn_client_ui::npc_dialogue::DialoguePanel,
+    npc: runtime::npc_shop::EntityRef,
+    input: &str,
+) -> TestResult {
+    // One semantic second per message stays clear of the server's sliding talk window.
+    owner.states.test_owner_time.store(owner.owner_now().get() + oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS + 1, std::sync::atomic::Ordering::Relaxed);
+    let intent = panel.request(npc, input).ok_or("NPC input")?;
+    let result = runtime::npc_dialogue::send_talk(client, &intent).await?;
+    panel.result(result);
+    assert_eq!(result, runtime::npc_shop::NpcIntentDisposition::Ok, "{input}");
+    loop {
+        for event in client.wait_for_events(std::time::Duration::from_secs(5)).await? {
+            if let oteryn_session::SessionEvent::NpcConversation(update) = event {
+                panel.apply(update.value);
+                return Ok(());
+            }
+        }
+    }
 }

@@ -6,6 +6,10 @@ mod browse_field;
 mod daily_boost;
 #[path = "client_e2e/depot_search.rs"]
 mod depot_search;
+#[path = "client_e2e/e01.rs"]
+mod e01;
+#[path = "client_e2e/e02.rs"]
+mod e02;
 #[path = "client_e2e/e03.rs"]
 mod e03;
 #[path = "client_e2e/e05.rs"]
@@ -18,6 +22,8 @@ mod e07;
 mod e08;
 #[path = "client_e2e/e10.rs"]
 mod e10;
+#[path = "client_e2e/e11.rs"]
+mod e11;
 #[path = "client_e2e/hireling.rs"]
 mod hireling;
 #[path = "client_e2e/hotkey_equip.rs"]

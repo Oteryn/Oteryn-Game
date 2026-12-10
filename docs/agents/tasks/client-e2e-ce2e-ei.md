@@ -6,12 +6,15 @@ The owner directed Codex Cloud to leave dispatch compilation and PostgreSQL vali
 
 | Mechanic | Status | Evidence |
 | --- | --- | --- |
+| E01 | Covered, needs CI | `client_e2e_e01_bank_dialogue_deposits_and_refuses_zero_amount` checks banker prompts, carried balance and posted bank ledger. |
+| E02 | Covered, needs CI | `client_e2e_e02_banker_exchanges_carried_coins_and_refuses_shortfall` checks the client conversation and the fenced backpack exchange against a later shortfall. |
 | E03 | Covered, needs CI | `client_e2e_e03_coin_conversion_updates_backpack_and_refuses_short_stack` checks short-stack feedback, visible conversion and durable receipt and coin custody. |
 | E05 | Covered, needs CI | `client_e2e_e05_market_cancel_returns_escrow_and_refuses_second_cancel` checks own offers, cancellation history and returned sell escrow, followed by a duplicate-cancel refusal. |
 | E06 | Covered, needs CI | `client_e2e_e06_market_history_expires_offer_and_refuses_cancel` checks command-driven expiry in history, returned sell escrow, and refusal to cancel the expired offer. |
 | E07 | Covered, needs CI | `client_e2e_e07_stow_and_chosen_withdraw_refuses_excess` checks stash quantities and player feedback for stow, an excessive withdrawal and a chosen-count withdrawal. |
 | E08 | Covered, needs CI | `client_e2e_e08_retrieve_all_updates_custody_and_refuses_empty_retrieval` checks search, detail, successful retrieval, an empty retrieval and final custody. |
 | E10 | Covered, needs CI | `client_e2e_e10_store_purchase_updates_history_and_refuses_stale_quote` checks a stale quote, accepted sword purchase, rendered history and durable purchase and delivery rows. |
+| E11 | Covered, needs CI | `client_e2e_e11_gift_shows_receipt_and_refuses_insufficient_coins` checks the visible gift quote, insufficient-balance feedback, receipt and durable transfer journal using the existing Platform fixture. Character Bazaar setup is owned by Platform. |
 | I01 | Covered, needs CI | `client_e2e_i01_counted_drop_updates_inventory_and_refuses_excess` checks the split stack and preserves the live backpack and durable custody when a request exceeds the remainder. |
 | I04 | Covered, needs CI | `client_e2e_i04_write_once_displays_text_and_blocks_overwrite` checks the sealed item and read-only text window after the server refuses an overwrite. |
 | I08 | Covered, needs CI | `client_e2e_i08_primal_bag_draw_is_visible_and_overweight_use_refuses` checks the Primal Bag draw, displayed items, craft record and an overweight refusal. |
