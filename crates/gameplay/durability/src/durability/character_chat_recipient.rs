@@ -76,7 +76,7 @@ impl DurabilityRoot {
                         let session = row.try_get::<Vec<u8>, _>("session")?;
                         let target = CharacterId::from_bytes(character).map_err(|_| invalid())?;
                         let visible_to_sender = match sender {
-                            Some(sender) if root.staff_ghost_in_transaction(&mut tx, target, &session).await? => {
+                            Some(sender) if Self::staff_ghost_in_transaction(&mut tx, target, &session).await? => {
                                 let sender: Option<Vec<u8>> = sqlx::query_scalar(
                                     "SELECT uuid_send(character_id) FROM game_durability_reconnect_sessions
                                      WHERE game_session_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid

@@ -14,7 +14,7 @@ use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus,
     chat::{
-        self, ChatDisposition, ChatIntent, ChatLine,
+        self, ChatDisposition, ChatIntent, ChatIntentResult, ChatLine,
         private_channel::{
             self, ChatChannelList, InvitedChannel, PrivateChannelIntent as Room, PrivateChannelLine,
         },
@@ -322,7 +322,7 @@ impl Wire {
 fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() -> TestResult {
     reconnect_private_chat(
         "lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect",
-        false,
+        ReconnectCase::Room,
     )
 }
 
@@ -330,11 +330,26 @@ fn lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect() ->
 fn superseded_connection_cannot_take_the_reconnected_recipients_tell() -> TestResult {
     reconnect_private_chat(
         "superseded_connection_cannot_take_the_reconnected_recipients_tell",
-        true,
+        ReconnectCase::GhostFromUnconfiguredNode,
     )
 }
 
-fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> TestResult {
+#[test]
+fn resumed_ghost_is_not_online_at_the_tell_recipient_limit() -> TestResult {
+    reconnect_private_chat(
+        "resumed_ghost_is_not_online_at_the_tell_recipient_limit",
+        ReconnectCase::GhostAtRecipientLimit,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReconnectCase {
+    Room,
+    GhostFromUnconfiguredNode,
+    GhostAtRecipientLimit,
+}
+
+fn reconnect_private_chat(case_name: &'static str, case: ReconnectCase) -> TestResult {
     use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
@@ -350,6 +365,7 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                     .await?;
                 h.run_case(async |h| {
                     prepare_owned_session(h).await?;
+                    let check_predecessor = case != ReconnectCase::Room;
                     let signing = check_predecessor
                         .then(super::staff_fixtures::Signing::new)
                         .transpose()?;
@@ -418,7 +434,9 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             None,
                             Some(target_root.clone()),
                         );
-                        if let Some(signing) = &signing {
+                        if case == ReconnectCase::GhostAtRecipientLimit
+                            && let Some(signing) = &signing
+                        {
                             target_root
                                 .configure_staff(Some(signing.config.clone()))
                                 .await?;
@@ -616,14 +634,23 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             assert!(owner.chat_next_bound(resumed, &mut 64).await.is_none());
                             if let Some(signing) = &signing {
                                 mark_ghost(signing, &owner, resumed).await?;
-                                check_ghost_tell(
-                                    &owner,
-                                    resumed,
-                                    &target,
-                                    recipient.admitted,
-                                    recipient.actor,
-                                )
-                                .await?;
+                                if case == ReconnectCase::GhostAtRecipientLimit {
+                                    check_ghost_tell_at_limit(
+                                        &target,
+                                        recipient.admitted,
+                                        recipient.actor,
+                                    )
+                                    .await?;
+                                } else {
+                                    check_ghost_tell(
+                                        &owner,
+                                        resumed,
+                                        &target,
+                                        recipient.admitted,
+                                        recipient.actor,
+                                    )
+                                    .await?;
+                                }
                             } else {
                                 check_resumed_room_target(
                                     h,
@@ -963,17 +990,13 @@ async fn check_ghost_tell(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
     let text = "quiet delivery after reconnect";
-    let payload = chat::encode_chat_intent(&ChatIntent::Private {
-        recipient_name: "Fixture Hero".into(),
-        text: text.into(),
-    })
-    .map_err(debug)?;
-    let (result, _) =
-        crate::gameplay_transport::guild_chat::wire::dispatch(target, peer, actor, 201, &payload)
-            .await
-            .map_err(|()| "tell encoding")?
-            .ok_or("ghost tell result")?;
-    assert_eq!(result.disposition, ChatDisposition::NotOnline);
+    assert_eq!(
+        dispatch_tell(target, peer, actor, 201, "Fixture Hero", text).await?,
+        ChatIntentResult {
+            disposition: ChatDisposition::NotOnline,
+            wait_seconds: 0
+        },
+    );
     let delivered = loop {
         if let Some(line) = owner.chat_next_bound(resumed, &mut 64).await {
             break line;
@@ -988,4 +1011,53 @@ async fn check_ghost_tell(
         }
     );
     Ok(())
+}
+
+async fn check_ghost_tell_at_limit(
+    target: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    peer: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let _clock = target.freeze_owner_clock_for_test();
+    assert!(
+        target
+            .states
+            .chat
+            .seed_tell_recipient_limit(peer.game_session_id, target.owner_now())
+    );
+    let text = "check the recipient limit";
+    let offline = dispatch_tell(target, peer, actor, 201, "Offline Player", text).await?;
+    assert_eq!(offline.disposition, ChatDisposition::NotOnline);
+    assert_eq!(
+        dispatch_tell(target, peer, actor, 202, "Fixture Hero", text).await?,
+        offline
+    );
+    // The hidden attempt cannot create a mute that would reveal it on the next Tell.
+    assert_eq!(
+        dispatch_tell(target, peer, actor, 203, "Offline Player", text).await?,
+        offline
+    );
+    Ok(())
+}
+
+async fn dispatch_tell(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    peer: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    command: u64,
+    recipient_name: &str,
+    text: &str,
+) -> TestResult<ChatIntentResult> {
+    let payload = chat::encode_chat_intent(&ChatIntent::Private {
+        recipient_name: recipient_name.into(),
+        text: text.into(),
+    })
+    .map_err(debug)?;
+    let (result, _) = crate::gameplay_transport::guild_chat::wire::dispatch(
+        owner, peer, actor, command, &payload,
+    )
+    .await
+    .map_err(|()| "tell encoding")?
+    .ok_or("tell result")?;
+    Ok(result)
 }

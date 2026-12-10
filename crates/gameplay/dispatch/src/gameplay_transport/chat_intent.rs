@@ -736,6 +736,7 @@ impl ChatRuntime {
         session: GameSessionId,
         room: Option<ChatRoom>,
         recipient: Option<[u8; 16]>,
+        visible_to_sender: bool,
         now: SemanticTimeMicros,
     ) -> Result<CharacterName, ChatIntentResult> {
         let unavailable = result(ChatDisposition::ChatUnavailable);
@@ -746,15 +747,39 @@ impl ChatRuntime {
             if entry.character == Some(recipient) {
                 return Err(result(ChatDisposition::Rejected));
             }
-            entry
-                .limiter
-                .admit_recipient(recipient, now)
-                .map_err(refusal)?;
+            if visible_to_sender {
+                entry.limiter.admit_recipient(recipient, now)
+            } else {
+                // A hidden Tell shares the normal delivery limit without leaving a
+                // recipient entry or a mute that would distinguish it from an offline Tell.
+                entry.limiter.clone().admit_recipient(recipient, now)
+            }
+            .map_err(refusal)?;
         }
         if room == Some(ChatRoom::Advertising) {
             entry.limiter.claim_advertising(now).map_err(refusal)?;
         }
         Ok(name)
+    }
+
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL Tell case is mounted in one test shard"
+    )]
+    pub(super) fn seed_tell_recipient_limit(
+        &self,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) -> bool {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return false;
+        };
+        let Some(entry) = sessions.get_mut(&session) else {
+            return false;
+        };
+        entry.limiter = ChatLimiter::new(now);
+        (0..20).all(|recipient| entry.limiter.admit_recipient([recipient; 16], now).is_ok())
     }
 
     /// Remaining automatic mute, without admitting a line or consuming its bucket.
@@ -1544,27 +1569,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (None, None) => return result(ChatDisposition::ChatUnavailable),
         };
-        let name = match self.states.chat.relay_sender(session, room, recipient, now) {
-            Ok(sender) => sender,
-            Err(refused) => return refused,
-        };
-        let destination = match (room, recipient) {
-            (Some(room), _) => RelayDestination::Room { room },
-            (None, Some(recipient)) => {
-                let Ok(recipient) = oteryn_protocol_oteryn::CharacterId::decode(&recipient) else {
-                    return result(ChatDisposition::ChatUnavailable);
-                };
-                RelayDestination::Private { recipient }
-            }
-            (None, None) => return result(ChatDisposition::ChatUnavailable),
-        };
-        let delivery = relay.send(destination, name, text).await;
-        if !visible_to_sender {
-            return result(ChatDisposition::NotOnline);
+        let delivery = async {
+            let unavailable = result(ChatDisposition::ChatUnavailable);
+            let name =
+                self.states
+                    .chat
+                    .relay_sender(session, room, recipient, visible_to_sender, now)?;
+            let destination = match (room, recipient) {
+                (Some(room), _) => RelayDestination::Room { room },
+                (None, Some(recipient)) => {
+                    let recipient = oteryn_protocol_oteryn::CharacterId::decode(&recipient)
+                        .map_err(|_| unavailable)?;
+                    RelayDestination::Private { recipient }
+                }
+                (None, None) => return Err(unavailable),
+            };
+            relay.send(destination, name, text).await.map_err(result)
         }
-        match delivery {
-            Ok(()) => result(ChatDisposition::Ok),
-            Err(disposition) => result(disposition),
+        .await;
+        match (visible_to_sender, delivery) {
+            (false, _) => result(ChatDisposition::NotOnline),
+            (true, Ok(())) => result(ChatDisposition::Ok),
+            (true, Err(refused)) => refused,
         }
     }
 }
@@ -1948,30 +1974,30 @@ mod tests {
         let (_runtime, chat, first, _) = two_players(0);
         chat.admit_as(first.1, "Aela", Some(character(0x31)), BASE);
         assert_eq!(
-            chat.relay_sender(first.1, None, Some(character(0x31)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x31)), true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Rejected)
         );
         for marker in 0..20 {
             assert!(
-                chat.relay_sender(first.1, None, Some(character(0x40 + marker)), BASE)
+                chat.relay_sender(first.1, None, Some(character(0x40 + marker)), true, BASE)
                     .is_ok()
             );
         }
         // An earlier recipient is no new one.
         assert!(
-            chat.relay_sender(first.1, None, Some(character(0x40)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x40)), true, BASE)
                 .is_ok()
         );
         assert_eq!(
-            chat.relay_sender(first.1, None, Some(character(0x60)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x60)), true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Muted)
         );
         assert_eq!(
-            chat.relay_sender(session_of(0x7f), None, None, BASE)
+            chat.relay_sender(session_of(0x7f), None, None, true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::ChatUnavailable)
@@ -1983,20 +2009,23 @@ mod tests {
         let (_runtime, chat, first, _) = two_players(0);
         let advertising = Some(ChatRoom::Advertising);
         let name = chat
-            .relay_sender(first.1, advertising, None, BASE)
+            .relay_sender(first.1, advertising, None, true, BASE)
             .expect("first line");
         assert_eq!(name.as_str(), "Aela");
         assert_eq!(
-            chat.relay_sender(first.1, advertising, None, BASE)
+            chat.relay_sender(first.1, advertising, None, true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Exhausted)
         );
         let later = SemanticTimeMicros::from_micros(BASE.get() + 120_000_000);
-        assert!(chat.relay_sender(first.1, advertising, None, later).is_ok());
+        assert!(
+            chat.relay_sender(first.1, advertising, None, true, later)
+                .is_ok()
+        );
         // Other rooms have no interval.
         assert!(
-            chat.relay_sender(first.1, Some(ChatRoom::Help), None, BASE)
+            chat.relay_sender(first.1, Some(ChatRoom::Help), None, true, BASE)
                 .is_ok()
         );
     }
