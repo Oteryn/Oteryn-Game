@@ -290,23 +290,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 Some(super::session_ingress::UseReceipt::CrystalPackage),
             );
-            let receipt = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &content,
-                    false,
-                )
-                .await
-                .map_err(|_| ())?
-                .ok_or(())?;
+            let write = self.root.unpack_crystal(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: fence,
+                },
+                request,
+                native,
+                &content,
+                false,
+            );
+            let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
             self.record_crystal_outcome(command, receipt.disposition);
             return Ok(Some(outcome(receipt.disposition)));
         }

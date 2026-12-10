@@ -78,6 +78,14 @@ impl TutorialSessions {
         self.0.lock().ok()?.get_mut(&session)?.notices.pop_front()
     }
 
+    pub(super) fn discard_notices(&self, session: GameSessionId) {
+        if let Ok(mut sessions) = self.0.lock()
+            && let Some(state) = sessions.get_mut(&session)
+        {
+            state.notices.clear();
+        }
+    }
+
     pub(super) fn inventory_changed(&self, session: GameSessionId) {
         if let Ok(mut sessions) = self.0.lock() {
             sessions.entry(session).or_default().inventory_changed = true;

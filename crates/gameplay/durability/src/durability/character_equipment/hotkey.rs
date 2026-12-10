@@ -1,4 +1,5 @@
 //! PKG5R2B: qualified inventory selection under the fenced equipment owner.
+use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::BackpackEntry;
 use super::super::item_use::ItemUseInventory;
 use super::*;
@@ -323,10 +324,15 @@ pub(super) async fn managed_destination(
     )
     .await
     .map_err(|_| rejected("equipment carried inventory"))?;
-    let entry = search_order(&inventory)
+    let Some(entry) = search_order(&inventory)
         .into_iter()
         .find(|entry| entry.item.item_instance_id == target)
-        .ok_or(rejected("equipment managed container owner"))?;
+    else {
+        if settings.fallback_to_main {
+            return Ok(None);
+        }
+        return Err(rejected("equipment managed container owner"));
+    };
     let policy = content
         .equipment_policy(
             &entry.item.definition.production_key,
@@ -385,8 +391,9 @@ pub(super) async fn main_vacancy(
     authority: &EquipmentAuthority,
     content: &impl EquipmentMoveContent,
     backpack: [u8; 16],
+    subtree: Option<[u8; 16]>,
 ) -> Result<()> {
-    main_room(tx, authority, content, backpack, None, 1).await
+    main_room(tx, authority, content, backpack, None, 1, subtree).await
 }
 
 pub(super) async fn main_room(
@@ -396,6 +403,7 @@ pub(super) async fn main_room(
     backpack: [u8; 16],
     source: Option<[u8; 16]>,
     added: usize,
+    subtree: Option<[u8; 16]>,
 ) -> Result<()> {
     let row=sqlx::query("SELECT definition_production_key,definition_revision_ref,(SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id) AS entries,game_item_loop_tree_size(encode($2,'hex')::uuid) AS tree,EXISTS(SELECT 1 FROM game_item_container_entries WHERE item_instance_id=encode($3,'hex')::uuid AND parent_item_instance_id=i.item_instance_id) AS direct_source,EXISTS(SELECT 1 FROM game_item_loop_owner(encode($3,'hex')::uuid) WHERE owner_character=encode($2,'hex')::uuid AND depth>0) AS tree_source FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(backpack.as_slice()).bind(authority.fence.character_id.as_bytes().as_slice()).bind(source.map(|id| id.to_vec())).fetch_one(&mut **tx).await?;
@@ -415,6 +423,23 @@ pub(super) async fn main_room(
         .map_err(|_| rejected("equipment backpack capacity"))?;
     let tree = usize::try_from(row.try_get::<i64, _>("tree")?)
         .map_err(|_| rejected("equipment backpack capacity"))?;
+    let (tree_added, tree_capacity) = if let Some(item) = subtree {
+        let (height, size): (i32, i64) =
+            sqlx::query_as("SELECT height, size FROM game_item_loop_subtree(encode($1,'hex')::uuid)")
+                .bind(item.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+        if height >= ITEM_LOOP_DEPTH_MAX {
+            return Err(rejected("equipment backpack capacity"));
+        }
+        // The SQL tree size excludes the backpack root, which the inventory reader counts.
+        (
+            usize::try_from(size).map_err(|_| rejected("equipment backpack capacity"))?,
+            ITEM_LOOP_TREE_ITEMS_MAX as usize - 1,
+        )
+    } else {
+        (added, ITEM_LOOP_TREE_ITEMS_MAX as usize)
+    };
     if !room_for(
         entries,
         usize::from(row.try_get::<bool, _>("direct_source")?),
@@ -423,8 +448,8 @@ pub(super) async fn main_room(
     ) || !room_for(
         tree,
         usize::from(row.try_get::<bool, _>("tree_source")?),
-        added,
-        500,
+        tree_added,
+        tree_capacity,
     ) {
         return Err(rejected("equipment backpack capacity"));
     }

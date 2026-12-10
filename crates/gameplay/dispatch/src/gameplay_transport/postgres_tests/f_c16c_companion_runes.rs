@@ -63,6 +63,7 @@ enum Case {
     EmptyBlackSkull,
     EmptyLowMagic,
     EmptyEligible,
+    BlackSkull,
     Cap,
     CapLowMana,
     CapLowMagic,
@@ -102,6 +103,11 @@ fn convince_checks_skull_and_magic_level_before_empty_tile() -> TestResult {
 }
 
 #[test]
+fn black_skull_refuses_convince_without_payment() -> TestResult {
+    scenario(Case::BlackSkull, "black_skull_refuses_convince_without_payment")
+}
+
+#[test]
 fn convince_refuses_a_funded_cast_at_the_summon_cap() -> TestResult {
     scenario(
         Case::Cap,
@@ -131,6 +137,11 @@ fn convince_reports_magic_level_before_summon_cap() -> TestResult {
         Case::CapLowMagic,
         "convince_reports_magic_level_before_summon_cap",
     )
+}
+
+#[test]
+fn convince_reports_magic_level_before_summon_cap() -> TestResult {
+    scenario(Case::CapLowMagic, "convince_reports_magic_level_before_summon_cap")
 }
 
 #[test]
@@ -657,6 +668,17 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
     }
 
     if matches!(case, Case::BlackSkull | Case::EmptyBlackSkull) {
+        sqlx::query(
+            "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",
+        )
+        .bind(id(41).as_slice())
+        .bind(id(42).as_slice())
+        .execute(&harness.pool)
+        .await?;
+    }
+
+    if case == Case::BlackSkull {
         sqlx::query(
             "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",

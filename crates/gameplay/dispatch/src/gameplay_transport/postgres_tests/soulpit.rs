@@ -21,7 +21,7 @@ fn soulpit_craft_wire_custody_replay_refusals_and_ground_delivery() -> TestResul
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Soulpit craft PostgreSQL scenario panicked")??;
     eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: wire custody replay refusals ground delivery");
@@ -33,14 +33,24 @@ fn soulpit_craft_retries_busy_candidate_checkout_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "soulpit-busy-candidate",
         256 << 20,
-        || scenario(true),
+        || scenario(true, false),
     )
 }
 
-fn scenario(busy_candidate: bool) -> TestResult {
+#[test]
+fn soul_core_sequences_definitive_rollback_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "soul-core-rollback", 256 << 20, || scenario(false, true),
+    )
+}
+
+fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "soulpit_craft", true, false).await?;
+        if rollback {
+            eprintln!("Soul Core rollback fixture database created");
+        }
         super::reset();
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -153,6 +163,11 @@ fn scenario(busy_candidate: bool) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        if rollback {
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
@@ -191,6 +206,21 @@ fn scenario(busy_candidate: bool) -> TestResult {
             use_with_position: None,
         };
         let placeholder = encode_item_use_intent(&intent).map_err(debug)?;
+
+        if rollback {
+            super::event_craft_recovery_fixtures::install_definitive_rollback(
+                &harness, "game_item_craft_records", "INSERT",
+            ).await?;
+            let before = custody_snapshot(&harness).await?;
+            let (next, result, _) = exchange(&owner, admitted, 1, &placeholder, Some(refs(rat, orc)?)).await?;
+            assert_eq!(result, UseDisposition::Rejected);
+            assert_eq!(next.continuity.next_command_id, 2);
+            assert_eq!(custody_snapshot(&harness).await?, before);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
 
         if busy_candidate {
             let result: TestResult = async {

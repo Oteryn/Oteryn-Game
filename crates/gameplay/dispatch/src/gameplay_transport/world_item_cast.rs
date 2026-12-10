@@ -972,6 +972,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
                         return Ok(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()));
                     }
+                    if !skull_allows {
+                        return Ok(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()));
+                    }
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
                     let stream=oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(content.source_digest());

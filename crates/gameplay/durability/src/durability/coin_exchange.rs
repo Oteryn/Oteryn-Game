@@ -43,6 +43,24 @@ pub struct CoinExchangeReceipt {
     pub changed: bool,
 }
 
+/// The exact accepted state of a banker confirmation.
+pub enum NpcCoinExchangeReceipt {
+    Pending,
+    Settled(String),
+}
+
+#[derive(Debug)]
+pub struct CoinExchangeFailure {
+    pub error: DurabilityError,
+    pub issued: bool,
+}
+
+impl From<DurabilityError> for CoinExchangeFailure {
+    fn from(error: DurabilityError) -> Self {
+        Self { error, issued: false }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoinConverter {
     Gold([u8; 16]),
@@ -82,6 +100,44 @@ fn from_code(value: i16) -> Result<CoinExchange, DurabilityError> {
 }
 
 impl DurabilityRoot {
+    /// Read a banker request under its original command and NPC binding.
+    pub async fn read_npc_coin_exchange_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        npc_identity: [u8; 16],
+        npc_generation: u64,
+    ) -> Result<Option<NpcCoinExchangeReceipt>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock(&mut tx, command).await?;
+            let result = if let Some(row) = read(&mut tx, command).await? {
+                if row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
+                    || row.try_get::<Vec<u8>, _>("world")? != fence.runtime_scope.world_id().as_bytes()
+                    || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_some()
+                    || row.try_get::<Vec<u8>, _>("npc_identity")? != npc_identity
+                    || row.try_get::<String, _>("npc_generation")? != npc_generation.to_string()
+                {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let result = row.try_get::<i16, _>("result")?;
+                Some(if result == 0 {
+                    NpcCoinExchangeReceipt::Pending
+                } else {
+                    NpcCoinExchangeReceipt::Settled(receipt_line(from_code(row.try_get("exchange")?)?, result)?.to_owned())
+                })
+            } else { None };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await
+    }
+
     /// Read the result of the original plain coin USE under its session and command key.
     /// An accepted request with no final result has not applied an exchange.
     pub async fn read_coin_use_receipt(
@@ -137,24 +193,35 @@ impl DurabilityRoot {
         content: Option<&C>,
         coins: Option<[TypedDefinitionRef; 3]>,
         converter: Option<(CoinConverter, TimedDefinitionFacts)>,
-    ) -> Result<Option<CoinExchangeReceipt>, DurabilityError> {
+    ) -> Result<Option<CoinExchangeReceipt>, CoinExchangeFailure> {
         if command.game_session_id() != fence.game_session_id {
-            return Err(DurabilityError::InvalidStoredState);
+            return Err(DurabilityError::InvalidStoredState.into());
         }
         permit.check_scope(fence.runtime_scope)?;
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = content;
+        let mut context = (content, false);
         #[cfg(any(test, feature = "test-support"))]
         let diagnostic_root = self.root_identity();
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, content| Box::pin(async move {
+        let result = self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (content, issued)| Box::pin(async move {
             macro_rules! commit_exchange {
                 ($transaction:expr, $phase:literal) => {{
                     #[cfg(any(test, feature = "test-support"))]
                     let probe = audit_commit_probe::CommitProbe::start(diagnostic_root, command, $phase, deadline);
-                    let result = $transaction.commit(deadline).await;
+                    let commit = $transaction.commit(deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = async {
+                        if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
+                            let (result, reached) = super::db::with_stalled_commit_response(commit).await;
+                            STALL_COIN_COMMIT.with(|(_, state)| state.set(reached));
+                            result
+                        } else {
+                            commit.await
+                        }
+                    };
+                    let result = commit.await;
                     #[cfg(any(test, feature = "test-support"))]
                     probe.finish(&result);
                     result
@@ -181,6 +248,7 @@ impl DurabilityRoot {
                 assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await.map_err(|_| DurabilityError::Unavailable)?;
                 sqlx::query("INSERT INTO game_coin_exchange_receipts(transaction_id,game_session_id,command_id,character_id,world_id,content_digest,exchange,amount,npc_identity,npc_generation,npc_key,catalogue_revision,conversation_revision,item_source,converter_source,converter_kind) VALUES(game_character_uuid_v7(),encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7::text::numeric,$8,$9::text::numeric,$10,$11::text::numeric,$12::text::numeric,CASE WHEN $13::bytea IS NULL THEN NULL ELSE encode($13,'hex')::uuid END,CASE WHEN $14::bytea IS NULL THEN NULL ELSE encode($14,'hex')::uuid END,$15)")
                     .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(content.loop_content_digest().as_slice()).bind(code(request.exchange)).bind(request.amount.to_string()).bind(request.npc_identity.as_slice()).bind(request.npc_generation.to_string()).bind(&request.npc_key).bind(request.catalogue_revision.to_string()).bind(request.conversation_revision.to_string()).bind(source.as_ref().map(|id| id.as_slice())).bind(converter.as_ref().map(|(tool, _)| tool.id()).as_ref().map(|id| id.as_slice())).bind(converter.as_ref().map(|(tool, _)| tool.code())).execute(&mut **tx).await?;
+                *issued = true;
             }
             // The immutable accepted request survives a timeout or process loss after this commit.
             commit_exchange!(tx, "acceptance")?;
@@ -217,6 +285,7 @@ impl DurabilityRoot {
                         None => {
                             sqlx::query("UPDATE game_coin_exchange_receipts SET result=2,inputs='[]',outputs='[]' WHERE transaction_id=$1::uuid")
                                 .bind(&transaction).execute(&mut **tx).await?;
+                            *issued = true;
                             commit_exchange!(tx, "converter_refusal_finalization")?;
                             return Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line: exchange.insufficient_coins().to_owned(), changed: false }));
                         }
@@ -233,13 +302,9 @@ impl DurabilityRoot {
                     }
                     apply(&mut tx, fence, &transaction, &inputs, &outputs).await?;
                 }
+                *issued = true;
             }
-            let line = match result {
-                1 => "Here you are.",
-                2 | 3 => exchange.insufficient_coins(),
-                4 => "There is not enough room in your backpack.",
-                _ => return Err(DurabilityError::InvalidStoredState),
-            }.to_owned();
+            let line = receipt_line(exchange, result)?.to_owned();
             commit_exchange!(tx, "finalization")?;
             #[cfg(any(test, feature = "test-support"))]
             if result == 1
@@ -249,8 +314,46 @@ impl DurabilityRoot {
                 return Err(DurabilityError::CommitOutcomeUnknown);
             }
             Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line, changed: result == 1 }))
-        })).await
+        })).await;
+        result.map_err(|error| CoinExchangeFailure { error, issued: context.1 })
     }
+}
+
+fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, DurabilityError> {
+    match result {
+        1 => Ok("Here you are."),
+        2 | 3 => Ok(exchange.insufficient_coins()),
+        4 => Ok("There is not enough room in your backpack."),
+        _ => Err(DurabilityError::InvalidStoredState),
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_acceptance<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    with_stalled_coin_commit("acceptance", operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_finalization<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    with_stalled_coin_commit("finalization", operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_coin_lookup<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    with_stalled_coin_commit("retained_read", operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn with_stalled_coin_commit<F: std::future::Future>(phase: &'static str, operation: F) -> (F::Output, bool) {
+    STALL_COIN_COMMIT.scope((phase, std::cell::Cell::new(false)), async {
+        let result = operation.await;
+        (result, STALL_COIN_COMMIT.with(|(_, state)| state.get()))
+    }).await
 }
 
 /// Temporary, exact-command diagnostics consumed only by the native coin fixture.
@@ -556,20 +659,17 @@ pub mod gold_conversion_fault {
     }
 }
 
-async fn lock(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
-    command: CommandRef,
-) -> Result<(), DurabilityError> {
+async fn lock(tx: &mut sqlx::PgConnection, command: CommandRef) -> Result<(), DurabilityError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:coin-exchange:'||encode($1,'hex')||':'||$2,0))")
-        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut ***tx).await?;
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut *tx).await?;
     Ok(())
 }
 async fn read(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    tx: &mut sqlx::PgConnection,
     command: CommandRef,
 ) -> Result<Option<sqlx::postgres::PgRow>, DurabilityError> {
     Ok(sqlx::query("SELECT transaction_id::text,uuid_send(character_id) AS character,uuid_send(world_id) AS world,content_digest,exchange,amount::text,npc_identity,npc_generation::text,npc_key,catalogue_revision::text,conversation_revision::text,result,uuid_send(item_source) AS item_source,uuid_send(converter_source) AS converter_source,converter_kind FROM game_coin_exchange_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric FOR UPDATE")
-        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut ***tx).await?)
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?)
 }
 
 /// The converter's live charge row, locked for this execution transaction.

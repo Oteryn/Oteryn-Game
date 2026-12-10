@@ -66,6 +66,14 @@ pub fn apply_result(p: &mut DepotSearchPanel, r: &ServerMechanicResponse) {
         return;
     }
     match depot_search::decode_reply(&r.payload) {
+        Ok(v)
+            if v.outcome == depot_search::Outcome::NoRoom
+                && p.reply
+                    .as_ref()
+                    .is_some_and(|reply| !reply.results.is_empty()) =>
+        {
+            p.feedback = Some(tr!("Not enough inventory room to retrieve the items").into());
+        }
         Ok(v) => {
             p.reply = Some(v);
             p.feedback = None
