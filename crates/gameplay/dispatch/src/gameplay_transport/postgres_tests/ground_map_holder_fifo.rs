@@ -98,10 +98,12 @@ async fn observe_during_holder_checkout(
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
 
-    let holder = tokio::time::timeout(
-        COMMAND_HOLDER_WINDOW,
-        owner.root.issue_ready_semantic_pass(),
-    )
+    // No SQL work runs on this holder. Keep the connection itself checked out
+    // so the contention can outlast a semantic pass without retiring it.
+    let holder = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
+        owner.root.await_ready().await?;
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+    })
     .await??;
     let mut view = SessionMapView::default();
     let mut items = SessionItemView::resume(Default::default()).with_map_view();
@@ -133,7 +135,13 @@ async fn observe_during_holder_checkout(
         );
     }
 
-    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let returned = holder
+        .return_to_pool_observed_until(std::time::Instant::now() + COMMAND_HOLDER_WINDOW)
+        .await;
+    assert!(matches!(
+        returned,
+        sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+    ));
     let observed = tokio::time::timeout(COMMAND_HOLDER_WINDOW, update)
         .await?
         .ok_or("map observer became unavailable")?
