@@ -1,6 +1,10 @@
-//! CLIENT-E2E-1 uses protocol-oteryn at the native client's wire boundary. The app and UI
-//! remain outside the server dependency graph; each case names its app request builder.
-//! This proves wire compatibility, not rendering or the app mailbox reducer.
+//! Native runtime and wire compatibility cases against the composed PostgreSQL dispatch.
+#[path = "client_e2e/add0012.rs"]
+mod add0012;
+#[path = "client_e2e/add0066.rs"]
+mod add0066;
+#[path = "client_e2e/add0146.rs"]
+mod add0146;
 #[path = "client_e2e/browse_field.rs"]
 mod browse_field;
 #[path = "client_e2e/daily_boost.rs"]

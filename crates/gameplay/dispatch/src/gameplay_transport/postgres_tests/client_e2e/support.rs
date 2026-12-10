@@ -11,6 +11,9 @@ use oteryn_protocol_oteryn as wire;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Case {
+    Add0012,
+    Add0066,
+    Add0146,
     BrowseField,
     DailyBoost,
     DepotDetail,
@@ -20,7 +23,10 @@ pub(super) enum Case {
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
-    ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
+    ItemForgeCommitFault(
+        crate::durability::character_forge_dust::ForgeCommitPhase,
+        bool,
+    ),
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
@@ -110,9 +116,19 @@ fn body(case: Case, admin: String) -> TestResult {
         );
         // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-        bundle.sectors.first_mut().ok_or("bundle sector")?
-            .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
-            .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        bundle
+            .sectors
+            .first_mut()
+            .ok_or("bundle sector")?
+            .tiles
+            .iter_mut()
+            .find(|tile| tile.x == 6)
+            .ok_or("locker tile")?
+            .items
+            .get_mut(1)
+            .ok_or("locker item")?
+            .attrs
+            .depot = Some(0);
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -122,17 +138,22 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::ItemForgeOutOfReach
                 | Case::ItemForgeLegacyOutOfReach
         ) {
-            let forge_x = if matches!(case, Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach) {
+            let forge_x = if matches!(
+                case,
+                Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach
+            ) {
                 2
             } else {
                 6
             };
             place_forge(&mut bundle, index, (forge_x, 0))?;
         }
-        let bytes = oteryn_world_bundle::writer::write(
-            &bundle.manifest, &bundle.sectors, &bundle.spawns,
-        ).map_err(debug)?;
-        pins.digest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.digest;
+        let bytes =
+            oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
+                .map_err(debug)?;
+        pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+            .map_err(debug)?
+            .digest;
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = crate::map::boot::boot(
             &bytes,
@@ -238,29 +259,43 @@ fn body(case: Case, admin: String) -> TestResult {
                 .0;
         if matches!(
             case,
-            Case::DailyBoost
+            Case::Add0012
+                | Case::Add0066
+                | Case::DailyBoost
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
-            deps.runtime.lock().await.bind_attacker_lease(
-                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
-            ).map_err(debug)?;
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
         }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::Store) {
-            owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
+            owner.store = Some(super::super::store_fixtures::platform(
+                admitted.world_id.as_bytes(),
+            ));
         }
         let mut offers = owner.offered_capabilities().to_vec();
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         let capability = match case {
+            Case::Add0012 => 12,
+            Case::Add0066 => 66,
+            Case::Add0146 => 146,
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
             Case::DepotDetail | Case::DepotSearch => 153,
@@ -268,9 +303,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
             }
-            Case::HotkeyEquipOpenPvp => {
-                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
-            }
+            Case::HotkeyEquipOpenPvp => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
             Case::ItemForge
             | Case::ItemForgeCommitFault(..)
             | Case::ItemForgeTypedRefusal
@@ -282,6 +315,9 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::Add0066) {
+            supported.push(12);
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -315,6 +351,9 @@ fn body(case: Case, admin: String) -> TestResult {
             "{case:?} is not offered by composed server"
         );
         match case {
+            Case::Add0012 => super::add0012::exercise(&h, &owner, admitted).await?,
+            Case::Add0066 => super::add0066::exercise(&h, &owner, admitted).await?,
+            Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
@@ -434,9 +473,10 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (status, bytes) =
-        super::super::cyclopedia_fixtures::support::exchange(owner, admitted, command, kind, payload)
-            .await?;
+    let (status, bytes) = super::super::cyclopedia_fixtures::support::exchange(
+        owner, admitted, command, kind, payload,
+    )
+    .await?;
     assert!(
         matches!(
             status,
@@ -487,4 +527,75 @@ pub(super) async fn events(
         at += size;
     }
     Ok(frames)
+}
+
+pub(super) type Client = oteryn_session::Session<tokio::io::DuplexStream>;
+pub(super) const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Bridge the fixture's committed admission into the native session handshake.
+/// Dispatch produces every gameplay snapshot, push and command result.
+pub(super) async fn client(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    exercise: impl AsyncFnOnce(Client) -> TestResult,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+
+    let (mut server, peer) = tokio::io::duplex(1 << 20);
+    let continuity = admitted.continuity;
+    let selected = continuity.selected_capabilities.as_slice();
+    let serve = async move {
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&bootstrap)?.message_type(),
+            wire::MessageType::ClientBootstrap
+        );
+        let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: continuity.connection_generation,
+            current_server_sequence: continuity.server_sequence,
+            next_command_id: continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: selected,
+        })?;
+        write_frame(&mut server, &accepted).await?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
+        )
+    };
+    let play = async {
+        let session = Session::admit(
+            peer,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(&id(41))?,
+                admission_material: b"client-e2e",
+                client_build_id: "client-e2e",
+                supported_capabilities: selected,
+                deadline: WAIT,
+            },
+        )
+        .await?;
+        exercise(session).await
+    };
+    let (end, result) =
+        tokio::time::timeout(WAIT * 3, async { tokio::join!(Box::pin(serve), play) }).await?;
+    result?;
+    assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
+    Ok(())
+}
+
+pub(super) async fn wait_for(session: &mut Client, ready: impl Fn(&Client) -> bool) -> TestResult {
+    tokio::time::timeout(WAIT, async {
+        while !ready(session) {
+            session.wait_for_events(WAIT).await?;
+        }
+        Ok::<_, oteryn_session::SessionError>(())
+    })
+    .await??;
+    Ok(())
 }
