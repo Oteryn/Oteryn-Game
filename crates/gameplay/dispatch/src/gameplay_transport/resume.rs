@@ -66,7 +66,9 @@ pub(super) struct PrepareTestBarrier {
     pub ready: tokio::sync::Notify,
     pub delay: bool,
     pub pause_before_house_placement: bool,
+    pub pause_before_prepare: bool,
     pub entered: tokio::sync::Notify,
+    pub preparing: tokio::sync::Notify,
     pub release: tokio::sync::Notify,
     pub readback: bool,
     pub committed: tokio::sync::Notify,
@@ -1143,6 +1145,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 house: house_resume,
             },
         );
+        #[cfg(test)]
+        if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone)
+            && barrier.pause_before_prepare
+        {
+            barrier.preparing.notify_one();
+            barrier.release.notified().await;
+        }
         let prepared = match self
             .decide(
                 retry,
