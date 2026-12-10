@@ -398,6 +398,7 @@ struct Stream<'a> {
     after_service: bool,
     stop_after: Option<u64>,
     fail_reply: Option<u64>,
+    fail_step_effects: bool,
     snapshot_ready: bool,
     start_log: usize,
     terminal: bool,
@@ -507,6 +508,10 @@ impl AsyncWrite for Stream<'_> {
         if let Ok(frame) = decode_wire_envelope(bytes) {
             match frame.message_type() {
                 MessageType::SnapshotCommit => self.snapshot_ready = true,
+                MessageType::StateDelta if self.fail_step_effects && self.owner.attempts.get() > 0 => {
+                    self.fail_step_effects = false;
+                    return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+                }
                 MessageType::CommandResult => {
                     let Ok(result) = decode_command_result(frame.payload()) else {
                         return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
@@ -618,6 +623,7 @@ impl<'a> Stream<'a> {
             after_service: false,
             stop_after: None,
             fail_reply: None,
+            fail_step_effects: false,
             snapshot_ready: false,
             start_log: owner.log.borrow().len(),
             terminal: false,
@@ -712,6 +718,28 @@ fn run<F: Future<Output = TestResult> + 'static>(case: fn() -> F) -> TestResult 
         .join()
         .map_err(|_| "House podium EOF test thread panicked")??;
     Ok(())
+}
+
+#[test]
+fn failed_podium_step_publication_terminalizes_query_before_teardown() -> TestResult {
+    run(|| async {
+        let owner = Owner::new();
+        let admitted = admitted()?;
+        let mut stream = Stream::new(&owner, admitted, &[(1, QUERY)]).await?;
+        stream.fail_step_effects = true;
+        let ended = stream.serve(admitted).await?;
+        assert!(!stream.fail_step_effects, "the first STEP must reach effect publication");
+        assert_eq!(owner.attempts.get(), 1);
+        assert!(owner.replies().is_empty(), "the broken transport cannot receive the retained result");
+        assert!(owner.commands.resumable(&ended), "the QUERY refusal is already sequenced");
+        let resumed = next_generation(ended)?;
+        let mut replacement = Stream::new(&owner, resumed, &[(1, QUERY)]).await?;
+        replacement.stop_after = Some(1);
+        replacement.serve(resumed).await?;
+        assert_eq!(owner.replies(), [(1, DuplicateReplay)]);
+        assert_eq!(owner.attempts.get(), 1, "replay must never walk again");
+        Ok(())
+    })
 }
 
 #[test]
