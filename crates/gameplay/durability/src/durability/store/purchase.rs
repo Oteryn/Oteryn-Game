@@ -15,6 +15,22 @@ use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches
 use sqlx::Row;
 
 impl DurabilityRoot {
+    /// Prove whether the original bound request was durably accepted, including
+    /// a still-unanswered reservation whose COMMIT response was lost.
+    pub async fn read_store_purchase_state(
+        &self,
+        request: PurchaseRequest,
+    ) -> Result<Option<PurchaseRequestState>, StoreDurabilityError> {
+        request.validate()?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            lock_request(&mut tx, &request).await?;
+            let state = read_request(&mut tx, &request).await;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(state)
+        })).await?
+    }
+
     /// Find an accepted ordinary purchase that has no Game delivery receipt.
     pub async fn pending_paid_store_item(
         &self,

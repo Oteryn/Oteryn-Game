@@ -111,7 +111,7 @@ impl DurabilityRoot {
             transition_key: opening.transition.clone(),
             cause,
         };
-        self.commit_quest_inner::<_, 0>(
+        let write = self.commit_quest_inner::<_, 0>(
             authority,
             node,
             fence,
@@ -132,7 +132,42 @@ impl DurabilityRoot {
             None,
             None,
             None,
-        )
-        .await
+        );
+        #[cfg(any(test, feature = "test-support"))]
+        let write = async {
+            if let Ok(armed) = LOSE_NATIVE_DOOR_COMMIT.try_with(Arc::clone) {
+                return super::super::db::with_commit_transport_loss(armed, write).await;
+            }
+            if STALL_NATIVE_DOOR_COMMIT.try_with(|_| ()).is_err() {
+                return write.await;
+            }
+            let (result, reached) = super::super::db::with_stalled_commit_response(write).await;
+            STALL_NATIVE_DOOR_COMMIT.with(|state| state.set(reached));
+            result
+        };
+        write.await
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_NATIVE_DOOR_COMMIT: std::cell::Cell<bool>;
+    static LOSE_NATIVE_DOOR_COMMIT: Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_native_door_commit_transport_loss<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let armed = Arc::new(AtomicBool::new(true));
+    let result = LOSE_NATIVE_DOOR_COMMIT.scope(Arc::clone(&armed), operation).await;
+    (result, !armed.load(Ordering::Acquire))
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_native_door_commit<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_NATIVE_DOOR_COMMIT.scope(std::cell::Cell::new(false), async {
+        let result = operation.await;
+        (result, STALL_NATIVE_DOOR_COMMIT.with(std::cell::Cell::get))
+    }).await
 }

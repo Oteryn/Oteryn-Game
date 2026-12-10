@@ -189,7 +189,10 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
-    if matches!(case, Case::Cooldown | Case::Endpoints) {
+    if matches!(
+        case,
+        Case::Cooldown | Case::Endpoints | Case::FoodLimit | Case::Gourmet
+    ) {
         owner.states.test_owner_time.store(1, Ordering::Relaxed);
     }
     let key = match case {
@@ -245,7 +248,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .restore_saved_vitals(100, 0);
         if matches!(case, Case::FoodLimit) {
             states
-                .apply_food(&runtime, actor, session, 1190, 1)
+                .apply_food(&runtime, actor, session, 1190, owner.owner_ms())
                 .ok_or("seed regeneration")?;
         }
     }
@@ -352,6 +355,16 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         Case::Gourmet => {
             // Crystal 201189f8 data/scripts/actions/items/hireling_foods.lua:1-35,51-60.
             // Speed is +80 for 3,600 seconds. Carrion casserole restores 30% max HP.
+            // The durable serving gate samples this database clock independently of haste.
+            sqlx::raw_sql(
+                "CREATE TABLE public.i14_gourmet_clock (at timestamptz NOT NULL);
+                 GRANT SELECT ON public.i14_gourmet_clock TO oteryn_game_runtime, oteryn_game_control;
+                 INSERT INTO public.i14_gourmet_clock VALUES (TIMESTAMPTZ '2026-01-01 00:00:00+00');
+                 CREATE OR REPLACE FUNCTION public.game_daily_effect_now() RETURNS timestamptz
+                 LANGUAGE sql VOLATILE AS $$ SELECT at FROM public.i14_gourmet_clock $$",
+            )
+            .execute(&harness.pool)
+            .await?;
             assert_eq!(use_item(1).await, UseDisposition::Committed);
             let haste = async || {
                 let runtime = deps.runtime.lock().await;
@@ -387,13 +400,18 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 UseDisposition::Exhausted
             );
 
-            let mut tx = harness.pool.begin().await?;
-            sqlx::query("SET LOCAL session_replication_role = replica")
-                .execute(&mut *tx)
-                .await?;
-            assert_eq!(sqlx::query("UPDATE game_hireling_gourmet_state SET cooldown_until=clock_timestamp() - interval '1 second' WHERE character_id=encode($1,'hex')::uuid")
-                .bind(id(41).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
-            tx.commit().await?;
+            assert_eq!(
+                sqlx::query(
+                    "UPDATE public.i14_gourmet_clock SET at = cooldown_until
+                     FROM public.game_hireling_gourmet_state
+                     WHERE character_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(41).as_slice())
+                .execute(&harness.pool)
+                .await?
+                .rows_affected(),
+                1
+            );
             assert_eq!(
                 owner
                     .use_item(

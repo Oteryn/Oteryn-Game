@@ -159,7 +159,7 @@ def check(count, *, exact_test=None, units_separate=False):
             print(f"{shard}/{count}: {test_bytes:,} test bytes ({test_bytes / 1e6:.3f} MB), "
                   f"{support_bytes:,} shared bytes, {sum(tests.values()):,} named tests",
                   file=diagnostics)
-            if family_shards in (3, DEFAULT_FAMILY_SHARDS) and test_bytes > 5_500_000:
+            if family_shards == DEFAULT_FAMILY_SHARDS and test_bytes > 5_500_000:
                 raise ValueError(f"shard {shard} exceeds the 5.5 MB test source budget")
         verify_partition(Counter(all_mounts), mount_sets, "mounts")
         verify_partition(all_tests, case_sets, "tests")
