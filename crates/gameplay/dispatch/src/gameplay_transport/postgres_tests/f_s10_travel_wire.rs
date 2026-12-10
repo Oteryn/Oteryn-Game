@@ -335,6 +335,9 @@ fn scenario(passage: Passage) -> TestResult {
             assert!(replies.is_empty());
         }
         if !passage.reconnect() && passage.intent_disposition() == NpcIntentDisposition::Ok {
+            if matches!(passage, Passage::Paid) {
+                assert_eq!(replies.len(), 3, "greeting, quote and paid confirmation");
+            }
             let terminal = replies.last().ok_or("travel branch dialogue")?;
             if let Some(expected) = passage.dialogue() {
                 assert_eq!(terminal.lines, [expected]);
@@ -538,7 +541,8 @@ async fn travel(
         let first = admitted.continuity.next_command_id;
         for (offset, text) in (0..).zip(commands) {
             let replay = matches!(passage, Passage::ReplayArrival);
-            let duplicate = replay || offset == 3;
+            let paid_duplicate = offset == 3;
+            let duplicate = replay || paid_duplicate;
             let command_id = if replay {
                 first
                     .checked_sub(1)
@@ -620,10 +624,18 @@ async fn travel(
                         let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                         match delta.domain_id {
                             npc_service::STATE_DOMAIN_NPC_CONVERSATION => {
-                                conversations.push(
+                                let conversation =
                                     npc_service::decode_npc_conversation(delta.payload)
-                                        .map_err(debug)?,
-                                );
+                                        .map_err(debug)?;
+                                if paid_duplicate {
+                                    // The paid arrival can queue an NPC follow update before
+                                    // the duplicate result. It closes the walked-away dialogue.
+                                    assert!(!dialogue_seen, "one Petros walk-away update");
+                                    assert_eq!(conversation.open, None);
+                                    assert_eq!(conversation.lines, ["Bye"]);
+                                } else {
+                                    conversations.push(conversation);
+                                }
                                 dialogue_seen = true;
                             }
                             item_view::STATE_DOMAIN_CHARACTER_INVENTORY if offset == 2 => {
