@@ -1347,6 +1347,8 @@ async fn c08_logout_case(h: &Harness) -> TestResult {
         }
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    // Direct admission has no node pump to replenish a holder retired by logout.
+    h.root.await_ready().await?;
     let admission_before = fresh_owner.owner_now().get();
     let fresh = crate::gameplay_transport::connection::admit_frame(
         &mut server,
