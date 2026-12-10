@@ -34,7 +34,7 @@ impl crate::play::mailbox::Mailbox {
         if matches!(answer.button_id, 1 | 3) && answer.choice_id.is_some() {
             self.connection.notices.confirm(
                 crate::play::mailbox::logout::ExchangeSlot::HirelingCheckout,
-                tr!("Hireling checkout answered. Check Store Purchase History for the outcome."),
+                tr!("Hireling checkout answered. The purchase outcome is unknown."),
             );
         }
         if let (Some(record), Some(confirmation)) = (

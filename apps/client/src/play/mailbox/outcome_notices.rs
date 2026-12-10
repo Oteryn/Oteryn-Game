@@ -1,4 +1,4 @@
-#[cfg(bevy_shell)]
+#[cfg(any(test, bevy_shell))]
 use super::PlayLink;
 use super::logout::{ExchangeId, ExchangeSlot};
 use super::{Mailbox, SharedMailbox, lock};
@@ -295,8 +295,9 @@ impl Journal {
     }
 }
 
-#[cfg(bevy_shell)]
+#[cfg(any(test, bevy_shell))]
 impl PlayLink {
+    #[cfg(bevy_shell)]
     pub(crate) fn take_live_receipt_results(&self) -> Option<String> {
         let mut mailbox = lock(&self.mailbox);
         let notices = &mailbox.connection.notices;
@@ -315,6 +316,7 @@ impl PlayLink {
         Some(messages.into_iter().collect::<Vec<_>>().join("\n"))
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn present_receipt_results_in_chat(&self) {
         use oteryn_client_ui::chat::NoticeScope;
         let mut mailbox = lock(&self.mailbox);
@@ -371,6 +373,7 @@ impl PlayLink {
         messages.join("\n")
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn imbue_outcome_notice(&self) -> Option<&'static str> {
         lock(&self.mailbox)
             .connection
