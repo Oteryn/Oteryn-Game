@@ -87,7 +87,7 @@ pub(super) fn scenario(case: u8) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "grizzly_npc_wire", true, false).await?;
-        prepare_current_session(&h).await?;
+        let admission = prepare_current_session(&h).await?;
         let production = if case == 6 {
             eprintln!(
                 "POSTGRES_CASE_STARTED questpc8_grizzly_production_placement after PostgreSQL fixture initialization"
@@ -304,6 +304,18 @@ pub(super) fn scenario(case: u8) -> TestResult {
             return Err("durable Druid facts".into());
         };
         admitted.item_fence = Some(fence.item_fence());
+        if case == 5 {
+            h.root
+                .initialize_admission_equipment(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    active.identity().server_artifact_digest(),
+                    admission.operation(),
+                )
+                .await
+                .map_err(debug)?;
+        }
         let npc = {
             let mut runtime = owner.runtime.lock().await;
             runtime

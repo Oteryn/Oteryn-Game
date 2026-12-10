@@ -840,6 +840,9 @@ pub(super) async fn restart_rat_session(
     assert_eq!(updated.rows_affected(), 1);
     let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(session).await?;
+    owner.runtime.lock().await
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
     Ok((actor, crate::gameplay_transport::item_fence_of(current).ok_or("successor item fence")?))
 }
 
