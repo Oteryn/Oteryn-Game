@@ -1,6 +1,17 @@
 use super::TestResult;
 
 #[test]
+fn shrine_imbuement_parked_writer_then_failed_target_read_refuses_on_same_socket_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "imbuement-parked-writer",
+        super::imbuement_fixtures::imbuement_parked_writer_target_read_failure,
+    )
+}
+
+#[test]
 fn shrine_imbuement_sequences_an_initial_receipt_read_error_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

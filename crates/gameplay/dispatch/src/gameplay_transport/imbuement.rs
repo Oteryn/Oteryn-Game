@@ -23,7 +23,7 @@ use crate::durability::item_imbuement::{
     ImbuementWrite, ImbuementWriteError,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::foundation::{CommandId, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view;
 use oteryn_gameplay_items::imbuement::{
     BLANK_IMBUEMENT_SCROLL_ITEM_ID, IMBUEMENT_CATALOGUE_REVISION, IMBUEMENT_CLEAR_GOLD,
@@ -38,6 +38,7 @@ use wire::{ImbuementAction, ImbuementResult};
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static IMBUEMENT_WRITE_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static IMBUEMENT_LOST_ACK: ();
     pub(super) static IMBUEMENT_ITEM_LOST_ACK: ();
 }
@@ -524,7 +525,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(request) = wire::decode_imbuement_request(payload) else {
             return ImbuementReply::Rejected;
         };
-        let (Some(fence), Ok(_), Some(views)) = (admitted.item_fence, CommandId::new(id), views)
+        let (Some(fence), Ok(ordinal), Some(views)) = (admitted.item_fence, CommandId::new(id), views)
         else {
             return ImbuementReply::Rejected;
         };
@@ -818,15 +819,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: id,
+            item_fence: Some(fence),
+        };
         if !self.bind_use_receipt_owner(
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: id,
-                item_fence: Some(fence),
-            },
+            use_command,
             Some(super::session_ingress::UseReceipt::Imbuement { binding }),
         ) {
             return ImbuementReply::Rejected;
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = IMBUEMENT_WRITE_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         let write = self.root.commit_imbuement_command(self.character, self.holder, current, command);
         #[cfg(test)]
@@ -843,8 +850,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             )) => ImbuementReply::Rejected,
-            Err(ImbuementWriteError::Unavailable(crate::durability::DurabilityError::HolderBusy(busy))) => {
-                super::park_command(busy);
+            Err(ImbuementWriteError::Unavailable(error @ crate::durability::DurabilityError::HolderBusy(_))) => {
+                // The holder refused checkout before the writer could start.
+                // Redispatch must not inherit this unissued receipt binding.
+                if !super::current_write().has_issued_write() {
+                    self.states.command_ingress.clear_unissued_imbuement(
+                        CommandRef::new(admitted.game_session_id, ordinal),
+                        binding,
+                    );
+                }
+                super::command_write::record_prewrite_read_error(&error);
                 ImbuementReply::Rejected
             }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,

@@ -437,6 +437,25 @@ impl SessionCommands {
         }
     }
 
+    /// A refused writer checkout leaves the exact shrine attempt unissued.
+    pub(in crate::gameplay_transport) fn clear_unissued_imbuement(
+        &self,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_use.as_mut()
+            && pending.command == command
+            && !pending.awaiting_receipt
+            && matches!(pending.receipt.as_ref(), Some(UseReceipt::Imbuement { binding: retained }) if *retained == binding)
+        {
+            pending.receipt = None;
+        }
+    }
+
     pub(in crate::gameplay_transport) fn set_use_receipt(
         &self,
         command: CommandRef,

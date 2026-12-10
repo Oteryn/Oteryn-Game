@@ -58,11 +58,17 @@ enum ImbuementFault {
     LostAck,
     Combined,
     PrewriteRead,
+    ParkedWriterTargetRead,
 }
 
 pub(super) fn imbuement_prewrite_read_failure() -> TestResult {
     scenario_with_lost_ack_action(true, None, false, false,
         Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::PrewriteRead)))
+}
+
+pub(super) fn imbuement_parked_writer_target_read_failure() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::ParkedWriterTargetRead)))
 }
 
 pub(super) fn combined_imbuement_fault() -> TestResult {
@@ -528,6 +534,43 @@ async fn imbuement_lost_ack(
     use crate::gameplay_transport::session_ingress::UseReceipt;
     use sha2::{Digest, Sha256};
 
+    if fault == ImbuementFault::ParkedWriterTargetRead {
+        use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout, imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER};
+        use tokio::sync::Notify;
+
+        let barrier = std::sync::Arc::new((Notify::new(), Notify::new()));
+        let parked = std::sync::Arc::new(Notify::new());
+        let command = IMBUEMENT_WRITE_CHECKOUT_BARRIER.scope(
+            barrier.clone(),
+            HOLDER_TICKET_REGISTERED.scope(parked.clone(),
+                exchange(owner, sword_ref, admitted, 1, Some(action), true),
+            ),
+        );
+        let contention = async {
+            barrier.0.notified().await;
+            let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            parked.notified().await;
+            eprintln!("IMBUEMENT_PG valid Apply parked before its writer acquired a holder");
+            sqlx::query("ALTER TABLE game_item_imbuements RENAME TO unreadable_imbuement_target")
+                .execute(&harness.pool).await?;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (result, contention) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(command, contention)
+        }).await?;
+        contention?;
+        sqlx::query("ALTER TABLE unreadable_imbuement_target RENAME TO game_item_imbuements")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = result?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&next));
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records")
+            .fetch_one(&harness.pool).await?, 0);
+        return Ok(());
+    }
     if fault == ImbuementFault::PrewriteRead {
         sqlx::query("ALTER TABLE game_item_imbuement_records RENAME TO unreadable_imbuement_records")
             .execute(&harness.pool).await?;
@@ -1229,13 +1272,20 @@ pub(super) async fn exchange_raw(
         }
         let payload = encode_payload(sword)?;
         send(&mut client, command_id, command_type, &payload).await?;
-        client.shutdown().await?;
+        let wait_for_writer_retry = crate::gameplay_transport::imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER
+            .try_with(|_| ()).is_ok();
+        if !wait_for_writer_retry {
+            client.shutdown().await?;
+        }
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
+                    if wait_for_writer_retry {
+                        client.shutdown().await?;
+                    }
                     return Ok::<_, Box<dyn std::error::Error>>((result.status, result.payload.to_vec()));
                 }
             }
