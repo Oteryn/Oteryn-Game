@@ -31,8 +31,12 @@ CI regression `native_challenge_retargets_eligible_monsters_and_charges_once_acr
 For the PostgreSQL cases, use the same exact test filter for both runs. Keep the route configured in the first run and unset `OTERYN_TEST_POSTGRES_ADMIN_URL` in the second, where every test must return `Ok(())`.
 
 For four-shard CI, obtain the case's shard from
-`python3 tools/repository/check_dispatch_pg_shards.py 4 --test "$test"`. Export
-that value as `OTERYN_DISPATCH_PG_SHARD`, then run
+`python3 tools/repository/check_dispatch_pg_shards.py 4 --test "$mount_test"`.
+Set `mount_test` to the exact name below. For the three route-independent
+`regeneration_vectors` cases, drop that nested module segment from
+`mount_test` because the inventory checker indexes them under the containing
+file. Keep the full name in `test` for Cargo. Export the shard as
+`OTERYN_DISPATCH_PG_SHARD`, then run
 `cargo test --locked -p oteryn-gameplay-dispatch --lib "$test" -- --exact --nocapture`.
 For the bundle gates, use the `gameplay_transport::bundle_gates_tests::` filter
 on the primary shard. For a client test, use its package and integration target
