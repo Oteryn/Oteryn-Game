@@ -97,13 +97,13 @@ impl Database {
                 "CREATE DATABASE {name}"
             ))))
             .await?;
-        admin.close().await?;
         let prefix = admin_url
             .strip_suffix("/postgres")
             .ok_or("invalid admin URL")?;
         let url = format!("{prefix}/{name}");
         let migration_url = url.clone();
         let migrated: TestResult = async move {
+            admin.close().await?;
             let mut connection = sqlx::PgConnection::connect(&migration_url).await?;
             let version: String = sqlx::query_scalar("SHOW server_version_num")
                 .fetch_one(&mut connection)
@@ -143,29 +143,31 @@ impl Database {
     }
 }
 
-fn fence_parent(tag: &str) -> TestResult<std::path::PathBuf> {
+fn fence_path(database: &str) -> std::path::PathBuf {
+    std::env::temp_dir()
+        .join(format!(
+            "oteryn-bestiary-progress-parent-{}",
+            std::process::id()
+        ))
+        .join(database)
+}
+
+fn create_fence_directory(retained: &std::path::Path) -> TestResult {
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT_RETAINED: AtomicU64 = AtomicU64::new(0);
-    let parent = std::env::temp_dir().join(format!(
-        "oteryn-bestiary-progress-parent-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&parent)?;
-    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))?;
-    loop {
-        let retained = parent.join(format!(
-            "{tag}-{}",
-            NEXT_RETAINED.fetch_add(1, Ordering::Relaxed)
-        ));
-        match std::fs::create_dir(&retained) {
-            Ok(()) => {
-                std::fs::set_permissions(&retained, std::fs::Permissions::from_mode(0o700))?;
-                return Ok(retained);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.into()),
-        }
+
+    let parent = retained.parent().ok_or("fixture recovery parent")?;
+    std::fs::create_dir_all(parent)?;
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    std::fs::create_dir(retained)?;
+    std::fs::set_permissions(retained, std::fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+fn remove_fence(retained: &std::path::Path) -> TestResult {
+    match std::fs::remove_dir_all(retained) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -321,19 +323,43 @@ impl Harness {
         seed_session: bool,
         birth_vocation: Option<&'static str>,
     ) -> TestResult<Self> {
+        Self::create_with_recovery_opener(
+            admin,
+            tag,
+            initialized,
+            seed_session,
+            birth_vocation,
+            |path| {
+                CharacterRecoveryStore::open(path, "character-primary", "game-ops")
+                    .map_err(|error| debug(error).into())
+            },
+        )
+        .await
+    }
+
+    async fn create_with_recovery_opener(
+        admin: String,
+        tag: &str,
+        initialized: bool,
+        seed_session: bool,
+        birth_vocation: Option<&'static str>,
+        open: impl FnOnce(&std::path::Path) -> TestResult<CharacterRecoveryStore> + 'static,
+    ) -> TestResult<Self> {
         let database =
             Database::create(admin, tag, &oteryn_gameplay_durability::GAME_MIGRATOR).await?;
         let cleanup = database.clone();
-        let tag = tag.to_owned();
+        let retained = fence_path(&database.name);
+        let setup_path = retained.clone();
         let setup = tokio::task::LocalSet::new()
             .run_until(async move {
                 tokio::task::spawn_local(async move {
                     Self::create_on_database(
                         database,
-                        &tag,
+                        setup_path,
                         initialized,
                         seed_session,
                         birth_vocation,
+                        open,
                     )
                     .await
                     .map_err(|error| error.to_string())
@@ -341,32 +367,31 @@ impl Harness {
                 .await
             })
             .await;
-        match setup {
-            Ok(Ok(harness)) => Ok(harness),
-            Ok(Err(failure)) => {
-                cleanup.cleanup().await?;
-                Err(format!("PostgreSQL native setup failed: {failure}").into())
-            }
-            Err(failure) => {
-                cleanup.cleanup().await?;
-                Err(failure.into())
-            }
+        let failure: Box<dyn std::error::Error> = match setup {
+            Ok(Ok(harness)) => return Ok(harness),
+            Ok(Err(failure)) => format!("PostgreSQL native setup failed: {failure}").into(),
+            Err(failure) => failure.into(),
+        };
+        let cleanup = cleanup.cleanup().await.and(remove_fence(&retained));
+        match cleanup {
+            Ok(()) => Err(failure),
+            Err(cleanup) => Err(format!("{failure}; fixture teardown failed: {cleanup}").into()),
         }
     }
 
     async fn create_on_database(
         database: Database,
-        tag: &str,
+        retained: std::path::PathBuf,
         initialized: bool,
         seed_session: bool,
         birth_vocation: Option<&str>,
+        open: impl FnOnce(&std::path::Path) -> TestResult<CharacterRecoveryStore>,
     ) -> TestResult<Self> {
         let root = DurabilityRoot::connect_test_runtime(&database.url)?;
         assert!(root.maintain_ready_once().await?);
         let pool = sqlx::PgPool::connect(&database.url).await?;
-        let retained = fence_parent(tag)?;
-        let recovery = CharacterRecoveryStore::open(&retained, "character-primary", "game-ops")
-            .map_err(debug)?;
+        create_fence_directory(&retained)?;
+        let recovery = open(&retained)?;
         {
             let fresh = recovery.authorize_fresh_store(id(10), 100).map_err(debug)?;
             replay_setup(
@@ -424,6 +449,64 @@ impl Harness {
         })
     }
 
+    #[cfg(test)]
+    #[allow(dead_code, reason = "run by the Dispatch fixture failure regression")]
+    pub(crate) async fn verify_recovery_open_cleanup(admin: String) -> TestResult {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tag = format!("recovery_open_{}", std::process::id());
+        let opened_path = std::rc::Rc::new(std::cell::OnceCell::new());
+        let observed = opened_path.clone();
+        let failure = Self::create_with_recovery_opener(
+            admin.clone(),
+            &tag,
+            true,
+            false,
+            None,
+            move |path| {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o722))?;
+                assert!(observed.set(path.to_owned()).is_ok());
+                CharacterRecoveryStore::open(path, "character-primary", "game-ops")
+                    .map_err(|error| debug(error).into())
+            },
+        )
+        .await;
+        let failure = match failure {
+            Ok(harness) => {
+                harness.cleanup().await?;
+                return Err("recovery store accepted a group-writable directory".into());
+            }
+            Err(error) => error,
+        };
+        assert_eq!(
+            failure.to_string(),
+            "PostgreSQL native setup failed: Unavailable"
+        );
+        let retained = opened_path
+            .get()
+            .ok_or("setup never reached recovery open")?;
+        let mut observer = sqlx::PgConnection::connect(&admin).await?;
+        let database_present: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_database WHERE starts_with(datname, $1))",
+        )
+        .bind(format!("bp_{tag}_"))
+        .fetch_one(&mut observer)
+        .await?;
+        let recovery_present = retained.exists();
+        if recovery_present {
+            std::fs::remove_dir_all(retained)?;
+        }
+        assert!(
+            !database_present,
+            "failed setup left its PostgreSQL database"
+        );
+        assert!(
+            !recovery_present,
+            "failed setup left its recovery directory"
+        );
+        Ok(())
+    }
+
     pub(crate) async fn count(&self, relation: &str) -> TestResult<i64> {
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM {relation}"
@@ -468,11 +551,10 @@ impl Harness {
     pub(crate) async fn cleanup(self) -> TestResult {
         drop(self.writer);
         self.pool.close().await;
-        let database = self.database.cleanup().await;
-        let recovery = std::fs::remove_dir_all(self.retained);
-        database?;
-        recovery?;
-        Ok(())
+        self.database
+            .cleanup()
+            .await
+            .and(remove_fence(&self.retained))
     }
 }
 

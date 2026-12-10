@@ -572,3 +572,13 @@ fn expired_reconnect_grace_cannot_publish_a_leader_advertisement() -> TestResult
         Ok(())
     })
 }
+
+#[test]
+fn failed_recovery_open_releases_sequencer_fixture() -> TestResult {
+    super::fixture::run(Harness::verify_recovery_open_cleanup)
+}
+
+#[test]
+fn failed_recovery_open_releases_bestiary_fixture() -> TestResult {
+    super::fixture::run(crate::bestiary_postgres_harness::Harness::verify_recovery_open_cleanup)
+}
