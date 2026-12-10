@@ -5,3 +5,4 @@ Base is staging at `cbda133873ae8ebf815207b29a9815c526ad3902`. Dispatch compilat
 | Finding | Test filter | Expected regression signal |
 | --- | --- | --- |
 | A. Repeated NPC balance reply | `repeated_balance_commands_deliver_two_identical_npc_replies` | The peer verifies two separate balance commands. The old transcript shows one line and leaves the hidden NPC tab read. The fixed transcript shows both lines and marks the hidden tab unread. |
+| B1. Hidden Chat receipt | `hidden_chat_preserves_sell_all_receipt_at_exit` | The toolbar hides Chat while Server Log and status messages remain enabled. The old presenter drains the sale and training receipts. The exit status must contain the sale amount and the training receipt exactly once. |

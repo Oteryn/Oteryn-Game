@@ -445,7 +445,7 @@ mod tests {
 impl super::Outbox {
     pub(crate) fn report_test_receipts(&self) {
         let mut mailbox = lock(&self.0);
-        Receipt::report(&mut mailbox, "Sold 3 units");
+        Receipt::report(&mut mailbox, "Sold 3 units for 36 gold");
         Receipt::report(&mut mailbox, "Offline training started");
     }
 }
