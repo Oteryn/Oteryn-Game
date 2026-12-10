@@ -1,12 +1,19 @@
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
-use super::support::{self, Case, Client, count, item_ref, runtime, wait_inventory, with_step_peer};
+use super::support::{self, Case, Client, count, item_ref, play_selected, runtime};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
+use runtime::container_tree::{ContainerViewIntent, feedback, send as send_container};
 use runtime::raw_feature::{CommandStatus, FeatureCommand, send};
+
+#[path = "combat_wait.rs"]
+mod combat_wait;
 
 #[test]
 fn client_e2e_i09_rotation_updates_item_and_refuses_keyed_chair() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::I09)
 }
 
@@ -44,19 +51,42 @@ pub(super) async fn exercise(
     )
     .ok_or("authored rotation successor")?;
     let next = item_ref(owner, &successor.production_key)?;
-    with_step_peer(owner, admitted, async |mut client| {
-        let mut chairs = client.inventory().ok_or("initial inventory")?.entries.iter().rev()
+    let actor = admitted.runtime_actor.ok_or("rotating actor")?;
+    play_selected(owner, admitted, async |mut client| {
+        let inventory = client.inventory().ok_or("initial inventory")?;
+        let backpack = inventory.main_backpack.ok_or("main backpack")?.handle;
+        // Domain 9 lists direct entries newest first. The keyed chair was seeded last.
+        let mut chairs = inventory.entries.iter().rev()
             .filter(|entry| entry.item_definition_ref == definition).map(|entry| entry.handle);
         let rotatable = chairs.next().ok_or("rotatable chair")?;
         let keyed = chairs.next().ok_or("keyed chair")?;
         assert!(chairs.next().is_none());
+        assert_eq!(
+            feedback(send_container(&mut client, ContainerViewIntent::Open {
+                handle: backpack, replace_view: None,
+            }).await?),
+            "Opened",
+        );
+        combat_wait::for_client_state(&mut client, "chair handles in the open backpack", |client| {
+            client.container_views().is_some_and(|views| views.views.iter().any(|view| {
+                view.container_handle == backpack && [rotatable, keyed].iter().all(|handle| {
+                    view.entries.iter().any(|entry| entry.handle == *handle)
+                })
+            }))
+        }).await?;
 
         rotate(&mut client, rotatable, wire::UseDisposition::Committed).await?;
-        wait_inventory(&mut client, |inventory| inventory.entries.iter().any(|entry| entry.item_definition_ref == next)).await?;
+        combat_wait::for_client_state(&mut client, "rotated chair", |client| {
+            client.inventory().is_some_and(|inventory| inventory.entries.iter().any(|entry| entry.item_definition_ref == next))
+        }).await?;
         let updated = client.inventory().ok_or("rotated inventory")?.clone();
         assert_eq!(updated.entries.iter().filter(|entry| entry.item_definition_ref == next).count(), 1);
-        // Both rotations are fresh actions, separated by the production world-action cooldown.
-        tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
+        // Rotation uses the ordinary action clock, represented by a non-jewelry slot here.
+        let remaining = owner.states.world_gate.lock().map_err(|_| "world action gate")?
+            .equip_delay(actor, 0, owner.clock_origin.elapsed());
+        if let Some(remaining) = remaining {
+            tokio::time::sleep_until(tokio::time::Instant::now() + remaining).await;
+        }
         rotate(&mut client, keyed, wire::UseDisposition::NotPossible).await?;
         assert_eq!(client.inventory(), Some(&updated));
 
