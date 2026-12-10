@@ -741,6 +741,9 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
         }
+        if matches!(case, Case::E10) {
+            supported.push(wire::store::CAPABILITY_STORE_PURCHASE_HISTORY_V1);
+        }
         if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
         }
