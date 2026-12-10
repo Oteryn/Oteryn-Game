@@ -1757,10 +1757,18 @@ pub(super) fn vertical_scenario(
                 admin, case, async |h, owner, mut admitted, spell| {
                     Some(async {
                         admitted.first_entry = FirstEntryOutcome::Positioned;
-                        admitted.item_fence = Some(
-                            super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
-                                .await?.item_fence(),
-                        );
+                        let fence = super::super::death_ml_loss_composed_fixtures::current_fence(
+                            owner, admitted.game_session_id,
+                        ).await?;
+                        admitted.item_fence = Some(fence.item_fence());
+                        if matches!(case, 3) {
+                            assert!(owner.track_restored(
+                                admitted.game_session_id,
+                                admitted.runtime_actor.ok_or("magic rope caster")?,
+                                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                                fence,
+                            ));
+                        }
                         let capabilities: &[u32] = if matches!(case, 0 | 3) {
                             &[4, 6, 21, 608]
                         } else {
