@@ -7,6 +7,9 @@ use oteryn_protocol_oteryn::{
     rest_status::{CAPABILITY_REST_STATUS_V1, COMMAND_TYPE_REST_STATUS_QUERY, RestStatus},
 };
 
+#[path = "client_e2e/c10.rs"]
+mod c10;
+
 #[test]
 fn malformed_rest_query_is_rejected_on_an_eligible_actor() -> TestResult {
     run_rest_cases(
@@ -50,6 +53,7 @@ fn resting_soul_requires_premium_and_the_rest_zone_and_respects_the_cap() -> Tes
 
 #[derive(Clone, Copy, Debug)]
 struct RestCase {
+    client: bool,
     inside: bool,
     premium: bool,
     malformed: bool,
@@ -57,6 +61,7 @@ struct RestCase {
 }
 
 const PREMIUM_INSIDE: RestCase = RestCase {
+    client: false,
     inside: true,
     premium: true,
     malformed: false,
@@ -178,6 +183,21 @@ async fn exercise(h: &Harness, cases: &[RestCase]) -> TestResult {
             if soul != expected {
                 assert_eq!(tick.ok_or("published soul vitals")?.1.soul, expected);
             }
+        }
+        if case.client {
+            c10::exercise(&owner, admitted).await?;
+            let fence = super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+            assert!(owner.track_restored(
+                session,
+                actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+            assert_eq!(owner.write_due_last_positions(true).await, 0);
+            let stored = h.root.read_character_last_position(&authority, &h.node, fence)
+                .await.map_err(debug)?.ok_or("saved resting position")?;
+            assert_eq!(stored.record.rest.ok_or("saved rest")?[0], 100);
+            continue;
         }
         let payload: &[u8] = if case.malformed { &[1] } else { &[] };
         let command_id = admitted.continuity.next_command_id;
