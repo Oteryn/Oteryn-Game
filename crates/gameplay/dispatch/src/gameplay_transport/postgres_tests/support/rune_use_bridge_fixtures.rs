@@ -1226,7 +1226,16 @@ pub(super) async fn run_case_with_reward_holder(
         } else {
             case
         };
-        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, fixture).await?;
+        super::paralyze_rune_fixtures::prepare_target_state(&owner, &harness, victim, fixture).await?;
+        // These scenarios cast at the end of the committed login protection window.
+        let _login_window = if case.player_target() {
+            let decided_at =
+                super::paralyze_rune_fixtures::login_protection_decided_at(&harness, session).await?;
+            let expires_at = decided_at.checked_add(10).ok_or("login protection expiry")?;
+            Some(crate::durability::pvp_live::login_protection_clock::at(expires_at))
+        } else {
+            None
+        };
         if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
         }
