@@ -3324,6 +3324,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     Some(cache.hits.prepare(&runtime,actor,*target,command,*ordinal,creature,item,Some(spell.key.as_str()))
                         .map_err(|_|DurabilityError::Unavailable)?)
                 } else {None};
+                if reconcile_only && window.attempt().legacy.is_some() {
+                    // The original USE already has a proven commit. Its former
+                    // stream cannot publish the reply after owner reconciliation.
+                    owner.states.command_ingress.complete_item_use(
+                        command, oteryn_protocol_oteryn::world_object::UseDisposition::Committed,
+                    ).ok_or(DurabilityError::Unavailable)?;
+                }
                 // Phase 2: no awaited work, allocation, new random draw or fallible branch.
                 let mut attempt=window.install();
                 let batch=attempt.prepared.install_commit(&mut runtime,&mut states,checked,committed.companion(),committed.direct_companion());

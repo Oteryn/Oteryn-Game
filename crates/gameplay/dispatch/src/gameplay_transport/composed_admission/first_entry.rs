@@ -213,6 +213,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = item_fence_of(current) else {
                 return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
             };
+            // Equipment also checks interpretation, but reports a generic durability failure.
+            // Classify the stale starter authority before asking the equipment owner to write.
+            phase.set("interpretation");
+            let interpretation = match self
+                .root
+                .read_character_root_interpretation(self.character, character_id)
+                .await
+            {
+                Ok(Some(interpretation)) => interpretation,
+                Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+                Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            };
+            let newhaven_template = interpretation.revisions()[3]
+                == oteryn_gameplay_items::starter_grant::NEWHAVEN_STARTER_TEMPLATE_REVISION;
             #[cfg(test)]
             stage("equipment_initialize");
             phase.set("equipment");
@@ -234,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Err(outcome) = self
                 .initialize_starter_items(
                     native,
-                    character_id,
+                    newhaven_template,
                     fence,
                     &build,
                     facts.vocation,

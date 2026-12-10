@@ -84,7 +84,7 @@ fn held_target_profile(spell: &SpellDefinition) -> bool {
 }
 
 /// Resolve the exact visible target for cast preparation and USE refusal diagnosis.
-pub(super) fn resolve_attack_target(
+pub(in crate::gameplay_transport) fn resolve_attack_target(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     spell: &SpellDefinition,
@@ -94,6 +94,7 @@ pub(super) fn resolve_attack_target(
     now: SemanticTimeMicros,
 ) -> Option<(ExactActorRef, TilePosition)> {
     let allow_player = held_target_profile(spell)
+        || (spell.aggressive && spell.target_or_direction)
         || player_support_rune(spell)
         || selects_player_for_damage(spell)
         || matches!(
