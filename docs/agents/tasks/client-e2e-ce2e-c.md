@@ -13,6 +13,9 @@ new test is mounted under its existing PostgreSQL fixture's shard.
 | c04 | Covered, unverified, needs CI | `f_c04_native_cast::c04::client_e2e_c04_heals_and_shows_cooldown_without_paying_twice`. Exura updates client health and mana. A repeated cast shows cooldown feedback and leaves one paid receipt. |
 | c05 | Covered, unverified, needs CI | `f_c05_find_person::c05::client_e2e_c05_exiva_shows_private_location_and_refuses_while_cooling_down`. Exiva produces the player's private location event and charges mana once. The cooldown refusal reveals no location. |
 | c06 | Covered, unverified, needs CI | `f_c06_conjure::c06::client_e2e_c06_conjures_one_rune_and_refuses_a_second_cast`. Client inventory and vitals show one conjure. The cooldown refusal preserves the minted rune and the single durable receipt. |
+| c12 | Covered, unverified, needs CI | `f_c12_equipped_cast::c12::client_e2e_c12_equipped_augment_shortens_the_visible_spell_cooldown`. The action bar shows the worn reduction and a second cast is refused. The build records one spell's mana training. |
+| c13 | Covered, unverified, needs CI | `f_c13_summon::c13::client_e2e_c13_familiar_cast_and_level_refusal_are_visible`. The cast adds a visible creature and debits mana, with an open familiar checkpoint. The level refusal preserves vitals, visibility and the durable checkpoint. |
+| c17c | Covered, unverified, needs CI | `f_c17c_cast_gates::c17c::client_e2e_c17c_creature_illusion_changes_the_visible_outfit_after_refusal`. An empty name shows the private refusal and preserves the outfit. A valid donor changes the rendered look and writes one payment. |
 
 Run the exact test names in the dispatch PG harness with its PostgreSQL route
 configured, then again with `OTERYN_TEST_POSTGRES_ADMIN_URL` unset. Run

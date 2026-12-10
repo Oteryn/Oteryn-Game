@@ -37,6 +37,9 @@ use oteryn_protocol_oteryn::{CommandStatus, actor_spell as wire, hotkey_equip, i
 use std::{num::NonZeroU32, sync::atomic::Ordering, time::Duration};
 use tokio::io::AsyncWriteExt;
 
+#[path = "client_e2e/c12.rs"]
+mod c12;
+
 const SWORD: &str = "oteryn:item.tibia.i3264";
 const HELMET: &str = "oteryn:item.tibia.i3365";
 const RESTRICTED: &str = "oteryn:item.tibia.i43876";
@@ -49,7 +52,7 @@ fn lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run("equipped-cast", || scenario(false))?;
+    scenario_thread::run("equipped-cast", || scenario(false, false))?;
     println!(
         "POSTGRES_CASE_COMPLETED lost_augmented_cast_reply_replays_after_unequip_without_repeating_healing_or_training"
     );
@@ -61,14 +64,14 @@ fn stacked_critical_and_leech_augment_only_a_legal_spell_target() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run("equipped-cast", || scenario(true))?;
+    scenario_thread::run("equipped-cast", || scenario(true, false))?;
     println!(
         "POSTGRES_CASE_COMPLETED stacked_critical_and_leech_augment_only_a_legal_spell_target"
     );
     Ok(())
 }
 
-fn scenario(combat: bool) -> TestResult {
+fn scenario(combat: bool, client: bool) -> TestResult {
     let admin = configured_admin().ok_or("PostgreSQL admin route")?;
     let rt = runtime()?;
     let h = rt.block_on(Harness::create_with_admission_seed(
@@ -79,14 +82,14 @@ fn scenario(combat: bool) -> TestResult {
     ))?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         rt.block_on(async {
-            tokio::time::timeout(Duration::from_secs(120), exercise(&h, combat)).await?
+            tokio::time::timeout(Duration::from_secs(120), exercise(&h, combat, client)).await?
         })
     }));
     rt.block_on(h.cleanup())?;
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-async fn exercise(h: &Harness, combat: bool) -> TestResult {
+async fn exercise(h: &Harness, combat: bool, client: bool) -> TestResult {
     use sha2::{Digest, Sha256};
 
     prepare_current_session(h).await?;
@@ -325,6 +328,39 @@ async fn exercise(h: &Harness, combat: bool) -> TestResult {
         })
         .ok_or("Light Healing index")?;
     let spell = deps.spells.indexed(spell_index).ok_or("Light Healing")?;
+    if client {
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        use oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1;
+
+        let offered = crate::gameplay_transport::native_cue_offer::offered(
+            owner.offered_capabilities(),
+            true,
+        );
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offered, &[4, 6, 7, CAPABILITY_PRESENTATION_V1])
+                .ok_or("spell and presentation capabilities")?;
+        c12::exercise(
+            &owner,
+            admitted,
+            spell_index,
+            spell.cooldown_micros / 1000 - REDUCTION_MS,
+        )
+        .await?;
+        assert_eq!(
+            owner.save_spell_training(deps.actor, session, true).await,
+            crate::gameplay_transport::actor_spell::TrainingSave::Saved
+        );
+        let durable = h
+            .root
+            .read_character_build_state(
+                &authority,
+                crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?,
+            )
+            .await
+            .map_err(debug)?;
+        assert_eq!(durable.magic(), (0, 20));
+        return Ok(());
+    }
     let command = [(
         wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
         wire::encode_spell_cast_intent(&wire::SpellCastIntent {
