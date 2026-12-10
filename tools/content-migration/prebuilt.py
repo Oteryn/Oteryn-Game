@@ -15,8 +15,10 @@ VARIANT = "world-project-dev-test-support-v1"
 TARGETS = {
     "canonicalizer": {"name": "oteryn-world-project-canonicalize", "kind": "bin",
                       "features": ["test-support"]},
+    # The example builds with dev-dependencies, so the server's self dev-dependency
+    # (apps/game-server/Cargo.toml) enables its `test-support` feature on it.
     "materializer": {"name": "materialize_content_world_project_v2", "kind": "example",
-                     "features": []},
+                     "features": ["test-support"]},
 }
 BUILD = (
     "cargo", "+1.100.1", "build", "--locked", "-p", "oteryn-game-server",
@@ -83,7 +85,8 @@ def executable(name, manifest_path, repo_root=ROOT):
 
 def build(output_dir, repo_root=ROOT):
     binding = identity(repo_root)
-    # The server example already requires Content/test-support through dev-dependencies.
+    # The server example already requires Content/test-support and its own
+    # test-support feature through dev-dependencies.
     # Select that exact closure explicitly for both tools in ONE Cargo resolution;
     # test-harness and release builds remain separate variants.
     output = subprocess.check_output(BUILD, cwd=repo_root, text=True)

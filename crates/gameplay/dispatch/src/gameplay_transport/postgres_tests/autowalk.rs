@@ -399,6 +399,16 @@ fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResul
             .ok_or("target selection")?;
         }
         deps.bind_lease(fence).await?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         if let Some(expiry) = expire_pickup {
             deps.initialize(&owner).await;
             place(&owner, admitted, at(1, 4)).await?;

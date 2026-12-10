@@ -169,6 +169,21 @@ super::feature_0014_container_tree::protocol::session_trait! {
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 81 }) }
     }
+    fn npc_shop_sell_all(
+        &mut self,
+        command: &oteryn_client_runtime::npc_shop::NpcShopCommand,
+        include_equipped: bool,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError>> + Send {
+        async move {
+            use oteryn_client_runtime::npc_shop::{shop_command, shop_reply};
+            if include_equipped {
+                shop_reply(self.feature(&shop_command(command, true)?).await?)
+            } else {
+                self.npc_shop(command).await
+            }
+        }
+    }
     fn boss_rewards_selected(&self) -> bool {
         false
     }

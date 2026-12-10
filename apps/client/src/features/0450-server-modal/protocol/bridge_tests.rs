@@ -257,3 +257,102 @@ fn bed_answer_reads_original_receipt_after_readmission()
         .join()
         .map_err(|_| "bed receipt scenario panicked")?
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn force_disconnect_after_sleep_ack_keeps_training_confirmation()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::{PlayLink, mailbox::lock, run_session, tests::tests_audit::wire_admission};
+    use oteryn_protocol_oteryn::{self as wire, server_modal as bed};
+    use oteryn_session::{CommandStatus, read_frame, write_frame};
+
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build()?
+            .block_on(async {
+                let world = "00000000-0000-7000-8000-000000000014";
+                let caps = [6, 21, 450, 505, bed::CAPABILITY_BED_RECEIPT_V1];
+                let (session, mut peer) = wire_admission(1, &caps, None).await?;
+                let session = session?;
+                let (link, incoming, outbox) =
+                    PlayLink::admitted_play_channel(world, "sleep-force-after-ack");
+                link.use_shared_frontend();
+                let task = tokio::spawn(run_session(session, incoming, outbox));
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                        .await??;
+                let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(query.command_type, bed::COMMAND_TYPE_SERVER_MODAL_QUERY);
+                let dialog = bed::Reply::Dialog(bed::Dialog {
+                    id: 1,
+                    title: "Choose a Skill".into(),
+                    message: "Please choose a skill for offline training:".into(),
+                    choices: vec![(1, "Fist Fighting and Shielding".into())],
+                    buttons: vec![(1, "Okay".into()), (2, "Cancel".into())],
+                    default_button: Some(1),
+                    cancel_button: Some(2),
+                    image: None,
+                })
+                .encode()
+                .map_err(|e| format!("{e:?}"))?;
+                write_frame(
+                    &mut peer,
+                    &wire::encode_command_result(
+                        1,
+                        41,
+                        query.command_id,
+                        CommandStatus::Accepted,
+                        &dialog,
+                    )?,
+                )
+                .await?;
+                let modal = tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        if let Some(modal) = link.server_modal_panel() {
+                            break modal;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                let answer = Answer {
+                    dialog_id: 1,
+                    button_id: 1,
+                    choice_id: Some(1),
+                };
+                assert!(link.server_modal_submit(modal.revision, answer, Entry::default()));
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                        .await??;
+                let sent = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(sent.command_type, bed::COMMAND_TYPE_SERVER_MODAL_ANSWER);
+                assert_eq!(
+                    bed::Answer::decode(sent.payload).map_err(|e| format!("{e:?}"))?,
+                    answer
+                );
+                link.set_session_task(task.abort_handle());
+                let (observed, outcomes) = tokio::sync::oneshot::channel();
+                crate::play::session_loop::SLEEP_ACK_BOUNDARY.with(|hook| {
+                    hook.replace(Some(Box::new(move || {
+                        link.request_logout();
+                        let sent = lock(&link.mailbox).logout_gate().requested_at();
+                        if let Some(sent) = sent {
+                            link.force_disconnect(sent);
+                        }
+                        let _ = observed.send(link.terminal_outcomes());
+                    })));
+                });
+                let reply = bed::Reply::AnsweredAndLoggedOut(answer).encode()
+                    .map_err(|error| format!("{error:?}"))?;
+                write_frame(&mut peer, &wire::encode_command_result(
+                    1, 42, sent.command_id, CommandStatus::Accepted, &reply,
+                )?).await?;
+                let summary = tokio::time::timeout(Duration::from_secs(2), outcomes).await??;
+                assert!(summary.contains("Offline training started"), "{summary}");
+                assert!(!summary.contains("The sleep action may have completed"), "{summary}");
+                if let Err(error) = task.await {
+                    assert!(error.is_cancelled());
+                }
+                Ok(())
+            })
+    })?.join().map_err(|_| "sleep disconnect scenario panicked")?
+}

@@ -358,8 +358,7 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
             Some(h.root.clone()),
         );
     owner.premium_coordinator = Some(&premium);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
-    assert!(owner.ensure_source_map_initialized().await);
+    initialize_party_source_map(&mut owner, &room, Some(&room)).await;
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
@@ -557,7 +556,8 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
         drop(states);
         drop(runtime);
         for (index, (actor, session)) in players.iter().copied().enumerate() {
-            super::party_effects_fixtures::check_buffs(h, &owner, actor, session, key, index != 2).await?;
+            super::party_effects_fixtures::check_buffs(h, &owner, actor, session, key, index != 2)
+                .await?;
         }
     }
     super::party_member_effects_fixtures::check(&owner, &players).await?;
@@ -685,4 +685,13 @@ async fn initialize_build_at_experience(
         return Err("official classed Character facts".into());
     };
     Ok((facts, after))
+}
+
+pub(super) async fn initialize_party_source_map<'a>(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+    qualified: Option<&'a crate::content::QualifiedNativeEntryRoom>,
+) {
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(qualified, Some(room));
+    assert!(owner.ensure_source_map_initialized().await);
 }

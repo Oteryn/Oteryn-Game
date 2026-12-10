@@ -38,6 +38,37 @@ impl DurabilityRoot {
         u8::try_from(group.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)
     }
 
+    /// An acknowledged session flag can conceal a recipient across nodes. Local
+    /// staff trust is still required when granting the sender a visibility exemption.
+    pub(crate) async fn staff_ghost_in_transaction(
+        tx: &mut PgConnection,
+        character: crate::domain::CharacterId,
+        session: &[u8],
+    ) -> Result<bool, DurabilityError> {
+        let ghost = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM game_staff_actor_flags f
+                JOIN game_staff_character_groups g
+                  ON g.environment=f.environment AND g.character_id=f.character_id
+                JOIN game_staff_control_heads h
+                  ON h.environment=g.environment AND h.activation_sha256=g.activation_sha256
+                JOIN game_staff_rosters r
+                  ON r.environment=g.environment AND r.activation_sha256=g.activation_sha256
+                 AND r.principal=g.principal
+                WHERE f.character_id=encode($1,'hex')::uuid
+                  AND f.game_session_id=encode($2,'hex')::uuid AND f.ghost
+                  AND g.group_id=CASE r.role WHEN 'GM' THEN 4 WHEN 'SENIOR_GM' THEN 5 WHEN 'ADMIN' THEN 6 END
+                  AND game_adm_g10_native_principal_allowed(g.environment,g.principal,g.character_id,
+                                                           g.activation_sha256,r.roster_sha256)
+            )",
+        )
+        .bind(character.as_bytes().as_slice())
+        .bind(session)
+        .fetch_one(tx)
+        .await?;
+        Ok(ghost)
+    }
+
     pub async fn staff_live_status(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

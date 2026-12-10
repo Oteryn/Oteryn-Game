@@ -23,6 +23,18 @@ pub(super) struct Peer {
     after_answer_calls: Arc<AtomicUsize>,
 }
 impl Peer {
+    #[cfg(bevy_shell)]
+    pub(super) fn queue_dialog(&mut self, dialog: Dialog) -> Result<(), SessionError> {
+        self.query_results.push_back(Ok(GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: Reply::Dialog(dialog).encode().map_err(|_| SessionError::SessionUnusable)?,
+        }));
+        Ok(())
+    }
+
+
     fn record_after_answer_call(&self) {
         if self.terminal && self.answers > 0 {
             self.after_answer_calls.fetch_add(1, Ordering::SeqCst);
@@ -493,4 +505,45 @@ fn rejected_modal_query_reaches_console_without_opening_a_dialog()
             }));
             Ok(())
         })
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test(start_paused = true)]
+async fn hireling_answers_leave_an_honest_checkout_summary_without_notification() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{mailbox::lock, play_channel};
+    for (button, label, choice) in [(3, "Select", Some(9)), (1, "Select", Some(9)), (2, "Cancel", None)] {
+        let (link, _commands, outbox) = play_channel();
+        link.use_shared_frontend();
+        let mut peer = Peer::default();
+        peer.queue_dialog(Dialog {
+            id: 73,
+            title: "Hireling".into(),
+            message: "Select a hireling".into(),
+            choices: vec![(9, "Hireling".into())],
+            buttons: vec![(button, label.into())],
+            default_button: (button == 3).then_some(button),
+            cancel_button: (button == 2).then_some(button),
+            image: None,
+        })?;
+        let mut driver = Driver::new(true).with_defaults(button == 3).with_outbox(&outbox);
+        driver.poll(&mut peer).await?;
+        let projected = link.server_modal_panel().ok_or("hireling selector")?;
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.store.hireling_modal_id = Some(73);
+            mailbox.store.hireling_modal_unsubmitted = true;
+        }
+        let answer = Answer { dialog_id: 73, button_id: button, choice_id: choice };
+        assert!(link.server_modal_submit(projected.revision, answer, Entry::default()));
+        assert_eq!(driver.poll(&mut peer).await?, Some(Completion::Answered(answer)));
+        outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+        let summary = link.terminal_outcomes();
+        assert!(!summary.contains("Hireling purchase confirmed."), "{summary}");
+        assert_eq!(
+            summary.contains("Hireling checkout answered. Check Store Purchase History for the outcome."),
+            button != 2,
+            "{summary}",
+        );
+    }
+    Ok(())
 }
