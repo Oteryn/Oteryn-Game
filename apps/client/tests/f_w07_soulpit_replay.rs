@@ -223,14 +223,12 @@ async fn replay(
                 || link
                     .world_context_feedback()
                     .is_some_and(|feedback| feedback.contains(status));
-            if view.map_center() == ended_at && feedback_visible {
-                let core = link
-                    .inventory_panel()
-                    .rows()
-                    .into_iter()
-                    .find(|row| row.item_definition_ref == resolved_core)
-                    .ok_or("Core stack hidden after replay")?;
-                assert_eq!(core.count.get(), final_count);
+            // The scope transition can publish its scene and feedback before
+            // the inventory snapshot for the new scope arrives.
+            let inventory_ready = link.inventory_panel().rows().iter().any(|row| {
+                row.item_definition_ref == resolved_core && row.count.get() == final_count
+            });
+            if view.map_center() == ended_at && feedback_visible && inventory_ready {
                 assert!(view.scene().sprites().len() > 1);
                 break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(());
             }
