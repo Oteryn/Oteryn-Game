@@ -507,6 +507,9 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     assert!(before > maximum, "one source hit is nonlethal in this fixture");
 
     if matches!(case, AttackCase::ClientRat | AttackCase::ClientHunter) {
+        if case == AttackCase::ClientRat {
+            deps.bind_lease(fence.item_fence()).await?;
+        }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = super::FirstEntryOutcome::Positioned;
@@ -515,7 +518,7 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
             crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES, true,
         );
         let selected = if case == AttackCase::ClientRat {
-            &[6, 7][..]
+            &[6][..]
         } else {
             &[6, 7, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1][..]
         };
