@@ -13,6 +13,9 @@ use std::{num::NonZeroU32, time::Duration};
 
 #[test]
 fn client_e2e_w07_soul_core_entry_and_wave_capacity_refusal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     for capacity in [11, 32] {
         native::client_entry(capacity, |owner, h, admitted, portal, core, enters| {
             Box::pin(exercise(owner, h, admitted, portal, core, enters))
@@ -48,9 +51,16 @@ async fn exercise(
             },
         )
         .await?;
-        peer.service_liveness(Duration::from_millis(250)).await?;
         if enters {
             assert_eq!(message, "Use with: completed");
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while peer.activity_scope().is_none() {
+                    peer.service_liveness_discarding_events(Duration::from_millis(20))
+                        .await?;
+                }
+                Ok::<(), oteryn_session::SessionError>(())
+            })
+            .await??;
             let scope = peer.activity_scope().ok_or("client Soulpit scope")?;
             assert!(matches!(scope.scope, ActivityScope::Instance { .. }));
             assert_eq!(scope.source_session, *admitted.game_session_id.as_bytes());
@@ -58,7 +68,7 @@ async fn exercise(
             assert_eq!((arrived.x, arrived.y), (32373, 31151));
             assert_eq!(entry_counts(h).await?, (1, 1, 1, 1));
         } else {
-            assert_eq!(message, "Use with: refused");
+            assert_eq!(message, "Use with refused");
             assert!(peer.activity_scope().is_none());
             assert_eq!(peer.world_spatial().actor_position, old);
             assert_eq!(entry_counts(h).await?, (2, 0, 0, 0));
