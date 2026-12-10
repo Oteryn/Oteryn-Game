@@ -26,6 +26,9 @@ pub(super) enum Case {
     ItemForgeOutOfReach,
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
+    S01,
+    S03,
+    S04a,
     Store,
 }
 
@@ -278,6 +281,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeOutOfReach
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
+            Case::S01 => wire::party::CAPABILITY_PARTY_V1,
+            Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
+            Case::S04a => wire::vip::CAPABILITY_VIP_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
@@ -351,6 +357,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.active_generation = None;
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
+            Case::S01 => super::s01::exercise(&h, &owner, admitted).await?,
+            Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
+            Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
@@ -487,4 +496,68 @@ pub(super) async fn events(
         at += size;
     }
     Ok(frames)
+}
+
+/// Join the fixture's committed lease through Session, then exchange live dispatch frames.
+pub(super) async fn with_client(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    character: wire::CharacterId,
+    exercise: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use std::time::Duration;
+
+    let (mut server, stream) = tokio::io::duplex(256 * 1024);
+    let capabilities = admitted.continuity.selected_capabilities.as_slice();
+    let serving = async {
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&bootstrap)
+                .map_err(debug)?
+                .message_type(),
+            wire::MessageType::ClientBootstrap,
+        );
+        let acceptance = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: admitted.continuity.connection_generation,
+            current_server_sequence: admitted.continuity.server_sequence,
+            next_command_id: admitted.continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: capabilities,
+        })
+        .map_err(debug)?;
+        write_frame(&mut server, &acceptance).await?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
+        )
+    };
+    let driving = async {
+        let session = oteryn_session::Session::admit(
+            stream,
+            oteryn_session::Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: character,
+                admission_material: b"committed fixture admission",
+                client_build_id: "ce2e-s",
+                supported_capabilities: capabilities,
+                deadline: Duration::from_secs(10),
+            },
+        )
+        .await?;
+        exercise(session).await
+    };
+    let (end, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::try_join!(serving, driving)
+    })
+    .await??;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    Ok(())
 }
