@@ -1,8 +1,13 @@
+#[path = "client_e2e/w15a.rs"]
+mod client_e2e_log;
+#[path = "client_e2e/w15b.rs"]
+mod client_e2e_chest;
+
 use super::fixture::{Harness, debug, join_two};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
 use crate::content::{PlacementKey, ReferenceDefinitionKind};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use crate::interaction_chest_use::{entry_chest, with_entry_chest};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
@@ -51,6 +56,8 @@ enum Case {
     Fault(&'static str),
     Choices,
     OldGeneration,
+    ClientChest,
+    ClientLog,
 }
 
 const SECOND_CHEST: &str = "oteryn:placement/w15b-second-chest";
@@ -104,6 +111,21 @@ fn settle(name: &'static str, case: Case) -> TestResult {
         owner.chest = &content;
         owner.quest_catalogue = Some(super::quest_runtime_fixture::catalogue()?);
         let mut admitted = deps.admitted;
+        let log_index = if matches!(case, Case::ClientLog) {
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    owner.offered_capabilities(), &[4, 6, 11, 16],
+                ).ok_or("journal capabilities")?;
+            Some(client_e2e_log::configure(&mut owner)?)
+        } else {
+            if matches!(case, Case::ClientChest) {
+                admitted.continuity.selected_capabilities =
+                    crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                        owner.offered_capabilities(), &[4, 6, 11],
+                    ).ok_or("chest capabilities")?;
+            }
+            None
+        };
         owner.admit_progression_session(&mut admitted).await;
         owner.admit_quest_session(&admitted).await;
         let session = admitted.game_session_id;
@@ -139,6 +161,16 @@ fn settle(name: &'static str, case: Case) -> TestResult {
             )
         };
         match case {
+            Case::ClientChest => client_e2e_chest::exercise(&h, &owner, admitted).await?,
+            Case::ClientLog => {
+                assert_eq!(
+                    use_chest(1, entry_chest::PLACEMENT).await.disposition,
+                    UseDisposition::Committed
+                );
+                admitted.continuity.next_command_id = 2;
+                client_e2e_log::exercise(&h, &owner, admitted, log_index.ok_or("journal index")?)
+                    .await?;
+            }
             Case::Fault(table) => {
                 // A sequence increment survives the abort and proves the handler reached the
                 // injected failure instead of refusing early for a fixture setup problem.

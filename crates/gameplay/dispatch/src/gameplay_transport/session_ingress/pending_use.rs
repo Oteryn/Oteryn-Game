@@ -6,6 +6,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
+    Appearance(CurrentCharacterItemFence),
     BankTalk,
     NpcCoinExchange(CurrentCharacterItemFence),
     Coin,
@@ -96,6 +97,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         binding: [u8; 32],
         reply: TimedReply,
     },
+    Vip(CurrentCharacterItemFence, u32),
 }
 
 impl UseReceipt {

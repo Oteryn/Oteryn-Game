@@ -14,23 +14,7 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
-    // Put three native slivers in depot custody; retrieval must use the real item loop.
-    super::super::item_forge_fixtures::support::seed_items(h, &[(90, "oteryn:item.tibia.i37109", 3, 0)])
-        .await?;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(90).as_slice())
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("INSERT INTO game_item_character_depot_locations(character_id,world_id,item_instance_id,town_id,box_number,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,0,1,1)")
-        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(90).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_character_depot_box_counters(character_id,town_id,box_number,next_ordinal,committed) VALUES(encode($1,'hex')::uuid,0,1,2,1)").bind(id(41).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
+    seed_slivers(h).await?;
     // PlayLink::depot_search_request -> depot_search::command forwards command 182.
     let search = wire::encode_request(wire::Request::Search { client_id: 37109 }).map_err(debug)?;
     let found = wire::decode_reply(
@@ -174,5 +158,29 @@ pub(super) async fn detail(
         "detail carries exact depot and inbox paths"
     );
     eprintln!("POSTGRES_CASE_COMPLETED depot_search_detail_returns_matching_custody_locations");
+    Ok(())
+}
+
+pub(super) async fn seed_slivers(h: &Harness) -> TestResult {
+    // Put three native slivers in depot custody; retrieval must use the real item loop.
+    super::super::item_forge_fixtures::support::seed_items(
+        h,
+        &[(90, "oteryn:item.tibia.i37109", 3, 0)],
+    )
+    .await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(90).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_item_character_depot_locations(character_id,world_id,item_instance_id,town_id,box_number,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,0,1,1)")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(90).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_depot_box_counters(character_id,town_id,box_number,next_ordinal,committed) VALUES(encode($1,'hex')::uuid,0,1,2,1)").bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }

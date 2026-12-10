@@ -331,8 +331,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
+                super::command_write::record_read_failed();
                 return TaskBoardReply::Rejected;
             }
+            Err(CharacterProgressionError::Unavailable(
+                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
+            )) => return TaskBoardReply::Rejected,
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);
                 return TaskBoardReply::Unavailable;

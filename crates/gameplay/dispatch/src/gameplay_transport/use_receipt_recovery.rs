@@ -565,6 +565,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.recover_pending_use_receipt_at_loss(lost, None).await
     }
 
+    pub(super) async fn settle_pending_release_follow_up(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> bool {
+        let Some(Some((_, wire, receipt))) = self
+            .states
+            .command_ingress
+            .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        else {
+            return true;
+        };
+        let needs_settlement = matches!(receipt, UseReceipt::TaskBoard)
+            && matches!(
+                super::task_board::decode_action(&wire),
+                Some((
+                    oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction::StartWeekly { .. },
+                    _
+                ))
+            );
+        !needs_settlement
+            || Box::pin(self.recover_pending_use_receipt_at_loss(admitted, None))
+                .await
+                .is_some()
+    }
+
     pub(super) async fn recover_pending_use_receipt_at_loss(
         &self,
         lost: &AdmittedSession,
@@ -663,6 +688,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             return self.recover_quest_door(reference, fence, opening).await;
+        }
+        if let UseReceipt::Appearance(original) = receipt {
+            if original != fence {
+                return None;
+            }
+            return self
+                .recover_appearance_command(reference, fence, &wire)
+                .await;
+        }
+        if let UseReceipt::Vip(original, command_type) = receipt {
+            if original != fence {
+                return None;
+            }
+            return super::vip::recover(self, reference, fence, command_type, &wire).await;
         }
         if let UseReceipt::RewardMint = receipt {
             let committed = self
@@ -1341,18 +1380,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A terminal result can complete the ledger without lane-owned gameplay cleanup.
         let probe = async || {
             Some(match receipt {
-                UseReceipt::Coin => self
-                    .root
-                    .read_coin_use_receipt(self.character, fence, reference)
-                    .await
-                    .ok()?
-                    .map(|committed| {
-                        if committed {
-                            UseDisposition::Committed
-                        } else {
-                            UseDisposition::NotPossible
-                        }
-                    }),
                 UseReceipt::CrystalOutcome(disposition) => Some(disposition),
                 _ => None,
             })
@@ -1366,7 +1393,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::StorePurchase(..)
+            UseReceipt::Appearance(_)
+            | UseReceipt::StorePurchase(..)
             | UseReceipt::StoreClaim(..)
             | UseReceipt::ItemMutation(_)
             | UseReceipt::RewardMint
@@ -1395,7 +1423,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Prey(_)
             | UseReceipt::HouseCommand(..)
             | UseReceipt::HouseGuildCommand(..)
-            | UseReceipt::TimedItem { .. } => return None,
+            | UseReceipt::TimedItem { .. }
+            | UseReceipt::Vip(..) => return None,
             UseReceipt::MagicConverter { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,
             UseReceipt::Drome => {
@@ -1561,7 +1590,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
-            UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
+            UseReceipt::Coin => self.recover_coin_use(&permit, fence, reference).await?,
+            UseReceipt::CrystalOutcome(_) => {
                 // A write can commit after the first probe while we wait for the lane.
                 probe().await?.unwrap_or(UseDisposition::Rejected)
             }

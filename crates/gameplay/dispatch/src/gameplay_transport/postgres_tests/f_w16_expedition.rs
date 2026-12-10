@@ -15,15 +15,22 @@ use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
 
+#[path = "client_e2e/w16.rs"]
+mod client_e2e;
+
 const ARDEN: &str = "oteryn:npc.arden_cole";
 const MIRA: &str = "oteryn:npc.mira_sedge";
 
 #[test]
 fn radiant_expedition_refuses_return_before_briefing_and_registers_only_once() -> TestResult {
-    scenario_thread::run_async(async |admin| {
+    run_expedition(false)
+}
+
+fn run_expedition(client: bool) -> TestResult {
+    scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "w16_expedition_order", false, false)
             .await?;
-        let result = Box::pin(exercise(&h)).await;
+        let result = Box::pin(exercise(&h, client)).await;
         h.cleanup().await?;
         result?;
         println!(
@@ -33,7 +40,7 @@ fn radiant_expedition_refuses_return_before_briefing_and_registers_only_once() -
     })
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, client: bool) -> TestResult {
     use super::fixture::id;
 
     sqlx::query("INSERT INTO game_character_progression_state VALUES (encode($1,'hex')::uuid,1,300,999,'profile-1','ruleset-1','content-1','simulation-1','evidence-1','declaration-1','policy-1','reward-1')")
@@ -88,6 +95,9 @@ async fn exercise(h: &Harness) -> TestResult {
     let [arden, mira] = install(&owner, &admitted, [ARDEN, MIRA]).await?;
     owner.admit_quest_session(&admitted).await;
 
+    if client {
+        return client_e2e::exercise(h, &owner, admitted, arden, mira).await;
+    }
     let before = durable_state(h).await?;
     assert_eq!((before.1, before.2), (None, 0));
     let stale_mira = EntityRef {

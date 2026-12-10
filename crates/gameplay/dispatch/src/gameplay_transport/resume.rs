@@ -1469,6 +1469,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .command_ingress
                 .rebind_retained_reply_after_resume(session_id, predecessor, generation);
         }
+        Box::pin(self.refresh_recovered_appearance(resumed, actor)).await;
         self.forget_lost(session_id, predecessor);
         Ok(())
     }

@@ -1,0 +1,35 @@
+use super::super::{TestResult, client_e2e_runtime as support};
+use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use oteryn_client_runtime::spell::{SpellFeedback, cast_selected};
+use std::num::NonZeroU32;
+
+#[test]
+fn client_e2e_c11_focus_serenity_fills_and_persists_the_harmony_display() -> TestResult {
+    super::client_focus(stringify!(
+        client_e2e_c11_focus_serenity_fills_and_persists_the_harmony_display
+    ))
+}
+
+pub(super) async fn exercise(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    spell: NonZeroU32,
+) -> TestResult {
+    support::play(owner, admitted, async move |mut client| {
+        let mut feedback = SpellFeedback::default();
+        let before = *client.actor_vitals().ok_or("initial Harmony display")?;
+        assert_eq!((before.harmony, before.serene), (0, false));
+        cast_selected(&mut client, &mut feedback, spell, false).await?;
+        assert_eq!(feedback.text(), Some("Spell cast"));
+        let after = *client.actor_vitals().ok_or("paid Harmony display")?;
+        assert_eq!(
+            (after.harmony, after.serene, after.mana),
+            (5, true, before.mana - 500)
+        );
+        cast_selected(&mut client, &mut feedback, spell, false).await?;
+        assert_eq!(feedback.text(), Some("Spell is cooling down"));
+        assert_eq!(client.actor_vitals(), Some(&after));
+        Ok(())
+    })
+    .await
+}

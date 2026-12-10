@@ -3,6 +3,11 @@ use super::world_event_fixtures::{scenario_run};
 
 use super::*;
 
+#[path = "client_e2e/w05b.rs"]
+mod client_e2e_daily;
+#[path = "client_e2e/w05d.rs"]
+mod client_e2e_seasonal;
+
 #[test]
 fn world_event_postgres_real_dispatch_reset_restart_and_fences() -> TestResult {
     let started = std::time::Instant::now();

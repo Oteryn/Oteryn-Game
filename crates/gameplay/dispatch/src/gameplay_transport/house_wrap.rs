@@ -265,6 +265,17 @@ pub(super) async fn execute(
         admitted.game_session_id,
         crate::foundation::CommandId::new(command).ok()?,
     );
+    let target = match owner
+        .root
+        .house_furniture_kit_target(owner.character, request.item)
+        .await
+    {
+        Ok(target) => target,
+        Err(_) => {
+            super::command_write::record_read_failed();
+            return refuse(wire::Refusal::Stale);
+        }
+    };
     owner.mark_item_mutation(
         command_ref,
         super::session_ingress::ItemMutationReceipt::HouseWrap {
@@ -273,11 +284,6 @@ pub(super) async fn execute(
             request,
         },
     );
-    let target = owner
-        .root
-        .house_furniture_kit_target(owner.character, request.item)
-        .await
-        .ok()?;
     let _lane = owner.optional_spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
     let (placement_blocked, actor_position) = {
@@ -326,26 +332,20 @@ pub(super) async fn execute(
             let Ok(floor) = request.position[2].try_into() else {
                 return refuse(wire::Refusal::Blocked);
             };
-            let cell = crate::foundation::MovementLocalPosition {
+            let cell = crate::foundation::LocalPosition {
                 x: request.position[0],
                 y: request.position[1],
                 floor,
             };
-            blocked_doors.contains(&crate::content::LogicalCell {
-                x: cell.x,
-                y: cell.y,
-                z: i32::from(cell.floor),
-            }) || runtime
-                .house_cell_occupied_except(
-                    actor,
-                    admitted.game_session_id,
-                    crate::foundation::LocalPosition {
-                        x: cell.x,
-                        y: cell.y,
-                        floor: cell.floor,
-                    },
-                )
-                .ok()?
+            state.position == cell
+                || blocked_doors.contains(&crate::content::LogicalCell {
+                    x: cell.x,
+                    y: cell.y,
+                    z: i32::from(cell.floor),
+                })
+                || runtime
+                    .house_cell_occupied_except(actor, admitted.game_session_id, cell)
+                    .ok()?
                 || owner.movement_cells().index().lookup(
                     owner.movement_cells().scope(),
                     crate::content::LogicalCell {
@@ -408,8 +408,8 @@ pub(super) async fn execute(
         .await;
     let reply = match outcome {
         Ok(reply) => reply,
-        Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
-            // PostgreSQL 25P04 confirms rollback.
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+            // PostgreSQL confirmed rollback.
             wire::Reply::Refused(wire::Refusal::Stale)
         }
         Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {

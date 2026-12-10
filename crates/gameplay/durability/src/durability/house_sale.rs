@@ -19,6 +19,7 @@ pub(in crate::durability) mod audit;
 pub enum HouseSaleError {
     Rejected,
     Conflict,
+    ReadFailed(DurabilityError),
     Unavailable(DurabilityError),
 }
 impl From<DurabilityError> for HouseSaleError {
@@ -76,7 +77,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseSaleError::Rejected)?;
         let mut work = sale_inspection(fence, command, request.clone());
-        let inspected = run(self, None, &recovery, node, work.clone()).await?;
+        let inspected = run(self, None, &recovery, node, work.clone())
+            .await
+            .map_err(|error| match error {
+                HouseSaleError::Unavailable(error) => HouseSaleError::ReadFailed(error),
+                error => error,
+            })?;
         if let Some(prior) = inspected.get("prior") {
             return snapshot(prior.clone());
         }
@@ -136,7 +142,10 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             let inspected = port(&mut tx, &node, work.mode, &work.p).await?;
-            if let Some(epoch) = loss_epoch
+            let lost_house = matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+                && loss_epoch.is_some();
+            if lost_house
+                && let Some(epoch) = loss_epoch
                 && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
             {
                 return Ok(Err(HouseSaleError::Rejected));
@@ -146,7 +155,7 @@ impl DurabilityRoot {
             }
             let result = if let Some(prior) = inspected.get("prior") {
                 snapshot(prior.clone()).map(Some)
-            } else if loss_epoch.is_some()
+            } else if lost_house
                 || port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true)
             {
                 Ok(None)

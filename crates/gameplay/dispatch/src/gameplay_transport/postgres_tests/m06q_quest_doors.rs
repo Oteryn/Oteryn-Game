@@ -88,6 +88,16 @@ fn m06_holder_fifo_parks_door_on_control_loss_inside_relocation() -> TestResult 
 }
 
 #[test]
+fn autowalk_step_keeps_departed_door_relocation_after_control_loss_postgres() -> TestResult {
+    closing_case(
+        true,
+        false,
+        DoorInterleave::BusyHolder(DoorContention::AutowalkControlLossDuringRelocation),
+        false,
+    )
+}
+
+#[test]
 fn m06_next_step_waits_for_pending_door_with_cold_ground_projection() -> TestResult {
     closing_case(
         true,
@@ -298,6 +308,7 @@ enum DoorContention {
     TradeCheckout,
     ControlLossBeforeCallback,
     ControlLossDuringRelocation,
+    AutowalkControlLossDuringRelocation,
 }
 
 fn closing_case(
@@ -2053,12 +2064,26 @@ async fn step_behind_pending_door(
         StepCallback::Door
     };
     let relocation = Arc::new((Notify::new(), Notify::new()));
+    let autowalk = contention == DoorContention::AutowalkControlLossDuringRelocation;
+    let during_relocation = autowalk || contention == DoorContention::ControlLossDuringRelocation;
     let leave = async {
-        let step = STEP_CALLBACK_BARRIER.scope(
-            (phase, Arc::clone(&barrier)),
-            owner.paced_step(actor, session, StepDirection::West),
-        );
-        if contention == DoorContention::ControlLossDuringRelocation {
+        let step = STEP_CALLBACK_BARRIER.scope((phase, Arc::clone(&barrier)), async {
+            if autowalk {
+                let expected = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?;
+                Ok::<_, Box<dyn std::error::Error>>(owner
+                    .item_walk_step(actor, session, expected, StepDirection::West, None)
+                    .await
+                    .0)
+            } else {
+                Ok(owner.paced_step(actor, session, StepDirection::West).await.0)
+            }
+        });
+        if during_relocation {
             DOOR_RELOCATION_PROOF
                 .scope(Arc::clone(&relocation), step)
                 .await
@@ -2071,11 +2096,8 @@ async fn step_behind_pending_door(
         () = barrier.0.notified() => {}
         result = &mut leave => return Err(format!("STEP ended before the door callback: {result:?}").into()),
     }
-    if matches!(
-        contention,
-        DoorContention::ControlLossBeforeCallback | DoorContention::ControlLossDuringRelocation
-    ) {
-        if contention == DoorContention::ControlLossDuringRelocation {
+    if during_relocation || contention == DoorContention::ControlLossBeforeCallback {
+        if during_relocation {
             barrier.1.notify_one();
             tokio::select! {
                 () = relocation.0.notified() => {}
@@ -2095,12 +2117,12 @@ async fn step_behind_pending_door(
                 },
             )
             .map_err(debug)?;
-        if contention == DoorContention::ControlLossDuringRelocation {
+        if during_relocation {
             relocation.1.notify_one();
         } else {
             barrier.1.notify_one();
         }
-        assert_eq!(leave.await.0.disposition, StepDisposition::Moved);
+        assert_eq!(leave.await?.disposition, StepDisposition::Moved);
         assert!(
             map.enterable(doorway),
             "the lost session must not close the door"
@@ -2152,7 +2174,7 @@ async fn step_behind_pending_door(
         None
     };
     barrier.1.notify_one();
-    assert_eq!(leave.await.0.disposition, StepDisposition::Moved);
+    assert_eq!(leave.await?.disposition, StepDisposition::Moved);
     assert!(map.enterable(doorway));
     assert!(owner.states.step_publications.contains(actor, session));
 

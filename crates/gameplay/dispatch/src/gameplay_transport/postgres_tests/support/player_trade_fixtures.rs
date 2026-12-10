@@ -106,6 +106,7 @@ fn run_trade_case(
                         quest_hand_in: false,
                         capacity_case,
                         interrupt_commit: None,
+                        client: None,
                     },
                 )
                 .await
@@ -141,6 +142,7 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
                         quest_hand_in: true,
                         capacity_case: None,
                         interrupt_commit: None,
+                        client: None,
                     },
                 )
                 .await
@@ -167,6 +169,7 @@ pub(super) fn run_antidup_trade(interrupt_commit: bool) -> TestResult {
             quest_hand_in: false,
             capacity_case: None,
             interrupt_commit: Some(interrupt_commit),
+            client: None,
         }).await;
         h.cleanup().await.map_err(debug)?;
         result
@@ -199,6 +202,28 @@ pub(super) async fn seed_trade_backpack(
     Ok(())
 }
 
+type ClientTradeDriver = for<'a> fn(
+    &'a Harness,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    [AdmittedSession; 2],
+    [EntityRef; 2],
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+pub(super) fn run_client(client: ClientTradeDriver) -> TestResult {
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("client-e2e-trade", 256 << 20, move || {
+        fixture::runtime().map_err(debug)?.block_on(async move {
+            let h = Harness::create(admin, "client_e2e_trade", true).await.map_err(debug)?;
+            let result = Box::pin(scenario(&h, ScenarioParams { client: Some(client), ..Default::default() })).await;
+            h.cleanup().await.map_err(debug)?;
+            result
+        })
+    })
+}
+
+#[derive(Default)]
 struct ScenarioParams {
     inspection: bool,
     offer_contention: bool,
@@ -208,6 +233,7 @@ struct ScenarioParams {
     quest_hand_in: bool,
     capacity_case: Option<CapacityCase>,
     interrupt_commit: Option<bool>,
+    client: Option<ClientTradeDriver>,
 }
 
 async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
@@ -220,6 +246,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         quest_hand_in,
         capacity_case,
         interrupt_commit,
+        client,
     } = params;
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
@@ -646,7 +673,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         initialize.await
     };
     assert!(initialized, "real source-map initialization");
-    let check_container_preview = !quest_hand_in
+    let check_container_preview = client.is_none()
+        && !quest_hand_in
         && !contents
         && !check_capacity
         && !inspection
@@ -744,6 +772,12 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     };
     if read_priority {
         return read_priority_case(h, &owner, &admitted, &targets).await;
+    }
+
+    if let Some(drive) = client {
+        let admitted = admitted.try_into().map_err(|_| "two admitted traders")?;
+        let targets = targets.try_into().map_err(|_| "two visible traders")?;
+        return drive(h, &owner, admitted, targets).await;
     }
 
     let (mut server_a, client_a) = tokio::io::duplex(1 << 20);

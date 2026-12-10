@@ -7,6 +7,10 @@ mod fences;
 mod fresh_request;
 #[path = "team_finder_members/relog.rs"]
 mod relog;
+#[path = "client_e2e/s14b.rs"]
+mod s14b;
+#[path = "client_e2e/s14c.rs"]
+mod s14c;
 #[path = "team_finder_members/support.rs"]
 mod support;
 
@@ -48,7 +52,22 @@ fn run_case(case: Case) -> TestResult {
     run_with_admin(admin, case)
 }
 
+type TeamClientExercise = for<'a, 'f, 's, 'r> fn(
+    &'a Harness,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'f, 's, 'r>,
+    [crate::gameplay_transport::connection::AdmittedSession; 2],
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+fn run_client(exercise: TeamClientExercise) -> TestResult {
+    let Some(admin) = fixture::configured_admin() else { return Ok(()); };
+    run_with_client(admin, Case::Request, Some(exercise))
+}
+
 fn run_with_admin(admin: String, case: Case) -> TestResult {
+    run_with_client(admin, case, None)
+}
+
+fn run_with_client(admin: String, case: Case, client: Option<TeamClientExercise>) -> TestResult {
     std::thread::Builder::new()
         .name(case.tag().into())
         .stack_size(64 << 20)
@@ -58,7 +77,7 @@ fn run_with_admin(admin: String, case: Case) -> TestResult {
                 let h = Harness::create(admin, case.tag(), false)
                     .await
                     .map_err(debug)?;
-                let result = support::scenario(&h, case).await.map_err(debug);
+                let result = support::scenario(&h, case, client).await.map_err(debug);
                 h.cleanup().await.map_err(debug)?;
                 result
             })

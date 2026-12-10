@@ -46,6 +46,9 @@ use tokio::io::AsyncWriteExt;
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "client_e2e/c16a.rs"]
+mod c16a;
+
 const BARRIER_LIVENESS: LivenessPolicy = LivenessPolicy {
     interval: Duration::from_secs(600),
     missed_limit: 3,
@@ -153,6 +156,7 @@ fn wall_and_growth_keep_occupied_fire_then_replace_it_before_minting() -> TestRe
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BarrierCheck {
+    Client,
     Step,
     Replay,
     Replace,
@@ -363,6 +367,23 @@ async fn barrier_case(
     let rune_definition = index
         .definition_ref("Item", &key, index.revision(&key).ok_or("rune revision")?)
         .ok_or("rune definition")?;
+    if check == BarrierCheck::Client {
+        let (output, _, _) = placement.ok_or("client barrier placement")?;
+        c16a::exercise(&owner, admitted, rune_definition, output, start).await?;
+        let durable: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$1),
+                    (SELECT quantity FROM game_item_instances WHERE definition_production_key=$2)",
+        )
+        .bind(format!("oteryn:item.tibia.i{output}"))
+        .bind(&key)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(durable, (1, 2));
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
     let fire_definition = index
         .revision(FIRE_RUNE)
         .and_then(|revision| index.definition_ref("Item", FIRE_RUNE, revision));

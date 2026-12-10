@@ -455,7 +455,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     } else if wake == ParkWake::Expired {
                         PodiumTurn::Finish(walk.refusal(&admitted)?)
                     } else {
-                        walk.advance(stream, authority, &mut services, &mut admitted).await?
+                        match walk.advance(stream, authority, &mut services, &mut admitted).await {
+                            Ok(turn) => turn,
+                            Err(end) => {
+                                let refusal = walk.refusal(&admitted)?;
+                                walk.retain_result(&mut admitted, &mut commands, refusal)?;
+                                podium = None;
+                                return Err(end);
+                            }
+                        }
                     };
                     match turn {
                         PodiumTurn::Wait(due) => {
@@ -486,7 +494,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 return Err(end);
                             }
                         }
-                        PodiumTurn::TargetUnavailable => return Err(ServeEnd::Disconnected),
                     }
                     continue;
                 }
@@ -1096,18 +1103,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Ok(Approach::NoPath) => {
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
-                        Ok(Approach::Unavailable) => {
-                            if write.is_not_issued() {
-                                let _ = commands.cancel_undispatched(
-                                    command.command_id,
-                                    generation,
-                                    admitted.continuity.server_sequence,
-                                    true,
-                                    &[],
-                                );
-                            }
-                            return Err(ServeEnd::Disconnected);
-                        }
+                        Ok(Approach::Unavailable) => Dispatch::Interrupted(
+                            WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+                        ),
                         Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                             ReceiptReadFailure::Deadline,
                         )),
@@ -1402,7 +1400,6 @@ enum PodiumTurn {
     },
     Finish(Dispatch),
     ReadComplete(Dispatch),
-    TargetUnavailable,
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1495,7 +1492,9 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => return Ok(PodiumTurn::TargetUnavailable),
+                Ok(Approach::Unavailable) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                )),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),
@@ -1579,6 +1578,18 @@ impl PodiumWalk {
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
         dispatch: Dispatch,
     ) -> Result<(), ServeEnd> {
+        let frame = self.retain_result(admitted, commands, dispatch)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)
+    }
+
+    fn retain_result(
+        &self,
+        admitted: &mut AdmittedSession,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        dispatch: Dispatch,
+    ) -> Result<Vec<u8>, ServeEnd> {
         let (status, payload) =
             house_hireling::result(admitted.continuity.selected_capabilities, &dispatch)?;
         let sequence = admitted
@@ -1599,8 +1610,6 @@ impl PodiumWalk {
             .ok_or(ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.next_command_id = commands.next_command_id();
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)
+        Ok(frame)
     }
 }

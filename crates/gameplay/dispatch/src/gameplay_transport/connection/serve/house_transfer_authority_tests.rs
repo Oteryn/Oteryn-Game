@@ -1201,7 +1201,7 @@ fn house_stale_receipt_cancels_due_podium_walk_without_closing_stream() -> Resul
 }
 
 #[test]
-fn house_failed_receipt_cancels_podium_walk_and_keeps_rotation_unanswered() -> Result<(), String> {
+fn house_failed_rotation_read_cancels_podium_walk_and_sequences_refusal() -> Result<(), String> {
     house_receipt_preempts_podium_walk(true)
 }
 
@@ -1371,8 +1371,7 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            let expected_results: &[u64] = if read_failed { &[1] } else { &[1, 2, 3] };
-            for &expected in expected_results {
+            for expected in [1, 2, 3] {
                 let frame = read_frame(&mut client).await.map_err(|e| {
                     format!(
                         "House closed before command {expected} received a sequenced reply: {e}"
@@ -1389,9 +1388,11 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                         assert_eq!(reply.status, CommandStatus::Accepted);
                         assert_eq!(
                             rotation_wire::Reply::decode(reply.payload),
-                            Some(rotation_wire::Reply::Applied(
+                            Some(rotation_wire::Reply::Applied(if read_failed {
+                                rotation_wire::UseDisposition::Rejected
+                            } else {
                                 rotation_wire::UseDisposition::StaleState
-                            ))
+                            }))
                         );
                         write_frame(&mut client, &command(3, rotation_wire::COMMAND, &rotation)?)
                             .await
@@ -1408,12 +1409,6 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                     }
                 }
             }
-            if read_failed {
-                let Err(error) = read_frame(&mut client).await else {
-                    return Err("the failed receipt must leave rotation unanswered".to_string());
-                };
-                assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
-            }
             drop(client);
             Ok::<(), String>(())
         };
@@ -1426,16 +1421,14 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
             return Err(format!("unexpected rotation command {id}"));
         }
         result?;
-        if read_failed {
-            let Err(end) = end else {
-                return Err("the failed receipt must close the connection".into());
-            };
-            let ConnectionEnd::AdmittedThenDisconnected(lost) = *end else {
-                return Err("the failed receipt must preserve the session".into());
-            };
-            assert_eq!(lost.continuity.next_command_id, 2);
-            assert!(authority.commands.resumable(&lost));
-        }
+        let Err(end) = end else {
+            return Err("the fixture must disconnect after the client closes".into());
+        };
+        let ConnectionEnd::AdmittedThenDisconnected(lost) = *end else {
+            return Err("the fixture must preserve the session".into());
+        };
+        assert_eq!(lost.continuity.next_command_id, 4);
+        assert!(authority.commands.resumable(&lost));
         Ok(())
     })
 }
@@ -1959,7 +1952,7 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
 }
 
 #[test]
-fn podium_walk_unavailable_approach_requests_a_resumable_disconnect() -> Result<(), String> {
+fn podium_walk_unavailable_approach_finishes_with_a_sequenced_refusal() -> Result<(), String> {
     run_command_test(|| async {
         let (mut admitted, actor) = command_fixture(&[])?;
         let authority = CommandAuthority::default();
@@ -1981,7 +1974,8 @@ fn podium_walk_unavailable_approach_requests_a_resumable_disconnect() -> Result<
                 &mut admitted
             )
             .await,
-            Ok(PodiumTurn::TargetUnavailable)
+            Ok(PodiumTurn::ReadComplete(Dispatch::Reply(CommandStatus::Rejected, payload)))
+                if payload.is_empty()
         ));
         Ok(())
     })
@@ -2499,6 +2493,9 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_ITEM_MOVE_INTENT,
         COMMAND_TYPE_HOTKEY_EQUIP,
         COMMAND_TYPE_HOUSE_TRANSFER,
+        oteryn_protocol_oteryn::house_sale::COMMAND,
+        oteryn_protocol_oteryn::house_rotation::COMMAND,
+        COMMAND_TYPE_ITEM_ROTATE,
         COMMAND_QUERY,
         COMMAND_PROJECTION,
         COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,

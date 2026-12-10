@@ -181,27 +181,45 @@ pub(super) async fn scenario(
 async fn instance_receipts(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
-    admitted: AdmittedSession,
+    mut admitted: AdmittedSession,
 ) -> TestResult {
-    use super::super::item_mutation_receipt::{recover, reserve};
+    use super::super::item_mutation_receipt::{fail_recovery_read, recover, reserve};
+    use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::item_rotate::{Target, execute};
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::{item_rotate, world_object};
+    use std::{future::Future, task::Poll};
     let request = rotation::Request::Rotate(rotation::Target::Item {
         item: id(71),
         expected_revision: 2,
     });
-    let ordinal = admitted.continuity.next_command_id;
-    let reference = crate::foundation::CommandRef::new(
+    let wire = request.encode().ok_or("House rotation wire")?;
+    let reference = CommandRef::new(
         admitted.game_session_id,
-        crate::foundation::CommandId::new(ordinal).map_err(debug)?,
+        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
+    let fence = admitted.item_fence;
     let before = super::scenario::receipts(h).await?;
-    let (admitted, result) =
-        exchange_wire(owner, admitted, ordinal, request.clone(), false, true).await?;
+    let commands = [(rotation::COMMAND, wire)];
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(owner, &mut admitted, &commands));
+        let finished = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
+            Poll::Ready(reply) => Poll::Ready(Some(reply)),
+            Poll::Pending if owner.states.command_ingress.pending_use_receipt(reference.game_session_id(), fence).is_none() => {
+                Poll::Ready(None)
+            }
+            Poll::Pending => Poll::Pending,
+        }).await;
+        if let Some(reply) = finished {
+            return Err(format!("House rotation ended before receipt binding: {reply:?}").into());
+        }
+        let (replies, committed) = crate::durability::with_stalled_commit_response(serving).await;
+        assert!(committed, "the actual rotation writer must commit");
+        assert!(replies?.is_empty(), "the original rotation must stay pending for receipt recovery");
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }).await??;
     assert_eq!(super::scenario::receipts(h).await?, before + 1);
-    assert!(result.is_none());
-    owner.root.await_ready().await?;
+    fail_recovery_read(owner, &admitted, reference).await?;
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(
         rotation::Reply::decode(&payload),
@@ -213,6 +231,7 @@ async fn instance_receipts(
     assert_eq!(status, CommandStatus::DuplicateReplay);
     assert_eq!(reply, rotation::Reply::Applied(UseDisposition::Committed));
 
+    owner.root.await_ready().await?;
     let wire = item_rotate::encode(&world_object::UseTarget::Item(std::num::NonZeroU64::MIN))
         .map_err(debug)?;
     let (stream, reference) = reserve(owner, &admitted, &wire)?;

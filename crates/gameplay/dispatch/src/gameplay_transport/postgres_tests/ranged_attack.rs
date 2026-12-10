@@ -19,6 +19,25 @@ use oteryn_simulation_determinism::GameplayDecisionRoot;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
+#[path = "client_e2e/c02.rs"]
+mod c02;
+
+fn client_bow() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("client-e2e-c02", || {
+        ranged_scenario(
+            3350,
+            4,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            true,
+        )
+    })
+}
+
 const OPEN_RAT: MovementLocalPosition = MovementLocalPosition {
     x: 1,
     y: 11,
@@ -106,6 +125,7 @@ fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> T
                 false,
                 Some(10),
                 (15793, false, Some(at_required_level)),
+                false,
             )?;
         }
         Ok(())
@@ -147,6 +167,7 @@ fn scenario_with_quiver(
         reconcile,
         quiver_slot,
         (3447, false, None),
+        false,
     )
 }
 
@@ -172,7 +193,17 @@ fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResu
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black, None))
+        ranged_scenario(
+            3350,
+            3,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (projectile, black, None),
+            false,
+        )
     })
 }
 
@@ -186,6 +217,7 @@ fn ranged_scenario(
     reconcile: bool,
     quiver_slot: Option<i16>,
     (projectile, black, at_required_level): (u32, bool, Option<bool>),
+    client_bow: bool,
 ) -> TestResult {
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let area = matches!(projectile, 3449 | 35901) && !black;
@@ -662,7 +694,7 @@ fn ranged_scenario(
                 state.install_equipped_offence(offence);
             }
         }
-        if quiver_slot.is_some() || starter {
+        if quiver_slot.is_some() || starter || client_bow {
             use crate::gameplay_transport::connection::{
                 AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
                 SessionContinuity,
@@ -687,6 +719,13 @@ fn ranged_scenario(
                     &[6, 17],
                 )
                 .ok_or("attack capabilities")?;
+            if client_bow {
+                c02::exercise(&harness, &owner, admitted, rat, initial_ammo).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             let payload = oteryn_protocol_oteryn::attack::encode_attack_target_intent(Some(&rat))
                 .map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(

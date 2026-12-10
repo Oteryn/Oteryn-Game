@@ -1,6 +1,6 @@
 //! T135 admitted selection -> current actor -> fenced ownership/bank authority.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::durability::house_sale::HouseSaleError;
+use crate::durability::{DurabilityError, house_sale::HouseSaleError};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::house_sale as wire;
 #[derive(Debug)]
@@ -46,13 +46,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)] eprintln!("T135 sale actor rejected current={actor_current} scope={:?}",fence.runtime_scope);
             return HouseSaleReply::Rejected;
         }
+        drop(runtime);
         let reference = CommandRef::new(admitted.game_session_id, id);
-        if request.action != 0 {
-            self.mark_house_command(
-                reference,
-                fence,
-                super::use_receipt_recovery::HouseCommandReceipt::Sale(request.clone()),
-            );
+        let ingress = &self.states.command_ingress;
+        if request.action != 0
+            && ingress.pending(reference)
+            && ingress
+                .bind_use_receipt(
+                    reference,
+                    payload,
+                    super::session_ingress::UseReceipt::HouseCommand(
+                        fence,
+                        std::sync::Arc::new(
+                            super::use_receipt_recovery::HouseCommandReceipt::Sale(request.clone()),
+                        ),
+                    ),
+                )
+                .is_none()
+        {
+            return HouseSaleReply::Rejected;
         }
         let snapshot = match self
             .root
@@ -67,14 +79,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(snapshot) => snapshot,
-            Err(HouseSaleError::Rejected | HouseSaleError::Conflict) => {
-                return HouseSaleReply::Rejected;
+            Err(
+                HouseSaleError::Rejected
+                | HouseSaleError::Conflict
+                | HouseSaleError::Unavailable(
+                    DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected,
+                ),
+            ) => return HouseSaleReply::Rejected,
+            Err(HouseSaleError::ReadFailed(error)) => {
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else {
+                    super::command_write::record_read_failed();
+                }
+                return HouseSaleReply::Unavailable;
             }
             Err(HouseSaleError::Unavailable(error)) => {
-                #[cfg(test)]
-                eprintln!("T135 house sale unavailable: {error:?}");
-                #[cfg(not(test))]
-                let _ = error;
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else {
+                    super::command_write::record_use_error(&error);
+                }
                 return HouseSaleReply::Unavailable;
             }
         };

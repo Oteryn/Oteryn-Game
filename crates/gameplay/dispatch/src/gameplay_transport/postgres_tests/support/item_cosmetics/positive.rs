@@ -3,7 +3,14 @@ use super::*;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::AdmittedSession;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use std::num::NonZeroU32;
+use std::{future::Future, num::NonZeroU32, pin::Pin};
+
+type ClientMountDriver = for<'a, 'b, 'c, 'd> fn(
+    &'a ComposedFreshAdmission<'b, 'c, 'd>,
+    &'a Harness,
+    AdmittedSession,
+    NonZeroU32,
+) -> Pin<Box<dyn Future<Output = TestResult> + 'a>>;
 
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Case {
@@ -16,6 +23,7 @@ pub(in super::super) enum Case {
     ProductionParts,
     ProductionOtOnly,
     ProductionMount,
+    ClientMount(ClientMountDriver),
     Pegasus,
     AlphaBox,
     Gloothomotive,
@@ -363,6 +371,9 @@ pub(in super::super) async fn execute(
         }
         Case::AlphaBox | Case::Gloothomotive | Case::GloothomotiveLostAck => {
             super::world_mount::execute(owner, h, admitted, case, reference).await?;
+        }
+        Case::ClientMount(drive) => {
+            return drive(owner, h, admitted, reference("oteryn:item.tibia.i23538").ok_or("mount token reference")?).await;
         }
         Case::ProductionMount | Case::Pegasus => {
             let pegasus = matches!(case, Case::Pegasus);

@@ -484,7 +484,7 @@ fn potion_utterance_only_reaches_the_negotiated_use_receipt() -> Result<(), Box<
 }
 
 #[test]
-fn unreadable_stash_and_quick_loot_receipts_leave_the_ordinal_available()
+fn unreadable_stash_sequences_refusal_and_quick_loot_leaves_ordinal_available()
 -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::quick_loot::{
         COMMAND_TYPE_QUICK_LOOT, QuickLootAction, QuickLootRequest, QuickLootResult,
@@ -599,49 +599,83 @@ fn unreadable_stash_and_quick_loot_receipts_leave_the_ordinal_available()
                     (COMMAND_TYPE_QUICK_LOOT, quick_payload.as_slice()),
                 ] {
                     let authority = UnavailableEdit::default();
-                    let encode = |generation| {
+                    let encode = |generation, command_id| {
                         oteryn_protocol_oteryn::encode_client_command(
                             generation,
                             &oteryn_protocol_oteryn::ClientCommandValue {
-                                command_id: 1,
+                                command_id,
                                 command_type,
                                 payload,
                             },
                         )
                     };
                     let (end, frames) =
-                        drive_session(&authority, admitted, &[encode(ADMITTED_GENERATION)?])
+                        drive_session(&authority, admitted, &[encode(ADMITTED_GENERATION, 1)?])
                             .await?;
                     let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end else {
                         return Err("the failed receipt read must close the connection".into());
                     };
-                    for frame in &frames {
-                        assert_ne!(
-                            decode_wire_envelope(frame)?.message_type(),
-                            MessageType::CommandResult
+                    let initial = frames
+                        .iter()
+                        .map(|frame| decode_wire_envelope(frame))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let initial = initial
+                        .iter()
+                        .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
+                        .map(|envelope| {
+                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let stash = command_type == COMMAND_TYPE_STASH_ROW_ACTION;
+                    if stash {
+                        let [refusal] = initial.as_slice() else {
+                            return Err("one sequenced stash refusal".into());
+                        };
+                        assert_eq!(
+                            (refusal.command_id, refusal.status, refusal.payload),
+                            (1, CommandStatus::Rejected, &[][..])
                         );
+                    } else {
+                        assert!(initial.is_empty());
                     }
-                    assert_eq!(lost.continuity.next_command_id, 1);
+                    let next = if stash { 2 } else { 1 };
+                    assert_eq!(lost.continuity.next_command_id, next);
                     assert!(authority.commands.resumable(&lost));
 
                     authority.readable.set(true);
                     lost.continuity.connection_generation = RESUMED_GENERATION;
-                    let (_, replies) =
-                        drive_session(&authority, lost, &[encode(RESUMED_GENERATION)?]).await?;
+                    let commands = if stash {
+                        vec![
+                            encode(RESUMED_GENERATION, 1)?,
+                            encode(RESUMED_GENERATION, next)?,
+                        ]
+                    } else {
+                        vec![encode(RESUMED_GENERATION, next)?]
+                    };
+                    let (_, replies) = drive_session(&authority, lost, &commands).await?;
                     let replies = replies
                         .iter()
                         .map(|frame| decode_wire_envelope(frame))
                         .collect::<Result<Vec<_>, _>>()?;
-                    let [result] = replies
+                    let replies = replies
                         .iter()
                         .filter(|frame| frame.message_type() == MessageType::CommandResult)
                         .map(|frame| oteryn_protocol_oteryn::decode_command_result(frame.payload()))
-                        .collect::<Result<Vec<_>, _>>()?
-                        .try_into()
-                        .map_err(|_| "one result for the original ordinal")?;
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let result = match (stash, replies.as_slice()) {
+                        (true, [replay, result]) => {
+                            assert_eq!(
+                                (replay.command_id, replay.status, replay.payload),
+                                (1, CommandStatus::DuplicateReplay, &[][..])
+                            );
+                            result
+                        }
+                        (false, [result]) => result,
+                        _ => return Err("unexpected post-reconnect results".into()),
+                    };
                     assert_eq!(
                         (result.command_id, result.status),
-                        (1, CommandStatus::Accepted)
+                        (next, CommandStatus::Accepted)
                     );
                     if command_type == COMMAND_TYPE_STASH_ROW_ACTION {
                         assert_eq!(

@@ -228,6 +228,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            if !self.settle_pending_release_follow_up(&admitted).await {
+                pending("command_follow_up");
+                deferred(DeferReason::CommandFollowUp, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             // Settle elapsed equipment time while the release still owns a live
             // lease. A retry of the fenced release has already stopped the clock.
             if !hold.held
