@@ -1130,7 +1130,7 @@ fn converter_wire_map(
             door: false,
         }),
     )
-    .map_err(|error| debug(error).into())
+    .map_err(debug)
 }
 
 fn converter_unknown_scenario(gold_conversion: bool) -> TestResult {
