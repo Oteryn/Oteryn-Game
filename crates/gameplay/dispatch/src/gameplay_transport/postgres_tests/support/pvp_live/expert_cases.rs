@@ -483,7 +483,16 @@ pub(super) async fn drive(
     let before = health(owner, victim).await?;
     target(client, next, Some(&entity), Accepted).await?;
     next += 1;
-    wait_live(client, Duration::from_secs(3)).await?;
+    // Target acceptance precedes the swing. Keep answering probes while the
+    // server cadence retries any busy durability reads needed to land it.
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while health(owner, victim).await? >= before {
+            wait_live(client, Duration::from_millis(25)).await?;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await
+    .map_err(|_| "timed out waiting for the Red Fist swing to damage the victim")??;
     assert!(
         health(owner, victim).await? < before,
         "chosen Red Fist reaches the swing checker"

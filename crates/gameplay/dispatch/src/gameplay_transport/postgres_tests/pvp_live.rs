@@ -28,6 +28,9 @@ fn pvp_live_bundle_melee_spell_death_replay_and_reload() -> TestResult {
 
 #[test]
 fn pvp_expert_wire_modes_reach_melee_and_spell_checker() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(7))
 }
 #[test]
@@ -44,6 +47,9 @@ fn pvp_expert_black_skull_switching_and_session_fences() -> TestResult {
 }
 #[test]
 fn pvp_expert_wire_modes_reach_distance_checker() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(11))
 }
 #[test]
