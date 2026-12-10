@@ -1105,6 +1105,10 @@ pub(super) async fn wire_move(
                     }
         ));
         }
+        if fault == Some(HouseMoveCommitFault::LostResponse) {
+            super::super::item_mutation_receipt::fail_recovery_read(owner, &current, reference)
+                .await?;
+        }
         let (recovered, reply) = if check == MoveCheck::Revoked {
             revoke_guest(h).await?;
             recover_revoked_move(
