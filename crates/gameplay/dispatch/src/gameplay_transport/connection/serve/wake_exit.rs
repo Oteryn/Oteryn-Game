@@ -266,8 +266,6 @@ pub(super) fn resolve(
             Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None)
         }
         ParkedCommandExit::RecoverReceipt => {
-            #[cfg(test)]
-            eprintln!("[DBG-STGPG] unresolved site=wake_exit_recover_receipt");
             return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
         }
         ParkedCommandExit::Unregistered => Dispatch::Unregistered,

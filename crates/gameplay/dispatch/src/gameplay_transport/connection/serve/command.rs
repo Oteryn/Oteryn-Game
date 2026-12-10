@@ -951,8 +951,6 @@ where
         && crate::gameplay_transport::current_write().is_not_issued()
         && session.commands.requires_receipt(command.command_id)
     {
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] unresolved site=channel_buffered_original");
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
@@ -1650,8 +1648,6 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
         && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
         && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(session, id))
     {
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] unresolved site=check_pending_use_receipt");
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
     Ok(())

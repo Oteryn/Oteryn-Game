@@ -498,13 +498,6 @@ impl SessionCommands {
                             if pending.command != command {
                                 return false;
                             }
-                            #[cfg(test)]
-                            eprintln!(
-                                "[DBG-STGPG] awaiting_use_receipt receipt={:?} awaiting={} delivery={:?}",
-                                pending.receipt.as_ref().map(std::mem::discriminant),
-                                pending.awaiting_receipt,
-                                state.pending_delivery.map(|d| d.proven_native.is_some()),
-                            );
                             match &pending.receipt {
                                 Some(
                                     UseReceipt::Consumable(_)
