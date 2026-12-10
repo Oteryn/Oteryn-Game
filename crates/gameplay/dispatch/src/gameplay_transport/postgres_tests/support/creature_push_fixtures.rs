@@ -396,6 +396,12 @@ pub(super) fn scenario(
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        if !rottin && !unpushable && trap.is_none() {
+            let fence = crate::gameplay_transport::item_fence_of(current)
+                .ok_or("push fixture item fence")?;
+            super::f_m04_push_clock::prepare_push_policy(&h, fence.runtime_scope, &combat_room)
+                .await?;
+        }
         runtime
             .bind_attacker_lease(
                 deps.actor,

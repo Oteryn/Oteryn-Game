@@ -897,8 +897,10 @@ async fn apply_resolved_equipment_in_transaction(
                 });
                 if hand_displacement.is_some() {
                     let added = 1 + usize::from(actual.items.iter().any(|old| old.slot == *slot));
-                    hotkey::main_room(tx, authority, content, backpack_id, Some(*identity), added)
-                        .await?;
+                    hotkey::main_room(
+                        tx, authority, content, backpack_id, Some(*identity), added, None,
+                    )
+                    .await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
                     let replacement = number(maximum)?
@@ -915,7 +917,7 @@ async fn apply_resolved_equipment_in_transaction(
                 }
                 if let Some(old) = actual.items.iter().find(|old| old.slot == *slot) {
                     if nested_source_parent.is_some() {
-                        hotkey::main_vacancy(tx, authority, content, backpack_id).await?;
+                        hotkey::main_vacancy(tx, authority, content, backpack_id, None).await?;
                     }
                     if !content.is_quiver_item(&key, &revision)
                         && (policy.container_capacity().is_some()
@@ -1010,7 +1012,9 @@ async fn apply_resolved_equipment_in_transaction(
                     envelope["managed_destination"] =
                         json!({"parent":destination,"ordinal":next_ordinal});
                 } else {
-                    hotkey::main_vacancy(tx, authority, content, backpack_id).await?;
+                    let subtree = matches!(binding_intent, EquipmentIntent::Hotkey { .. })
+                        .then_some(*identity);
+                    hotkey::main_vacancy(tx, authority, content, backpack_id, subtree).await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
                     ordinal = Some(

@@ -21,6 +21,22 @@ use sqlx::{Postgres, Transaction};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+/// Crystal's spell wrapper permits a black-skull caster's aggressive spell
+/// only when it has positive range and the caster already holds an attack target.
+pub(super) async fn skull_allows_spell(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &item_tx::SpellItemAuthority,
+    spell: &crate::spell::SpellDefinition,
+    has_attacked_creature: bool,
+) -> bool {
+    !spell.aggressive
+        || (spell.range_tiles.is_some_and(|range| range > 0) && has_attacked_creature)
+        || matches!(
+            storage::read_current_black_skull_in_transaction(tx, authority).await,
+            Ok(false)
+        )
+}
+
 pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
 
 pub(super) fn is_poison_arrow(

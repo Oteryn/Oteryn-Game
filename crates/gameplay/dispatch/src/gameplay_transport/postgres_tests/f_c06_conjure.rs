@@ -33,6 +33,8 @@ enum Case {
     WireAttack,
     WireHeal,
     WireMint,
+    BlackSkullConjure,
+    BlackSkullProtectedConjure,
     ProtectedConjure,
     AggressiveConjure,
     LostHeal,
@@ -98,6 +100,8 @@ impl Case {
             | Self::WireAttack
             | Self::WireHeal
             | Self::WireMint
+            | Self::BlackSkullConjure
+            | Self::BlackSkullProtectedConjure
             | Self::ProtectedConjure
             | Self::AggressiveConjure
             | Self::LostMint
@@ -195,6 +199,14 @@ fn aggressive_conjure_outside_protection_zone_pays_and_mints() -> TestResult {
     )
 }
 
+#[test]
+fn black_skull_refuses_indexed_aggressive_conjures_without_payment() -> TestResult {
+    run_cases(
+        "black_skull_refuses_indexed_aggressive_conjures_without_payment",
+        &[Case::BlackSkullConjure, Case::BlackSkullProtectedConjure],
+    )
+}
+
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -270,7 +282,7 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         pin.identity().client_artifact_digest(),
         pin.frame_binding().digest(),
         room.map_revision_digest(),
-        if matches!(case, Case::ProtectedConjure) { (12, 14, -7) } else { (2, 11, -7) },
+        if matches!(case, Case::ProtectedConjure | Case::BlackSkullProtectedConjure) { (12, 14, -7) } else { (2, 11, -7) },
     );
     let deps = Dependencies::with_content_and_capacity(
         channel_pin.clone(),
@@ -475,7 +487,18 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
-    if matches!(case, Case::ProtectedConjure | Case::AggressiveConjure) {
+    let black_skull = matches!(case, Case::BlackSkullConjure | Case::BlackSkullProtectedConjure);
+    if black_skull {
+        sqlx::query(
+            "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",
+        )
+        .bind(id(41).as_slice())
+        .bind(id(42).as_slice())
+        .execute(&h.pool)
+        .await?;
+    }
+    if black_skull || matches!(case, Case::ProtectedConjure | Case::AggressiveConjure) {
         use oteryn_protocol_oteryn::{
             CommandStatus, actor_spell as wire, presentation::CAPABILITY_PRESENTATION_V1,
         };
@@ -494,8 +517,12 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         // The funded druid carries the reagent for Lightest Magic Missile.
         let before = owner.observe_vitals(actor, session).await.ok_or("vitals before protected conjure")?;
         let book = native.spell_book();
-        let protected = matches!(case, Case::ProtectedConjure);
-        let names: &[&str] = if protected {
+        let protected = matches!(case, Case::ProtectedConjure | Case::BlackSkullProtectedConjure);
+        let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
+        let cast_at = owner.owner_now().get();
+        clock.set(cast_at);
+        assert_eq!(owner.logout_in_fight(actor, session, Some(protected)).await, None);
+        let names: &[&str] = if protected || black_skull {
             &["Blank Rune", "Lightest Magic Missile"]
         } else {
             &["Lightest Magic Missile"]
@@ -524,8 +551,9 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         let decoded = replies.iter().map(|(status, payload)| {
             Ok::<_, Box<dyn std::error::Error>>((*status, wire::decode_spell_cast_result_with_detail(payload).map_err(debug)?))
         }).collect::<TestResult<Vec<_>>>()?;
-        if protected {
-            assert_eq!(decoded, [(CommandStatus::Rejected, (SpellCastDisposition::Rejected, Some(wire::SpellCastRefusalDetail::ProtectionZone))); 2]);
+        if protected || black_skull {
+            let detail = (protected && !black_skull).then_some(wire::SpellCastRefusalDetail::ProtectionZone);
+            assert_eq!(decoded, [(CommandStatus::Rejected, (SpellCastDisposition::Rejected, detail)); 2]);
             assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
             assert_eq!(quantity(h, BLANK).await?, 2);
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 0);
@@ -540,6 +568,11 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             assert_eq!(quantity(h, BLANK).await?, 1);
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
             assert_eq!(receipt_count(h).await?, 1);
+            let in_fight_ms = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+                .ok_or("attack constants")?.in_fight_ms;
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, Some(u32::try_from(in_fight_ms)?));
+            clock.set(cast_at + in_fight_ms * 1000);
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, None);
         }
         return Ok(());
     }
