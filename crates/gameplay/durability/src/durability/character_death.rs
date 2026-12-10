@@ -278,8 +278,8 @@ impl DurabilityRoot {
     /// scope assignment and the node registration stay share-locked and the
     /// Character root row-locked until the transaction ends, so no termination,
     /// supersession, scope move or node revoke commits before `place` returns.
-    /// It receives the pending row of `occurrence` (`None` when an earlier
-    /// attempt already consumed it) and must do no I/O.  `true` (it placed the
+    /// It receives the pending row of `occurrence` (`None` when the receipt
+    /// proves an earlier attempt consumed it) and must do no I/O. `true` (it placed the
     /// actor) deletes that row; `false` deletes nothing.  A refused fence never
     /// calls `place`.
     pub async fn place_and_consume_pending_respawn<P, F>(
@@ -359,23 +359,25 @@ impl DurabilityRoot {
                     if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
                         return Ok(Err(error));
                     }
-                    let row = sqlx::query(
-                        "SELECT death_occurrence_id::text, respawn_position \
-                           FROM game_character_pending_respawns \
-                          WHERE character_id = encode($1,'hex')::uuid \
-                            AND death_occurrence_id = encode($2,'hex')::uuid",
+                    let recorded: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+                        "SELECT p.respawn_position \
+                           FROM game_character_death_receipts d \
+                           LEFT JOIN game_character_pending_respawns p USING (character_id) \
+                          WHERE d.character_id = encode($1,'hex')::uuid \
+                            AND d.death_occurrence_id = encode($2,'hex')::uuid \
+                            AND (p.death_occurrence_id IS NULL OR p.death_occurrence_id = d.death_occurrence_id)",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(occurrence.0.as_slice())
                     .fetch_optional(&mut *tx)
                     .await?;
-                    let pending = match row {
-                        None => None,
-                        Some(row) => Some(ConsumedRespawn {
-                            occurrence,
-                            respawn_position: row.try_get("respawn_position")?,
-                        }),
+                    let Some(recorded) = recorded else {
+                        return Ok(Ok(false));
                     };
+                    let pending = recorded.map(|respawn_position| ConsumedRespawn {
+                        occurrence,
+                        respawn_position,
+                    });
                     if !items::completed(&mut tx, occurrence).await? {
                         return Ok(Err(CharacterProgressionError::RespawnPending));
                     }
