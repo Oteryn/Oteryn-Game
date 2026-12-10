@@ -985,5 +985,14 @@
  "Enable raid announcements": "Włącz zapowiedzi najazdów",
  "You did not catch anything.": "Nic nie udało ci się złowić.",
  "You do not have the required bait.": "Nie masz wymaganej przynęty.",
- "The Store is temporarily unavailable. Try again shortly.": "Sklep jest chwilowo niedostępny. Spróbuj ponownie za chwilę."
+ "The Store is temporarily unavailable. Try again shortly.": "Sklep jest chwilowo niedostępny. Spróbuj ponownie za chwilę.",
+ "Check your items and gold before selling again. The sale may have completed.": "Sprawdź przedmioty i złoto przed ponowną sprzedażą. Sprzedaż mogła zostać zakończona.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Sprawdź trening offline, zanim spróbujesz ponownie zasnąć. Trening mógł już się rozpocząć.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Sprawdź oferty i historię rynku przed ponowną próbą. Zmiana mogła zostać zastosowana.",
+ "The sale did not complete.": "Sprzedaż nie została zakończona.",
+ "Offline training started.": "Trening offline się rozpoczął.",
+ "The sleep action did not complete.": "Akcja snu nie została zakończona.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Odśwież polowanie drużyny przed ponownym resetem. Reset mógł już zostać wykonany.",
+ "The party hunt reset did not complete.": "Nie udało się zresetować polowania drużyny.",
+ "Party hunt reset confirmed.": "Potwierdzono reset polowania drużyny."
 }

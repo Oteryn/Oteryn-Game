@@ -541,6 +541,10 @@ impl ExchangeRegistry {
 }
 
 impl Mailbox {
+    pub(in crate::play) fn receipt_progress(&self) -> ExchangeProgress {
+        self.exchanges.gate.new_exchange()
+    }
+
     pub(in crate::play) fn logout_gate(&self) -> LogoutGate {
         self.exchanges.gate.fence().clone()
     }

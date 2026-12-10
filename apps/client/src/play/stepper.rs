@@ -329,6 +329,9 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         None
     }
+    fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
+        None
+    }
     fn feature_snapshot(&self, _domain: u32) -> Option<Vec<u8>> {
         None
     }
@@ -345,6 +348,16 @@ super::feature_0014_container_tree::protocol::session_trait! {
         >,
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
+    }
+    fn receipt_resume_available(&self, _kind: oteryn_session::ResumeReceipt) -> bool {
+        false
+    }
+    fn recover_receipt(
+        &mut self,
+        _kind: oteryn_session::ResumeReceipt,
+        _key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> impl Future<Output = Result<Option<oteryn_session::GatedCommandResult>, SessionError>> + Send {
+        async { Ok(None) }
     }
     fn market_selected(&self) -> bool {
         false

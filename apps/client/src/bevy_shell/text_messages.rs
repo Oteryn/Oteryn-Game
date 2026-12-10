@@ -252,6 +252,12 @@ fn project(
         if !feedback.is_empty() {
             state.show(Area::Bottom, &feedback, [255; 3], now);
         }
+        if banners
+            && owner.settings.preferences.game_window.messages
+            && let Some(receipts) = play.link.take_live_receipt_results()
+        {
+            state.show(Area::Bottom, &receipts, [255; 3], now);
+        }
         (banners, popups)
     } else {
         *state = ScreenMessages::default();

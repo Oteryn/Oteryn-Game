@@ -31,6 +31,7 @@ impl Mailbox {
             delivered: false,
         });
         self.retire_terminal_exchanges(keep_training_batch);
+        self.finish_receipt_attempt();
         crate::play::activity_scope::discard_commands(self);
         if let Some(latch) = &mut self.connection.terminal {
             latch.ready = true;

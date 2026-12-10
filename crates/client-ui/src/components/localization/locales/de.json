@@ -985,5 +985,14 @@
  "Enable raid announcements": "Raid-Ankündigungen aktivieren",
  "You did not catch anything.": "Du hast nichts gefangen.",
  "You do not have the required bait.": "Dir fehlt der benötigte Köder.",
- "The Store is temporarily unavailable. Try again shortly.": "Der Store ist vorübergehend nicht verfügbar. Versuche es in Kürze erneut."
+ "The Store is temporarily unavailable. Try again shortly.": "Der Store ist vorübergehend nicht verfügbar. Versuche es in Kürze erneut.",
+ "Check your items and gold before selling again. The sale may have completed.": "Überprüfe deine Gegenstände und dein Gold, bevor du erneut verkaufst. Der Verkauf könnte abgeschlossen sein.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Überprüfe dein Offline-Training, bevor du erneut schlafen gehst. Es könnte bereits begonnen haben.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Überprüfe deine Marktangebote und den Verlauf, bevor du es erneut versuchst. Die Änderung könnte durchgeführt worden sein.",
+ "The sale did not complete.": "Der Verkauf wurde nicht abgeschlossen.",
+ "Offline training started.": "Das Offline-Training hat begonnen.",
+ "The sleep action did not complete.": "Der Schlafvorgang wurde nicht abgeschlossen.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Aktualisiere die Gruppenjagd vor einem weiteren Zurücksetzen. Sie könnte bereits zurückgesetzt worden sein.",
+ "The party hunt reset did not complete.": "Die Gruppenjagd wurde nicht zurückgesetzt.",
+ "Party hunt reset confirmed.": "Die Gruppenjagd wurde zurückgesetzt."
 }

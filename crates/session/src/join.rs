@@ -192,6 +192,8 @@ impl<S: SessionStream> Session<S> {
             events.push(SessionEvent::SpellParametersSelected);
         }
         Ok(Self {
+            reconnect_material: None,
+            receipt_reconnect: None,
             bulletin: None,
             admission_connection_trace: None,
             admission_channel_id: None,

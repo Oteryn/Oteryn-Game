@@ -985,5 +985,14 @@
  "Enable raid announcements": "Enable raid announcements",
  "You did not catch anything.": "You did not catch anything.",
  "You do not have the required bait.": "You do not have the required bait.",
- "The Store is temporarily unavailable. Try again shortly.": "The Store is temporarily unavailable. Try again shortly."
+ "The Store is temporarily unavailable. Try again shortly.": "The Store is temporarily unavailable. Try again shortly.",
+ "Check your items and gold before selling again. The sale may have completed.": "Check your items and gold before selling again. The sale may have completed.",
+ "Check your offline training before trying to sleep again. Sleep may have started.": "Check your offline training before trying to sleep again. Sleep may have started.",
+ "Check your Market offers and history before trying again. The change may have completed.": "Check your Market offers and history before trying again. The change may have completed.",
+ "The sale did not complete.": "The sale did not complete.",
+ "Offline training started.": "Offline training started.",
+ "The sleep action did not complete.": "The sleep action did not complete.",
+ "Refresh Party Hunt before resetting again. The reset may have completed.": "Refresh Party Hunt before resetting again. The reset may have completed.",
+ "The party hunt reset did not complete.": "The party hunt reset did not complete.",
+ "Party hunt reset confirmed.": "Party hunt reset confirmed."
 }
