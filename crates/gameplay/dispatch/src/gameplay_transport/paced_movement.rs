@@ -441,12 +441,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
+        #[cfg(test)]
+        let dbg_started = std::time::Instant::now();
+        #[cfg(test)]
+        let dbg_stage = |stage: &str| {
+            eprintln!(
+                "[DBG-STGPG] step stage={stage} ms={}",
+                dbg_started.elapsed().as_millis()
+            );
+        };
+        #[cfg(not(test))]
+        let dbg_stage = |_: &str| {};
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
             Err(busy) => {
                 return super::park_step(busy);
             }
         };
+        dbg_stage("settled");
         if !settled {
             operator_event("event=step_rejected_pending_publication");
             return (StepOutcome::rejected(), None);
@@ -457,7 +469,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=step_rejected_dawnport");
             return (StepOutcome::rejected(), None);
         }
+        dbg_stage("dawnport");
         let source_map_initialized = self.ensure_source_map_initialized().await;
+        dbg_stage("source_map");
         // DEATH-2 §4.2: a dead player takes no input until its respawn.
         if self.states.spell_states.lock().await.is_dead(actor) {
             #[cfg(test)]
@@ -494,6 +508,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return (StepOutcome::rejected(), None);
                 }
             };
+            dbg_stage("lane1");
             let publishing = self.source_boss_publishing(session);
             drop(permit);
             if !publishing {
@@ -505,6 +520,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (StepOutcome::rejected(), None);
             }
         }
+        dbg_stage("lane1_done");
         #[cfg(test)]
         if let Ok(barrier) = STEP_PREFLIGHT_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
@@ -531,6 +547,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
+        dbg_stage("cask");
         if let Some(event) = source_refusal {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
@@ -549,7 +566,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=step_rejected_pvp_locks");
             return (StepOutcome::rejected(), None);
         }
+        dbg_stage("pvp");
         self.refresh_cyclopedia_speed(actor, session).await;
+        dbg_stage("cyclopedia");
         let equipment = self.read_movement_equipment(actor, session).await;
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
@@ -573,12 +592,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some());
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
+        dbg_stage("equipment");
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
                 return super::park_step(busy);
             }
         };
+        dbg_stage("policy");
         let (permit, mut runtime, states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
@@ -600,6 +621,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return (StepOutcome::rejected(), None);
                 }
             };
+            dbg_stage("lane2");
             // A boss reservation may have begun during detached preflight.
             if self.source_boss_publishing(session) {
                 drop(permit);
@@ -678,6 +700,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 CheckoutOutcome::Failed(Rejected)
             };
+            dbg_stage("field_pass");
             let busy = match pass {
                 CheckoutOutcome::Acquired(pass) => {
                     break (permit, runtime, states, objects, Ok(pass));
@@ -1136,7 +1159,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut retry = None;
         loop {
             let finished = self.states.step_publications.drain_finished.notified();
-            match self.try_drain_step_publication(actor, session).await {
+            let drained = self.try_drain_step_publication(actor, session).await;
+            #[cfg(test)]
+            eprintln!(
+                "[DBG-STGPG] settle drain={}",
+                match &drained {
+                    Some(StepDrainResult::Complete(_)) => "complete",
+                    Some(StepDrainResult::DoorDrainActive) => "door",
+                    Some(StepDrainResult::HolderBusy(_)) => "busy",
+                    Some(StepDrainResult::RetrySql) => "retry_sql",
+                    Some(StepDrainResult::Parked) => "parked",
+                    None => "none",
+                }
+            );
+            match drained {
                 Some(StepDrainResult::Complete(_)) => {
                     if !self.states.step_publications.contains(actor, session) {
                         return Ok(true);
