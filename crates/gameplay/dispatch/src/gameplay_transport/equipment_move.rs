@@ -1002,11 +1002,26 @@ async fn settle_equipment_move(
 ) -> super::CheckoutOutcome<(), ClockCheckpointError> {
     use super::CheckoutOutcome;
     let session = fence.game_session_id;
+    let mut retried_worn_read = false;
     let checkpoint = retry
         .retry_equipment_checkpoint(async || {
-            admission
+            let checkpoint = admission
                 .checkpoint_equipment_clock(actor, session, true)
-                .await
+                .await;
+            if let Err(ClockCheckpointError::WornImbuementRead(error)) = &checkpoint
+                && (matches!(error, crate::durability::DurabilityError::Unavailable)
+                    || super::loop_move::retryable_move_error(error))
+                && !retried_worn_read
+                && tokio::time::Instant::now() < retry.deadline
+            {
+                // The custody receipt is already proven. A fresh sample
+                // can replace the unreadable worn snapshot without reissuing it.
+                retried_worn_read = true;
+                return admission
+                    .checkpoint_equipment_clock(actor, session, true)
+                    .await;
+            }
+            checkpoint
         })
         .await;
     let refreshed = match checkpoint {
