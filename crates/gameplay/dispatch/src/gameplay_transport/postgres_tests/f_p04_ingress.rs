@@ -24,8 +24,31 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     .open_character_authority(&seal)
                     .await
                     .map_err(debug)?;
-                let deps = Dependencies::new()?;
+                let world = crate::foundation::WorldId::decode(&super::fixture::id(42))
+                    .map_err(debug)?;
+                let (controller, pin) =
+                    super::death_ml_loss_composed_fixtures::production_generation_with_source(
+                        world,
+                        "content-1",
+                        Some(include_bytes!("../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json")),
+                    )?;
+                let generation = controller.active().ok_or("active Task Board generation")?;
+                let room = pin.qualified_room().clone();
+                let deps = Dependencies::with_content(
+                    crate::foundation::ChannelContentPin::from_activation(
+                        world,
+                        pin.activation_sequence(),
+                        pin.identity().server_artifact_digest(),
+                        pin.identity().client_artifact_digest(),
+                        pin.frame_binding().digest(),
+                        room.map_revision_digest(),
+                        (2, 11, -7),
+                    ),
+                    room,
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
                 let mut owner = deps.owner(&harness, &authority);
+                owner.active_generation = Some(generation);
                 let mut admitted = deps.admitted;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                     BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -36,8 +59,10 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     .current_session_at(admitted.game_session_id)
                     .await?
                     .0;
-                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-                assert!(admitted.item_fence.is_some());
+                let fence = crate::gameplay_transport::item_fence_of(current)
+                    .ok_or("Task Board item fence")?;
+                admitted.item_fence = Some(fence);
+                deps.bind_lease(fence).await?;
                 assert!(owner.shared_task_board_catalogue().is_none());
 
                 let reroll = wire::full::encode_request(&wire::full::Request {
