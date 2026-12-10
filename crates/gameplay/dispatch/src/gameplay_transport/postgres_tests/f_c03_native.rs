@@ -421,8 +421,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 }),
                 item_fence: crate::gameplay_transport::item_fence_of(first),
                 continuity: SessionContinuity {
-                    // Preserve the deterministic command lineage of the worn snowball swing.
-                    next_command_id: if matches!(case, Case::ClientMelee) { 28 } else { 29 },
+                    // The leech client opens a fresh command stream.
+                    next_command_id: if matches!(case, Case::ClientMelee) {
+                        28
+                    } else {
+                        SessionContinuity::FRESH.next_command_id
+                    },
                     selected_capabilities: SelectedCapabilities::select(
                         PRODUCTION_OFFERED_CAPABILITIES,
                         &[6, 17],
