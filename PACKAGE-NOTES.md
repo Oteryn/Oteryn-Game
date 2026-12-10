@@ -27,3 +27,8 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`.
 - `native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room` failed independently with `TargetIllegal` without the lookup fix and with `Rejected` without the cue fix. It passed with both fixes.
 - All-targets check passed for client runtime, dispatch, entities, and spell. All 9 PostgreSQL cases, 1 client replay, 21 existing spell tests, and 45 existing companion runtime tests passed.
 - Open in [BUGS.md](BUGS.md). Visibility frames lack companion ownership or cast correlation for otherwise indistinguishable familiar appearances.
+
+## f-c16b
+
+- Kept `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs`. Refuse Paralyze on an immune creature before committing the rune charge. `paralyze_refuses_an_immune_creature_without_spending_a_charge` returned `Committed` before the fix and passed with `TargetIllegal` and no charge or receipt afterward.
+- All-targets check passed for client and dispatch. All 6 PostgreSQL cases, 1 client replay, and 19 existing ordinary combat tests passed.

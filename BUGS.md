@@ -19,3 +19,8 @@
 - `crates/gameplay/spell/src/spell/companion_lifecycle.rs:489` expected a named Rat cast to select the first active registration, create one owned Rat, and charge 200 mana. The two active Rat registrations made the generic name lookup ambiguous, and the live route returned `TargetIllegal`. Fix commit `48e944eed9d9c9f60d6c73aea973352cc75a76d5`. The final PostgreSQL case confirmed one owned Rat, one acquisition receipt, and one 200-mana debit.
 - `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:440` expected the named summon teleport effect to qualify before settlement. The cast returned `Rejected` because the effect resolved to `UnqualifiedSource`, even after the Rat name resolved. Fix commit `497a5af454f1d03a1f904dbc564b92b4bf671f95`. The same case reached `Cast` with the cue restored.
 - NOT FIXED `crates/protocol-oteryn/src/world_spatial_entities.rs:168` expected authoritative frames to identify which visible familiar belongs to the casting player. They carry entity identity, generation, and appearance, with no master identity or cast correlation. Two indistinguishable simultaneous appearances cannot be attributed from those frames. A fix requires a wire change.
+
+## C16b Paralyze rune
+
+- `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:922` — Expected `TargetIllegal` with no charge or receipt for a creature immune to paralysis. The admitted entity-target USE returned `Committed`. Fix `550ff6278e5c341642a4997208007e9ff0b91b01`.
+  Before the fix the PostgreSQL case failed with `left: Committed` and `right: TargetIllegal`. After the fix it printed `POSTGRES_CASE_COMPLETED paralyze_refuses_an_immune_creature_without_spending_a_charge`.
