@@ -2,10 +2,9 @@ use super::{
     Dependencies, TestResult,
     fixture::{Harness, debug, run},
     house_transfer_fixtures::prepare_owned_session,
-    initialize_positioned_actor_with_lease, maintain_ready,
+    initialize_positioned_actor_with_lease,
 };
 use crate::durability::{fresh_admission::FreshAdmissionStore, with_commit_transport_loss};
-use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
     connection::{ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority},
@@ -63,7 +62,7 @@ async fn scenario(h: &Harness) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[wire::CAPABILITY_VIP_V1])
             .ok_or("VIP capability")?;
-    let command = wire::encode_request(&wire::Request {
+    let (kind, payload) = wire::encode_request(&wire::Request {
         operation: wire::Operation::FriendDisclosure,
         number: 1,
         text: String::new(),
@@ -72,17 +71,15 @@ async fn scenario(h: &Harness) -> TestResult {
         groups: vec![1],
     })
     .map_err(debug)?;
-    let commands = [command];
-    let reference = CommandRef::new(
-        admitted.game_session_id,
-        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
-    );
+    let (stream, reference) = super::item_mutation_receipt::reserve(&owner, &admitted, &payload)?;
     let ingress = &owner.states.command_ingress;
     let serving = async {
-        let mut operation = std::pin::pin!(super::store_fixtures::serve(
+        let mut operation = std::pin::pin!(crate::gameplay_transport::vip::execute(
             &owner,
-            &mut admitted,
-            &commands
+            admitted,
+            reference.command_id().get(),
+            kind,
+            &payload,
         ));
         let before_write = poll_fn(|cx| match operation.as_mut().poll(cx) {
             Poll::Ready(result) => Poll::Ready(Some(result)),
@@ -97,21 +94,21 @@ async fn scenario(h: &Harness) -> TestResult {
             Poll::Pending => Poll::Pending,
         })
         .await;
-        assert!(
-            before_write.is_none(),
-            "bind the original ordinal before the account write"
-        );
-        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+        if let Some(result) = before_write {
+            return Err(format!("VIP completed before binding the ordinal: {result:?}").into());
+        }
+        let (reply, stalled) = crate::durability::with_stalled_commit_response(operation).await;
         assert!(
             stalled,
             "the real VIP writer must commit before losing its reply"
         );
-        assert!(replies?.is_empty());
+        assert!(reply.is_none());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), serving).await??;
+    drop(stream);
     assert!(ingress.pending_reconciliation(reference));
-    maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     assert_eq!(
         owner
             .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
@@ -132,6 +129,7 @@ async fn scenario(h: &Harness) -> TestResult {
         "exercise the actual VIP receipt read"
     );
     assert!(ingress.pending_reconciliation(reference));
+    owner.root.await_ready().await?;
     let (_, payload) = super::item_mutation_receipt::recover(&owner, admitted, reference).await?;
     assert_eq!(wire::decode_result(&payload).map_err(debug)?.code, 1);
     let effects: (i64, bool) = sqlx::query_as(
