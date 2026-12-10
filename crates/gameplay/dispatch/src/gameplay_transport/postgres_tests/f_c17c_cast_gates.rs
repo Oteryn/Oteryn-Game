@@ -57,13 +57,14 @@ async fn with_caster(
     ) -> TestResult,
 ) -> TestResult {
     let h = Harness::create_appearance(admin, "c17c_cast_gates").await?;
+    h.run_clean(async |h| {
     use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
     let recovery = if with_recovery {
-        let recovery = RecoverySource::start(&h).await?;
-        prepare_owned_session(&h).await?;
+        let recovery = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
         Some(recovery)
     } else {
-        prepare_current_session(&h).await?;
+        prepare_current_session(h).await?;
         None
     };
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -111,7 +112,7 @@ async fn with_caster(
     let (cp, _, _, _) = pin.into_channel_parts();
     let mut deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
     deps.combat_room = Some(room);
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
@@ -189,12 +190,10 @@ async fn with_caster(
                 .is_some_and(|spell| spell.name == "Creature Illusion")
         })
         .ok_or("Creature Illusion source index")?;
-    let result = scenario(&h, &mut owner, deps.admitted, spell).await;
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    let cleanup = h.cleanup().await;
-    result.and(cleanup)
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _rates = test_clock::set(Schedule::default(), 0);
+    scenario(h, &mut owner, deps.admitted, spell).await
+    }).await
 }
 
 fn pinned_json(
@@ -224,6 +223,8 @@ async fn cast_gates(
     admitted: AdmittedSession,
     spell: NonZeroU32,
 ) -> TestResult {
+    use std::sync::atomic::Ordering::Relaxed;
+    owner.states.test_owner_time.store(1, Relaxed);
     let actor = admitted.runtime_actor.ok_or("caster actor")?;
     let session = admitted.game_session_id;
     let initial = appearance(owner, admitted).await?.look;
@@ -280,10 +281,7 @@ async fn cast_gates(
 
     // Crystal 201189f8, data/scripts/spells/support/creature_illusion.lua:6.
     // The pinned source header records 100 mana and a 2 s spell/support cooldown.
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(3))
-        .ok_or("advance past refusal cooldown")?;
+    owner.states.test_owner_time.store(3_000_001, Relaxed);
     intent.parameter = Some("Purple Butterfly".into());
     let accepted = owner
         .cast_parameters(actor, session, 3, &intent, &access)
@@ -735,10 +733,10 @@ async fn outfit_start(
 }
 
 #[test]
-fn creature_illusion_prefers_first_registered_rat_and_replaces_chameleon_until_expiry_postgres()
--> TestResult {
+fn creature_illusion_keeps_longer_chameleon_then_uses_first_registered_rat_postgres() -> TestResult
+{
     creature_illusion_case(
-        "creature_illusion_prefers_first_registered_rat_and_replaces_chameleon_until_expiry_postgres",
+        "creature_illusion_keeps_longer_chameleon_then_uses_first_registered_rat_postgres",
         false,
         replacement_order,
     )
@@ -781,7 +779,10 @@ async fn replacement_order(
     let initial = appearance(owner, admitted).await?;
 
     // Crystal 201189f8, data/scripts/runes/chameleon.lua:4,19 (200 s).
-    // Seed the production condition so the test isolates Creature Illusion's replacement.
+    // Seed the production condition to exercise the shared outfit duration rule.
+    use std::sync::atomic::Ordering::Relaxed;
+    let clock = |seconds: u64| seconds * 1_000_000 + 1;
+    owner.states.test_owner_time.store(clock(1), Relaxed);
     let chameleon = ConditionDefinition::new(
         "spell.chameleon",
         0,
@@ -830,6 +831,8 @@ async fn replacement_order(
     let rat = appearances
         .for_creature("canary:creature/rat", &canary.definition_revision)
         .ok_or("Canary Rat outfit")?;
+    let started = outfit_start(owner, actor, session).await?;
+    owner.states.test_owner_time.store(clock(4), Relaxed);
     let access = owner.refresh_spell_access(actor, session).await;
     let cast = owner
         .cast_parameters(
@@ -851,6 +854,36 @@ async fn replacement_order(
         .result
         .ok_or_else(|| format!("Rat cast: {:?}", cast.cast))?;
     assert_eq!(cast.disposition, SpellCastDisposition::Cast);
+    let chameleon_look = Look::Item {
+        definition_ref: item_ref,
+    };
+    assert_eq!(appearance(owner, admitted).await?.look, chameleon_look);
+    assert_eq!(outfit_start(owner, actor, session).await?, started);
+    owner.states.test_owner_time.store(clock(200), Relaxed);
+    assert_eq!(appearance(owner, admitted).await?.look, chameleon_look);
+    owner.states.test_owner_time.store(clock(202), Relaxed);
+    assert_eq!(appearance(owner, admitted).await?.look, initial.look);
+
+    let rat_cast = owner
+        .cast_parameters(
+            actor,
+            session,
+            2,
+            &ParameterSpellCastIntent {
+                intent: SpellCastIntent {
+                    spell,
+                    target: SpellTarget::None,
+                    aim_at_target: false,
+                },
+                parameter: Some("rAt".into()),
+            },
+            &access,
+        )
+        .await;
+    let rat_cast = rat_cast
+        .result
+        .ok_or_else(|| format!("Rat cast after Chameleon expiry: {:?}", rat_cast.cast))?;
+    assert_eq!(rat_cast.disposition, SpellCastDisposition::Cast);
     let transformed = appearance(owner, admitted).await?;
     assert_eq!(
         transformed.look,
@@ -861,10 +894,7 @@ async fn replacement_order(
         }
     );
     assert_eq!(transformed.selection_revision, initial.selection_revision);
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(181))
-        .ok_or("advance beyond Creature Illusion and before Chameleon expiry")?;
+    owner.states.test_owner_time.store(clock(383), Relaxed);
     let restored = appearance(owner, admitted).await?;
     assert_eq!(restored.look, initial.look);
     assert_eq!(restored.selection_revision, initial.selection_revision);
@@ -880,7 +910,7 @@ async fn replacement_order(
         .cast_parameters(
             actor,
             session,
-            2,
+            3,
             &ParameterSpellCastIntent {
                 intent: SpellCastIntent {
                     spell,
