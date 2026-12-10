@@ -262,11 +262,9 @@ async fn resume_case(
         crate::gameplay_transport::connection::ControlLossResult::Recorded
     );
     let token = RecoverySource::token(7)?;
-    // The held runtime stops the resume after its pre-PREPARE reads; the holder is taken
-    // before the runtime is released, so PREPARE is the first pass that finds it busy.
-    let runtime = owner.runtime.lock().await;
     let barrier = std::sync::Arc::new(crate::gameplay_transport::resume::PrepareTestBarrier {
         delay: delayed_reads,
+        pause_before_prepare: true,
         readback: delayed_readback,
         ..Default::default()
     });
@@ -293,9 +291,10 @@ async fn resume_case(
         }
         barrier.release.notify_one();
     }
-    wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
+    // Wait for every pre-PREPARE read to return the holder before injecting contention.
+    wait_for_resume_barrier(resume.as_mut(), &barrier.preparing).await?;
     let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
-    drop(runtime);
+    barrier.release.notify_one();
     let readback_busy = if delayed_readback {
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
         let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
@@ -1477,6 +1476,8 @@ async fn c08_logout_case(h: &Harness) -> TestResult {
         );
     }
     let fence = fresh.item_fence.ok_or("fresh fence")?;
+    // Optional login work can time out before its holder has returned to the pool.
+    h.root.await_ready().await?;
     let saved = h
         .root
         .read_character_conditions(&authority, fence.character_id)

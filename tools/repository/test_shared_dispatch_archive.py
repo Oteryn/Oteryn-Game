@@ -623,7 +623,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
         def compile_archive(command, **kwargs):
             self.assertEqual(command, ["cargo", "+1.100.1", *shared.CARGO_ARGS,
                                        "--archive-file", str(output / "unit-tests.tar.zst")])
-            expected = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": "2/4",
+            expected = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": "2/6",
                         "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
             for name, value in expected.items():
                 self.assertEqual(kwargs["env"][name], value)

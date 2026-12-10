@@ -75,7 +75,7 @@ sys.exit(code)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_secondary_dispatch_roles_run_only_mounted_postgres_tests(self):
-        for role in ("lib-4", "lib-5", "dispatch-4"):
+        for role in ("lib-4", "lib-5", "lib-6", "lib-7", "dispatch-4", "dispatch-5", "dispatch-6"):
             with self.subTest(role=role):
                 self.env["ARCHIVE"] = role
                 self.plan()
