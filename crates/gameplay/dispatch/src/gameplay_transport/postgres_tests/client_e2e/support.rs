@@ -30,9 +30,12 @@ pub(super) enum Case {
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
     P09,
+    P11,
     P12a,
     P12b,
     P12c,
+    P17,
+    P18,
     P22a,
     P22b,
     Store,
@@ -97,7 +100,7 @@ fn body(case: Case, admin: String) -> TestResult {
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
         let source = match case {
-            Case::P22b => Some(
+            Case::P17 | Case::P22b => Some(
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
@@ -146,7 +149,8 @@ fn body(case: Case, admin: String) -> TestResult {
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
-            Case::ItemForge
+            Case::P18
+                | Case::ItemForge
                 | Case::ItemForgeCommitFault(..)
                 | Case::ItemForgeTypedRefusal
                 | Case::ItemForgeOutOfReach
@@ -320,7 +324,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
             }
             Case::HotkeyEquipOpenPvp => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
-            Case::ItemForge
+            Case::P18
+            | Case::ItemForge
             | Case::ItemForgeCommitFault(..)
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
@@ -329,9 +334,10 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
             Case::P12a => wire::character_info::CAPABILITY_CHARACTER_INFO_V1,
-            Case::P12b | Case::P12c => {
+            Case::P11 | Case::P12b | Case::P12c => {
                 wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1
             }
+            Case::P17 => wire::exiva::CAPABILITY_EXIVA_SETTINGS_V1,
             Case::P22a | Case::P22b => wire::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
             Case::Store => 154,
         };
@@ -342,7 +348,8 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(
             case,
-            Case::ItemForgeCommitFault(..)
+            Case::P18
+                | Case::ItemForgeCommitFault(..)
                 | Case::ItemForgeTypedRefusal
                 | Case::ItemForgeReceiptReadFailed
                 | Case::ItemForgeOutOfReach
@@ -410,9 +417,12 @@ fn body(case: Case, admin: String) -> TestResult {
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
             Case::P09 => super::p09::exercise(&h, &owner, admitted).await?,
+            Case::P11 => super::p11::exercise(&h, &owner, admitted).await?,
             Case::P12a => super::p12a::exercise(&h, &owner, admitted).await?,
             Case::P12b => super::p12b::exercise(&h, &owner, admitted).await?,
             Case::P12c => super::p12c::exercise(&h, &owner, admitted).await?,
+            Case::P17 => super::p17::exercise(&h, &owner, admitted).await?,
+            Case::P18 => super::p18::exercise(&h, &owner, admitted).await?,
             Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,
             Case::P22b => super::p22b::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
