@@ -489,6 +489,10 @@ mod tests {
         }
         apply_monster_trap_steps(&mut runtime, &states, map, 1_000_000);
         let after_step_in = appearance()?;
+        let recurring_blade = trap == 2145 && !protection_zone && !volatile && !phase;
+        if recurring_blade {
+            assert_eq!(map.facts.next_movement_decay_time(), Some(11_000_000));
+        }
         let health_after = if trap == 12187 && !runtime.contains_live_creature(rat) {
             0
         } else {
@@ -514,6 +518,13 @@ mod tests {
         }));
         apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
         let after_step_out = appearance()?;
+        if recurring_blade {
+            map.facts.expire_movement_items(11_000_000);
+            assert_eq!(appearance()?, 2145, "step-out supersedes the entry timer");
+            assert_eq!(map.facts.next_movement_decay_time(), Some(11_000_001));
+            map.facts.expire_movement_items(11_000_001);
+            assert_eq!(appearance()?, 2146, "step-out arms the open blade's timer");
+        }
         if volatile {
             let current = map.facts.movement_items(pos);
             assert_eq!(current.len(), original_created.len());
