@@ -17,12 +17,14 @@ use tokio::sync::Notify;
 const SWORD: &str = "oteryn:item.tibia.i3264";
 const BACKPACK: &str = "oteryn:item.tibia.i2854";
 const FILLER: &str = "oteryn:item.tibia.i3031";
+const QUIVER: &str = "oteryn:item.tibia.i35562";
 
 #[derive(Clone, Copy)]
 enum Attempt {
     Toggle,
     ReplaceSession,
     RevokeDestination,
+    QuiverOverflow,
     LoseAck,
 }
 
@@ -76,6 +78,17 @@ fn revoked_managed_bag_uses_configured_main_backpack_fallback() -> TestResult {
 }
 
 #[test]
+fn hotkey_quiver_fallback_refuses_backpack_subtree_overflow() -> TestResult {
+    scenario(
+        "hotkey_quiver_fallback_refuses_backpack_subtree_overflow",
+        Some(0),
+        false,
+        Attempt::QuiverOverflow,
+        ItemMoveOutcome::NoRoom,
+    )
+}
+
+#[test]
 fn stale_unequip_waiting_at_custody_cannot_move_the_worn_item() -> TestResult {
     scenario(
         "stale_unequip_waiting_at_custody_cannot_move_the_worn_item",
@@ -125,13 +138,21 @@ fn scenario(
                     "content-1",
                 )?;
             let generation = controller.active().ok_or("active generation")?;
+            let quiver_overflow = matches!(attempt, Attempt::QuiverOverflow);
+            let revoked_destination =
+                matches!(attempt, Attempt::RevokeDestination | Attempt::QuiverOverflow);
+            let (worn_key, worn_slot) = if quiver_overflow {
+                (QUIVER, 6_i16)
+            } else {
+                (SWORD, 5_i16)
+            };
             let reference = generation
                 .native_gameplay()
                 .ok_or("native gameplay")?
                 .item_index()
                 .ok_or("item index")?
-                .definition_ref("Item", SWORD, "definition-r1")
-                .ok_or("sword reference")?;
+                .definition_ref("Item", worn_key, "definition-r1")
+                .ok_or("worn item reference")?;
             let room = pin.qualified_room().clone();
             let frame_digest = pin.frame_binding().digest();
             let deps = Dependencies::with_content(
@@ -196,6 +217,9 @@ fn scenario(
             if full_main {
                 entries.resize(20, (FILLER, 1));
             }
+            if quiver_overflow {
+                entries.resize(20, (BACKPACK, 1));
+            }
             item_look_fixtures::seed_main_backpack(&harness, &entries).await?;
             let pool = &harness.pool;
             sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -214,18 +238,18 @@ fn scenario(
             sqlx::raw_sql(sqlx::AssertSqlSafe(
                 crate::durability::item_fee_burn::test_support::item(
                     110,
-                    SWORD,
+                    worn_key,
                     "definition-r1",
                     1,
                 ),
             ))
             .execute(&mut *tx)
             .await?;
-            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
-                .bind(id(41).as_slice()).bind(id(110).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$4,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(110).as_slice()).bind(id(42).as_slice()).bind(worn_slot).execute(&mut *tx).await?;
             if let Some(count) = managed_entries {
                 sqlx::query("INSERT INTO game_character_quick_loot_settings(character_id,unassigned_container_id,fallback_to_main,committed_character_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,1)")
-                    .bind(id(41).as_slice()).bind(id(72).as_slice()).bind(matches!(attempt, Attempt::RevokeDestination)).execute(&mut *tx).await?;
+                    .bind(id(41).as_slice()).bind(id(72).as_slice()).bind(revoked_destination).execute(&mut *tx).await?;
                 for offset in 0..count {
                     let seed = 120 + offset;
                     sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -243,12 +267,15 @@ fn scenario(
                         .bind(i64::from(offset) + 1).execute(&mut *tx).await?;
                 }
             }
-            if matches!(attempt, Attempt::RevokeDestination) {
+            if revoked_destination {
                 let revoked = sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(id(72).as_slice()).execute(&mut *tx).await?;
                 assert_eq!(revoked.rows_affected(), 1);
                 sqlx::query("INSERT INTO game_item_character_inbox_locations(item_instance_id,character_id,world_id,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
                     .bind(id(72).as_slice()).bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+            }
+            if quiver_overflow {
+                seed_quiver_overflow(&mut tx).await?;
             }
             tx.commit().await?;
             let values_before = super::antidup::totals(pool).await?;
@@ -260,6 +287,36 @@ fn scenario(
             match attempt {
                 Attempt::Toggle | Attempt::RevokeDestination => {
                     assert_eq!(execute().await, Ok(ReceiptOutcome::Committed(expected)))
+                }
+                Attempt::QuiverOverflow => {
+                    assert_eq!(backpack_descendants(pool).await?, 499);
+                    harness
+                        .root
+                        .read_item_use_inventory(&authority, &harness.node, fence)
+                        .await
+                        .map_err(debug)?;
+                    let outcome = execute().await;
+                    let descendants = backpack_descendants(pool).await?;
+                    let inventory = harness
+                        .root
+                        .read_item_use_inventory(&authority, &harness.node, fence)
+                        .await
+                        .map(|_| ())
+                        .map_err(|error| format!("{error:?}"));
+                    assert_eq!(
+                        (outcome, descendants, inventory),
+                        (Ok(ReceiptOutcome::Committed(expected)), 499, Ok(())),
+                    );
+                    let ammunition: Vec<i64> = sqlx::query_scalar(
+                        "SELECT i.quantity FROM game_item_nested_entries n
+                         JOIN game_item_instances i USING (item_instance_id)
+                         WHERE n.parent_item_instance_id=encode($1,'hex')::uuid
+                         ORDER BY n.placement_ordinal",
+                    )
+                    .bind(id(110).as_slice())
+                    .fetch_all(pool)
+                    .await?;
+                    assert_eq!(ammunition, [100, 100]);
                 }
                 Attempt::ReplaceSession => {
                     let ready = Arc::new(Notify::new());
@@ -294,7 +351,7 @@ fn scenario(
             let main = moved && matches!(attempt, Attempt::RevokeDestination);
             let custody: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
                 "SELECT
-                 (SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND slot=5),
+                 (SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND slot=$6),
                  (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($5,'hex')::uuid AND placement_ordinal=2),
                  (SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($3,'hex')::uuid AND placement_ordinal=1),
                  (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($4,'hex')::uuid AND parent_item_instance_id=encode($5,'hex')::uuid AND placement_ordinal=1),
@@ -302,7 +359,7 @@ fn scenario(
                  (SELECT count(*) FROM game_character_equipment_audit_outbox),
                  (SELECT revision::bigint FROM game_character_equipment_state WHERE character_id=encode($2,'hex')::uuid)"
             ).bind(id(110).as_slice()).bind(id(41).as_slice()).bind(id(72).as_slice())
-                .bind(id(71).as_slice()).bind(id(70).as_slice()).fetch_one(pool).await?;
+                .bind(id(71).as_slice()).bind(id(70).as_slice()).bind(worn_slot).fetch_one(pool).await?;
             assert_eq!(
                 custody,
                 (
@@ -324,6 +381,63 @@ fn scenario(
             Ok(())
         })
     })
+}
+
+async fn seed_quiver_overflow(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
+    // The backpack has 19 direct entries. Add 24 branches of one bag and 19 coins
+    // each, spread across the 18 direct bags, and two ammunition stacks in the quiver.
+    let seeded = sqlx::query(
+        "WITH branches AS (
+            SELECT b, e.item_instance_id AS parent
+            FROM generate_series(0, 23) b JOIN game_item_container_entries e
+              ON e.parent_item_instance_id=encode($1,'hex')::uuid
+             AND e.placement_ordinal=3+b%18
+         ), seeds AS (
+            SELECT ('00000000-0000-7000-8000-' || lpad((20*b+n)::text,12,'0'))::uuid AS item,
+                   CASE WHEN n=0 THEN parent ELSE
+                     ('00000000-0000-7000-8000-' || lpad((20*b)::text,12,'0'))::uuid END AS parent,
+                   CASE WHEN n=0 THEN 1+b/18 ELSE n END AS ordinal,
+                   CASE WHEN n=0 THEN $4 ELSE $5 END AS definition, 1 AS quantity
+            FROM branches CROSS JOIN generate_series(0, 19) n
+            UNION ALL
+            SELECT ('00000000-0000-7000-8000-' || lpad((480+n)::text,12,'0'))::uuid,
+                   encode($2,'hex')::uuid, n, 'oteryn:item.tibia.i3447', 100
+            FROM generate_series(1, 2) n
+         ), minted AS (
+            INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+                definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            SELECT item,encode($3,'hex')::uuid,'Item',definition,'definition-r1',quantity,1,item
+            FROM seeds RETURNING item_instance_id, world_id
+         )
+         INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,
+             placement_ordinal,placed_transaction_id)
+         SELECT s.item,m.world_id,s.parent,s.ordinal,s.item
+         FROM seeds s JOIN minted m ON m.item_instance_id=s.item",
+    )
+    .bind(id(70).as_slice())
+    .bind(id(110).as_slice())
+    .bind(id(42).as_slice())
+    .bind(BACKPACK)
+    .bind(FILLER)
+    .execute(&mut **tx)
+    .await?;
+    assert_eq!(seeded.rows_affected(), 482);
+    Ok(())
+}
+
+async fn backpack_descendants(pool: &sqlx::PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE descendants(item) AS (
+            SELECT item_instance_id FROM game_item_container_entries
+            WHERE parent_item_instance_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT n.item_instance_id FROM descendants d
+            JOIN game_item_nested_entries n ON n.parent_item_instance_id=d.item
+         ) SELECT count(*) FROM descendants",
+    )
+    .bind(id(70).as_slice())
+    .fetch_one(pool)
+    .await?)
 }
 
 async fn replay_lost_ack(
