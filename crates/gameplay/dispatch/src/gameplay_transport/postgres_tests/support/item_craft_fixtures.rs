@@ -79,6 +79,18 @@ pub(super) async fn exchange_with_operands(
     payload: &[u8],
     operands: ExchangeOperands<'_>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
+    let (admitted, disposition, actual) =
+        exchange_for_receipt(owner, admitted, command_id, payload, operands).await?;
+    Ok((admitted, disposition.ok_or("expected a USE reply")?, actual))
+}
+
+pub(super) async fn exchange_for_receipt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    operands: ExchangeOperands<'_>,
+) -> TestResult<(AdmittedSession, Option<UseDisposition>, Vec<u8>)> {
     let ExchangeOperands { current_source, source_offset, selected_target, reply_received } = operands;
     use oteryn_protocol_oteryn::world_map::{MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot};
     use oteryn_protocol_oteryn::world_object::MapUseTarget;
@@ -146,7 +158,14 @@ pub(super) async fn exchange_with_operands(
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
         loop {
-            let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+            let raw = match super::item_look_fixtures::read_frame(&mut client).await {
+                Ok(raw) => raw,
+                Err(error) if error.downcast_ref::<std::io::Error>()
+                    .is_some_and(|error| error.kind() == std::io::ErrorKind::UnexpectedEof) => {
+                    return Ok((None, actual));
+                }
+                Err(error) => return Err(error),
+            };
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
@@ -156,7 +175,7 @@ pub(super) async fn exchange_with_operands(
                         reply_received.notify_one();
                     }
                     client.shutdown().await?;
-                    return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
+                    return Ok::<_, Box<dyn std::error::Error>>((Some(disposition), actual));
                 }
             }
         }

@@ -4,14 +4,27 @@ use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, mail::{MailIntent
 use std::num::NonZeroU64;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(authority: &A, actor: ExactActorRef, admitted: &AdmittedSession, command: ClientCommandView<'_>, item_view: &Option<SessionItemView>) -> Option<Dispatch> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
+    let resolve = |raw| item_view.as_ref()?.resolve(NonZeroU64::new(raw)?);
     let (item, mailbox) = match decode_intent(command.payload).ok() {
-        Some(MailIntent::Post { item_handle, mailbox_handle }) => (item_view.as_ref()?.resolve(NonZeroU64::new(item_handle)?), item_view.as_ref()?.resolve(NonZeroU64::new(mailbox_handle)?)),
-        Some(MailIntent::WriteText { item_handle, .. }) => {
-            let view = item_view.as_ref()?;
-            (NonZeroU64::new(item_handle).and_then(|handle| view.resolve(handle)), None)
-        }
+        Some(MailIntent::Post { item_handle, mailbox_handle }) => (resolve(item_handle), resolve(mailbox_handle)),
+        Some(MailIntent::WriteText { item_handle, .. }) => (resolve(item_handle), None),
         _ => (None, None),
     };
-    let outcome=authority.mail_command(actor,*admitted,command.command_id,command.payload,item,mailbox).await?;
-    Some(Dispatch::Reply(CommandStatus::Accepted, vec![outcome as u8]))
+    match authority
+        .mail_command(actor, *admitted, command.command_id, command.payload, item, mailbox)
+        .await
+    {
+        Some(outcome) => Some(Dispatch::Reply(CommandStatus::Accepted, vec![outcome as u8])),
+        None => {
+            let write = crate::gameplay_transport::current_write();
+            Some(Dispatch::Interrupted(write))
+        }
+    }
 }

@@ -136,10 +136,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(true) => {}
                 Ok(false) => return Ok(None),
                 Err(error) => {
-                    // Checkout refusal issued no write. Stop this attempt before
-                    // another USE_WITH owner can handle the retained command.
-                    super::flag_checkout(error);
-                    return Err(());
+                    super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
                 }
             }
         }
@@ -171,12 +169,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 true,
             )
-            .await
-            .map_err(|_| ());
+            .await;
         match history {
             Ok(Some(result)) => return Ok(Some(outcome(result))),
             Ok(None) => {}
-            Err(()) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         }
         // Historical receipts above remain readable after ownership changes. A new
         // command must reject a stale scope before the fenced inventory reader;
@@ -286,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Craft)) {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
-        let result = self
+        let result = match self
             .root
             .craft_soul_core(
                 &permit,
@@ -299,8 +299,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(Some(result)) => result,
+            Err(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                super::park_command(busy);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Ok(None) | Err(_) => return Err(()),
+        };
         if result == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
         }

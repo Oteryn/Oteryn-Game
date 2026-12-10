@@ -238,7 +238,7 @@ pub(super) async fn apply(
     }
 }
 
-pub(super) async fn resume(
+pub(in super::super) async fn resume(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,
@@ -298,6 +298,17 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let request_was_fresh = request.is_some();
+    if request_was_fresh
+        && !admission.bind_use_receipt_owner(
+            command,
+            Some(super::super::session_ingress::UseReceipt::NpcCoinExchange(
+                fence,
+            )),
+        )
+    {
+        return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+    }
     let accepting = request.is_some();
     let result = admission
         .root
@@ -316,6 +327,20 @@ async fn execute(
         .await;
     match result {
         Ok(None) => None,
+        Err(error) if request_was_fresh && !error.issued => {
+            super::super::command_write::record_prewrite_read_error(&error.error);
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
+        Err(error)
+            if request_was_fresh
+                && matches!(
+                    error.error,
+                    crate::durability::DurabilityError::CommitRejected
+                        | crate::durability::DurabilityError::CommitTransactionTimeout
+                ) =>
+        {
+            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+        }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
             if accepting {
