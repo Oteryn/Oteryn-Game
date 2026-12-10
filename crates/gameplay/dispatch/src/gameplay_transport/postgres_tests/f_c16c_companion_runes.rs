@@ -60,6 +60,9 @@ const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 91];
 enum Case {
     ExactMana,
     BlackSkull,
+    EmptyBlackSkull,
+    EmptyLowMagic,
+    EmptyEligible,
     Cap,
     CapLowMana,
     CapLowMagic,
@@ -85,27 +88,49 @@ fn convince_exact_entity_at_species_mana_and_last_summon_slot() -> TestResult {
 
 #[test]
 fn black_skull_refuses_convince_without_payment() -> TestResult {
-    scenario(Case::BlackSkull, "black_skull_refuses_convince_without_payment")
+    scenario(
+        Case::BlackSkull,
+        "black_skull_refuses_convince_without_payment",
+    )
+}
+
+#[test]
+fn convince_checks_skull_and_magic_level_before_empty_tile() -> TestResult {
+    scenario(Case::EmptyBlackSkull, "convince_empty_black_skull")?;
+    scenario(Case::EmptyLowMagic, "convince_empty_low_magic")?;
+    scenario(Case::EmptyEligible, "convince_empty_eligible")
 }
 
 #[test]
 fn convince_refuses_a_funded_cast_at_the_summon_cap() -> TestResult {
-    scenario(Case::Cap, "convince_refuses_a_funded_cast_at_the_summon_cap")
+    scenario(
+        Case::Cap,
+        "convince_refuses_a_funded_cast_at_the_summon_cap",
+    )
 }
 
 #[test]
 fn convince_one_mana_short_preserves_creature_and_charge() -> TestResult {
-    scenario(Case::LowMana, "convince_one_mana_short_preserves_creature_and_charge")
+    scenario(
+        Case::LowMana,
+        "convince_one_mana_short_preserves_creature_and_charge",
+    )
 }
 
 #[test]
 fn convince_reports_cap_before_insufficient_mana() -> TestResult {
-    scenario(Case::CapLowMana, "convince_reports_cap_before_insufficient_mana")
+    scenario(
+        Case::CapLowMana,
+        "convince_reports_cap_before_insufficient_mana",
+    )
 }
 
 #[test]
 fn convince_reports_magic_level_before_summon_cap() -> TestResult {
-    scenario(Case::CapLowMagic, "convince_reports_magic_level_before_summon_cap")
+    scenario(
+        Case::CapLowMagic,
+        "convince_reports_magic_level_before_summon_cap",
+    )
 }
 
 #[test]
@@ -191,7 +216,10 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
 
 async fn run_case(admin: String, case: Case) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        run_fixture(harness, case).await
+    })
+    .await
 }
 
 async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
@@ -203,6 +231,10 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             | Case::Stacked
             | Case::AnimateReplay
     );
+    let empty = matches!(
+        case,
+        Case::EmptyBlackSkull | Case::EmptyLowMagic | Case::EmptyEligible
+    );
     let replay = matches!(case, Case::ConvinceReplay | Case::AnimateReplay);
     let expected = match case {
         Case::ExactMana
@@ -210,10 +242,15 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
-        Case::BlackSkull => UseDisposition::Rejected,
-        Case::MissingRevision | Case::LowMana | Case::CapLowMagic => UseDisposition::RequirementNotMet,
+        Case::BlackSkull | Case::EmptyBlackSkull => UseDisposition::Rejected,
+        Case::EmptyEligible => UseDisposition::NoTarget,
+        Case::MissingRevision | Case::LowMana | Case::CapLowMagic | Case::EmptyLowMagic => {
+            UseDisposition::RequirementNotMet
+        }
         Case::Pz => UseDisposition::ProtectionZone,
-        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
+        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => {
+            UseDisposition::TargetIllegal
+        }
     };
     let committed = expected == UseDisposition::Committed;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
@@ -362,7 +399,18 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
         runtime
-            .realize_native_qualification_spawn(channel_pin.clone(), &target_key, target_position)
+            .realize_native_qualification_spawn(
+                channel_pin.clone(),
+                &target_key,
+                if empty {
+                    MovementLocalPosition {
+                        y: VICTIM.y + 1,
+                        ..VICTIM
+                    }
+                } else {
+                    target_position
+                },
+            )
             .map_err(debug)?;
         if case == Case::ExactMana {
             let first = runtime.visible_entities().creatures[0].actor;
@@ -486,7 +534,11 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .map_err(debug)?,
         BuildCommitOutcome::Committed(_)
     ));
-    let magic_level = if case == Case::CapLowMagic { 4 } else { 10 };
+    let magic_level = if matches!(case, Case::CapLowMagic | Case::EmptyLowMagic) {
+        4
+    } else {
+        10
+    };
     let trained = DurableBuildState::new(druid.vocation(), (magic_level, 0), druid.skills())
         .map_err(debug)?;
     harness
@@ -604,7 +656,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .map_err(debug)?;
     }
 
-    if case == Case::BlackSkull {
+    if matches!(case, Case::BlackSkull | Case::EmptyBlackSkull) {
         sqlx::query(
             "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",
@@ -670,9 +722,9 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         };
         let intent = UseIntent {
             target: UseTarget::Item(source.ok_or("rune handle")?),
-            use_with: if animate { None } else { Some(victim) },
+            use_with: if animate || empty { None } else { Some(victim) },
             use_with_map_item: None,
-            use_with_position: if animate {
+            use_with_position: if animate || empty {
                 Some(SpellTargetPosition {
                     x: wire_victim.x,
                     y: wire_victim.y,

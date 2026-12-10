@@ -260,10 +260,19 @@ pub(super) async fn prepare_direct(
                 }
             }
         }
-        let snapshot = visible
-            .into_iter()
-            .min_by_key(|m| m.actor.actor_local_id())
-            .ok_or(SpellCastDisposition::TargetIllegal)?;
+        let Some(snapshot) = visible.into_iter().min_by_key(|m| m.actor.actor_local_id()) else {
+            if selected.is_none() && legacy.is_some() {
+                // Positional USE reaches the cast owner even on an empty tile.
+                // The wrapper has checked skull; qualify magic before reporting no target.
+                if let crate::spell::Carrier::Rune { magic_level, .. } = spell.carrier
+                    && caster.magic_level < magic_level
+                {
+                    return Err(SpellCastDisposition::MagicLevelTooLow);
+                }
+                return Err(SpellCastDisposition::TargetRequired);
+            }
+            return Err(SpellCastDisposition::TargetIllegal);
+        };
         let selected_actor = snapshot.actor;
         let target = crate::spell::target::CastTarget {
             caster: u64::from(b.actor.actor_local_id()),
