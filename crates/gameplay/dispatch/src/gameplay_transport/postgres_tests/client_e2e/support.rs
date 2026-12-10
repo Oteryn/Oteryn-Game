@@ -36,6 +36,7 @@ pub(super) enum Case {
     M06,
     M08,
     M09,
+    M10,
     P01,
     P02,
     P03,
@@ -151,12 +152,28 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M06 => "oteryn:item.tibia.i1628",
             Case::M08 => "oteryn:item.tibia.i867",
             Case::M09 => "oteryn:item.tibia.i7236",
+            Case::M10 => "oteryn:item.tibia.i3944",
             Case::P14 => "oteryn:item.tibia.i16198",
             Case::P15 => "oteryn:item.tibia.i28558",
             Case::P21 => "oteryn:item.tibia.i25060",
             _ => "oteryn:item.tibia.i2854",
         };
-        let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
+        let alternate_states: &[&str] = match case {
+            Case::M08 => &["oteryn:item.tibia.i868"],
+            Case::M09 => &["oteryn:item.tibia.i7237"],
+            Case::M10 => &["oteryn:item.tibia.i3945"],
+            _ => &[],
+        };
+        let states = alternate_states
+            .iter()
+            .map(|&key| {
+                Ok((
+                    key,
+                    reference(key).ok_or("fixture successor object")?.get() - 1,
+                ))
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_states(
             (
                 fixture_object,
                 reference(fixture_object).ok_or("fixture object")?.get() - 1,
@@ -165,6 +182,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 "oteryn:item.tibia.i3031",
                 reference("oteryn:item.tibia.i3031").ok_or("gold")?.get() - 1,
             ),
+            &states,
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
@@ -226,7 +244,7 @@ fn body(case: Case, admin: String) -> TestResult {
                     .ok_or("training tile")?
                     .flags = 1;
             }
-            Case::M05 | Case::M08 | Case::M09 | Case::P21 => {}
+            Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
@@ -305,19 +323,43 @@ fn body(case: Case, admin: String) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let frame = if matches!(case, Case::M10) {
+            let frame = world.frame_binding_digest(deps.admitted.world_id);
+            deps.combat_room = Some(
+                deps.room
+                    .bundle_view(
+                        cells.clone(),
+                        frame,
+                        world.map_revision_digest(),
+                        crate::content::NativeEntryStart {
+                            x: 7,
+                            y: 0,
+                            floor: 7,
+                        },
+                    )
+                    .ok_or("trap combat room")?,
+            );
+            sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+                .bind(id(42).as_slice()).execute(&h.pool).await?;
+            sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'m10-client-e2e')")
+                .bind(id(42).as_slice()).execute(&h.pool).await?;
+            frame
+        } else {
+            activation.frame_binding().digest()
+        };
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
             generation.identity().server_artifact_digest(),
             generation.identity().client_artifact_digest(),
-            activation.frame_binding().digest(),
+            frame,
             world.map_revision_digest(),
             (7, 0, 7),
         );
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
-            .bind(generation.identity().client_artifact_digest().as_slice()).bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+            .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
         // Initialize epoch zero from the same issued generation, before seeding value.
         // The cyclopedia seed uses placeholder digests and cannot precede this activation.
         sqlx::query("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
@@ -325,7 +367,7 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind("client-e2e-bundle")
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
-            .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+            .bind(frame.as_slice()).execute(&h.pool).await?;
         if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
@@ -422,6 +464,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::P14
                 | Case::P15
                 | Case::P21
+                | Case::M10
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
@@ -483,7 +526,7 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
-            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 => {
+            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 | Case::M10 => {
                 wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1
             }
             Case::P01 => wire::charm_progression::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
@@ -514,13 +557,13 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         if matches!(
             case,
-            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06 | Case::M10
         ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
         if matches!(
             case,
-            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09
+            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 | Case::M10
         ) {
             supported.extend([11, 13, 15]);
         }
@@ -610,6 +653,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M06 => super::m06::exercise(&h, &owner, admitted).await?,
             Case::M08 => super::m08::exercise(&h, &owner, admitted).await?,
             Case::M09 => super::m09::exercise(&h, &owner, admitted).await?,
+            Case::M10 => super::m10::exercise(&h, &owner, admitted).await?,
             Case::P01 => super::p01::exercise(&h, &owner, admitted).await?,
             Case::P02 => super::p02::exercise(&h, &owner, admitted).await?,
             Case::P03 => super::p03::exercise(&h, &owner, admitted).await?,
@@ -971,7 +1015,7 @@ pub(super) fn vertical_scenario(
     )
 }
 
-fn spell_feedback(
+pub(super) fn spell_feedback(
     session: &mut ClientSession,
 ) -> TestResult<(String, Option<client::item_effects::PresentationEventKind>)> {
     session

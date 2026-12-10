@@ -50,6 +50,18 @@ pub(super) async fn client_scenario(
     run(admin, case, true, None, drive).await
 }
 
+pub(super) async fn rope_client_scenario(
+    admin: String,
+    drive: impl AsyncFnOnce(
+        &Harness,
+        &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+        super::AdmittedSession,
+        NonZeroU32,
+    ) -> Option<TestResult>,
+) -> TestResult {
+    run(admin, 3, true, Some(("oteryn:item.tibia.i3003", 386, RopeUse::Climb)), drive).await
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RopeUse {
     Climb,
@@ -602,6 +614,12 @@ async fn run(
         let definition = index
             .definition_ref("Item", tool, "definition-r1")
             .ok_or("tool reference")?;
+        if let Some(result) = drive(&h, &owner, admitted, definition).await {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return result.and(h.cleanup().await);
+        }
         let digest = bundle.base().digest();
         let target_x = if distant {
             12

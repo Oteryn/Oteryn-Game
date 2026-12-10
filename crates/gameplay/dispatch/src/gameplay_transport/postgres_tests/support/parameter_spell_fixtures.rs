@@ -50,7 +50,7 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario_inner(admin, case, world_type).await)
+            run(async move |admin| scenario_inner(admin, case, world_type, async |_, _, _| None).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -58,7 +58,25 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
         .map_err(Into::into)
 }
 
-async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> TestResult {
+pub(super) fn find_fiend_client_scenario(
+    drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>
+        + Send
+        + 'static,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        scenario_inner(admin, 111, None, drive).await
+    })
+}
+
+async fn scenario_inner(
+    admin: String,
+    case: u8,
+    world_type: Option<i16>,
+    drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>,
+) -> TestResult {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 
     let _clock = (case == 6).then(|| test_clock::set(Schedule::default(), 0));
@@ -328,6 +346,12 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if let Some(result) = drive(&h, &owner, admitted).await {
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return result.and(h.cleanup().await);
+    }
     if find_fiend_case {
         find_fiend::exercise(&h, &owner, admitted, target_actor.ok_or("observer")?, case).await?;
         drop(owner);

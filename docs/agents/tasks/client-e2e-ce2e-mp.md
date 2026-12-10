@@ -15,8 +15,10 @@ needs CI.
 | M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
 | M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
 | M06 | Covered | `m06::client_e2e_m06_key_unlock` shows the wrong-key refusal and the door opening for the correct key, then persists the position reached through the door. |
+| M07 | Covered | `m07::client_e2e_m07_rope_spot_ascent` refuses bare use of a rope spot, then shows the ascent with a carried rope and persists the landing. |
 | M08 | Covered | `m08::client_e2e_m08_shovel_opens_terrain` refuses an unrelated tool and confirms the opened hole on the client map and in the durable terrain transform. |
 | M09 | Covered | `m09::client_e2e_m09_ice_fishing` shows one catch, one bait consumed and the spent hole, then refuses a second catch with matching durable inventory and craft receipt. |
+| M10 | Covered | `m10::client_e2e_m10_spike_trap` observes a blocked step, then the spike trap activation and damage, and verifies the saved health and position. |
 | M11a | Covered | `m11a::client_e2e_m11a_levitate` renders an invalid-direction refusal and an upward teleport, then checks the durable position and mana. |
 | M11b | Covered | `m11b::client_e2e_m11b_magic_rope` rejects a parameter to Magic Rope and shows the teleport from a rope spot, with durable position and mana. |
 | P01 | Covered | `p01::client_e2e_p01_bestiary_completion_and_locked_charm` shows the completed race and charm-point balance, refuses assignment of a locked charm and checks the durable race count. |
@@ -36,6 +38,7 @@ needs CI.
 | P16 | Covered | `p16::client_e2e_p16_blessing_holdings` shows a durable blessing and clears the holdings result on a refused refresh. |
 | P17 | Covered | `p17::client_e2e_p17_exiva_privacy` confirms the saved allow-all mode and refuses to add an unresolved player. |
 | P18 | Covered | `p18::client_e2e_p18_dust_to_slivers` displays the committed conversion and insufficient-dust refusal, with one applied operation and exact resource balances. |
+| P19 | Covered | `p19::client_e2e_p19_find_fiend` shows the selected fiend’s relative position and private effect, refuses a parameter and verifies the persisted mana debit. |
 | P21 | Covered | `p21::client_e2e_p21_imbuement_scroll_and_occupied_slot` shows Basic Strike after applying a scroll, refuses an occupied slot and verifies the durable imbuement and scroll debit. |
 | P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
 | P22b | Covered | `p22b::client_e2e_p22b_bosstiary_kill_gate` refuses an uncredited boss and shows Ferumbras at one kill after credit, with the matching durable membership. |
