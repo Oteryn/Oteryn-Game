@@ -3,10 +3,11 @@ use super::{Dependencies, TestResult, fixture::join_two};
 
 use crate::bestiary_postgres_harness::{self as fixture, CHANNEL, Harness, WORLD, debug, id};
 
+use crate::durability::DurabilityRoot;
 use crate::foundation::{ChannelId, ChannelRuntimeV1, MessageType, WorldId};
 
 use crate::gameplay_transport::{
-    SeamRooms,
+    ROPE_HOLDER_REGISTRATIONS, SeamRooms,
     capabilities::SelectedCapabilities,
     connection::{
         AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -628,7 +629,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     let initialized = if offer_contention {
         use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
         let held = read_retry(&h.root, async || {
-            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                .map_err(CheckError::from)
         })
         .await
         .map_err(debug)?;
@@ -636,12 +638,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             !owner.ensure_source_map_initialized().await,
             "the held root must prevent the initial map commit"
         );
-        let (initialized, ()) = join_two(initialize, async move {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            drop(held);
-        })
-        .await;
-        initialized
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        initialize.await
     } else {
         initialize.await
     };
@@ -709,7 +707,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     {
         // Separate fixture holders isolate the Channel lock from the production
         // root's single-holder admission policy.
-        let reader = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+        let reader = DurabilityRoot::connect_test_runtime(&h.database.url)?;
         reader.await_ready().await?;
         let reader_authority = reader
             .open_character_authority(&seal)
@@ -752,12 +750,18 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     let owner_ref = &owner;
     let a_admitted = admitted[0];
     let b_admitted = admitted[1];
+    let (registrations, mut holder_waits) = tokio::sync::mpsc::unbounded_channel();
+    // Match the listener's holder owner per connection. Polled on one
+    // fixture thread, these peers would otherwise share the lane's no-wait guard.
     let serving = join_two(
-        async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
-        async move {
+        DurabilityRoot::with_holder_owner(ROPE_HOLDER_REGISTRATIONS.scope(
+            registrations,
+            async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
+        )),
+        DurabilityRoot::with_holder_owner(async move {
             let _ = ready_b.await;
             serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await
-        },
+        }),
     );
     let driving = async {
         let mut a = Peer::open(client_a).await?;
@@ -809,17 +813,25 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let offered = if offer_contention {
             use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
             let held = read_retry(&h.root, async || {
-                crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                    .map_err(CheckError::from)
             })
             .await
             .map_err(debug)?;
-            let (offered, ()) = join_two(a.trade(offer_a), async move {
-                // Model an in-flight background read returning the sole ready holder.
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                drop(held);
-            })
-            .await;
-            offered?
+            // Discard any registrations from join. The offer must reach the
+            // holder queue before this pass returns the sole connection.
+            while holder_waits.try_recv().is_ok() {}
+            let mut offer = std::pin::pin!(a.trade(offer_a));
+            tokio::select! {
+                registration = holder_waits.recv() => {
+                    registration.ok_or("offer holder registration channel closed")?;
+                }
+                result = &mut offer => {
+                    return Err(format!("trade offer returned before waiting for the holder: {result:?}").into());
+                }
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            offer.await?
         } else {
             a.trade(offer_a).await?
         };
@@ -1617,7 +1629,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         .player_trades
         .completed_request()
         .ok_or("committed native request")?;
-    let restarted = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+    let restarted = DurabilityRoot::connect_test_runtime(&h.database.url)?;
     assert!(restarted.maintain_ready_once().await?);
     let recovered = restarted
         .open_character_authority(&seal)
@@ -1823,7 +1835,6 @@ async fn trade_inspection_retries_busy_spell_lane(
     admitted: AdmittedSession,
     counter: wire::Offer,
 ) -> TestResult {
-    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
     use oteryn_protocol_oteryn::inspection::Request;
     use std::sync::Arc;
@@ -1866,7 +1877,6 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     stream: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
     trade_id: [u8; 16],
 ) -> TestResult {
-    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, inspection::TRADE_BEFORE_METADATA};
     use oteryn_protocol_oteryn::inspection::Request;
     use std::sync::Arc;
@@ -1954,7 +1964,7 @@ async fn trade_command_handoff(
     use std::{future::Future, task::Poll};
     let root = &h.root;
     let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
-    let command = crate::durability::DurabilityRoot::with_holder_owner(command);
+    let command = DurabilityRoot::with_holder_owner(command);
     let mut command = std::pin::pin!(command);
     let first = std::future::poll_fn(|cx| Poll::Ready(command.as_mut().poll(cx))).await;
     assert!(
