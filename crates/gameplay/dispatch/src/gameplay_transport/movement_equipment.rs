@@ -151,16 +151,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let store = FreshAdmissionStore::from_root(self.root.clone());
         use crate::gameplay_transport::connection::AdmissionRefusal::{Rejected, Unavailable};
-        // All three reads share the bounded durability holder. Retry an
-        // unavailable holder without turning a missing policy or stale fence
-        // into an equipment grant. The physical predecessor is checked again
-        // by current_delta before the actual Movement commit.
+        // A busy checkout can recover. An absent or invalid equipment snapshot
+        // contributes no modifier and must leave time for the actual step.
+        let checkout_refusal = |error: crate::durability::DurabilityError| {
+            if error.is_holder_unavailable() {
+                Unavailable
+            } else {
+                Rejected
+            }
+        };
         let (read, delta) = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
             .retry_unavailable(async || {
                 let current = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| Unavailable)?
+                    .map_err(checkout_refusal)?
                     .0;
                 if current.session_state() != GameSessionState::Active
                     && !(forced && current.session_state() == GameSessionState::Reconnectable)
@@ -186,10 +191,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_movement_equipment(self.character, self.holder, &fence, digest)
                     .await
                     .map_err(|error| match error {
-                        crate::durability::character_equipment::EquipmentError::Rejected(_) => {
-                            Rejected
-                        }
-                        _ => Unavailable,
+                        crate::durability::character_equipment::EquipmentError::Durability(
+                            error,
+                        ) => checkout_refusal(error),
+                        _ => Rejected,
                     })?;
                 if read.fence() != &fence
                     || read.equipment().character != *fence.character_id.as_bytes()
@@ -202,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let after = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| Unavailable)?
+                    .map_err(checkout_refusal)?
                     .0;
                 if (after.session_state() != GameSessionState::Active
                     && !(forced && after.session_state() == GameSessionState::Reconnectable))
