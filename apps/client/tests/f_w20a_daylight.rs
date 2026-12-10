@@ -1,4 +1,4 @@
-use oteryn_client::play::{PlayLink, PlayView, play_channel, run_session};
+use oteryn_client::play::{PlayEvent, PlayLink, PlayView, play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, Recovery, Session, read_frame, write_frame};
 use std::time::Duration;
@@ -61,11 +61,10 @@ async fn replay() -> TestResult {
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let (link, commands, outbox) = play_channel();
     let play = tokio::spawn(run_session(session, commands, outbox));
-    assert_render(&mut view, &link, "17:26", 250).await?;
+    assert_render(&mut view, &link, "17:26", 250, None).await?;
     write_frame(&mut peer, DUSK_DELTA).await?;
-    assert_render(&mut view, &link, "17:30", 243).await?;
-    play.abort();
-    assert!(play.await.is_err_and(|error| error.is_cancelled()));
+    assert_render(&mut view, &link, "17:30", 243, Some(peer)).await?;
+    tokio::time::timeout(DEADLINE, play).await??;
 
     // Replay the same join prefix to obtain a real RecoveryState at the cursor
     // of a peer that lost the dusk frame before applying it.
@@ -109,9 +108,8 @@ async fn replay() -> TestResult {
     assert_eq!(resumed.last_server_sequence(), 1);
     let (link, commands, outbox) = play_channel();
     let play = tokio::spawn(run_session(resumed, commands, outbox));
-    assert_render(&mut view, &link, "06:00", 47).await?;
-    play.abort();
-    assert!(play.await.is_err_and(|error| error.is_cancelled()));
+    assert_render(&mut view, &link, "06:00", 47, Some(peer)).await?;
+    tokio::time::timeout(DEADLINE, play).await??;
     Ok(())
 }
 
@@ -120,20 +118,36 @@ async fn assert_render(
     link: &PlayLink,
     time: &str,
     ambient: u8,
+    mut final_peer: Option<DuplexStream>,
 ) -> TestResult {
-    tokio::time::timeout(DEADLINE, async {
+    let expect_end = final_peer.is_some();
+    let publications = tokio::time::timeout(DEADLINE, async {
+        let mut count = 0;
         loop {
-            view.tick(link).map_err(|error| format!("{error:?}"))?;
-            if view.world_clock_text().as_deref() == Some(time) {
-                break;
+            match link.poll() {
+                Some(PlayEvent::Pushed(pushed)) => {
+                    if pushed.world_clock.is_some() {
+                        count += 1;
+                        assert_eq!(count, 1, "duplicate clock publication for {time}");
+                        drop(final_peer.take());
+                    }
+                    view.apply_pushed(&pushed)?;
+                }
+                Some(PlayEvent::Ended(_)) if expect_end => break,
+                Some(PlayEvent::Ended(class)) => {
+                    return Err(format!("session ended before the dusk frame: {class:?}").into());
+                }
+                Some(_) => {}
+                None if count > 0 && !expect_end => break,
+                None => tokio::task::yield_now().await,
             }
-            tokio::task::yield_now().await;
         }
-        Ok::<(), String>(())
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(count)
     })
     .await??;
+    assert_eq!(publications, 1, "clock publications for {time}");
     assert_eq!(view.scene().sprites().lighting.ambient, [ambient; 3]);
-    assert!(link.poll().is_none(), "the delivery must drain in one tick");
+    assert!(link.poll().is_none(), "the clock delivery must be drained");
     view.tick(link).map_err(|error| format!("{error:?}"))?;
     assert_eq!(view.world_clock_text().as_deref(), Some(time));
     assert_eq!(view.scene().sprites().lighting.ambient, [ambient; 3]);
