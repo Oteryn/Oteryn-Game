@@ -25,7 +25,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     .await
                     .map_err(debug)?;
                 let deps = Dependencies::new()?;
-                let owner = deps.owner(&harness, &authority);
+                let mut owner = deps.owner(&harness, &authority);
                 let mut admitted = deps.admitted;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                     BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -65,6 +65,36 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     )
                 };
                 assert_eq!(durable_counts().fetch_one(&harness.pool).await?, (0, 0));
+                assert!(
+                    matches!(
+                        owner
+                            .task_board_wire(admitted, 1, wire::COMMAND_TYPE_TASK_BOARD, &reroll)
+                            .await,
+                        TaskBoardReply::Rejected,
+                    ),
+                    "missing catalogue"
+                );
+                assert_eq!(durable_counts().fetch_one(&harness.pool).await?, (0, 0));
+
+                let lowered =
+                    oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                        .map_err(debug)?;
+                owner.quest_catalogue = Some(std::sync::Arc::new(
+                    oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue()).map_err(debug)?,
+                ));
+                assert!(
+                    owner.shared_task_board_catalogue().is_some(),
+                    "guard rows require a valid catalogue"
+                );
+                let with_capability = |capability| -> TestResult<_> {
+                    let mut session = admitted;
+                    session.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[1, wire::CAPABILITY_TASK_BOARD_V1, capability],
+                    )
+                    .ok_or("Task Board capability control")?;
+                    Ok(session)
+                };
                 for (index, (label, session, kind, payload)) in [
                     (
                         "unknown action",
@@ -92,7 +122,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     ),
                     (
                         "daily claim on board command",
-                        admitted,
+                        with_capability(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1)?,
                         wire::COMMAND_TYPE_TASK_BOARD,
                         claim.as_slice(),
                     ),
@@ -104,7 +134,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     ),
                     (
                         "reroll on weekly results command",
-                        admitted,
+                        with_capability(wire::full::CAPABILITY_WEEKLY_RESULTS_V1)?,
                         wire::full::COMMAND_WEEKLY_RESULTS,
                         reroll.as_slice(),
                     ),
@@ -120,18 +150,12 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                         wire::COMMAND_TYPE_TASK_BOARD,
                         reroll.as_slice(),
                     ),
-                    (
-                        "missing catalogue",
-                        admitted,
-                        wire::COMMAND_TYPE_TASK_BOARD,
-                        reroll.as_slice(),
-                    ),
                 ]
                 .into_iter()
                 .enumerate()
                 {
                     let reply = owner
-                        .task_board_wire(session, u64::try_from(index)? + 1, kind, payload)
+                        .task_board_wire(session, u64::try_from(index)? + 2, kind, payload)
                         .await;
                     assert!(
                         matches!(reply, TaskBoardReply::Rejected),
