@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 #[path = "stack_quantity/item_move_9.rs"]
 mod item_move_9;
 
-const MOVE_WRITE_LOCK: &str = "LOCK TABLE game_item_nested_entries IN SHARE MODE";
+const MOVE_WRITE_LOCK: &str = "SELECT pg_advisory_xact_lock(938009)";
 
 #[test]
 fn stack_quantity_dispatch_split_merge_drop_replay_and_atomic_refusals() -> TestResult {
@@ -248,6 +248,23 @@ fn scenario(mode: Mode) -> TestResult {
             return harness.cleanup().await;
         }
         if matches!(mode, Mode::InterruptedMove | Mode::RelogMove) {
+            // The carried move's 1 ms lock timeout is shorter than the fixture's
+            // observation cadence. Pause only the receipt insert so we can observe
+            // the staged move while the ordinary statement and pass deadlines apply.
+            sqlx::raw_sql(
+                "CREATE FUNCTION antidup_move_wait_at_receipt() RETURNS trigger LANGUAGE plpgsql
+                 SET lock_timeout = '0' AS $$
+                 BEGIN
+                     PERFORM pg_advisory_xact_lock(938009);
+                     RETURN NEW;
+                 END $$;
+                 CREATE TRIGGER antidup_move_receipt_gate
+                 BEFORE INSERT ON game_item_loop_move_receipts
+                 FOR EACH ROW EXECUTE FUNCTION antidup_move_wait_at_receipt();",
+            )
+            .execute(&harness.pool)
+            .await?;
+            harness.root.await_ready().await?;
             let before = antidup::totals(&harness.pool).await?;
             let move_stack = exchange(&owner, admitted, 1, None, 100, true, true);
             let next = if mode == Mode::InterruptedMove {
@@ -286,6 +303,7 @@ fn scenario(mode: Mode) -> TestResult {
             drop(owner);
             drop(authority);
             drop(seal);
+            harness.root.close_test_pools().await;
             return harness.cleanup().await;
         }
         // Split 30 into the visible carried bag. Source keeps its identity and 70 units.
@@ -567,7 +585,6 @@ async fn exchange_with_boss_fences(
             &actual,
         )
         .await?;
-        client.shutdown().await?;
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
@@ -576,6 +593,7 @@ async fn exchange_with_boss_fences(
                 if result.command_id == command_id {
                     let disposition = decode_item_move_result_with_equip_drop(result.payload, true)
                         .map_err(debug)?;
+                    client.shutdown().await?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }
