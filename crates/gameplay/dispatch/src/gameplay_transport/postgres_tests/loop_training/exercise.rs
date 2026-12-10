@@ -199,8 +199,7 @@ fn statue_scenario(
                 .current_session(admitted.game_session_id)
                 .await?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
-            .await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         admitted.continuity.selected_capabilities =
