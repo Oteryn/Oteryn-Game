@@ -28,8 +28,22 @@ Both exact-name tests failed twice against local PostgreSQL in a clean detached 
   lost acknowledgement returned a USE result
   ```
 
+- `inbox_container_dispatch_opens_delivered_mail_and_withdraws_exact_root`, at `postgres_tests/depot_dispatch/mail_cases.rs:911`, failed twice on the same clean staging SHA and on the E09 candidate.
+
+  ```text
+  assertion `left == right` failed
+    left: "Fixture Hero\nThais"
+   right: "Fixture Hero"
+  ```
+
 ## f-e08 · Depot search
 
 - `crates/client-ui/src/features/0153-depot-search/protocol.rs` retains the mixed search results and shows the capacity message after a refused retrieval. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` failed with an empty result list before the fix and passed with it restored.
 - The all-targets check passed. Eleven new tests passed, including ten PostgreSQL cases. Six existing UI protocol tests passed, including depot search. The production fix was retained.
 - Open in BUGS.md. A location-spanning Retrieve All still uses separate stash and depot/Inbox transactions and receipts.
+
+## f-e09 · Mail posting
+
+- Reverted the missing-address change in `crates/gameplay/durability/src/durability/mail.rs` and its mapping in `crates/gameplay/dispatch/src/gameplay_transport/mail.rs`. Adding `NoAddress` to the exhaustive public `MailPostRefusal` enum changes the Rust contract, even though the wire value already exists.
+- Removed the dependent `unaddressed_parcel_keeps_sender_custody` case. The seven remaining new tests passed, including five PostgreSQL cases. Nine existing tests passed, including five PostgreSQL cases. One existing inbox test failed on both the package and staging. The all-targets check passed.
+- Open in BUGS.md. Missing parcel addresses still return `UnknownRecipient` where MAIL-0 calls for `NoAddress`.
