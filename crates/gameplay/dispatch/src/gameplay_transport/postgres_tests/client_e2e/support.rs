@@ -15,6 +15,9 @@ pub(super) enum Case {
     DailyBoost,
     DepotDetail,
     DepotSearch,
+    E07,
+    E08,
+    E10,
     Hireling,
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
@@ -254,7 +257,7 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-        if matches!(case, Case::Store) {
+        if matches!(case, Case::E10 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
         }
         let mut offers = owner.offered_capabilities().to_vec();
@@ -263,7 +266,9 @@ fn body(case: Case, admin: String) -> TestResult {
         let capability = match case {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
-            Case::DepotDetail | Case::DepotSearch => 153,
+            Case::DepotDetail | Case::DepotSearch | Case::E08 => wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+            Case::E07 => wire::stash::CAPABILITY_STASH_V1,
+            Case::E10 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -319,6 +324,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
+            Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
+            Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquipLeatherHelmet => {
@@ -514,9 +522,7 @@ pub(super) async fn browse_open(
         ..Default::default()
     };
     let command = open(&mut panel).ok_or("client browse command")?;
-    let reply = client
-        .gated_command(command.capability, command.command_type, &command.payload)
-        .await?;
+    let reply = send_command(client, &command).await?;
     apply_result(&mut panel, &reply);
     Ok(panel)
 }
@@ -549,4 +555,11 @@ pub(super) async fn move_for_player(
 
 pub(super) async fn count_for_item(h: &Harness, sql: &'static str, seed: u8) -> TestResult<i64> {
     Ok(sqlx::query_scalar(sql).bind(id(seed).as_slice()).fetch_one(&h.pool).await?)
+}
+
+pub(super) async fn send_command(
+    client: &mut Client,
+    command: &runtime::server_mechanic::ServerMechanicCommand,
+) -> TestResult<runtime::server_mechanic::ServerMechanicResponse> {
+    Ok(client.gated_command(command.capability, command.command_type, &command.payload).await?)
 }
