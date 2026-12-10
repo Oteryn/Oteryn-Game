@@ -531,6 +531,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
         let ledger = Arc::new(SyncMutex::new(Ledger {
             balance: 60,
             malformed,
+            lose_next_delivery_receipt_ack: matches!(case, Case::Blessing),
             world: uuid(admitted.world_id.as_bytes()),
             ..Ledger::default()
         }));
@@ -1436,6 +1437,8 @@ async fn store_blessing_holdings(
         let result = purchase(owner, admitted, (wire::COMMAND_TYPE_STORE_PURCHASE, purchase_wire.clone())).await?;
         assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
     }
+    assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    super::store_fixtures::publish_pending_receipts(owner).await?;
     {
         let ledger = ledger.lock().expect("ledger");
         assert_eq!(ledger.purchases, 1);

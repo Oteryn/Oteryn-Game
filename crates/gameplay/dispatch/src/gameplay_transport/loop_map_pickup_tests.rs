@@ -8,9 +8,10 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
     let compact = route.split_whitespace().collect::<String>();
     // Only a command with no durable write may be refused; after a committed MINT the
     // retry resumes from the receipt (#3760 slice D).
-    assert!(compact.contains(
-        "ItemMoveStep::RetryPrecommitSql=>Dispatch::Interrupted(WriteState::not_issued())"
-    ));
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::Deferred|ItemMoveStep::RetryPrecommitSql=>",
+        "{Dispatch::Interrupted(WriteState::not_issued())}"
+    )));
     assert!(compact.contains(concat!(
         "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>Dispatch::Interrupted(",
         "WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable)"
@@ -35,9 +36,10 @@ fn non_mint_command_9_only_parks_for_holder_contention() {
         "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
     ));
     let compact: String = route.split_whitespace().collect();
-    assert!(compact.contains(
-        "ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSqlifretry_sql_until(sql_retry_until).await"
-    ));
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::Deferred|ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSql",
+        "ifretry_item_move_until(retry_deadline).await"
+    )));
     assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::Retry"));
     assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::IssuedUnknown"));
 }

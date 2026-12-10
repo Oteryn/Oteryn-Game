@@ -3,22 +3,24 @@ use super::TestResult;
 
 #[test]
 fn engoutfit_battle_mage_atomic_outfit_and_addons() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l2-battle-mage-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-l2-battle-mage-story")
 }
 
 #[test]
 fn engoutfit_beggar_atomic_outfit_and_addons() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l6-beggar-female-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l6-beggar-female-story",
+    )
 }
 
 #[test]
 fn engoutfit_assassin_atomic_outfit_and_addons() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l7-assassin-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-l7-assassin-story")
 }
 
 #[test]
 fn engoutfit_deepling_atomic_addon() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-deepling")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-deepling")
 }
 
 #[test]

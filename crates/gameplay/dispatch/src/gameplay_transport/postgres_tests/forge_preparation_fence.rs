@@ -2,7 +2,7 @@ use super::fixture::{Harness, debug, id};
 use super::item_forge_fixtures::{
     pair_wire::inventory,
     recovery::fresh_login,
-    support::{exchange, exchange_raw, seed_dust, send_command, together},
+    support::{exchange, exchange_raw, forge_world, seed_dust, send_command, together},
 };
 use super::item_forge_fusion_fixtures::{fee, fixture::assets};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
@@ -67,13 +67,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let generation = controller.active().ok_or("active generation")?;
     let room = pin.qualified_room().clone();
     let frame_digest = pin.frame_binding().digest();
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    let (channel_pin, cells) = forge_world(&pin, native)?;
     let deps = Dependencies::with_content(
-        pin.into_channel_pin(),
+        channel_pin,
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
     let mut a = deps.admitted;
     initialize(h, &deps, &owner, &mut a).await?;
     let store = FreshAdmissionStore::from_root(h.root.clone());

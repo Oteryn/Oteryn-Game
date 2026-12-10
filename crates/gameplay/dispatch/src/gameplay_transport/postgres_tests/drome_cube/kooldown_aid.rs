@@ -163,6 +163,8 @@ pub(super) async fn recover_on_successor(
 
     let ingress = &owner.states.command_ingress;
     let mut resumed = lost.retained;
+    // A lost commit acknowledgement can retire the only ready holder.
+    owner.root.await_ready().await?;
     owner.recover_pending_use_receipt(&resumed).await.ok_or("resolve the issued command from its original receipt")?;
     ingress.recover_trade_continuity(&mut resumed).ok_or("recover the issued ordinal")?;
 
@@ -308,6 +310,7 @@ pub(super) async fn run(
 
     let mut retained = lost.retained;
     let ingress = &owner.states.command_ingress;
+    owner.root.await_ready().await?;
     owner.recover_pending_use_receipt(&retained).await.ok_or("recover the original activation")?;
     ingress.recover_trade_continuity(&mut retained).ok_or("restore the recovered ordinal")?;
     {

@@ -393,9 +393,18 @@ pub(super) async fn receipt_exchange(
                 .map_err(debug)?;
             assert!(owner.command_controller_current(admitted).await);
             retry = last;
+            let redacted = if kind
+                == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+            {
+                oteryn_protocol_oteryn::server_modal::Reply::None
+                    .encode()
+                    .map_err(debug)?
+            } else {
+                Vec::new()
+            };
             assert_eq!(
                 command(&mut client, admitted, &mut retry, kind, payload).await?,
-                (CommandStatus::DuplicateReplay, Vec::new()),
+                (CommandStatus::DuplicateReplay, redacted),
                 "revoked node replayed the retained receipt for command type {kind}",
             );
             assert_eq!(

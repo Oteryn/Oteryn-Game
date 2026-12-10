@@ -59,7 +59,7 @@ fn run(name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 256 << 20, move || {
         super::quest_world_callbacks_fixtures::scenario(name, quest::START, false)
     })
 }

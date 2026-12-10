@@ -1417,7 +1417,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 assert!(lost_ack, "the real SELL_ALL write reached PostgreSQL COMMIT");
                 let error = outcome.err().ok_or("SELL_ALL must leave its ordinal unanswered")?;
                 assert!(error.to_string().contains("early eof"), "{error}");
-                super::maintain_ready(owner.root).await?;
+                owner.root.await_ready().await?;
                 let reference = crate::foundation::CommandRef::new(
                     admitted.game_session_id,
                     crate::foundation::CommandId::new(9).map_err(debug)?,

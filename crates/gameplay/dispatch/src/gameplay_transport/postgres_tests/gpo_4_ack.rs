@@ -1,5 +1,5 @@
 use super::fixture::{Harness, debug, id, run};
-use super::{TestResult, maintain_ready, prepare_current_session};
+use super::{TestResult, prepare_current_session};
 use crate::durability::platform_streams::{PageOutcome, SecurityRevocation, StreamPage};
 use crate::durability::{DurabilityError, with_stalled_commit_response};
 use crate::foundation::GameSessionId;
@@ -50,11 +50,17 @@ async fn check_ack(h: &Harness) -> TestResult {
         ..first.clone()
     };
     let apply = |after: Option<&str>, items, next: Option<&str>| {
-        h.root.apply_platform_stream_page(
-            after.map(str::to_owned),
-            StreamPage::SecurityRevocations(items),
-            next.map(str::to_owned),
-        )
+        let after = after.map(str::to_owned);
+        let next = next.map(str::to_owned);
+        async move {
+            let outcome = h
+                .root
+                .apply_platform_stream_page(after, StreamPage::SecurityRevocations(items), next)
+                .await?;
+            // A page's durable acknowledgement can outlive its retired holder.
+            h.root.await_ready().await?;
+            Ok::<_, DurabilityError>(outcome)
+        }
     };
 
     let PageOutcome::SecurityRevocationsCommitted(first_ack) =
@@ -143,7 +149,7 @@ async fn check_ack(h: &Harness) -> TestResult {
         unknown,
         Err(DurabilityError::CommitOutcomeUnknown)
     ));
-    maintain_ready(&h.root).await?;
+    h.root.await_ready().await?;
 
     let cursor = h
         .root

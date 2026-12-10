@@ -79,8 +79,12 @@ fn hand_ins_are_placed(marker: &str, expected: &[&str]) -> TestResult {
 #[test]
 fn qb_hunter_hand_ins_are_placed_and_stories_complete() -> TestResult {
     hand_ins_are_placed("hunter", &["oteryn:npc.elane", "oteryn:npc.legola"])?;
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l8-hunter-male-story")?;
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l8-hunter-female-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l8-hunter-male-story",
+    )?;
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l8-hunter-female-story",
+    )
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn qb_mage_and_summoner_hand_ins_are_placed() -> TestResult {
         "l8-mage-female-hat",
         &["oteryn:npc.myra", "oteryn:npc.zoltan"],
     )?;
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l8-mage-male-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-l8-mage-male-story")
 }
 
 #[test]
@@ -102,7 +106,9 @@ fn qb_wizard_hand_ins_are_placed_and_story_completes() -> TestResult {
         "wizard",
         &["oteryn:npc.lugri", "oteryn:npc.the_queen_of_the_banshees"],
     )?;
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l2-wizard-skull-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l2-wizard-skull-story",
+    )
 }
 
 // QB-2. Reference: TibiaWiki Cave Explorer and Revenant outfits and The Inquisition Quest.
@@ -132,7 +138,9 @@ fn qb_inquisition_guards_are_placed_and_story_completes() -> TestResult {
             "oteryn:npc.walter_the_guard",
         ],
     )?;
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-qnpcfx-m10-inquisition")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-qnpcfx-m10-inquisition",
+    )
 }
 
 // QB-3. Reference: TibiaWiki `Citizen_Outfits_Quest/Spoiler` and

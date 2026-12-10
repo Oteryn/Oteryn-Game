@@ -1028,7 +1028,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending = if attempts == 1 { stage(clock)? } else { None };
             }
             if let Some(error) = read_error {
-                return Err((error.into(), None));
+                return Err((ClockCheckpointError::WornImbuementRead(error), None));
             }
             {
                 let clocks = timed.imbuement_clocks();

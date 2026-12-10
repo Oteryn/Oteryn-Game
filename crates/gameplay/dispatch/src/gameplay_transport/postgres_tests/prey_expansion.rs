@@ -214,6 +214,7 @@ async fn store_purchase(
     let ledger = Arc::new(Mutex::new(Ledger {
         balance: 1_800,
         world: uuid(&world),
+        lose_next_delivery_receipt_ack: true,
         ..Ledger::default()
     }));
     owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::Enabled;
@@ -297,6 +298,8 @@ async fn store_purchase(
     request.purchase_request_id = id(231);
     let duplicate = purchase(owner, admitted, command(&request)?).await?;
     assert_eq!(duplicate.code, store::StorePurchaseCode::OfferUnavailable);
+    assert_eq!(ledger.lock().map_err(|_| "Platform ledger")?.receipts, 1);
+    super::store_fixtures::publish_pending_receipts(owner).await?;
     {
         let ledger = ledger.lock().map_err(|_| "Platform ledger")?;
         assert_eq!(ledger.purchases, 1);

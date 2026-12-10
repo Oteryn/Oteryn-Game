@@ -320,14 +320,14 @@ fn scenario(
             return result.and(cleanup);
         }
         let routes = [
-            (0, "help"),
-            (1, "kazordoon"),
-            (2, "edron"),
-            (2, "venore"),
-            (2, "darashia"),
-            (2, "ab'dendriel"),
+            (0, "help", "Help"),
+            (1, "kazordoon", "Kazordoon"),
+            (2, "edron", "Edron"),
+            (2, "venore", "Venore"),
+            (2, "darashia", "Darashia"),
+            (2, "ab'dendriel", "Ab'dendriel"),
         ];
-        for (ordinal, (index, keyword)) in routes.into_iter().enumerate() {
+        for (ordinal, (index, keyword, destination)) in routes.into_iter().enumerate() {
             owner.clock_origin -= std::time::Duration::from_secs(1);
             let npc = EntityRef {
                 identity: actors[index].placement_identity(),
@@ -343,9 +343,10 @@ fn scenario(
                 .ok_or("travel quote")?
                 .lines
                 .join(" ");
-            assert!(
-                text.contains("0 gold") && text.contains(keyword),
-                "source keyword {keyword}: {text}"
+            assert_eq!(
+                text,
+                format!("Do you seek a passage to {destination} for 0 gold?"),
+                "source keyword {keyword}"
             );
             if ordinal == 5 {
                 let arrived =
