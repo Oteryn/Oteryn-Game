@@ -1,12 +1,10 @@
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
-use super::support::{
-    self, Case, count, count_for_item, item_ref, move_for_player, runtime, wait_inventory,
-    with_step_peer,
-};
+use super::support::{self, Case, count, count_for_item, item_ref, move_for_player, runtime};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_session::world_map::MapDefinition;
 use runtime::inventory::{ItemMoveDestination::Ground, WorldTilePosition};
+use std::time::Duration;
 
 pub(super) const MAILBOX: &str = "oteryn:item.tibia.i3501";
 const RECIPIENT: &str = "Mail Recipient";
@@ -18,6 +16,9 @@ const TILE: WorldTilePosition = WorldTilePosition {
 
 #[test]
 fn client_e2e_e09_mailbox_drop_delivers_letter_and_refuses_unknown_recipient() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::E09)
 }
 
@@ -60,7 +61,7 @@ pub(super) async fn exercise(
 
     let letter = item_ref(owner, letter)?;
     let mailbox = MapDefinition::Item(item_ref(owner, MAILBOX)?);
-    with_step_peer(owner, admitted, async |mut client| {
+    support::play_selected(owner, admitted, async |mut client| {
         let map = client.world_map_snapshot().ok_or("joined world map")?;
         assert!(map.tiles.iter().any(|tile| (tile.position.x, tile.position.y, tile.position.floor) == (TILE.x, TILE.y, TILE.floor)
             && tile.items.iter().any(|item| item.definition == mailbox)));
@@ -74,7 +75,14 @@ pub(super) async fn exercise(
         assert_eq!(client.inventory(), Some(&inventory));
         assert_eq!(count(h, "SELECT count(*) FROM game_mail_operations").await?, 0);
         assert_eq!(move_for_player(&mut client, valid, Ground(TILE)).await?, "Item moved");
-        wait_inventory(&mut client, |inventory| inventory.entries.iter().all(|entry| entry.handle != valid)).await?;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !client.inventory().is_some_and(|inventory| {
+                inventory.entries.iter().all(|entry| entry.handle != valid)
+            }) {
+                client.wait_for_events(Duration::from_secs(20)).await?;
+            }
+            Ok::<_, oteryn_session::SessionError>(())
+        }).await??;
         assert!(client.inventory().ok_or("remaining letter")?.entries.iter().any(|entry| entry.handle == unknown));
         let delivered: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND l.character_id=encode($2,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3506')")
             .bind(id(90).as_slice()).bind(recipient.as_slice()).fetch_one(&h.pool).await?;
