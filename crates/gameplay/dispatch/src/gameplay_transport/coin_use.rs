@@ -210,6 +210,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 Some(UseOutcome::rejected())
             }
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                // Keep the exact toggle receipt binding for recovery. Retrying the
+                // intent as a fresh toggle could reverse the committed operation.
+                super::command_write::record_unresolved();
+                None
+            }
             Err(_) => None,
         }
     }
