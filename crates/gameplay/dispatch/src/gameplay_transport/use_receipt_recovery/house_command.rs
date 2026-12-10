@@ -78,7 +78,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some((false, super::super::house_sale::encode_snapshot(snapshot)?))
                 }
                 Ok(None) => Some((true, Vec::new())),
-                Err(HouseSaleError::Unavailable(error)) => failed(&error),
+                Err(HouseSaleError::Unavailable(error) | HouseSaleError::ReadFailed(error)) => {
+                    failed(&error)
+                }
                 Err(HouseSaleError::Conflict | HouseSaleError::Rejected) => None,
             },
             Kind::Management(request) => {

@@ -2499,6 +2499,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_ITEM_MOVE_INTENT,
         COMMAND_TYPE_HOTKEY_EQUIP,
         COMMAND_TYPE_HOUSE_TRANSFER,
+        oteryn_protocol_oteryn::house_sale::COMMAND,
         COMMAND_QUERY,
         COMMAND_PROJECTION,
         COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
