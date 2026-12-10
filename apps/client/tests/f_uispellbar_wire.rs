@@ -320,21 +320,25 @@ async fn scenario() -> Result<(), Error> {
             .await?,
         )
     })?;
+    let snapshot = resumed
+        .actor_cooldown_snapshot()
+        .ok_or("resumed cooldowns")?;
+    let now = snapshot.received_at;
+    let mut timers = oteryn_client_runtime::spell::ActionBar::default();
+    timers.apply_cooldowns(snapshot);
+    assert_eq!(
+        timers.cooldown_at(false, PRIOR_CAST.get(), now),
+        (60_000, 60_000)
+    );
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(resumed, commands, outbox));
     let mut view = PlayView::new(TileCoord::new(100, 100), 0, &[])?;
     tokio::time::timeout(WAIT, async {
-        while !link
-            .cooldown_bar_icons()
-            .iter()
-            .any(|icon| !icon.group && icon.id == PRIOR_CAST.get())
-        {
-            view.tick(&link).map_err(|end| format!("{end:?}"))?;
+        while link.actor_vitals().is_none() {
             tokio::task::yield_now().await;
         }
-        Ok::<_, Error>(())
     })
-    .await??;
+    .await?;
     assert_eq!(link.actor_vitals(), Some(vitals(50)));
     assert!(link.assign_bar_action(
         0,
@@ -376,13 +380,23 @@ async fn scenario() -> Result<(), Error> {
     }
     wait_feedback(&mut view, &link, "Spell cast").await?;
     assert_eq!(link.actor_vitals(), Some(vitals(30)));
-    let keys: Vec<_> = link
-        .cooldown_bar_icons()
-        .into_iter()
-        .filter(|icon| !icon.group)
-        .map(|icon| icon.id)
-        .collect();
-    assert_eq!(keys, [HEAL.get(), PRIOR_CAST.get()]);
+    let frame = wire::decode_wire_envelope(cast_frames[0])?;
+    let delta = wire::decode_state_delta(frame.payload())?;
+    timers.apply_cooldowns(&oteryn_session::ActorCooldownUpdate {
+        value: cooldown::decode_actor_cooldowns(delta.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        snapshot: false,
+        received_at: now,
+    });
+    assert_eq!(
+        timers.spell_cooldown_keys().collect::<Vec<_>>(),
+        [HEAL.get(), PRIOR_CAST.get()]
+    );
+    assert_eq!(timers.cooldown_at(false, HEAL.get(), now), (1000, 1000));
+    assert_eq!(
+        timers.cooldown_at(false, PRIOR_CAST.get(), now),
+        (60_000, 60_000)
+    );
 
     assert!(link.spell_bar_bind(&[
         String::new(),
