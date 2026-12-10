@@ -47,7 +47,7 @@ class PartitionPlanTests(unittest.TestCase):
 
     def test_matches_between_archives_are_balanced_without_repeating_primary_tests(self):
         dispatch = "oteryn-gameplay-dispatch"
-        first, second, third, fourth, fifth = (planner.DISPATCH_MOUNT + name for name in ("a", "b", "c", "d", "e"))
+        first, second, third, fourth, fifth, sixth, seventh = (planner.DISPATCH_MOUNT + name for name in "abcdefg")
         self.listing("pg-e2e", "server::e2e", "postgres_long")
         self.listing("pg-lib", "server", "postgres_medium")
         self.listing("pg-lib-1", dispatch, first, "non_postgres")
@@ -55,6 +55,8 @@ class PartitionPlanTests(unittest.TestCase):
         self.listing("pg-lib-3", dispatch, third, "non_postgres")
         self.listing("pg-lib-4", dispatch, fourth, "non_postgres")
         self.listing("pg-lib-5", dispatch, fifth, "non_postgres")
+        self.listing("pg-lib-6", dispatch, sixth, "non_postgres")
+        self.listing("pg-lib-7", dispatch, seventh, "non_postgres")
         durations = {"server::e2e postgres_long": 100, f"{dispatch} {second}": 90,
                      "server postgres_medium": 10}
         parts = []
@@ -64,8 +66,8 @@ class PartitionPlanTests(unittest.TestCase):
             parts.append({line for file in self.plan.glob("*.filters")
                           for line in file.read_text().splitlines()})
         self.assertFalse(parts[0] & parts[1])
-        self.assertEqual(len(parts[0] | parts[1]), 8)
-        for case in (fourth, fifth):
+        self.assertEqual(len(parts[0] | parts[1]), 10)
+        for case in (fourth, fifth, sixth, seventh):
             self.assertIn(f"--filterset=binary_id(={dispatch}) & test(={case})", parts[0] | parts[1])
         self.assertTrue(any("postgres_long" in line for line in parts[0]))
         self.assertTrue(any(f"test(={second})" in line for line in parts[1]))

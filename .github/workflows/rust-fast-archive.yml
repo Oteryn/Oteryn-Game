@@ -202,7 +202,11 @@ jobs:
           unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_PG_UNITS OTERYN_DISPATCH_TEST_ARCHIVE
           family_shards=3
           checker=tools/repository/check_dispatch_pg_shards.py
-          if grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then family_shards=4; fi
+          if grep -qsx 'DEFAULT_FAMILY_SHARDS = 6' "$checker"; then
+            family_shards=6
+          elif grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then
+            family_shards=4
+          fi
           case "$ARCHIVE" in
             all) target_args=(--lib --bins) ;;
             bins) target_args=(--bins) ;;
@@ -210,7 +214,7 @@ jobs:
               export OTERYN_DISPATCH_TEST_ARCHIVE=common
               target_args=(--lib -E 'not package(=oteryn-gameplay-dispatch)')
               ;;
-            dispatch-1|dispatch-2|dispatch-3|dispatch-4)
+            dispatch-[1-6])
               shard=${ARCHIVE#dispatch-}
               (( shard <= family_shards ))
               shard_spec="$shard/$family_shards"
@@ -256,7 +260,7 @@ jobs:
               export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_SHARD="$shard_spec"
               target_args=(--test oteryn-gameplay-dispatch)
               ;;
-            lib-1|lib-2|lib-3|lib-4|lib-5)
+            lib-[1-7])
               shard=${ARCHIVE#lib-}
               shards=$family_shards
               if grep -qs -- '--units-separate' "$checker"; then
@@ -322,7 +326,9 @@ jobs:
             lib) export OTERYN_DISPATCH_TEST_ARCHIVE=common ;;
             lib-1)
               checker=tools/repository/check_dispatch_pg_shards.py
-              if grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then
+              if grep -qsx 'DEFAULT_FAMILY_SHARDS = 6' "$checker"; then
+                export OTERYN_DISPATCH_PG_SHARD=1/7 OTERYN_DISPATCH_PG_UNITS=separate
+              elif grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then
                 export OTERYN_DISPATCH_PG_SHARD=1/5 OTERYN_DISPATCH_PG_UNITS=separate
               elif grep -qs -- '--units-separate' "$checker"; then
                 export OTERYN_DISPATCH_PG_SHARD=1/4 OTERYN_DISPATCH_PG_UNITS=separate

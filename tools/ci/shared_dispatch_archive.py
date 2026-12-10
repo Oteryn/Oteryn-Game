@@ -45,10 +45,10 @@ class Unavailable(RuntimeError):
 
 
 def recipe(role):
-    if not re.fullmatch(r"dispatch-[1-4]", role):
+    if not re.fullmatch(r"dispatch-[1-6]", role):
         raise ValueError("invalid Dispatch archive role")
     return {"version": 2, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
-            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/4", "mode": "dedicated",
+            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/6", "mode": "dedicated",
             "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
 
 
