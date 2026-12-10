@@ -6,7 +6,7 @@ use super::{
 };
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::durability::{
-    DurabilityError,
+    DurabilityError, DurabilityRoot,
     fresh_admission::FreshAdmissionStore,
     item_loop_move::{ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest},
     item_mint::TypedDefinitionRef,
@@ -212,10 +212,10 @@ async fn scenario(h: &Harness) -> TestResult {
         let entered = Arc::new(Notify::new());
         let resume = Arc::new(Notify::new());
         let id = if verification { 3 } else { 2 };
-        let mut inspection = std::pin::pin!(PAUSE_ITEM_LOOKUP.scope(
+        let mut inspection = std::pin::pin!(DurabilityRoot::with_holder_owner(PAUSE_ITEM_LOOKUP.scope(
             Cell::new(Some((verification, (entered.clone(), resume.clone())))),
             owner.inspection_command(admitted, id, request, Some(&views)),
-        ));
+        )));
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::select! {
                 reply = &mut inspection => Err(format!("inspection finished before lookup raced: {reply:?}")),

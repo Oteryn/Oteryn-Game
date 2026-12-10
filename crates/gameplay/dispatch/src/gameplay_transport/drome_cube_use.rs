@@ -156,31 +156,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| ())?).into();
-        let Some(_permit) = self.optional_spell_lane_permit().await else {
-            return self.drome_preflight_unavailable(actor, command).await;
-        };
         let budget = AdmissionRetryBudget::for_command(self.root);
-        match retry_cube_read(&budget, "drome_cube_receipt", || async {
-            self.root
+        // Keep the receipt read and its settlement in one lane turn. A busy
+        // read drops the permit before the retry budget waits for the holder.
+        let (receipt, _permit) = match retry_cube_read(&budget, "drome_cube_receipt", || async {
+            let permit = self.queued_spell_lane().await?;
+            let receipt = self
+                .root
                 .read_drome_cube_receipt(self.character, fence, command_ref, binding)
-                .await
+                .await?;
+            Ok((receipt, permit))
         })
         .await
         {
-            Ok(Some(receipt)) => {
-                if self
-                    .finish_cube(actor, command, UseDisposition::Committed)
-                    .await
-                {
-                    self.cube_notice(command.game_session_id, receipt.reward_index);
-                }
-                return Ok(Some(outcome(UseDisposition::Committed)));
-            }
-            Ok(None) => {}
+            Ok(read) => read,
             Err(ItemUseError::Unavailable(_)) => {
                 return self.drome_preflight_unavailable(actor, command).await;
             }
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+        };
+        if let Some(receipt) = receipt {
+            if self
+                .finish_cube(actor, command, UseDisposition::Committed)
+                .await
+            {
+                self.cube_notice(command.game_session_id, receipt.reward_index);
+            }
+            return Ok(Some(outcome(UseDisposition::Committed)));
         }
         let pending = {
             let runtime = self.runtime.lock().await;

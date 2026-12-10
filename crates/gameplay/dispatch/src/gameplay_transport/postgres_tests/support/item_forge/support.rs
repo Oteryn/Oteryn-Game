@@ -502,6 +502,28 @@ pub(in super::super) async fn exchange_typed(
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let current = *admitted;
+    let (end, result) = exchange_typed_with_end(owner, current, command_type, payload).await?;
+    let server_end = server_end_summary(&end);
+    *admitted = match end {
+        ConnectionEnd::AdmittedThenDisconnected(next) => next,
+        _ => return Err(format!("forge connection ended unexpectedly: {server_end}").into()),
+    };
+    result.map_err(|error| {
+        format!(
+            "Forge {:?} command {} failed: {error}; awaited server outcome: {server_end}",
+            Request::decode(payload).map(|request| request.operation),
+            current.continuity.next_command_id,
+        )
+        .into()
+    })
+}
+
+pub(in super::super) async fn exchange_typed_with_end(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    current: AdmittedSession,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<(ConnectionEnd, TestResult<(CommandStatus, Vec<u8>)>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, current, owner, IDLE_LIVENESS).await;
@@ -523,24 +545,11 @@ pub(in super::super) async fn exchange_typed(
         client.read_to_end(&mut remaining).await?;
         Ok::<_, Box<dyn std::error::Error>>(result)
     };
-    let (end, result) = tokio::time::timeout(
+    Ok(tokio::time::timeout(
         std::time::Duration::from_secs(45),
         together(serving, exercise),
     )
-    .await?;
-    let server_end = server_end_summary(&end);
-    *admitted = match end {
-        ConnectionEnd::AdmittedThenDisconnected(next) => next,
-        _ => return Err(format!("forge connection ended unexpectedly: {server_end}").into()),
-    };
-    result.map_err(|error| {
-        format!(
-            "Forge {:?} command {} failed: {error}; awaited server outcome: {server_end}",
-            Request::decode(payload).map(|request| request.operation),
-            current.continuity.next_command_id,
-        )
-        .into()
-    })
+    .await?)
 }
 
 pub(in super::super) fn server_end_summary(end: &ConnectionEnd) -> String {

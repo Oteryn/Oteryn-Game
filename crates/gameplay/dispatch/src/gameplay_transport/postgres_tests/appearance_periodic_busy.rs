@@ -11,7 +11,7 @@ use crate::gameplay_transport::appearance_change::observation::{Observation, Obs
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAttempt,
-    FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    FreshAdmissionAuthority, IDLE_LIVENESS, LivenessPolicy, serve_admitted,
 };
 use crate::gameplay_transport::item_view::InventoryItems;
 use crate::gameplay_transport::world_spatial::{
@@ -292,13 +292,18 @@ fn scenario(case: Case) -> TestResult {
         if matches!(case, Case::JoinRefused | Case::PartialSnapshot) {
             let partial = matches!(case, Case::PartialSnapshot);
             // Give the first snapshot write exactly enough credit for a partial
-            // prefix. The peer withholds reads until the deadline expires.
+            // prefix. Withhold peer reads until the join's peer-write budget expires.
             let (mut server, mut client) = tokio::io::duplex(if partial { 2 } else { 4096 });
-            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+            let join_window = std::time::Duration::from_secs(1);
+            let deadline = tokio::time::Instant::now() + join_window;
+            let liveness = LivenessPolicy {
+                interval: join_window / 2,
+                missed_limit: 1,
+            };
             let end = tokio::time::timeout_at(
                 deadline + std::time::Duration::from_millis(250),
                 crate::gameplay_transport::connection::serve_admitted_by(
-                    &mut server, admitted, &projection, IDLE_LIVENESS, Some(deadline),
+                    &mut server, admitted, &projection, liveness, Some(deadline),
                 ),
             ).await?;
             assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));

@@ -5,6 +5,7 @@ use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::TestResult;
 
 use super::fixture::{Harness, debug};
+use super::kill_reward_e2e_fixtures::scenario_thread;
 
 use super::{AdmittedSession, ComposedFreshAdmission};
 
@@ -45,6 +46,14 @@ const SPIRIT_STAGE: &str = "oteryn:quest-progress/l6/spirit/stage";
 const SPIRIT_COMPLETED_STAGE: i64 = 2;
 
 pub(super) fn scenario(name: &'static str) -> TestResult {
+    scenario_with_stack(name, scenario_thread::DEFAULT_STACK_BYTES)
+}
+
+pub(super) fn scenario_on_large_stack(name: &'static str) -> TestResult {
+    scenario_with_stack(name, scenario_thread::LARGE_STACK_BYTES)
+}
+
+fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -117,8 +126,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
             false,
         )
     };
-    use super::kill_reward_e2e_fixtures::scenario_thread;
-    let result = if matches!(
+    let stack_bytes = if matches!(
         name,
         super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
             | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
@@ -126,17 +134,19 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
         // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
         // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
         // to a dedicated, sufficiently sized stack.
-        scenario_thread::run_with_stack(name, 256 << 20, scenario)
+        scenario_thread::LARGE_STACK_BYTES
     } else if name.starts_with("qengine-rewards-qb-")
         || name.starts_with("qengine-rewards-l12-cave-explorer")
         || name.starts_with("qengine-rewards-cq29-")
         || name.ends_with("-main-outfit-pin")
     {
         // Composed reward and item dispatch exceed the default stack in debug builds.
-        scenario_thread::run_with_stack(name, 128 << 20, scenario)
+        128 << 20
     } else {
-        scenario_thread::run(name, scenario)
+        scenario_thread::DEFAULT_STACK_BYTES
     };
+    let result =
+        scenario_thread::run_with_stack(name, stack_bytes.max(minimum_stack_bytes), scenario);
     eprintln!(
         "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         started.elapsed(),
@@ -173,20 +183,20 @@ pub(super) async fn talk_outcome(
         .await
         .map_err(|_| "fence")?
         .ok_or("fence")?;
-    let outcome = owner
-        .npc_talk(
-            admitted.runtime_actor.ok_or("actor")?,
-            crate::gameplay_transport::connection::UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: id,
-                item_fence: Some(fence.item_fence()),
-            },
-            NpcTalkIntent {
-                npc_actor: npc,
-                text: text.into(),
-            },
-        )
-        .await;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let outcome = pin_reward_fixture!(owner.npc_talk(
+        actor,
+        crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: id,
+            item_fence: Some(fence.item_fence()),
+        },
+        NpcTalkIntent {
+            npc_actor: npc,
+            text: text.into(),
+        },
+    ))
+    .await;
     assert!(!outcome.unknown, "NPC command {id} ({text}) must have a known outcome");
     Ok(outcome)
 }

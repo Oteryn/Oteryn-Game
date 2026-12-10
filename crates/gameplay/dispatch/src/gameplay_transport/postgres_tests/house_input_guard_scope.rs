@@ -147,10 +147,17 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
         tokio::try_join!(async { Ok(serving.await) }, commands)
     })
     .await??;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
+    if name == OLD_TRANSPORT {
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
+            "{end:?}"
+        );
+    } else {
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
+    }
     Ok(())
 }
 

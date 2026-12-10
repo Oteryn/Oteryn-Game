@@ -172,6 +172,30 @@ async fn test_inbox_paging(
         serve(owner, admitted, &[claim_command(&uuid(&keg))?]).await?,
         [(CommandStatus::Rejected, Vec::new())],
     );
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM game_depot_search_retrieve_receipts)
+              + (SELECT count(*) FROM game_store_claim_operations)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(leaked, 0, "a refused Store claim rolls back its retrieval and registration");
+
+    // Depot retrieval uses the same capacity check but records a zero-item observation.
+    let native = owner.active_generation.and_then(|active| active.native_gameplay())
+        .ok_or("native Item content")?;
+    let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
+        .for_admission(owner);
+    let found = {
+        let permit = owner.spell_lane.acquire().await.map_err(|_| "retrieval lane")?;
+        let command = crate::foundation::CommandRef::new(
+            admitted.game_session_id, crate::foundation::CommandId::new(100).map_err(debug)?,
+        );
+        harness.root.commit_depot_search_retrieval(
+            &permit, owner.character, owner.holder, admitted.item_fence.ok_or("item fence")?,
+            command, &weights, 25903, false,
+        ).await?.map_err(debug)?
+    };
+    assert_eq!(found, crate::durability::item_loop_move::DepotSearchRetrieval::Retrieved(0));
     let attempted: (bool, i64) =
         sqlx::query_as("SELECT found, retrieved FROM game_depot_search_retrieve_receipts")
             .fetch_one(&harness.pool)

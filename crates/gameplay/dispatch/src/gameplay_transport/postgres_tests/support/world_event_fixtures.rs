@@ -205,6 +205,15 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         }
 
         if let Some((creature, active)) = native_deaths {
+            // The committed admission is the source of the wire and spell transport generation.
+            let current = owner.current_quest_fence(admitted.game_session_id).await
+                .map_err(|()| "native death session fence")?
+                .ok_or("native death live session")?;
+            admitted.item_fence = Some(current.item_fence());
+            admitted.continuity.connection_generation = current.connection_generation.get();
+            owner.states.spell_states.lock().await.replace_cooldown_transport(
+                actor, admitted.game_session_id, admitted.continuity.connection_generation,
+            );
             super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
         }
         owner
@@ -275,6 +284,11 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         // The reconstructed fixture owner has no retained ingress. Start with fresh
         // admission continuity and reach the durable receipt IDs in stream order.
         admitted = fresh;
+        if native_deaths.is_some() {
+            restarted.states.spell_states.lock().await.replace_cooldown_transport(
+                actor, admitted.game_session_id, admitted.continuity.connection_generation,
+            );
+        }
         assert_eq!(
             exchange(&restarted, &mut admitted, &[(1, &[0])]).await?,
             [(CommandStatus::Rejected, Vec::new())]

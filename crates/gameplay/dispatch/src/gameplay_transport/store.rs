@@ -570,7 +570,13 @@ pub(super) async fn execute(
             let Some(account) = admitted.controller.map(|controller| controller.account_id) else {
                 return reject(RefusalDetail::AuthorityChanged);
             };
-            let Ok(mut rows) = owner.root.store_purchase_history_page(account, after, 33).await.inspect_err(purchase_recovery::flag)
+            // History is a display query. A failed read has a terminal refusal;
+            // only holder contention needs to park and retry the command.
+            let Ok(mut rows) = owner.root.store_purchase_history_page(account, after, 33).await.inspect_err(|error| {
+                if let crate::durability::store::StoreDurabilityError::Unavailable(error) = error {
+                    super::flag_checkout_ref(error);
+                }
+            })
             else {
                 return reject(RefusalDetail::Unavailable);
             };

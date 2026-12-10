@@ -299,7 +299,6 @@ async fn assert_swimming_wire(
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     case: SwimmingAppearanceCase,
 ) -> TestResult {
-    use crate::foundation::{CharacterId, CharacterLease};
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use crate::gameplay_transport::connection::appearance_change::RegressionAppearanceWire;
@@ -308,14 +307,6 @@ async fn assert_swimming_wire(
 
     let actor = admitted.runtime_actor.ok_or("swimming actor")?;
     let session = admitted.game_session_id;
-    let lease =
-        CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?;
-    owner
-        .runtime
-        .lock()
-        .await
-        .bind_attacker_lease(actor, session, lease)
-        .map_err(debug)?;
     let offers = crate::gameplay_transport::appearance_change::offer::offered(
         owner.offered_capabilities(),
         owner.appearance_available(),
@@ -567,12 +558,7 @@ fn scenario_in_world(
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
-        deps.runtime
-            .lock()
-            .await
-            .initialize_first_entry_position(deps.actor)
-            .map_err(debug)?;
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -1248,12 +1234,7 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(active);
             owner.movement_cells = (&cells).into();
-            deps.initialize(&owner).await;
-            deps.runtime
-                .lock()
-                .await
-                .initialize_first_entry_position(deps.actor)
-                .map_err(debug)?;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;

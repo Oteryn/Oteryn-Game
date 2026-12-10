@@ -398,6 +398,7 @@ fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResul
             )
             .ok_or("target selection")?;
         }
+        deps.bind_lease(fence).await?;
         owner
             .runtime
             .lock()
