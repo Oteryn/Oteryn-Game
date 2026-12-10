@@ -122,6 +122,13 @@ impl BufferedStep {
 pub(super) fn fresh_read_refusal(command_type: u32) -> bool {
     store_prewrite_command(command_type)
         || crate::gameplay_transport::item_forge::is_command(command_type)
+        || matches!(
+            command_type,
+            oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
+                | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION
+                | oteryn_protocol_oteryn::house_rotation::COMMAND
+                | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+        )
 }
 
 #[allow(
