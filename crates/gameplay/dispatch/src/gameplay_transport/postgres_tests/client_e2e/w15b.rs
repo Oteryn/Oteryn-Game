@@ -35,7 +35,10 @@ pub(super) fn indexed_generation(
     records.sort_unstable();
     index["records"] = serde_json::to_value(records)?;
     keys.bytes = serde_json::to_vec(&index)?;
-    keys.sha256 = format!("{:x}", sha2::Sha256::digest(&keys.bytes));
+    keys.sha256 = sha2::Sha256::digest(&keys.bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
 
