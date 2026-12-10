@@ -1,7 +1,8 @@
 //! P12c.client: the live connection sees the lethal vitals before its temple respawn.
 use super::full_world_support::{TestResult, world_scenario};
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
-use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::actor_spell::{
     CAPABILITY_DEATH_OCCURRENCE_V1, STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals_delta,
@@ -10,10 +11,13 @@ use oteryn_protocol_oteryn::death_protection::{
     COMMAND_TYPE_DEATH_PROTECTION_QUERY, COMMAND_TYPE_DEATH_REPORT_QUERY, DeathProtectionReply,
     DeathReportReply,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
     decode_wire_envelope, encode_client_command,
 };
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[path = "client_e2e/c20a.rs"]
 mod c20a;
@@ -27,6 +31,39 @@ enum ClientDeathCase {
     Experience,
     Blessings,
     Temple,
+}
+
+type DeathClient = oteryn_session::Session<tokio::io::DuplexStream>;
+const DEATH_OBSERVATION: Duration = Duration::from_secs(20);
+
+async fn play_client_death<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(DeathClient) -> TestResult<T>,
+) -> TestResult<T> {
+    tokio::select! {
+        result = Box::pin(super::client_e2e_runtime::play_selected(owner, admitted, drive)) => result,
+        result = super::item_craft_fixtures::maintain_ready(owner) => {
+            result?;
+            Err("death fixture readiness driver ended".into())
+        }
+    }
+}
+
+async fn wait_for_client_state(
+    client: &mut DeathClient,
+    deadline: Instant,
+    state: &str,
+    ready: impl Fn(&DeathClient) -> bool,
+) -> TestResult {
+    tokio::time::timeout_at(deadline, async {
+        while !ready(client) {
+            client.service_liveness(Duration::from_millis(20)).await?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| format!("timed out waiting for {state}"))?
 }
 
 fn client_case(case: ClientDeathCase, unbound: bool, name: &'static str) -> TestResult {
@@ -124,7 +161,12 @@ fn scenario_with_client(
          owner,
          fence,
          admitted| {
-            let mut supported = vec![199, 382, 503, 584];
+            let mut supported = if matches!(case, Some(ClientDeathCase::Temple)) {
+                // The idle visibility refresh publishes the actor's move to the temple.
+                vec![CAPABILITY_WORLD_SPATIAL_ENTITIES]
+            } else {
+                vec![199, 382, 503, 584]
+            };
             if with_occurrence {
                 supported.push(CAPABILITY_DEATH_OCCURRENCE_V1);
             }
@@ -146,14 +188,12 @@ fn scenario_with_client(
                 ) {
                     seed_client_death_build(&h, &owner, session).await?;
                 }
-                if matches!(case, ClientDeathCase::Blessings) {
-                    sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES(encode($1,'hex')::uuid,'spiritual_shielding','fixture')")
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .execute(pool).await?;
-                }
                 let result = match case {
                     ClientDeathCase::Experience => c20a::exercise(pool, &owner, admitted).await,
-                    ClientDeathCase::Blessings => c20c::exercise(pool, &owner, admitted).await,
+                    ClientDeathCase::Blessings => {
+                        c20c::seed_blessing(pool, fence.character_id.as_bytes()).await?;
+                        c20c::exercise(pool, &owner, admitted).await
+                    }
                     ClientDeathCase::Temple => {
                         c20d::exercise(pool, &owner, admitted, temple, unbound).await
                     }
