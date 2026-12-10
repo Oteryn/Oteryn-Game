@@ -1295,7 +1295,9 @@ pub(super) async fn recover_equipment_move(
             .get(&lost.game_session_id)
             .is_some_and(|clock| clock.equipment_move_refresh_pending)
     };
-    assert_eq!(refresh_pending().await, publication_busy);
+    // A lost commit acknowledgement leaves the equipment refresh pending, so the
+    // receipt replay rebuilds the clock and effects if the move committed (#3946).
+    assert_eq!(refresh_pending().await, publication_busy || ack_loss);
     assert_eq!(
         owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
@@ -1303,11 +1305,13 @@ pub(super) async fn recover_equipment_move(
         ControlLossResult::Recorded,
     );
     let (resumed, reply) = resume_replay_move(owner, lost, reference, &payload, sequence).await?;
-    if publication_busy {
+    if publication_busy || ack_loss {
         assert!(
             !refresh_pending().await,
             "resume must publish and clear the pending equipment refresh"
         );
+    }
+    if publication_busy {
         sqlx::query("ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts")
             .execute(&h.pool)
             .await?;
