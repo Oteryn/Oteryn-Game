@@ -28,14 +28,20 @@ mod s04c;
 mod s05;
 #[path = "client_e2e/s06.rs"]
 mod s06;
+#[path = "client_e2e/s07.rs"]
+mod s07;
 #[path = "client_e2e/s08.rs"]
 mod s08;
 #[path = "client_e2e/s09.rs"]
 mod s09;
+#[path = "client_e2e/s10.rs"]
+mod s10;
 #[path = "client_e2e/s11.rs"]
 mod s11;
 #[path = "client_e2e/s12.rs"]
 mod s12;
+#[path = "client_e2e/s13a.rs"]
+mod s13a;
 #[path = "client_e2e/s14a.rs"]
 mod s14a;
 #[path = "client_e2e/s18.rs"]

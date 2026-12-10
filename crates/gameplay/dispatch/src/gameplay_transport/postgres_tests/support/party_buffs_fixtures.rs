@@ -20,14 +20,22 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 pub(super) fn run_party_list() -> TestResult {
-    run_case(None, true)
+    run_case(None, true, None)
 }
 
 pub(super) fn run_party_buffs(extra: Option<(&'static str, &'static str)>) -> TestResult {
-    run_case(extra, false)
+    run_case(extra, false, None)
 }
 
-fn run_case(extra: Option<(&'static str, &'static str)>, party_list: bool) -> TestResult {
+pub(super) fn run_client(client: super::ClientExercise<Harness>) -> TestResult {
+    run_case(None, false, Some(client))
+}
+
+fn run_case(
+    extra: Option<(&'static str, &'static str)>,
+    party_list: bool,
+    client: Option<super::ClientExercise<Harness>>,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -39,7 +47,7 @@ fn run_case(extra: Option<(&'static str, &'static str)>, party_list: bool) -> Te
                 let h = Harness::create(admin, extra.map_or("party_buffs", |(key, _)| key), false)
                     .await
                     .map_err(debug)?;
-                let result = scenario(&h, extra, party_list)
+                let result = scenario(&h, extra, party_list, client)
                     .await
                     .map_err(|error| error.to_string());
                 h.cleanup().await.map_err(debug)?;
@@ -113,7 +121,12 @@ fn open_party_world(
     .map_err(debug)?)
 }
 
-async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    extra: Option<(&str, &str)>,
+    party_list: bool,
+    client: Option<super::ClientExercise<Harness>>,
+) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -447,6 +460,22 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
     }
     if extra.is_some_and(|(key, _)| key == "c11_monk") {
         return super::monk_virtues_fixtures::scenario(&mut owner, h, &players).await;
+    }
+    if let Some(exercise) = client {
+        let selected = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[6, 42, 383],
+        ).ok_or("party member effects selection")?;
+        return exercise(h, &owner, AdmittedSession {
+            game_session_id: players[0].1,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(players[0].0),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity { selected_capabilities: selected, ..SessionContinuity::FRESH },
+            item_fence: crate::gameplay_transport::item_fence_of(first),
+        }).await;
     }
     // Each eligible vocation casts on its own session; both nearby actors receive both buffs.
     let casts = extra.map_or_else(

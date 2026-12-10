@@ -146,6 +146,14 @@ pub(super) fn run_case(case: Case) -> TestResult {
 }
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
+    run_with_client_exercise(case, admin, None)
+}
+
+pub(super) fn run_with_client_exercise(
+    case: Case,
+    admin: String,
+    client: Option<super::ClientExercise>,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(
             if matches!(
@@ -169,7 +177,7 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
                     false,
                 )
                 .await?;
-                let result = boxed_scenario(&h, case).await;
+                let result = boxed_scenario(&h, case, client).await;
                 h.cleanup().await?;
                 result?;
                 println!("HIRELING_LIFECYCLE POSTGRES_CASE_COMPLETED");
@@ -187,11 +195,12 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
 fn boxed_scenario(
     h: &Harness,
     case: Case,
+    client: Option<super::ClientExercise>,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = TestResult>>> {
-    Box::pin(scenario(h, case))
+    Box::pin(scenario(h, case, client))
 }
 
-async fn scenario(h: &Harness, case: Case) -> TestResult {
+async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>) -> TestResult {
     super::reset();
     if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt | Case::EssenceInitialReadFailure | Case::EssenceTerminal { .. }) {
         super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i43501", 2)]).await?;
@@ -771,6 +780,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         ).await;
     }
     if matches!(case, Case::BedRest) {
+        if let Some(exercise) = client {
+            return exercise(h, &owner, admitted).await;
+        }
         return super::bed_sleep_dispatch_fixtures::production_rest(h, &owner, admitted, deps.actor).await;
     }
     if matches!(case, Case::PositionCapture) {
