@@ -556,6 +556,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let fence = lost.item_fence?;
+        if let UseReceipt::Vip(original, command_type) = receipt {
+            if original != fence {
+                return None;
+            }
+            return super::vip::recover(self, reference, fence, command_type, &wire).await;
+        }
         if let UseReceipt::RewardMint = receipt {
             let committed = self
                 .root
@@ -1238,7 +1244,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::PartyHunt { .. }
             | UseReceipt::HouseCommand(..)
             | UseReceipt::HouseGuildCommand(..)
-            | UseReceipt::TimedItem { .. } => return None,
+            | UseReceipt::TimedItem { .. }
+            | UseReceipt::Vip(..) => return None,
             UseReceipt::MagicConverter { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,
             UseReceipt::Drome => {
