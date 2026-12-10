@@ -249,7 +249,28 @@ fn f_s14b_cancel_releases_pending_and_reapply_restores_status() -> TestResult {
             let applicants = wire::encode_query(wire::TeamFinderQuery::Applicants { after: None })
                 .map_err(debug)?;
             let hub = &owner.states.server_messages;
-            assert!(hub.join_selected(applicant.game_session_id, 1, false, true));
+            use oteryn_protocol_oteryn::zones_nologout::{
+                CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1,
+            };
+            applicant.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[
+                    6,
+                    7,
+                    21,
+                    42,
+                    CAPABILITY_ZONES_NOLOGOUT_V1,
+                    200,
+                    232,
+                    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+                ],
+            )
+            .ok_or("Team Finder and categorized server messages selection")?;
+            assert!(hub.join_selected(
+                applicant.game_session_id,
+                applicant.continuity.connection_generation,
+                &applicant.continuity.selected_capabilities,
+            ));
             for (id, intent, status, count, message) in [
                 (
                     2,
