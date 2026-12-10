@@ -71,7 +71,7 @@ fn client_e2e_c17c_creature_illusion_changes_the_visible_outfit_after_refusal() 
                 let cast = spell::parameter_cast(spell, Some("Purple Butterfly".into())).ok_or("illusion intent")?;
                 assert_eq!(raw_feature::send(&mut client, &cast).await?.status, CommandStatus::Accepted);
                 support::wait_for(&mut client, |client| {
-                    look(client) == Some(expected)
+                    look(client).as_ref() == Some(&expected)
                         && client.actor_vitals().is_some_and(|vitals| vitals.mana == mana - 100)
                 }).await
             }).await?;

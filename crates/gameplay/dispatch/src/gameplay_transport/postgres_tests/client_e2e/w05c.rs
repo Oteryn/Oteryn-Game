@@ -8,7 +8,7 @@ use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
 };
-use oteryn_client_ui::npc_service::DialoguePanel;
+use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_dev_client::client_runtime::npc_shop::talk;
 use oteryn_session::SessionEvent;
 

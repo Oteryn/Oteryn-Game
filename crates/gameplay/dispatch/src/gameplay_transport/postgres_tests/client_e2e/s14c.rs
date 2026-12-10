@@ -4,7 +4,7 @@ use super::s14b::{Client, advertise, browse, character, send};
 use super::{Harness, TestResult, debug, run_client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::raw_feature::{self, FeatureCommand};
-use oteryn_client_ui::team_finder_members as panel;
+use oteryn_client_ui::team_finder as panel;
 use panel::{LeaderAction, MemberStatus, TeamFinderResult};
 
 #[test]

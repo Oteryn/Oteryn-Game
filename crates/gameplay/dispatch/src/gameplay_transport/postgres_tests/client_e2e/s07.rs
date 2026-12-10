@@ -6,7 +6,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_client_runtime::{
     raw_feature,
     server_modal::Answer,
-    world_interaction::{self, Action, Command, Target, world_object::WorldObjectTarget},
+    world_interaction::{self, Action, Command, Selection, Target, world_object::WorldObjectTarget},
 };
 use oteryn_client_ui::server_modal as panel;
 use oteryn_protocol_oteryn::world_map::MapOrigin;
@@ -65,7 +65,14 @@ async fn exercise(
                     expected_revision: object_revision,
                 }),
                 action: Action::BedInteract,
-                selection: None,
+                selection: Some(Selection {
+                    position: foot.position,
+                    binding: Some((
+                        map.header.content_generation,
+                        map.header.bundle_digest,
+                        map.header.reset_epoch,
+                    )),
+                }),
             };
             let mut dialog = panel::Panel {
                 selected: true,

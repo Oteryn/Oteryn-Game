@@ -237,7 +237,7 @@ pub(super) async fn lethal_hit(
             actor,
             admitted.game_session_id,
             100_000,
-            owner.owner_now(),
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(owner.owner_now().get()),
         )
         .ok_or("lethal creature hit")?;
     assert_eq!(hit.damage.health_after, 0);

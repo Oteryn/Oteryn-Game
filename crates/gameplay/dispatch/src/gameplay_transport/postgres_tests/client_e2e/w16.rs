@@ -5,7 +5,7 @@ use super::{
     Harness, TestResult, durable_state, run_expedition,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use oteryn_client_ui::npc_service::DialoguePanel;
+use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_dev_client::client_runtime::npc_shop::talk;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_session::SessionEvent;

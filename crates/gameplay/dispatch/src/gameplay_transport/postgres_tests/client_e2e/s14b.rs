@@ -4,7 +4,7 @@ use super::{Harness, TestResult, cases::LISTING, debug, run_client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::raw_feature::{self, FeatureCommand};
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
-use oteryn_client_ui::{team_finder_leader as leader, team_finder_members as panel};
+use oteryn_client_ui::{team_finder as panel, team_finder_leader as leader};
 use panel::{MemberStatus, TeamFinderResult};
 use tokio::io::DuplexStream;
 

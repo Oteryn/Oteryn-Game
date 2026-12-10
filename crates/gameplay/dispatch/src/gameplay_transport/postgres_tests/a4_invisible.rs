@@ -3,7 +3,7 @@ use super::death_ml_loss_composed_fixtures::{
     current_fence, production_generation_with_cosmetics, production_generation_with_source,
 };
 use super::fixture::{Harness, debug, id, run};
-use super::item_look_fixtures::large_stack;
+use super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
@@ -36,7 +36,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    large_stack(|| {
+    run_with_stack("a4-invisible", 256 << 20, move || {
         run(async |admin| {
             let h = if WITH_OBSERVER {
                 Harness::create_appearance(admin, "a4_invisible").await?

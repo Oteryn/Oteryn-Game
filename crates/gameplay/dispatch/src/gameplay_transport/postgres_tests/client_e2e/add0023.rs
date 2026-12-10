@@ -22,7 +22,7 @@ fn client_e2e_add0023_committed_cast_plays_sound_and_refused_cast_has_no_cue() -
                 .ok_or("cursor cast selected")?;
             assert_eq!(cast.disposition, SpellCastDisposition::Cast);
             assert_eq!(feedback.text(), Some("Spell cast"));
-            let mut cues = Vec::new();
+            let mut cues = Vec::<PresentationEvent>::new();
             while !cues.iter().any(|event| {
                 matches!(
                     event.kind,

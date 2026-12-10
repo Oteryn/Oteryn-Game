@@ -108,7 +108,7 @@ fn client_e2e_add0026_regional_weather_and_unavailable_clock() -> TestResult {
                 let weather = decode_world_weather(&weather.payload).map_err(debug)?;
                 assert_eq!(weather, expected);
                 let mut presented = None;
-                oteryn_client_ui::world_weather::apply(&mut presented, weather);
+                oteryn_client_ui::world_weather::protocol::apply(&mut presented, weather);
                 assert_eq!(presented, Some(expected));
                 Ok(())
             })

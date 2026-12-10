@@ -7,7 +7,7 @@ use super::TestResult;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority};
 pub(super) use oteryn_dev_client::client_runtime as runtime;
 use oteryn_protocol_oteryn as wire;
 
@@ -1739,7 +1739,7 @@ pub(super) fn use_tool(
 ) -> TestResult<runtime::world_interaction::Command> {
     let mut command = object_use(session, position)?;
     command.action =
-        runtime::world_interaction::Action::UseOn(carried_handle(session, appearance)?);
+        runtime::world_interaction::Action::UseOn(carried_handle_by_appearance(session, appearance)?);
     Ok(command)
 }
 

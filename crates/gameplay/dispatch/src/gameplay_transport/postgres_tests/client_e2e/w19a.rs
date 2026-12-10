@@ -1,7 +1,7 @@
 use std::{num::NonZeroU32, time::Duration};
 
-use super::{AdmittedSession, Case, TestResult, run_cases_with_client};
-use crate::gameplay_transport::ComposedFreshAdmission;
+use super::{Case, TestResult, run_cases_with_client};
+use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_dev_client::client_runtime::world_interaction::{self, Action, Command, Target};
 
 #[test]

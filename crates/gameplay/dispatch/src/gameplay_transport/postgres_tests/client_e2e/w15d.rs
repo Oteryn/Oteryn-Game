@@ -2,7 +2,7 @@ use super::super::source_boss_handoff_fixtures::with_client_peer;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Harness, TestResult, run_survey, survey_progress,
 };
-use oteryn_client_ui::npc_service::DialoguePanel;
+use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_dev_client::client_runtime::npc_shop::talk;
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition, world_spatial_entities::EntityRef,

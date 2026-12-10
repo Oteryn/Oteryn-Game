@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::{Harness, MovementLocalPosition, TestResult, debug, scenario};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
-use oteryn_client_ui::ambient_sound::cue;
+use oteryn_client_ui::ambient_sound::protocol::cue;
 use oteryn_session::SessionEvent;
 
 #[test]

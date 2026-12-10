@@ -46,7 +46,10 @@ pub(super) async fn exercise(
         {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
-            states.apply_creature_damage_native(&runtime, actor, session, 5, owner.owner_now()).ok_or("combat owner hit")?;
+            let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                owner.owner_now().get(),
+            );
+            states.apply_creature_damage_native(&runtime, actor, session, 5, now).ok_or("combat owner hit")?;
         }
         wait_vitals(&mut client, |vitals| vitals.mana != initial.mana).await?;
         let visible = client.actor_vitals().ok_or("HUD vitals with shield")?;

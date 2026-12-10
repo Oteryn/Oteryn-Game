@@ -95,11 +95,11 @@ fn client_e2e_add0287_catalog_updates_from_durable_grant_and_shows_level_refusal
                 selected: true,
                 ..Default::default()
             };
-            panel_ui::apply(&mut panel, initial);
+            panel_ui::protocol::apply(&mut panel, initial);
             while panel.catalog.revision() == Some(1) {
                 for event in session.wait_for_events(support::WAIT).await? {
                     if let Some(replacement) = spell_catalog::replacement(&event, false, false) {
-                        panel_ui::apply(&mut panel, replacement?);
+                        panel_ui::protocol::apply(&mut panel, replacement?);
                     }
                 }
             }

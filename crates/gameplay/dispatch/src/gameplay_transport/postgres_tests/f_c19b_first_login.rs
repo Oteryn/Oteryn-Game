@@ -122,7 +122,7 @@ fn check_inventory(client: Option<ClientStarter>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    run_async(async |admin| {
+    run_async(async move |admin| {
         let world = fence(1)?.runtime_scope.world_id();
         let (controller, pin) =
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -225,7 +225,7 @@ fn check_inventory(client: Option<ClientStarter>) -> TestResult {
             assert_eq!(backpack, expected_backpack, "{vocation} durable backpack");
 
             if let Some(client) = client {
-                let reference = |key| index.definition_ref("Item", key, "definition-r1").ok_or("starter definition");
+                let reference = |key: &str| index.definition_ref("Item", key, "definition-r1").ok_or("starter definition");
                 match client {
                     ClientStarter::Backpack => {
                         c19a::exercise(&owner, admitted, reference("oteryn:item.tibia.i2854")?).await?;

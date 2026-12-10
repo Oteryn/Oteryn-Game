@@ -75,13 +75,13 @@ fn scenario(retain: bool, name: &str, client: bool) -> TestResult {
         support::seed(&h, world.base().digest()).await?;
 
         let server = generation.identity().server_artifact_digest();
-        let client = generation.identity().client_artifact_digest();
+        let client_digest = generation.identity().client_artifact_digest();
         let frame = activation_pin.frame_binding().digest();
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
             server,
-            client,
+            client_digest,
             frame,
             world.map_revision_digest(),
             (
@@ -181,7 +181,7 @@ fn scenario(retain: bool, name: &str, client: bool) -> TestResult {
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("UPDATE game_world_reset_epochs SET server_digest=$1,client_digest=$2,frame_digest=$3")
-                .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice()).execute(&mut *tx).await?;
+                .bind(server.as_slice()).bind(client_digest.as_slice()).bind(frame.as_slice()).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO game_character_cyclopedia(character_id,bundle_digest,progress,occurrence,catalogue_digest) VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,$5)")
                 .bind(id(41).as_slice()).bind(world.base().digest().as_slice())
                 .bind(serde_json::json!({"legacy": {"discovered": false, "exploration": null},
@@ -192,7 +192,7 @@ fn scenario(retain: bool, name: &str, client: bool) -> TestResult {
                 .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
                 .bind(id(42).as_slice()).bind(id(43).as_slice())
-                .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
+                .bind(server.as_slice()).bind(client_digest.as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
             let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
             h.root
                 .initialize_admission_equipment(

@@ -18,7 +18,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let (_, ()) = super::super::source_boss_handoff_fixtures::with_client_peer(clock, admitted, async |mut peer| {
         let join = peer.gated_snapshot(STATE_DOMAIN_WORLD_CLOCK).ok_or("visible clock at join")?;
-        let daytime = decode_world_clock(&join.payload)?;
+        let daytime = decode_world_clock(&join.payload).map_err(|error| format!("{error:?}"))?;
         assert_eq!(clock_text(daytime), "17:26");
         assert_eq!(ambient_rgb(daytime), [250; 3]);
         peer.take_events();
