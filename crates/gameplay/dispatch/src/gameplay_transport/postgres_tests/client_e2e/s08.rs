@@ -62,11 +62,11 @@ pub(super) async fn exercise(
             let displayed = client
                 .take_events()
                 .into_iter()
-                .filter_map(|event| match event {
+                .rev()
+                .find_map(|event| match event {
                     SessionEvent::ExpertFightModes(delta) => Some(delta.value),
                     _ => None,
-                })
-                .last();
+                });
             assert_eq!(displayed, Some(peaceful));
             Ok(())
         },

@@ -70,11 +70,11 @@ async fn exercise(
                 latest = client
                     .take_events()
                     .into_iter()
-                    .filter_map(|event| match event {
+                    .rev()
+                    .find_map(|event| match event {
                         SessionEvent::NpcConversation(delta) => Some(delta.value),
                         _ => None,
-                    })
-                    .last();
+                    });
                 if text == "venore" {
                     let quote = latest.as_ref().ok_or("fare quote")?;
                     assert_eq!(
@@ -105,6 +105,10 @@ async fn exercise(
                 .await?;
             seed_bank(&mut tx).await?;
             tx.commit().await?;
+            // The refusal consumed talk tokens. Keep the session live through their reset.
+            client
+                .service_liveness(std::time::Duration::from_millis(1050))
+                .await?;
             for text in ["venore", "yes"] {
                 assert_eq!(
                     talk(
