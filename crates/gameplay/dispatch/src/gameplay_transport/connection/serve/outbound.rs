@@ -111,7 +111,7 @@ async fn authorize_retained_command(
         let reply = decode_wire_envelope(frame)
             .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
             .map_err(|_| ServeEnd::Disconnected)?;
-        if let Ok(ItemLookResult::Text(_)) =
+        if let Ok(ItemLookResult::Text(retained_text)) =
             oteryn_protocol_oteryn::item_look::decode_item_look_result_for(reply.payload, selection)
         {
             let (Some(actor), Some(views)) = (admitted.runtime_actor, item_view) else {
@@ -120,20 +120,18 @@ async fn authorize_retained_command(
             if !binding.matches(&admitted) {
                 return Ok(false);
             }
-            // A retained LOOK can replay its original text only while the
-            // ordinary read owner still authorizes the originally bound handle.
-            return Ok(matches!(
-                authority
-                    .look_item(
-                        actor,
-                        admitted.game_session_id,
-                        admitted.item_fence,
-                        views,
-                        handle
-                    )
-                    .await,
-                ItemLookResult::Text(_)
-            ));
+            // The current read must authorize the exact retained text. An item
+            // can stay visible while its engraving is out of reading range.
+            let current = authority
+                .look_item(
+                    actor,
+                    admitted.game_session_id,
+                    admitted.item_fence,
+                    views,
+                    handle,
+                )
+                .await;
+            return Ok(current == ItemLookResult::Text(retained_text));
         }
     }
     if let Some(capability) = binding.receipt_capability {
