@@ -243,6 +243,19 @@ pub(super) async fn input_item_with_transfer_ordinal(
     carried: bool,
     transfer_ordinal: u64,
 ) -> TestResult {
+    input_item_with_revision(owner, fence, offering, n, carried, transfer_ordinal, "definition-r1")
+        .await
+}
+
+pub(super) async fn input_item_with_revision(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+    revision_ref: &str,
+) -> TestResult {
     use crate::durability::{
         DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
@@ -261,7 +274,7 @@ pub(super) async fn input_item_with_transfer_ordinal(
     let definition = TypedDefinitionRef {
         family: "Item".into(),
         production_key: offering.item.clone(),
-        revision_ref: "definition-r1".into(),
+        revision_ref: revision_ref.into(),
     };
     let facts = generation_item_facts(native, &definition)
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;

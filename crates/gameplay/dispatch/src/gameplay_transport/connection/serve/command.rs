@@ -259,6 +259,20 @@ pub(super) async fn selected_for_controller(
         .continuity
         .selected_capabilities
         .command_selected(command.command_type);
+    use oteryn_protocol_oteryn::cyclopedia_character as cyclopedia;
+    if selected
+        && admitted.controller.is_some()
+        && admitted.item_fence.is_none()
+        && matches!(
+            command.command_type,
+            cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+                | cyclopedia::COMMAND_TYPE_CYCLOPEDIA_BADGES
+                | cyclopedia::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                | cyclopedia::blessings_dialog::COMMAND_TYPE_BLESSINGS_HOLDINGS
+        )
+    {
+        return Err(ServeEnd::ControlLost("cyclopedia_character_fence_missing"));
+    }
     if !Box::pin(authority.command_controller_current(admitted)).await {
         return Err(ServeEnd::ControlLost("command_controller_stale"));
     }

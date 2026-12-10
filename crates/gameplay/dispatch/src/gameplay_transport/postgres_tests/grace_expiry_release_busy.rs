@@ -5,6 +5,10 @@ use super::fresh_fixture::fresh::Source;
 use super::{Dependencies, TestResult, prepare_current_session, track};
 use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::admission_authority_publication::{
+    AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1, AdmissionAuthorityPublicationV1,
+    AdmissionPublicationPreconditionV1,
+};
 use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
 use crate::foundation::{CharacterId, GameSessionState};
 use crate::gameplay_transport::canonical_uuid;
@@ -217,12 +221,51 @@ fn scenario() -> TestResult {
             .current_character_lease()
             .generation();
         let keys: Vec<_> = next.rows.iter().map(|row| row.key.clone()).collect();
-        next.rows = AdmissionGuardStore::from_root(h.root.clone())
+        let guards = AdmissionGuardStore::from_root(h.root.clone());
+        next.rows = guards
             .load(&keys)
             .await?
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or("missing current admission guard")?;
+        // Release and replay can outlive the five-second Platform evidence window.
+        // Publish a new observation while preserving the released account's presence and lease.
+        let current_rows = next.rows.clone();
+        next.rows.retain(|row| {
+            matches!(
+                row.key,
+                AdmissionAuthorityGuardKeyV1::Account { .. }
+                    | AdmissionAuthorityGuardKeyV1::SigningTrust { .. }
+            )
+        });
+        for row in &mut next.rows {
+            row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+                expected_publication_revision: row.publication_revision,
+            };
+            row.publication_revision += 1;
+            row.source.source_revision += 1;
+            row.source.decision_identity = format!("grace-release-{}", row.source.source_revision);
+            row.source.source_observed_at = now;
+            if let AdmissionAuthorityGuardStateV1::Account { security, .. } = &mut row.state {
+                let provenance = &mut security.provenance;
+                provenance.publication_revision = row.publication_revision;
+                provenance.source_revision = row.source.source_revision;
+                provenance.accepted_source_revision = row.source.source_revision;
+                provenance.decision_identity = row.source.decision_identity.clone();
+                provenance.accepted_decision_identity = row.source.decision_identity.clone();
+                provenance.source_observed_at = now;
+            }
+        }
+        guards
+            .publish(&AdmissionAuthorityPublicationV1::prepare(&next, now).map_err(debug)?)
+            .await?;
+        next.rows.extend(current_rows.into_iter().filter(|row| {
+            !matches!(
+                row.key,
+                AdmissionAuthorityGuardKeyV1::Account { .. }
+                    | AdmissionAuthorityGuardKeyV1::SigningTrust { .. }
+            )
+        }));
         let request = next.appearance_observer_request(&canonical_uuid(&id(41)), now)?;
         assert!(matches!(
             store.commit(&request).await?,

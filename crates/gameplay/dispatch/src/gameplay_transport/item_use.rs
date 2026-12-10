@@ -90,11 +90,17 @@ thread_local! {
 #[cfg(test)]
 thread_local! {
     static LOSE_PROMOTION_SCROLL_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static INTERRUPT_PROMOTION_SCROLL_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) fn lose_next_promotion_scroll_ack() {
     LOSE_PROMOTION_SCROLL_ACK.set(true);
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn interrupt_next_promotion_scroll_commit() {
+    INTERRUPT_PROMOTION_SCROLL_COMMIT.set(true);
 }
 
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
@@ -1291,10 +1297,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let commit = async {
             if scroll {
-                let outcome = self
-                    .root
-                    .redeem_promotion_scroll(self.character, self.holder, fence, request)
-                    .await?;
+                let redeem =
+                    self.root
+                        .redeem_promotion_scroll(self.character, self.holder, fence, request);
+                #[cfg(test)]
+                let redeem = async {
+                    use std::sync::{
+                        Arc,
+                        atomic::{AtomicBool, Ordering},
+                    };
+                    if INTERRUPT_PROMOTION_SCROLL_COMMIT.replace(false) {
+                        let armed = Arc::new(AtomicBool::new(true));
+                        let outcome = crate::durability::with_commit_transport_loss(
+                            Arc::clone(&armed),
+                            redeem,
+                        )
+                        .await;
+                        assert!(!armed.load(Ordering::Acquire), "scroll reached COMMIT");
+                        return outcome;
+                    }
+                    redeem.await
+                };
+                let outcome = redeem.await?;
                 #[cfg(test)]
                 if outcome == PromotionScrollOutcome::Redeemed
                     && LOSE_PROMOTION_SCROLL_ACK.replace(false)
