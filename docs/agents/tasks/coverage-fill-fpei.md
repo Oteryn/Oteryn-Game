@@ -17,3 +17,9 @@ Two existing PostgreSQL failures reproduced at clean `origin/staging` (`f0f2db01
 The complete dispatch test harness and the four-way dedicated shard exceeded the local memory limit. Targeted PostgreSQL tests use the repository's shard mechanism with sixteen shards and a Cargo command-line override for dispatch debug information.
 
 The existing coin parser unit test and all 14 `bundle_gates_tests` passed in a temporary focused harness after the primary dispatch shard also hit the compiler memory limit. The harness included the original bundle guard file and used the original coin test and helper bodies.
+
+## f-e08 · Depot search
+
+- Retained the fix in `crates/client-ui/src/features/0153-depot-search/protocol.rs` that preserves search results on a capacity refusal. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` returned an empty list with the fix removed and retained the expected depot and Inbox counts with it restored.
+- All-targets checks passed for client UI and dispatch using the selected dispatch PostgreSQL shard. Eleven new cases passed (one client UI and ten PostgreSQL), along with the existing depot-search UI test. No fixes were reverted.
+- Open in `BUGS.md`: Retrieve All takes two commands when stock spans the stash, depot and Inbox. A single recoverable command would require a shared durable transaction and receipt contract.
