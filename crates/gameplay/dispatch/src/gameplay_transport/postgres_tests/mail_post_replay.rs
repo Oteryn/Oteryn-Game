@@ -407,7 +407,8 @@ async fn recover_mail(
     use std::time::Duration;
     use tokio::io::AsyncWriteExt;
 
-    use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout, mail::MAIL_TEXT_CHECKOUT_BARRIER};
+    use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout, mail::MAIL_TEXT_CHECKOUT_BARRIER};
+    use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
@@ -416,15 +417,16 @@ async fn recover_mail(
         _ => None,
     };
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let parked = Arc::new(Notify::new());
-    let stopped = Notify::new();
+    let (registrations, mut parked) = tokio::sync::mpsc::unbounded_channel();
+    let teardown = Arc::new(StoreLookupProbe::default());
     let contention = async {
         if checkout.is_some() {
             barrier.0.notified().await;
             let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
             barrier.1.notify_one();
-            stopped.notified().await;
+            teardown.actor_ended.notified().await;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            teardown.continue_teardown.notify_one();
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
@@ -436,13 +438,14 @@ async fn recover_mail(
         let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
         let end = if let Some(carried) = checkout {
             MAIL_TEXT_CHECKOUT_BARRIER.scope((carried, Arc::clone(&barrier)),
-                HOLDER_TICKET_REGISTERED.scope(Arc::clone(&parked), serve),
+                ROPE_HOLDER_REGISTRATIONS.scope(registrations,
+                    STORE_LOOKUP_PROBE.scope(teardown.clone(), serve),
+                ),
             ).await
         } else {
             crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
         };
         drop(server);
-        stopped.notify_one();
         end
     };
     let send = async {
@@ -489,7 +492,12 @@ async fn recover_mail(
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
         if checkout.is_some() {
-            parked.notified().await;
+            loop {
+                match parked.recv().await.ok_or("server ended before command park")? {
+                    RopeHolderRegistration::Command => break,
+                    RopeHolderRegistration::Inner => {}
+                }
+            }
             eprintln!("MAIL_PG text checkout parked before EOF");
             client.shutdown().await?;
             return Ok(payload);
