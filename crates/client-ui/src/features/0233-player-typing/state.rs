@@ -21,9 +21,10 @@ pub struct PlayerTypingPanel {
 }
 
 impl PlayerTypingPanel {
-    /// Reset composer intent and its local rate gate on session initialization.
+    /// Reset indicators, composer intent and its local rate gate on session initialization.
     pub fn initialize(&mut self, selected: bool) {
         self.selected = selected;
+        self.indicators.clear();
         self.composer_typing = false;
         self.start_wanted = false;
         self.last_start = None;
