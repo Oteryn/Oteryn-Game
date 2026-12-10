@@ -30,6 +30,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return LogoutReply::Result(LogoutResult::Busy);
         }
+        // The liveness probe owns this turn. Defer before starting actor-end
+        // reconciliation when the holder already belongs to another operation.
+        if self.root.holder_contended() {
+            return LogoutReply::Result(LogoutResult::Busy);
+        }
         self.logout_activity_intent(admitted, None).await
     }
 
