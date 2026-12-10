@@ -159,6 +159,15 @@ fn scenario(retain: bool, name: &str, client: bool) -> TestResult {
                 .current_session_at(admitted.game_session_id)
                 .await?
                 .0;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         let offers = crate::gameplay_transport::cyclopedia::offered(
             owner.offered_capabilities(),

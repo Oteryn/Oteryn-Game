@@ -928,6 +928,28 @@ impl SessionCommandStream {
         self.next
     }
 
+    pub(super) fn has_proven_item_use(
+        &self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
+    ) -> bool {
+        self.state.as_ref().is_some_and(|state| {
+            state.lock().is_ok_and(|state| {
+                state.active
+                    && state.pending_delivery.is_some_and(|pending| {
+                        pending.command == command.command_id
+                            && pending.binding.command_type == command.command_type
+                            && pending.proven_native
+                                == Some(ProvenNativeReply::ItemUse(disposition))
+                    })
+                    && state.pending_use.as_ref().is_some_and(|pending| {
+                        pending.command.command_id().get() == command.command_id
+                            && pending.wire == command.payload
+                    })
+            })
+        })
+    }
+
     pub(super) fn retain_owner_receipt(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,

@@ -274,6 +274,8 @@ pub(super) struct Mailbox {
     logout_refused: Option<Option<LogoutResult>>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,
     pub(super) dialogue: oteryn_client_ui::npc_dialogue::DialoguePanel,
+    /// The accepted talk command's conversation delta follows its result on the wire.
+    pub(super) npc_reply_expected: Option<oteryn_session::EntityRef>,
     #[cfg(test)]
     pub(super) dialogue_pointer: Option<(f64, f64)>,
     pub(super) dialogue_shutdown: bool,

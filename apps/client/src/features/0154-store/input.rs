@@ -40,9 +40,8 @@ impl PlayLink {
     pub(crate) fn store_open_history(&self) {
         {
             let mut mailbox = lock(&self.mailbox);
-            // A fresh Home load can stage Products. An in-flight load leaves History selected.
-            mailbox.store.page = oteryn_client_ui::store::StorePage::History;
             self.store_change_open_locked(&mut mailbox, true);
+            mailbox.store.page = oteryn_client_ui::store::StorePage::History;
             self.request_store_history_locked(&mut mailbox);
         }
         #[cfg(test)]
@@ -103,10 +102,15 @@ impl PlayLink {
                 if store.pending || store.confirmed_purchase.is_some() {
                     return;
                 }
+                let history_selected = mailbox.discovery.history.open
+                    && store.page == oteryn_client_ui::store::StorePage::History;
                 if store.home_supported {
                     Self::store_home_locked(store, commands);
                 } else {
                     Self::store_refresh_products_locked(store, commands);
+                }
+                if history_selected {
+                    store.page = oteryn_client_ui::store::StorePage::History;
                 }
             });
         }

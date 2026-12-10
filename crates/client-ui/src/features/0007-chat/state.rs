@@ -416,6 +416,21 @@ impl Console {
             self.open_channel(ChannelTab::Private(id));
         }
     }
+    /// Record lines from a fresh talk command, including lines identical to earlier replies.
+    pub fn append_npc_reply(&mut self, lines: &[String], continues: bool) {
+        if !continues {
+            self.npc_lines.clear();
+        }
+        self.npc_lines.extend_from_slice(lines);
+        let limit = usize::from(self.presentation.limit).max(lines.len());
+        self.npc_lines
+            .drain(..self.npc_lines.len().saturating_sub(limit));
+        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
+        if !lines.is_empty() {
+            self.mark_channel_unread(ChannelTab::Npc);
+        }
+    }
+
     /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
     /// last reply, a new conversation replaces it.
     pub fn sync_npc(&mut self, lines: &[String]) {

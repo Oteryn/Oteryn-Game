@@ -612,6 +612,7 @@ fn finish(
             Ok(ItemMoveOutcome::Moved)
         }
         EquipmentMoveResult::Refused(refusal) => Ok(super::item_move::equipment_outcome(refusal)),
+        EquipmentMoveResult::Deferred => Ok(ItemMoveOutcome::Rejected),
         EquipmentMoveResult::Busy(busy) => Err(HotkeyError::Busy(busy)),
         EquipmentMoveResult::Unknown => Err(HotkeyError::Unavailable),
     }

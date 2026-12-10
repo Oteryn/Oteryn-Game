@@ -226,14 +226,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 } else {
                     outbox.hold_registered_reply(exchange.id, reply)
                 };
-                #[cfg(all(test, bevy_shell))]
-                if receipt.is_some() && held_reply.is_ok() {
-                    SLEEP_ACK_BOUNDARY.with(|hook| {
-                        if let Some(run) = hook.take() {
-                            run();
-                        }
-                    });
-                }
                 drop(receipt);
                 if let Err(error) = held_reply {
                     session.poison_registered_exchange(&error);

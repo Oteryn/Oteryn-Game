@@ -87,9 +87,9 @@ fn run_trade_case(
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
-    let stack_mib = if capacity_case.is_some() { 64 } else { 256 };
+    // The capacity variants poll the same composed trade future as the other cases.
     std::thread::Builder::new()
-        .stack_size(stack_mib << 20)
+        .stack_size(256 << 20)
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(admin, "player_trade_wire", true)

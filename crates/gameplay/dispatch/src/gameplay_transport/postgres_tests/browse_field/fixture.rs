@@ -126,6 +126,7 @@ pub(super) fn scenario(
             harness.root.clone(),
         ).current_session_at(deps.admitted.game_session_id).await?.0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        deps.bind_lease(fence).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")

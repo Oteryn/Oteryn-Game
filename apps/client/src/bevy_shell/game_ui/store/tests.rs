@@ -328,7 +328,7 @@ fn store_refused_recent_sort_keeps_both_paging_directions_bound() -> ResultTest 
 }
 
 #[test]
-fn store_history_hotkey_with_home_keeps_staging_tab() -> ResultTest {
+fn store_history_hotkey_with_home_selects_history() -> ResultTest {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
     for busy in [false, true] {
@@ -366,8 +366,8 @@ fn store_history_hotkey_with_home_keeps_staging_tab() -> ResultTest {
         }
         app.update();
         assert!(matches!(
-            (busy, app.world().resource::<State>().page),
-            (false, Page::Products) | (true, Page::History)
+            app.world().resource::<State>().page,
+            Page::History
         ));
     }
     Ok(())

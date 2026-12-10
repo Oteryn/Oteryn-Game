@@ -862,6 +862,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     dispatch,
                     write,
                     services.items.as_mut(),
+                    Some(&commands),
                 )?;
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 if let Dispatch::Stash(reply) = dispatch {
@@ -961,6 +962,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     dispatch,
                     wrap_state,
                     services.items.as_mut(),
+                    Some(&commands),
                 )?;
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 (None, payload, status)
@@ -1201,6 +1203,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     dispatch,
                     write,
                     services.items.as_mut(),
+                    Some(&commands),
                 )?;
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
@@ -1502,6 +1505,7 @@ impl PodiumWalk {
                 command,
                 dispatch,
                 WriteState::not_issued(),
+                None,
                 None,
             )?));
         };

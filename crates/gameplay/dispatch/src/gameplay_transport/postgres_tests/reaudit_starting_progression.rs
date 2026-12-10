@@ -337,6 +337,13 @@ fn reaudit_starting_progression_vocations_and_departure_postgres() -> TestResult
                         command_fence.set(refreshed);
                         let mut resumed = deps.admitted;
                         resumed.item_fence = Some(refreshed);
+                        let generation = refreshed.connection_generation.get();
+                        resumed.continuity.connection_generation = generation;
+                        owner.states.spell_states.lock().await.replace_cooldown_transport(
+                            deps.actor,
+                            session,
+                            generation,
+                        );
                         owner.finish_resumed_session(resumed, false).await;
                         let (_, (x,y,floor)) = starting_loadout::departure(unique).ok_or("door")?;
                         assert_eq!(owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(), MovementLocalPosition{x,y,floor}, "resume must install a committed departure before accepting input");
