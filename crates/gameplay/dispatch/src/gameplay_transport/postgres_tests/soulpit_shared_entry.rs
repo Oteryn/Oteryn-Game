@@ -1,5 +1,7 @@
 //! Real shared entry: a Soul Core debit and fresh Instance session commit together.
 //! Crystal 201189f data-global/scripts/quests/soulpit/soulpit_fight.lua:37-106.
+#[path = "client_e2e/w07.rs"]
+mod client_e2e;
 use super::soulpit_shared_entry_fixtures::{admit, admit_inner, prepare_source};
 
 use super::fixture::{Harness, debug, id, run};

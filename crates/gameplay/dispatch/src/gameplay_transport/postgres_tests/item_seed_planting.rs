@@ -10,8 +10,12 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
+#[path = "client_e2e/w19b.rs"]
+mod client_e2e;
+
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     GroundPlant,
     GroundPreserve,
     NestedCarriedPlant,
@@ -24,7 +28,7 @@ impl Case {
         matches!(self, Self::GroundPreserve | Self::CarriedPreserve)
     }
     fn carried(self) -> bool {
-        matches!(self, Self::NestedCarriedPlant | Self::CarriedPreserve | Self::CarriedRollback)
+        matches!(self, Self::Client | Self::NestedCarriedPlant | Self::CarriedPreserve | Self::CarriedRollback)
     }
     fn nested(self) -> bool {
         matches!(self, Self::NestedCarriedPlant)
@@ -348,6 +352,19 @@ fn scenario(case: Case) -> TestResult {
                 source,
             )
             .map_err(debug)?;
+        }
+        if matches!(case, Case::Client) {
+            let definitions = [
+                reference(&seed_key).ok_or("planting seed")?,
+                reference(water).ok_or("empty pot")?,
+                reference("oteryn:item.tibia.i14031").ok_or("planted pot")?,
+            ];
+            let result = client_e2e::exercise(&harness, &owner, admitted, definitions).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("seed handle")?),

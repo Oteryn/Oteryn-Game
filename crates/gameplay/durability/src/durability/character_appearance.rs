@@ -202,8 +202,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-appearance:' || encode($1,'hex'),0))")
-                .bind(request.occurrence.0.as_slice()).execute(&mut *tx).await?;
+            lock_appearance_command(&mut tx, request.occurrence).await?;
             if let Some(row) = load_appearance_receipt(&mut tx, request.occurrence).await? {
                 if row.try_get::<Vec<u8>,_>("command_binding")? != binding {
                     return Ok(Err(AppearanceWriteError::Fence(CharacterProgressionError::ConflictingOccurrence)));
@@ -326,6 +325,15 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+async fn lock_appearance_command(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    occurrence: AppearanceChangeOccurrence,
+) -> std::result::Result<(), DurabilityError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-appearance:' || encode($1,'hex'),0))")
+        .bind(occurrence.0.as_slice()).execute(&mut **tx).await?;
+    Ok(())
 }
 
 /// W18: whether the fenced Character may wear `target` on a house podium, under the same

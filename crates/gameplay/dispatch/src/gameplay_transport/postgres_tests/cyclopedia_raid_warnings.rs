@@ -21,30 +21,33 @@ use oteryn_gameplay_encounter_rules::raid::{
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::cyclopedia::{self, raid_warnings as wire};
 
+#[path = "client_e2e/w04.rs"]
+mod client_e2e;
+
 #[test]
 fn cyclopedia_raid_warnings_postgres_dispatch() -> TestResult {
-    run_scenario("raid:libertybay.ferumbras", false)
+    run_scenario("raid:libertybay.ferumbras", false, false)
 }
 
 #[test]
 fn cyclopedia_command_72_warns_before_the_thais_rat_raid() -> TestResult {
-    run_scenario("raid:thais.rats", true)
+    run_scenario("raid:thais.rats", true, false)
 }
 
-fn run_scenario(key: &'static str, short_wave: bool) -> TestResult {
+fn run_scenario(key: &'static str, short_wave: bool, client: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     drop(admin);
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(key, short_wave).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(key, short_wave, client).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Cyclopedia raid warning scenario panicked")??;
     Ok(())
 }
 
-fn scenario(key: &str, short_wave: bool) -> TestResult {
+fn scenario(key: &str, short_wave: bool, client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "cyclopedia_raid_warnings", true, false)
@@ -245,6 +248,15 @@ fn scenario(key: &str, short_wave: bool) -> TestResult {
             Some(firing)
         );
 
+        if client {
+            set_discovery(&h, admitted, digest, true).await?;
+            let result = client_e2e::exercise(&h, &owner, admitted, firing).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         assert!(
             read(&owner, &mut admitted).await?.is_empty(),
             "undiscovered area"
@@ -287,15 +299,7 @@ fn scenario(key: &str, short_wave: bool) -> TestResult {
             "cancelled firing clears the overlay"
         );
         // A failed advisory read must reject this query without closing the connection.
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE game_character_cyclopedia SET catalogue_digest=$1")
-            .bind([0_u8; 32].as_slice())
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
+        corrupt_catalogue(&h).await?;
         assert_eq!(
             exchange(&owner, &mut admitted).await?.0,
             CommandStatus::Rejected
@@ -352,4 +356,17 @@ async fn read(
     let (status, bytes) = exchange(owner, admitted).await?;
     assert_eq!(status, CommandStatus::Accepted);
     wire::decode(&bytes).map_err(debug)
+}
+
+async fn corrupt_catalogue(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_character_cyclopedia SET catalogue_digest=$1")
+        .bind([0_u8; 32].as_slice())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }

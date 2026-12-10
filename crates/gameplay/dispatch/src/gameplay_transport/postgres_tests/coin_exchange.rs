@@ -564,18 +564,28 @@ fn coin_use_postgres_wire_atomic_replay_and_refusals() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| coin_use_scenario().map_err(|error| error.to_string()))?
+        .spawn(|| coin_use_scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "coin use PostgreSQL thread panicked")??;
     Ok(())
 }
 
-fn coin_use_scenario() -> TestResult {
+#[test]
+fn coin_use_lost_acceptance_ack_finalizes_on_recovery() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("coin-acceptance", || {
+        coin_use_scenario(true)
+    })
+}
+
+fn coin_use_scenario(lose_acceptance_ack: bool) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FirstEntryOutcome;
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget, encode_item_use_intent};
-    run(async |admin| {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "coin_use", true, false).await?;
         eprintln!("POSTGRES_STARTED goldconvr");
@@ -645,6 +655,14 @@ fn coin_use_scenario() -> TestResult {
         ));
         let intent = UseIntent { target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("handle")?), use_with: None, use_with_map_item: None, use_with_position: None };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if lose_acceptance_ack {
+            let result = lost_coin_acceptance(&h, &owner, admitted, &payload).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         for (command_index, (round, input, count, receiver, fill, expected, remaining, output, output_count)) in [
             (0, "3031", 100, None, 19, UseDisposition::Committed, 0, "3035", 1),
             (1, "3035", 100, None, 0, UseDisposition::Committed, 0, "3043", 1),
@@ -796,6 +814,65 @@ fn coin_use_scenario() -> TestResult {
         drop(owner); drop(authority); drop(seal);
         h.cleanup().await
     })
+}
+
+async fn lost_coin_acceptance(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+) -> TestResult {
+    use crate::durability::coin_exchange::CoinExchangeRequest;
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use oteryn_gameplay_economy::coin_exchange::CoinExchange;
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+
+    seed(h, 0, "3031", 100, None, 0).await?;
+    let fence = admitted.item_fence.ok_or("coin fence")?;
+    let (stream, reference) = super::item_mutation_receipt::reserve(owner, &admitted, payload)?;
+    let ingress = &owner.states.command_ingress;
+    ingress.set_use_receipt(reference, Some(UseReceipt::Coin));
+    let source = id(61);
+    let request = CoinExchangeRequest {
+        exchange: CoinExchange::GoldToPlatinum,
+        amount: 1,
+        npc_identity: source,
+        npc_generation: 1,
+        npc_key: "item-use".into(),
+        catalogue_revision: 1,
+        conversation_revision: 1,
+    };
+    let native = owner.active_generation.and_then(crate::content::ActiveGeneration::native_gameplay).ok_or("coin content")?;
+    let content = NativeItemWeights(native).for_admission(owner);
+    let coins = {
+        let runtime = owner.runtime.lock().await;
+        crate::gameplay_transport::npc_command::bank_coin_definitions(owner, &runtime)
+            .map(|(gold, platinum, crystal)| [gold, platinum, crystal])
+    };
+    let permit = owner.optional_spell_lane_permit().await.ok_or("coin lane")?;
+    let (_, stalled) = crate::durability::with_stalled_commit_response(owner.root.exchange_carried_coins(
+        &permit, owner.character, owner.holder, fence, reference,
+        Some(request), Some(source), Some(&content), coins, None,
+    )).await;
+    drop((permit, stream));
+    assert!(stalled, "the acceptance COMMIT reached PostgreSQL");
+    let result = || sqlx::query_scalar::<_, i16>("SELECT result FROM game_coin_exchange_receipts").fetch_one(&h.pool);
+    assert_eq!(result().await?, 0);
+    super::maintain_ready(&h.root).await?;
+    let before = h.root.read_character_backpack(owner.character, fence.character_id).await?.ok_or("gold stack")?;
+    assert_eq!(before.entries.len(), 1);
+    assert_eq!(before.entries[0].item.quantity, 100);
+
+    let (_, replay) = super::item_mutation_receipt::recover(owner, admitted, reference).await?;
+    assert_eq!(decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(result().await?, 1);
+    let after = h.root.read_character_backpack(owner.character, fence.character_id).await?.ok_or("platinum stack")?;
+    assert_eq!(after.entries.len(), 1);
+    assert_eq!(after.entries[0].item.definition.production_key, "oteryn:item.tibia.i3035");
+    assert_eq!(after.entries[0].item.quantity, 1);
+    eprintln!("PG_MARKER coin acceptance finalized one exchange");
+    Ok(())
 }
 
 async fn report_coin_use_failure(

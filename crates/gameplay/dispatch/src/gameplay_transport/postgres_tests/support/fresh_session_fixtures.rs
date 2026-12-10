@@ -1,6 +1,33 @@
 //! The existing fresh-session publication helper, shared without rebuilding its receipt.
 use super::*;
 
+impl Harness {
+    /// The policy revision carried by the readiness publication for this fixture's scope.
+    pub(super) async fn readiness_world_policy_revision(&self) -> TestResult<String> {
+        use crate::durability::admission_authority_guards::AdmissionGuardStore;
+        use crate::foundation::admission_authority_publication::{
+            AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
+        };
+
+        let key = AdmissionAuthorityGuardKeyV1::Runtime(fence(1)?.runtime_scope);
+        let publication = AdmissionGuardStore::from_root(self.root.clone())
+            .load(&[key])
+            .await
+            .map_err(debug)?
+            .pop()
+            .flatten()
+            .ok_or("runtime readiness publication")?;
+        let AdmissionAuthorityGuardStateV1::Runtime {
+            world_policy_revision,
+            ..
+        } = publication.state
+        else {
+            return Err("runtime readiness state".into());
+        };
+        Ok(world_policy_revision)
+    }
+}
+
 pub(super) async fn prepare_current_session(
     harness: &Harness,
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {

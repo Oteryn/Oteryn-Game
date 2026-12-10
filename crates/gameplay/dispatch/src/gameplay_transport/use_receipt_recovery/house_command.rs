@@ -78,7 +78,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some((false, super::super::house_sale::encode_snapshot(snapshot)?))
                 }
                 Ok(None) => Some((true, Vec::new())),
-                Err(HouseSaleError::Unavailable(error)) => failed(&error),
+                Err(HouseSaleError::Unavailable(error) | HouseSaleError::ReadFailed(error)) => {
+                    failed(&error)
+                }
                 Err(HouseSaleError::Conflict | HouseSaleError::Rejected) => None,
             },
             Kind::Management(request) => {
@@ -306,7 +308,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(Some(receipt)) => receipt,
-                    Ok(None) => return Some((true, Vec::new())),
+                    Ok(None) => {
+                        let reply = super::super::stash::rejected_reply(intent.page);
+                        return Some((true, encode_stash_reply(&reply).ok()?));
+                    }
                     Err(error) => return failed(&error),
                 };
                 // Replay the mutation receipt. Opening a new stash page is separately

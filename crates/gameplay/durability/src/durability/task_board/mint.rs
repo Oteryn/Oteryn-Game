@@ -117,7 +117,13 @@ pub(super) async fn prepare(
         if revisions.0 != expected_content { return Ok(Err(CharacterProgressionError::ProgressionContextMismatch)); }
         commit_semantic_transaction(tx,deadline).await?;
         Ok(Ok((None,Some(revisions))))
-    })).await??;
+    })).await.map_err(|error| {
+        if error.holder_busy().is_some() {
+            CharacterProgressionError::Unavailable(error)
+        } else {
+            CharacterProgressionError::TaskBoardReadFailed(error)
+        }
+    })??;
     if replay.is_some() {
         return Ok(Preparation {
             replay,

@@ -77,7 +77,58 @@ async fn replay(
     })
     .transpose()
 }
+async fn lock_command(
+    tx: &mut Transaction<'_, Postgres>,
+    session: crate::foundation::GameSessionId,
+    command: u64,
+) -> Result<()> {
+    let mut key = [0; 24];
+    key[..16].copy_from_slice(session.as_bytes());
+    key[16..].copy_from_slice(&command.to_be_bytes());
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:vip-command:'||encode($1,'hex'),0))",
+    )
+    .bind(key.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
+    /// Resolve the original result after the writer's command transaction settles.
+    pub async fn read_vip_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        reference: crate::foundation::CommandRef,
+        request: Request,
+    ) -> Result<Option<Value>> {
+        if reference.game_session_id() != fence.game_session_id || request.operation.is_query() {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let command = reference.command_id().get();
+        let request = canonical(&request);
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_command(&mut tx, fence.game_session_id, command).await?;
+                    let receipt =
+                        match account::replay_account(&mut tx, &fence, command, &request).await? {
+                            Some(result) => Some(result),
+                            None => replay(&mut tx, &fence, command, &request).await?,
+                        };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
+            .await
+    }
+
     /// Resolve current authority or replay a retained result without consulting Premium/live state.
     pub async fn prepare_vip(
         &self,
@@ -206,9 +257,7 @@ impl VipWrite {
     ) -> Result<Value> {
         assert_recovery_fence(tx, &self.recovery).await?;
         if !self.operation.is_query() {
-            let mut key = self.fence.game_session_id.as_bytes().to_vec();
-            key.extend(self.command.to_be_bytes());
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:vip-command:'||encode($1,'hex'),0))").bind(key).execute(&mut **tx).await?;
+            lock_command(tx, self.fence.game_session_id, self.command).await?;
             if let Some(result) =
                 account::replay_account(tx, &self.fence, self.command, &self.request).await?
             {

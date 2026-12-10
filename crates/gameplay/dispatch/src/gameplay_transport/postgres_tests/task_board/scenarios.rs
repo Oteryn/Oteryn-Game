@@ -514,7 +514,7 @@ pub(super) async fn delivery_cases(
         sqlx::raw_sql("DROP TRIGGER task_board_test_stash_audit_fault ON game_character_stash_audit_outbox; DROP FUNCTION task_board_test_stash_audit_fault();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = attempted?;
-        assert_unavailable(owner, end, &replies, admitted, command);
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             (
                 experience(harness).await?,
@@ -613,7 +613,7 @@ pub(super) async fn item_shop_and_talisman_cases(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     admitted: &mut AdmittedSession,
-    inject_mint_failure: bool,
+    mint_fault: Option<RollbackFault>,
 ) -> TestResult {
     let initial = full_board(owner, admitted, 4, 0, "").await?;
     fixture_track(harness, task_board::POINTS, 200_000).await?;
@@ -676,7 +676,7 @@ pub(super) async fn item_shop_and_talisman_cases(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
             .fetch_one(&harness.pool)
             .await?;
-    if inject_mint_failure {
+    if let Some(fault) = mint_fault {
         let before_audit = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
             .fetch_one(&harness.pool)
             .await?;
@@ -696,14 +696,21 @@ pub(super) async fn item_shop_and_talisman_cases(
         // DUR-03 participants run. Their value writes must all roll back together.
         // The existing mint preparation may retain its value-free reservation.
         rollback_cases::start_fault_witness(harness).await?;
-        sqlx::raw_sql("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();")
+        let sqlstate = match fault {
+            RollbackFault::TalismanTimeout => "25P04",
+            RollbackFault::TalismanSerialization => "40001",
+            _ => "23514",
+        };
+        let trigger = format!("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='{sqlstate}'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();");
+        // The only interpolation is one of the fixed fixture SQLSTATE values above.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
             .execute(&harness.pool).await?;
         let command = admitted.continuity.next_command_id;
         let failed = serve_attempt(owner, admitted, command, &[full_request(17, 0, "")]).await;
         sqlx::raw_sql("DROP TRIGGER task_board_test_refuse_talisman ON game_task_board_receipts; DROP FUNCTION task_board_test_refuse_talisman();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = failed?;
-        assert_unavailable(owner, end, &replies, admitted, command);
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"

@@ -32,6 +32,9 @@ use oteryn_protocol_oteryn::world_spatial::{
 use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_snapshot_chunk};
 use tokio::io::AsyncWriteExt;
 
+#[path = "client_e2e/c07.rs"]
+mod c07;
+
 #[test]
 fn field_runes_all_profiles_use_the_existing_caster() -> TestResult {
     large_stack(|| {
@@ -385,6 +388,7 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scenario {
+    ClientFire,
     Ordinary,
     HolderBusy,
     RetainedStep(bool),
@@ -1301,6 +1305,31 @@ async fn field_scenario_inner(
             .ok_or("caster")?
             .vitals()
     };
+    if scenario == Scenario::ClientFire {
+        let key = format!("oteryn:item.tibia.i{rune}");
+        let index = native.item_index().ok_or("item index")?;
+        let definition = index
+            .definition_ref("Item", &key, index.revision(&key).ok_or("rune revision")?)
+            .ok_or("Fire Field definition")?;
+        c07::exercise(&owner, admitted, definition, start, output, committed).await?;
+        let fields: i64 = sqlx::query_scalar(
+            "SELECT count(*)
+             FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id)
+             WHERE i.definition_production_key=$1",
+        )
+        .bind(format!("oteryn:item.tibia.i{output}"))
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(fields, i64::from(committed));
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(receipts, i64::from(committed));
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &owner, FIELD_SCENARIO_LIVENESS).await;

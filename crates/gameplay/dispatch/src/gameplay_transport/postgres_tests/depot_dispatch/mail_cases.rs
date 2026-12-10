@@ -763,6 +763,7 @@ async fn recover_inbox_withdrawal(
     assert_eq!(result, LoopMoveResult::Unknown);
     drop(stream);
 
+    super::super::item_mutation_receipt::fail_recovery_read(owner, &admitted, reference).await?;
     owner.root.await_ready().await?;
     let (_, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(

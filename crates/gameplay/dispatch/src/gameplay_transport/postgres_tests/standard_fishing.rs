@@ -34,10 +34,16 @@ fn fishing_catch_credits_one_try_after_grace_expiry_postgres() -> TestResult {
     run_fishing_case(false, false, Some(FishingRecovery::GraceExpiry))
 }
 
+#[test]
+fn fishing_committed_catch_credits_once_on_grace_expiry() -> TestResult {
+    run_fishing_case(false, false, Some(FishingRecovery::RecordedGraceExpiry))
+}
+
 #[derive(Clone, Copy)]
 enum FishingRecovery {
     Resume,
     GraceExpiry,
+    RecordedGraceExpiry,
 }
 
 fn run_fishing_case(contend: bool, missing_bait: bool, recover: Option<FishingRecovery>) -> TestResult {
@@ -72,7 +78,11 @@ async fn recover_catch(
     use oteryn_protocol_oteryn::world_object as wire;
     use std::{cell::Cell, time::Duration};
 
-    let expire = matches!(recovery, FishingRecovery::GraceExpiry);
+    let expire = matches!(
+        recovery,
+        FishingRecovery::GraceExpiry | FishingRecovery::RecordedGraceExpiry
+    );
+    let record_loss = matches!(recovery, FishingRecovery::RecordedGraceExpiry);
     let actor = admitted.runtime_actor.ok_or("fishing actor")?;
     let session = admitted.game_session_id;
     let fence = admitted.item_fence.ok_or("fishing fence")?;
@@ -95,6 +105,17 @@ async fn recover_catch(
         assert!(states.replace_owned_player_state_test_fixture(&runtime, actor, session, state));
     }
     let fishing = SkillFamily::Fishing.index();
+    if record_loss {
+        assert!(owner.track_restored(
+            session,
+            actor,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            owner
+                .current_quest_fence_durable(session)
+                .await?
+                .ok_or("fishing fence")?,
+        ));
+    }
     let progress = async || {
         let occurrence = crate::durability::character_build::BuildOccurrence::from_bytes(id(93)).map_err(debug)?;
         let pending = {
@@ -113,20 +134,26 @@ async fn recover_catch(
 
     owner.states.command_ingress.admit(session);
     for ordinal in 1..=128 {
-        let (next, reply, wire_payload) = STALL_EVENT_CRAFT_COMMIT.scope(Cell::new(false), async {
+        let exchange = STALL_EVENT_CRAFT_COMMIT.scope(Cell::new(false), async {
             let result = exchange_for_receipt(owner, admitted, ordinal, payload, ExchangeOperands {
                 current_source: Some(rod), ..Default::default()
             }).await?;
             assert_eq!(STALL_EVENT_CRAFT_COMMIT.with(Cell::get), result.1.is_none(), "catch must reach the real COMMIT");
+            if record_loss && result.1.is_none() {
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 0);
+            }
             Ok::<_, Box<dyn std::error::Error>>(result)
-        }).await?;
+        });
+        let (next, reply, wire_payload) = FISHING_CREDIT_ATTEMPTS
+            .scope(Cell::new(0), exchange)
+            .await?;
         if let Some(reply) = reply {
             assert_eq!(reply, UseDisposition::NothingToUse);
             admitted = next;
             continue;
         }
         super::maintain_ready(owner.root).await?;
-        if expire {
+        if matches!(recovery, FishingRecovery::GraceExpiry) {
             super::seed_control_loss(&h.pool, &owner.runtime, actor, session, -1).await?;
         } else {
             assert_eq!(owner.lose_control_for_cause(next, Duration::ZERO, None).await, ControlLossResult::Recorded);
@@ -135,6 +162,11 @@ async fn recover_catch(
         let (original, retained, _) = ingress.pending_use_receipt(next.game_session_id, next.item_fence)
             .flatten().ok_or("fishing receipt owner")?;
         assert_eq!(retained, wire_payload);
+        if record_loss {
+            assert_eq!(original.command_id().get(), ordinal);
+            assert!(ingress.pending_reconciliation(original));
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+        }
         let before = progress().await?;
         sqlx::query("ALTER TABLE game_item_craft_records RENAME TO unreadable_fishing_receipts").execute(&h.pool).await?;
         assert_eq!(owner.recover_pending_use_receipt(&next).await, None);
@@ -145,13 +177,28 @@ async fn recover_catch(
         if expire {
             FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
                 assert_eq!(
-                    tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(next)).await?,
+                    tokio::time::timeout(Duration::from_secs(30), async {
+                        if record_loss {
+                            Box::pin(owner.expire_session_control_loss(next)).await
+                        } else {
+                            owner.expire_control_loss(next).await
+                        }
+                    }).await?,
                     GraceExpiryResult::Released,
                 );
                 let saved = owner.root.read_character_build_state(owner.character, fence.character_id)
                     .await.map_err(debug)?;
                 assert_eq!(saved.skills()[fishing], expected, "grace expiry must save the committed catch's Fishing try");
                 assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1);
+                if record_loss {
+                    let expected_total = oteryn_gameplay_progression::mana_training::advance(
+                        formula, build.vocation(), fishing + 1, build.skills()[fishing],
+                        ordinal * FISHING_TRIES_PER_USE,
+                    );
+                    assert_eq!(saved.skills()[fishing], expected_total);
+                    assert!(!ingress.pending_reconciliation(original));
+                    eprintln!("PG_MARKER grace expiry credited committed fishing catch once");
+                }
                 Ok::<_, Box<dyn std::error::Error>>(())
             }).await?;
         } else {
