@@ -61,6 +61,19 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 exact = prefix + "::".join(static_case[1:])
                 self.assertEqual(check(count, units_separate=True, exact_test=exact), f"1/{count}")
 
+    def test_legacy_three_family_layout_keeps_partition_checks_without_budget(self):
+        mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
+        original_stat = Path.stat
+
+        def oversized_stat(path, *args, **kwargs):
+            stat = original_stat(path, *args, **kwargs)
+            if path == mounted:
+                return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
+            return stat
+
+        with patch.object(Path, "stat", oversized_stat):
+            check(3)
+
     def test_four_family_shards_enforce_source_budget(self):
         mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
         original_stat = Path.stat
@@ -111,16 +124,16 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         exact = ("gameplay_transport::monk_save::postgres_tests::boss_activity::"
                  "boss_activity_postgres_offline_native_death_deadline_retry_keeps_retained_trigger")
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "3", "--test", exact],
+            [sys.executable, str(Path(checker.__file__)), "4", "--test", exact],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout, r"^[1-3]/3\n$")
+        self.assertRegex(result.stdout, r"^[1-4]/4\n$")
         self.assertIn("zero duplicates", result.stderr)
 
     def test_resolver_cli_rejects_unknown_test_without_a_selection(self):
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "3", "--test",
+            [sys.executable, str(Path(checker.__file__)), "4", "--test",
              "gameplay_transport::monk_save::postgres_tests::missing::case"],
             capture_output=True, text=True,
         )
