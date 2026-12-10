@@ -657,15 +657,23 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     ],
                 );
                 assert_eq!(result.steps, 2);
-            } else if matches!(case, Case::WalkTargetUnavailable) {
-                assert_eq!(result.steps, 2);
-                assert!(result.replies.is_empty());
-                sqlx::query(
-                    "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
-                     RENAME TO game_house_podium_target_fenced",
-                )
-                .execute(&h.pool)
-                .await?;
+            } else if matches!(case, Case::Unavailable | Case::WalkTargetUnavailable) {
+                assert_eq!(result.steps, if matches!(case, Case::Unavailable) { 0 } else { 2 });
+                assert_eq!(
+                    result.replies,
+                    [
+                        (command, CommandStatus::Rejected, Vec::new()),
+                        (command + 1, CommandStatus::Rejected, Vec::new()),
+                    ]
+                );
+                if matches!(case, Case::WalkTargetUnavailable) {
+                    sqlx::query(
+                        "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                         RENAME TO game_house_podium_target_fenced",
+                    )
+                    .execute(&h.pool)
+                    .await?;
+                }
             } else {
                 assert!(result.replies.is_empty());
                 assert_eq!(result.steps, 0);
@@ -705,10 +713,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
                 if matches!(case, Case::WalkUnselected) {
                     assert_eq!(resumed.continuity.next_command_id, command + 3);
-                } else if matches!(case, Case::WalkReadFailed) {
+                } else if matches!(case, Case::WalkReadFailed | Case::WalkTargetUnavailable) {
                     assert_eq!(resumed.continuity.next_command_id, command + 2);
-                } else {
-                    assert_eq!(resumed.continuity.next_command_id, command + 1);
+                }
+                if matches!(case, Case::GuardBusyResume | Case::WalkTargetUnavailable) {
+                    if matches!(case, Case::GuardBusyResume) {
+                        assert_eq!(resumed.continuity.next_command_id, command + 1);
+                    }
                     assert_eq!(
                         exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
                             .await?,
@@ -1557,6 +1568,8 @@ async fn conversation(
                         }
                         FinishConversation::UnselectedDuringWalk
                             if result.command_id < command_id + 2 => {}
+                        FinishConversation::UnselectedBeforeTargetUnavailable
+                            if result.command_id == command_id => {}
                         _ => client.shutdown().await?,
                     }
                 }
