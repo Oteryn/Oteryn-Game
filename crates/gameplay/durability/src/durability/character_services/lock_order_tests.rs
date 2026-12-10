@@ -44,6 +44,16 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                 sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table}(id integer)"))).execute(&mut admin).await?;
             }
             sqlx::raw_sql("CREATE TABLE game_character_account_guards(account_id uuid PRIMARY KEY); INSERT INTO game_character_account_guards VALUES('00000000-0000-7000-8000-000000000001')").execute(&mut admin).await?;
+            // Install the production row-lock function in this isolated schema.
+            let migration = include_str!("../../../../../../apps/game-server/migrations/3692_admin_placement_role_grants.sql");
+            let function = migration
+                .split_once("CREATE OR REPLACE FUNCTION game_admin_lock_character_account(")
+                .and_then(|(_, remainder)| remainder.split_once("$$;"))
+                .map(|(body, _)| body)
+                .ok_or("portfolio lock function definition")?;
+            let sql = format!("CREATE FUNCTION game_admin_lock_character_account({function}$$;")
+                .replace("pg_catalog,public,pg_temp", &format!("pg_catalog,{schema},pg_temp"));
+            sqlx::raw_sql(&sql).execute(&mut admin).await?;
             let mut worker = sqlx::PgConnection::connect(&url).await?;
             sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}"))).execute(&mut worker).await?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut worker).await?;
@@ -80,7 +90,7 @@ fn portfolio_lock_order(fresh_admission: bool, portfolio_blocked: bool, insertin
                     let query_pattern = if inserting {
                         "INSERT INTO game_character_account_guards%"
                     } else {
-                        "%game_character_account_guards%"
+                        "SELECT game_admin_lock_character_account(%"
                     };
                     loop {
                         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND query LIKE $2)")
