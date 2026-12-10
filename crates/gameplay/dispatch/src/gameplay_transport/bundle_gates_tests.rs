@@ -90,7 +90,10 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
             // The follow fixture holds an attack to verify that follow clears it.
-            ("gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs", 1),
+            (
+                "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
+                1,
+            ),
         ],
     },
     Entry {
@@ -161,7 +164,10 @@ const INVENTORY: &[Entry] = &[
             // SRX-3 source/current-owner reads; gate semantics remain unchanged.
             ("gameplay_transport/soulpit/owner_runtime.rs", 1),
             // The equipped cast fixture binds an ally as its current combat target.
-            ("gameplay_transport/postgres_tests/f_c12_equipped_cast.rs", 1),
+            (
+                "gameplay_transport/postgres_tests/f_c12_equipped_cast.rs",
+                1,
+            ),
         ],
     },
     Entry {
