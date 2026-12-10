@@ -6,9 +6,23 @@ use super::{
 use crate::durability::character_progression::CharacterProgressionError as Error;
 use crate::durability::prey::{PreyCatalogue, PreyCommandError, PreyMutation, PreyRefusal};
 use crate::durability::{DurabilityError, character_wheel::WheelPremiumGate};
+use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_protocol_oteryn::{prey as wire, refusal_detail::RefusalDetail as Reason};
 
 pub(super) type PreyWireResult = Result<GuildReply, Reason>;
+
+pub(super) fn refusal_detail(reason: PreyRefusal) -> Reason {
+    match reason {
+        PreyRefusal::SlotLocked => Reason::SlotLocked,
+        PreyRefusal::WrongSlotState => Reason::WrongSlotState,
+        PreyRefusal::NotOffered => Reason::NotOffered,
+        PreyRefusal::AlreadySelected => Reason::AlreadySelected,
+        PreyRefusal::QuoteChanged => Reason::QuoteChanged,
+        PreyRefusal::InsufficientCards => Reason::InsufficientPreyCards,
+        PreyRefusal::InsufficientFunds => Reason::InsufficientFunds,
+        PreyRefusal::Unavailable => Reason::Unavailable,
+    }
+}
 
 #[path = "prey/kill.rs"]
 mod kill;
@@ -34,6 +48,11 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
     }
     offers
 }
+
+pub(super) fn command_occurrence(session: GameSessionId, id: u64) -> [u8; 16] {
+    super::npc_trade_command::derived(b"prey:command:v1", session, id)
+}
+
 struct Premium<'a>(Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>);
 impl WheelPremiumGate for Premium<'_> {
     async fn allocation_permitted(
@@ -106,8 +125,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(checkpoints) = self.prey_request_checkpoint(admitted.game_session_id, &permit).await else {
             return Err(Reason::Unavailable);
         };
-        let occurrence =
-            super::npc_trade_command::derived(b"prey:command:v1", admitted.game_session_id, id);
+        let occurrence = command_occurrence(admitted.game_session_id, id);
+        if let (Some(fence), Ok(command)) = (admitted.item_fence, CommandId::new(id)) {
+            self.states.command_ingress.bind_use_receipt(
+                CommandRef::new(admitted.game_session_id, command),
+                payload,
+                super::session_ingress::UseReceipt::Prey(fence),
+            );
+        }
         match self
             .prey_commit_with_checkpoint(admitted, occurrence, PreyMutation::Command(request), checkpoints.clone())
             .await
@@ -158,16 +183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(wire::encode_reply(&reply).map_or(GuildReply::Unavailable, GuildReply::Payload))
             }
-            Err(PreyCommandError::Refused(reason)) => Err(match reason {
-                PreyRefusal::SlotLocked => Reason::SlotLocked,
-                PreyRefusal::WrongSlotState => Reason::WrongSlotState,
-                PreyRefusal::NotOffered => Reason::NotOffered,
-                PreyRefusal::AlreadySelected => Reason::AlreadySelected,
-                PreyRefusal::QuoteChanged => Reason::QuoteChanged,
-                PreyRefusal::InsufficientCards => Reason::InsufficientPreyCards,
-                PreyRefusal::InsufficientFunds => Reason::InsufficientFunds,
-                PreyRefusal::Unavailable => Reason::Unavailable,
-            }),
+            Err(PreyCommandError::Refused(reason)) => Err(refusal_detail(reason)),
             Err(PreyCommandError::Progression(Error::Unavailable(DurabilityError::CommitOutcomeUnknown))) => {
                 super::command_write::record_unresolved();
                 self.retain_prey_checkpoint(admitted.game_session_id, checkpoints).await;
