@@ -7,6 +7,9 @@ new test is mounted under its existing PostgreSQL fixture's shard.
 
 | Mechanic | Status | Evidence |
 | --- | --- | --- |
+| c01 | Covered, unverified, needs CI | `f_c03_native::c01::client_e2e_c01_melee_uses_fight_modes_and_awards_one_kill`. Client sees the mode change, stale-target refusal, target selection and melee kill. The XP receipt count is one. |
+| c02 | Covered, unverified, needs CI | `ranged_attack::c02::client_e2e_c02_bow_damages_a_visible_target_and_spends_ammunition`. Client sees the stale-target refusal, then the legal bow target and its removal. One durable arrow is spent per paid swing. |
+| c03 | Covered, unverified, needs CI | `f_c03_native::c03::client_e2e_c03_perfect_shot_leech_updates_health_and_mana`. Client sees the stale-target refusal and subsequent perfect-shot leech. The last-position checkpoint matches the health and mana shown. |
 | c04 | Covered, unverified, needs CI | `f_c04_native_cast::c04::client_e2e_c04_heals_and_shows_cooldown_without_paying_twice`. Exura updates client health and mana. A repeated cast shows cooldown feedback and leaves one paid receipt. |
 | c05 | Covered, unverified, needs CI | `f_c05_find_person::c05::client_e2e_c05_exiva_shows_private_location_and_refuses_while_cooling_down`. Exiva produces the player's private location event and charges mana once. The cooldown refusal reveals no location. |
 | c06 | Covered, unverified, needs CI | `f_c06_conjure::c06::client_e2e_c06_conjures_one_rune_and_refuses_a_second_cast`. Client inventory and vitals show one conjure. The cooldown refusal preserves the minted rune and the single durable receipt. |

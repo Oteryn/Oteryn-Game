@@ -5,11 +5,11 @@ use oteryn_protocol_oteryn as wire;
 
 // Some shards carry no client-runtime cases.
 #[allow(dead_code)]
-pub(super) async fn play(
+pub(super) async fn play<T>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult,
-) -> TestResult {
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
     use crate::gameplay_transport::{
         connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
         tcp_tls::{read_frame, write_frame},
@@ -40,7 +40,7 @@ pub(super) async fn play(
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
             "{end:?}"
         );
-        Ok(())
+        Ok::<(), Box<dyn std::error::Error>>(())
     };
     let driving = async {
         let session = Session::admit(
@@ -59,8 +59,8 @@ pub(super) async fn play(
         drive(session).await
     };
     tokio::time::timeout(Duration::from_secs(45), async {
-        tokio::try_join!(Box::pin(driving), Box::pin(serving))?;
-        Ok(())
+        let (result, ()) = tokio::try_join!(Box::pin(driving), Box::pin(serving))?;
+        Ok(result)
     })
     .await?
 }
@@ -80,4 +80,45 @@ pub(super) async fn wait_for(
         Ok(())
     })
     .await?
+}
+
+// Some shards carry no combat cases.
+#[allow(dead_code)]
+pub(super) async fn target(
+    client: &mut oteryn_session::Session<tokio::io::DuplexStream>,
+    target: oteryn_session::EntityRef,
+) -> TestResult {
+    use oteryn_client_runtime::{
+        combat::{CombatCommand, CombatReport, run_combat},
+        spell::SpellFeedback,
+    };
+    use oteryn_session::AttackIntentDisposition;
+
+    assert!(
+        client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some())
+    );
+    let mut feedback = SpellFeedback::default();
+    let stale = oteryn_session::EntityRef {
+        generation: target.generation + 1,
+        ..target
+    };
+    let refused = run_combat(client, &mut feedback, CombatCommand::Attack(stale)).await?;
+    assert_eq!(
+        refused,
+        CombatReport::Attack(AttackIntentDisposition::TargetNotVisible)
+    );
+    assert_eq!(refused.text(), Some("Target not visible"));
+    assert_eq!(
+        client.combat_state().ok_or("initial combat state")?.target,
+        None
+    );
+    let accepted = run_combat(client, &mut feedback, CombatCommand::Attack(target)).await?;
+    assert_eq!(accepted.text(), Some("Attacking"));
+    assert_eq!(
+        client.combat_state().ok_or("selected combat state")?.target,
+        Some(target)
+    );
+    Ok(())
 }
