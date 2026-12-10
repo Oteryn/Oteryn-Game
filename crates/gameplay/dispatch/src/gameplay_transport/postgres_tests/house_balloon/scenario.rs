@@ -1232,6 +1232,7 @@ async fn lantern_lost_ack(
     assert_eq!(pending, reference);
     assert_eq!(original, wire);
     assert!(matches!(receipt, UseReceipt::House));
+    super::super::item_mutation_receipt::fail_recovery_read(owner, &lost, reference).await?;
     owner.recover_pending_use_receipt(&lost).await.ok_or("recover House USE")?;
     assert!(ingress.original_terminalized(reference));
     Ok(())

@@ -32,6 +32,31 @@ pub(super) fn reserve(
     Ok((stream, reference))
 }
 
+/// Fault the PostgreSQL read boundary while an original mutation is still pending.
+pub(super) async fn fail_recovery_read(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: &AdmittedSession,
+    reference: CommandRef,
+) -> TestResult {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    super::maintain_ready(owner.root).await?;
+    let armed = Arc::new(AtomicBool::new(true));
+    assert_eq!(
+        crate::durability::with_commit_transport_loss(
+            Arc::clone(&armed),
+            owner.recover_pending_use_receipt(lost),
+        )
+        .await,
+        None
+    );
+    assert!(!armed.load(Ordering::Acquire), "the actual recovery read must reach its transaction boundary");
+    assert!(ingress.pending_reconciliation(reference));
+    super::maintain_ready(owner.root).await
+}
+
 pub(super) async fn recover(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut lost: AdmittedSession,
