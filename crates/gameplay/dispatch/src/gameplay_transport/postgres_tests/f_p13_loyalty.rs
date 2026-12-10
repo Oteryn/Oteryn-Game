@@ -215,7 +215,7 @@ fn scenario(case: Case) -> TestResult {
     })
 }
 
-async fn seed_build(h: &Harness, vocation: &str, mana: i64) -> TestResult {
+pub(super) async fn seed_build(h: &Harness, vocation: &str, mana: i64) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -238,7 +238,7 @@ async fn seed_build(h: &Harness, vocation: &str, mana: i64) -> TestResult {
     Ok(())
 }
 
-async fn set_points(h: &Harness, points: i64) -> TestResult {
+pub(super) async fn set_points(h: &Harness, points: i64) -> TestResult {
     sqlx::query(
         "INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision)
          SELECT account_id,$2,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid

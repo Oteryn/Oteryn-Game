@@ -33,10 +33,13 @@ pub(super) enum Case {
     M03,
     M05,
     P09,
+    P10,
     P11,
     P12a,
     P12b,
     P12c,
+    P13,
+    P16,
     P17,
     P18,
     P22a,
@@ -141,6 +144,14 @@ fn body(case: Case, admin: String) -> TestResult {
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
+        if matches!(case, Case::P10) {
+            sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == 7)
+                .ok_or("resting tile")?
+                .flags = 1;
+        }
         let object = sector
             .tiles
             .iter_mut()
@@ -257,6 +268,9 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         seed_values(&h).await?;
+        if matches!(case, Case::P09 | Case::P10) {
+            super::super::daily_reward_fixtures::epoch(&h, 2).await?;
+        }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
             deps.admitted.channel_id,
@@ -304,6 +318,7 @@ fn body(case: Case, admin: String) -> TestResult {
             case,
             Case::DailyBoost
                 | Case::P09
+                | Case::P10
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
@@ -361,6 +376,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
             Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            Case::P10 => wire::rest_status::CAPABILITY_REST_STATUS_V1,
+            Case::P13 => wire::loyalty_skills::CAPABILITY_LOYALTY_SKILLS_V1,
+            Case::P16 => wire::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
             Case::P12a => wire::character_info::CAPABILITY_CHARACTER_INFO_V1,
             Case::P11 | Case::P12b | Case::P12c => {
                 wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1
@@ -454,10 +472,13 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
             Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
             Case::P09 => super::p09::exercise(&h, &owner, admitted).await?,
+            Case::P10 => super::p10::exercise(&h, &owner, admitted).await?,
             Case::P11 => super::p11::exercise(&h, &owner, admitted).await?,
             Case::P12a => super::p12a::exercise(&h, &owner, admitted).await?,
             Case::P12b => super::p12b::exercise(&h, &owner, admitted).await?,
             Case::P12c => super::p12c::exercise(&h, &owner, admitted).await?,
+            Case::P13 => super::p13::exercise(&h, &owner, admitted).await?,
+            Case::P16 => super::p16::exercise(&h, &owner, admitted).await?,
             Case::P17 => super::p17::exercise(&h, &owner, admitted).await?,
             Case::P18 => super::p18::exercise(&h, &owner, admitted).await?,
             Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,

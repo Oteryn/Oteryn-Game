@@ -14,10 +14,13 @@ needs CI.
 | M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
 | M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
 | P09 | Covered | `p09::client_e2e_p09_remote_daily_reward` refuses a tokenless claim and confirms the claimed wall, token debit, and one claim and reward line. |
+| P10 | Covered | `p10::client_e2e_p10_resting_area_bonuses` projects the persisted streak and resting bonuses, then clears the snapshot on server refusal. |
 | P11 | Covered | `p11::client_e2e_p11_private_achievement_page` shows the granted achievement with its timestamp and refuses a foreign query. |
 | P12a | Covered | `p12a::client_e2e_p12a_title_selection` selects an earned title and refuses an unearned one, preserving the selected title and revision. |
 | P12b | Covered | `p12b::client_e2e_p12b_badge_visibility` hides an earned badge, verifies the rendered public visibility and the durable visibility and receipt, and refuses a foreign query. |
 | P12c | Covered | `p12c::client_e2e_p12c_private_kill_history` shows the recorded PvP kill and refuses a foreign history query without consent. |
+| P13 | Covered | `p13::client_e2e_p13_loyalty_skill_projection` displays base and boosted magic levels, preserves the confirmed view on refusal and checks the durable projection and build. |
+| P16 | Covered | `p16::client_e2e_p16_blessing_holdings` shows a durable blessing and clears the holdings result on a refused refresh. |
 | P17 | Covered | `p17::client_e2e_p17_exiva_privacy` confirms the saved allow-all mode and refuses to add an unresolved player. |
 | P18 | Covered | `p18::client_e2e_p18_dust_to_slivers` displays the committed conversion and insufficient-dust refusal, with one applied operation and exact resource balances. |
 | P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
