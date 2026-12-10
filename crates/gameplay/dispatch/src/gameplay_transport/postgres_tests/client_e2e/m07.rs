@@ -1,4 +1,7 @@
-use super::super::vertical_move_fixtures;
+use super::super::{
+    kill_reward_e2e_fixtures::scenario_thread::{LARGE_STACK_BYTES, run_async_with_stack},
+    vertical_move_fixtures,
+};
 use super::TestResult;
 use super::support::{self, runtime::world_interaction as interaction};
 use crate::gameplay_transport::{
@@ -14,7 +17,7 @@ fn client_e2e_m07_rope_spot_ascent() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    run_async_with_stack(LARGE_STACK_BYTES, async |admin| {
         vertical_move_fixtures::rope_client_scenario(admin, async |h, owner, mut admitted, _| {
             Some(
                 async {
