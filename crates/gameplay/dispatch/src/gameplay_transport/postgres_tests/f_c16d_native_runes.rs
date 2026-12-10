@@ -152,11 +152,11 @@ fn chameleon_copies_a_movable_unique_map_item_and_spends_one_charge() -> TestRes
 }
 
 #[test]
-fn disintegrate_refuses_a_corpse_claimed_by_another_character_without_spending() -> TestResult {
+fn disintegrate_removes_eligible_ground_and_preserves_donor_excluded_corpse() -> TestResult {
     run_case(
         3197,
         Delivery::ClaimedCorpse,
-        "disintegrate_refuses_a_corpse_claimed_by_another_character_without_spending",
+        "disintegrate_removes_eligible_ground_and_preserves_donor_excluded_corpse",
     )
 }
 
@@ -168,11 +168,17 @@ fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
         .stack_size(64 << 20)
         .spawn(move || {
             run(async move |admin| {
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(240),
-                    scenario(admin, rune, delivery),
-                )
-                .await??;
+                let harness =
+                    Harness::create_with_admission_seed(admin, "f_c16d", true, false).await?;
+                harness
+                    .run_clean(async |harness| {
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(240),
+                            scenario(harness, rune, delivery),
+                        )
+                        .await?
+                    })
+                    .await?;
                 println!("POSTGRES_CASE_COMPLETED {name}");
                 Ok(())
             })
@@ -183,9 +189,8 @@ fn run_case(rune: u32, delivery: Delivery, name: &'static str) -> TestResult {
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
-    let harness = Harness::create_with_admission_seed(admin, "f_c16d", true, false).await?;
-    prepare_current_session(&harness).await?;
+async fn scenario(harness: &Harness, rune: u32, delivery: Delivery) -> TestResult {
+    prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -244,7 +249,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
     }
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     owner.active_generation = Some(active);
     install_source_rune_rooms(&mut owner, &room);
     owner.movement_cells = cells.into();
@@ -331,7 +336,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
 
     let rune_key = format!("oteryn:item.tibia.i{rune}");
-    seed_main_backpack(&harness, &[(&rune_key, 3)]).await?;
+    seed_main_backpack(harness, &[(&rune_key, 3)]).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -361,6 +366,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         .map_err(debug)?
     };
 
+    let mut excluded_corpse = None;
     match delivery {
         Delivery::RemovalLimit => {
             clone_ground_stacks(&harness.pool, &ground_target.spatial_position, delivery).await?;
@@ -373,15 +379,18 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
             tag_unique_ground_stack(&harness.pool, &ground_target.spatial_position).await?;
         }
         Delivery::ClaimedCorpse => {
-            seed_claimed_corpse(&harness, &ground_target).await?;
+            harness.seed_pvp_target().await?;
+            // Crystal's item ID allow/deny rule is independent of the claimant.
+            excluded_corpse =
+                Some(mint_claimed_corpse(&harness.pool, &owner, &ground_target, 4240).await?);
+            mint_claimed_corpse(&harness.pool, &owner, &ground_target, 3994).await?;
         }
         _ => {}
     }
     let before = tile_items(&harness.pool, &ground_target.spatial_position).await?;
     match delivery {
-        Delivery::TopItem | Delivery::ClaimedCorpse => {
-            assert_eq!(before.len(), 2)
-        }
+        Delivery::TopItem => assert_eq!(before.len(), 2),
+        Delivery::ClaimedCorpse => assert_eq!(before.len(), 3),
         Delivery::RemovalLimit => assert_eq!(before.len(), GROUND_STACK_LIMIT),
         _ => {
             assert_eq!(before.len(), 1);
@@ -497,7 +506,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     if delivery == Delivery::StaleTransport {
         let changed = sqlx::query(
@@ -541,11 +550,10 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     let expected_refusal = match delivery {
         Delivery::Obstructed => Some(UseDisposition::TargetIllegal),
-        Delivery::ClaimedCorpse => Some(UseDisposition::Rejected),
         _ => None,
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -569,6 +577,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         if delivery == Delivery::LostAck {
             test_faults::arm(Point::AfterCommit);
         }
+
         send_use(&mut client, command.command_id, &intent).await?;
         if delivery == Delivery::LostAck {
             assert_no_ack(&mut client).await?;
@@ -593,6 +602,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
                 UseDisposition::Committed,
             )
             .await?;
+
             send_use(&mut client, command.command_id, &intent).await?;
             expect_reply(
                 &mut client,
@@ -621,7 +631,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     assert_eq!(resumed.continuity.next_command_id, command.command_id + 1);
     assert_eq!(
@@ -632,6 +642,8 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     let committed_ground = tile_items(&harness.pool, &ground_target.spatial_position).await?;
     if delivery == Delivery::RemovalLimit {
         assert_eq!(committed_ground, expected_survivors);
+    } else if let Some(corpse) = excluded_corpse {
+        assert_eq!(committed_ground, [(corpse, 1)]);
     } else if rune == 3197 {
         assert!(
             committed_ground.is_empty(),
@@ -734,7 +746,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     drop(owner);
     drop(authority);
     drop(seal);
-    harness.cleanup().await
+    Ok(())
 }
 
 async fn tag_oldest_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestResult {
@@ -771,47 +783,73 @@ async fn tag_unique_ground_stack(pool: &sqlx::PgPool, position: &[u8]) -> TestRe
     Ok(())
 }
 
-async fn seed_claimed_corpse(
-    harness: &Harness,
+async fn mint_claimed_corpse(
+    pool: &sqlx::PgPool,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     target: &crate::durability::native_world_items::SpellGroundTarget,
-) -> TestResult {
-    harness.seed_pvp_target().await?;
-    let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_item_instances
-           (item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,
-            quantity,lifecycle,minted_transaction_id)
-         VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,
-                 'Item','oteryn:item.tibia.i3994','definition-r1',1,1,encode($3,'hex')::uuid)"
-    ).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(181).as_slice()).execute(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO game_item_ground_locations
-           (item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,
-            corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
-         SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,
-                $4,$5,$6,$7,$8,COALESCE(max(stack_ordinal),0)+1 FROM game_item_ground_locations"
-    ).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice())
-     .bind(&target.spatial_position).bind(id(182).as_slice()).bind(&target.map_revision)
-     .bind(&target.content_revision).bind(&target.placement_context).execute(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO game_item_mint_receipts
-           (death_scope_kind,death_scope_key,death_world_id,death_channel_id,death_scope_ownership_generation,
-            death_actor_local_id,death_actor_local_generation,loot_table_family,loot_table_production_key,
-            loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,event_id,
-            item_instance_id,occurred_at,envelope_sha256,committed_at,corpse_top_damage_character_id,materialized_at)
-         VALUES (1,game_item_death_scope_key(encode($1,'hex')::uuid,1::smallint,encode($2,'hex')::uuid,NULL),
-           encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,10,1,'LootTable','oteryn:creature.rat','r1',
-           'CORPSE_MATERIALIZATION',0,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,
-           encode($6,'hex')::uuid,1,$7,1,encode($8,'hex')::uuid,
-           floor(extract(epoch FROM clock_timestamp())*1000)::bigint)"
-    ).bind(id(42).as_slice()).bind(id(43).as_slice()).bind([1_u8; 33].as_slice())
-     .bind(id(181).as_slice()).bind(id(183).as_slice()).bind(id(180).as_slice())
-     .bind([1_u8; 32].as_slice()).bind(id(101).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
+    item_id: u32,
+) -> TestResult<String> {
+    use crate::durability::item_mint::{
+        CORPSE_MATERIALIZATION_PURPOSE_KEY, ItemMintCause, ItemMintOutcome, ItemMintRequest,
+        TypedDefinitionRef,
+    };
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: format!("oteryn:item.tibia.i{item_id}"),
+        revision_ref: "definition-r1".into(),
+    };
+    let cause = ItemMintCause::for_test(
+        owner.world_id,
+        owner.channel_id,
+        crate::foundation::ScopeOwnershipGeneration::new(1).map_err(debug)?,
+        item_id,
+        1,
+        definition.clone(),
+        CORPSE_MATERIALIZATION_PURPOSE_KEY.into(),
+        0,
+    );
+    let mut candidate = owner
+        .root
+        .freeze_item_mint(
+            owner.character,
+            owner.holder,
+            ItemMintRequest {
+                cause,
+                item: definition,
+                quantity: 1,
+                ground: target.placement(id(if item_id == 4240 { 182 } else { 183 }).to_vec()),
+                content_revision: target.content_revision.clone(),
+                ruleset_revision: "ruleset-1".into(),
+                sim_revision: "sim-1".into(),
+            },
+        )
+        .await
+        .map_err(debug)?;
+    let permit = candidate.fresh_death_lane_permit().await;
+    let ItemMintOutcome::Committed(corpse) = owner
+        .root
+        .commit_corpse_mint(
+            &permit,
+            owner.character,
+            owner.holder,
+            &mut candidate,
+            id(101),
+        )
+        .await
+        .map_err(debug)?
+    else {
+        return Err("fixture corpse did not materialize".into());
+    };
+    let instance = sqlx::query_scalar(
+        "SELECT item_instance_id::text FROM game_item_mint_receipts
+         WHERE item_instance_id=encode($1,'hex')::uuid
+           AND corpse_top_damage_character_id=encode($2,'hex')::uuid",
+    )
+    .bind(corpse.item_instance_id.as_slice())
+    .bind(id(101).as_slice())
+    .fetch_one(pool)
+    .await?;
+    Ok(instance)
 }
 
 async fn clone_ground_stacks(
@@ -924,10 +962,13 @@ async fn expect_reply(
         let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload()).map_err(debug)?;
-            assert_eq!((result.command_id, result.status), (command, status));
             assert_eq!(
-                decode_use_result(result.payload).map_err(debug)?,
-                disposition
+                (
+                    result.command_id,
+                    result.status,
+                    decode_use_result(result.payload).map_err(debug)?
+                ),
+                (command, status, disposition)
             );
             return Ok(());
         }

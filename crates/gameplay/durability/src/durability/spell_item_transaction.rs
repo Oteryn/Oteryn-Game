@@ -2009,6 +2009,26 @@ pub async fn read_spell_tile_in_transaction(
     )
 }
 
+/// Read a utility-rune tile and retain which item origins prove an audited
+/// corpse mint. Those items have no authored map action or unique tag.
+pub async fn read_utility_rune_tile_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    target: &SpellGroundTarget,
+) -> Result<(DurableTileItems, std::collections::BTreeSet<[u8; 16]>)> {
+    let rows = locked_tile_rows(tx, authority, target).await?;
+    // Decoding checks the full mint, placement and definition chain before
+    // a row with a corpse envelope can contribute a tag decision.
+    let tile = decode_locked_tile_rows(&rows, authority.ownership_generation, target)?;
+    let mut corpse_origins = std::collections::BTreeSet::new();
+    for (row, item) in rows.iter().zip(&tile.items) {
+        if row.try_get::<Option<&[u8]>, _>("corpse_mint_envelope")?.is_some() {
+            corpse_origins.insert(item.item_instance_id);
+        }
+    }
+    Ok((tile, corpse_origins))
+}
+
 /// Read one exact field operand without requiring unrelated ordinary items on
 /// its tile to have spell collision metadata. The same bounded tile locks and
 /// independently current authority checks apply before selecting its UUID.
@@ -2048,6 +2068,14 @@ pub fn decode_tile_rows(
     ownership_generation: u64,
     target: &SpellGroundTarget,
 ) -> Result<DurableTileItems> {
+    decode_locked_tile_rows(&rows, ownership_generation, target)
+}
+
+fn decode_locked_tile_rows(
+    rows: &[sqlx::postgres::PgRow],
+    ownership_generation: u64,
+    target: &SpellGroundTarget,
+) -> Result<DurableTileItems> {
     let mut items = Vec::new();
     for row in rows {
         let origin: [Option<String>; 12] = row
@@ -2061,7 +2089,7 @@ pub fn decode_tile_rows(
             .map_err(|_| SpellItemError::Rejected("tile collision flags width"))?;
         let loop_receipt = flags[6] == Some(true);
         corpse_projection::project_current_corpse_flags(
-            &row,
+            row,
             ownership_generation,
             target,
             loop_receipt,
@@ -2072,7 +2100,7 @@ pub fn decode_tile_rows(
             && flags[..3].contains(&None)
         {
             corpse_projection::project_loop_drop_flags(
-                &row,
+                row,
                 target,
                 loop_receipt,
                 &mut flags[..3],
@@ -2086,7 +2114,7 @@ pub fn decode_tile_rows(
         ))?;
         items.push(DurableTileItem {
             item_instance_id: uuid(&row.try_get::<String, _>("item_instance_id")?)?,
-            definition: decoded_definition(&row)?,
+            definition: decoded_definition(row)?,
             state_revision: integer(row.try_get("state_revision")?)?,
             top_down_ordinal: integer(row.try_get("stack_ordinal")?)?,
             blocks_movement,
@@ -2094,7 +2122,7 @@ pub fn decode_tile_rows(
             immovable_block_solid: flags[2]
                 .ok_or(SpellItemError::Rejected("unknown immovable blocking fact"))?,
             expires_at_unix_ms: row.try_get("expires_at_unix_ms")?,
-            creature_field_origin: decode_creature_field_origin(&row, &origin)?,
+            creature_field_origin: decode_creature_field_origin(row, &origin)?,
             native_map_origin: flags[3]
                 .ok_or(SpellItemError::Rejected("unknown native map provenance"))?,
             environment_field_origin: flags[4].ok_or(SpellItemError::Rejected(
