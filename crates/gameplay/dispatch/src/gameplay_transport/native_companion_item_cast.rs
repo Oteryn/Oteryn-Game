@@ -163,6 +163,11 @@ pub(super) async fn prepare_direct(
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let origin = tile(position.position());
+    let origin_flags = read_tile(tx, authority, room, runtime, objects, origin).await?;
+    if origin_flags.present && origin_flags.protection {
+        crate::spell::cast::admit_cast_in_protection_zone(&before, spell, now)
+            .map_err(|refusal| refusal.disposition)?;
+    }
     let roster = runtime
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -276,10 +281,7 @@ pub(super) async fn prepare_direct(
         (AcquisitionSource::Target(selected_actor), Some((p, target)))
     };
     let mut tiles = BTreeMap::new();
-    tiles.insert(
-        origin,
-        read_tile(tx, authority, room, runtime, objects, origin).await?,
-    );
+    tiles.insert(origin, origin_flags);
     let mut sight = true;
     if let Some((p, _)) = &target {
         for (cell, exempt) in sight_steps(origin, *p)? {

@@ -572,7 +572,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
                         level: 50,
                         max_mana: match case {
                             Case::ExactMana | Case::Cap => RAT_MANA,
-                            Case::CapLowMana | Case::LowMana => RAT_MANA - 1,
+                            Case::CapLowMana | Case::LowMana | Case::Pz => RAT_MANA - 1,
                             _ => 2000,
                         },
                         magic_level: u32::from(magic_level),
@@ -604,7 +604,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
     };
     match case {
         Case::ExactMana | Case::Cap => assert_eq!(before.mana, RAT_MANA),
-        Case::CapLowMana | Case::LowMana => assert_eq!(before.mana, RAT_MANA - 1),
+        Case::CapLowMana | Case::LowMana | Case::Pz => assert_eq!(before.mana, RAT_MANA - 1),
         _ => (),
     }
     let cue = if committed && !replay {
