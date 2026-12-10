@@ -32,7 +32,7 @@ fn client_e2e_add0287_catalog_updates_from_durable_grant_and_shows_level_refusal
         return Ok(());
     }
     scenario_thread::run_async(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, "client_catalog", true, false).await?;
+        let h = Harness::create_with_admission_seed(admin, "client_catalog", false, false).await?;
         let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
