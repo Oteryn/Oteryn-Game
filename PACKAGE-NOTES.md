@@ -31,3 +31,11 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs` lowers the exact actors from the qualified party roster, so an eligible member on an adjacent floor receives the spell. `party_presence_includes_other_floor_at_36_and_excludes_37` returned `Rejected` with the staging bindings and asserts the exact installed recipients.
 - All production changes from this member are retained. Its `BUGS.md` entry is fixed.
 - Validation passed with all touched crates checked for all targets and 33 tests passed (8 new, 25 existing).
+
+## S14a Team Finder leader
+
+- `crates/gameplay/durability/src/durability/team_finder/listing.rs` requires an active controller when authoring a listing. `expired_reconnect_grace_cannot_publish_a_leader_advertisement` received `Some(true)` with the old gate and asserts that both listing and receipt tables stay empty after refusal.
+- All production changes from this member are retained.
+- The existing membership fixture failed on the pre-merge code during the initial snapshot and busy-holder probe. It now sequences cold snapshots and sends the busy attempt through the existing retry budget.
+- Open in `BUGS.md` is repopulating the relogged editor from the retained template without advertising it.
+- Validation passed with all touched crates checked for all targets and 27 tests passed (6 new, 21 existing).

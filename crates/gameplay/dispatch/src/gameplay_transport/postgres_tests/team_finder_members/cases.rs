@@ -200,9 +200,6 @@ pub(super) async fn drive(
     case: Case,
     [mut leader_peer, mut member_peer, mut other_peer]: [Peer; 3],
 ) -> TestResult {
-    leader_peer.snapshot().await?;
-    member_peer.snapshot().await?;
-    other_peer.snapshot().await?;
     let listing = if case == Case::Accept {
         // A one-slot advertisement makes the first accepted member exhaust it.
         LeaderListing {

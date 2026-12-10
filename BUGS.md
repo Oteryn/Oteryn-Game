@@ -21,3 +21,9 @@
 ## S13a bugs
 
 - crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs:529 and crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:916 (base). Protect Party should cast with the caster and the adjacent-floor member at distance 36, excluding the member at 37. Resolution selected two recipients, but lowering returned Rejected because it looked up the off-floor member in the same-floor combat bindings. Fixed by 74a8c015649d86803d52d15d4b0b8b4f7c02f88e.
+
+## S14a Team Finder
+
+- **NOT FIXED — The relogged Team Finder editor loses the retained template.** Expected the previous listing values to populate the editor after relog, with no active advertisement until a new upsert. The client resets discovery state at `apps/client/src/features/0098-quick-loot/protocol.rs:53` and builds the editor from the active confirmation at `apps/client/src/bevy_shell/game_ui/team_finder.rs:166`. The applicants query returns an empty listing when the advertisement has ended, even though PostgreSQL retains the template (`crates/gameplay/durability/src/durability/team_finder/query.rs:61`). A fix needs a protocol representation for the template separate from active status, or a change to the neighboring Team Finder query mechanic.
+
+- **FIXED — An expired reconnectable session could publish an advertisement.** Expected the upsert to remain unsettled and leave the listing and receipt tables empty. The PostgreSQL regression received `Some(true)` from the authoring owner at `crates/gameplay/durability/src/durability/team_finder/listing.rs:97` because the shared item fence admits reconnectable sessions. Commit `40559f1d76af65689f975510a6b5ec0370944188` requires an active session under that transaction’s existing session-row lock.
