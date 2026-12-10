@@ -105,10 +105,11 @@ fn client_e2e_add0026_regional_weather_and_unavailable_clock() -> TestResult {
                     .gated_snapshot(STATE_DOMAIN_WORLD_WEATHER)
                     .ok_or("regional weather snapshot")?;
                 assert_eq!(weather.revision, 7);
-                assert_eq!(
-                    decode_world_weather(&weather.payload).map_err(debug)?,
-                    expected
-                );
+                let weather = decode_world_weather(&weather.payload).map_err(debug)?;
+                assert_eq!(weather, expected);
+                let mut presented = None;
+                oteryn_client_ui::world_weather::apply(&mut presented, weather);
+                assert_eq!(presented, Some(expected));
                 Ok(())
             })
             .await?;

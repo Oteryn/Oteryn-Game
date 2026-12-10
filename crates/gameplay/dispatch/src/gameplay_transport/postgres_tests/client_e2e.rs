@@ -17,6 +17,8 @@ mod add0146;
 mod add0240;
 #[path = "client_e2e/add0286.rs"]
 mod add0286;
+#[path = "client_e2e/add0287.rs"]
+mod add0287;
 #[path = "client_e2e/browse_field.rs"]
 mod browse_field;
 #[path = "client_e2e/daily_boost.rs"]

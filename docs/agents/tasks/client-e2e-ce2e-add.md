@@ -20,3 +20,11 @@ Every dispatch case is unverified, needs CI, both with PostgreSQL and with
 | ADD-0023 Combat presentation | Covered | `client_e2e_add0023_committed_cast_plays_sound_and_refused_cast_has_no_cue` checks the native cast sound and mana change alongside the committed PvP harm row. A cooldown refusal leaves the row and presentation unchanged. Staging references `f_add0023_cast_presentation.rs`, `f_add0023_presentation_interest.rs` and `f_add0023_presentation_wire.rs`. |
 | ADD-0031 Tutorial hints | Covered | `client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress` drives the blocked hole step, checks the status text, then stages a Forcefield arrival through the existing fixture and verifies the visible vocation hint and durable progress transition. Staging references `tutorial_session_tests.rs` and `tutorial_vocation.rs`. |
 | ADD-0240 Party chat | Covered | `client_e2e_add0240_party_line_is_visible_and_departed_member_is_refused` checks a Party line in the session chat log after the PostgreSQL relay and compares membership before and after Leave. The departed sender receives a refusal and the relay emits no second line. Staging reference `party_chat.rs`. |
+| ADD-0287 Known and available spells | Covered | `client_e2e_add0287_catalog_updates_from_durable_grant_and_shows_level_refusal` checks the visible level gate and refused cast, then observes the committed grant in the live catalogue replacement and the spell panel. Staging references `f_add0287_catalog_replay.rs` and `spell_catalog.rs`. |
+
+In CI, select the cases under `gameplay_transport::monk_save::postgres_tests::client_e2e`
+by their exact module and test names. Run them with the PostgreSQL route and
+with the route unset. The refactored cast fixture also serves the three
+existing tests under `gameplay_transport::monk_save::postgres_tests::f_add0023_cast_presentation`.
+Run those cases and `gameplay_transport::bundle_gates_tests` on the applicable shards.
+No production changes are in this branch. No dispatch red-to-green run is claimed.
