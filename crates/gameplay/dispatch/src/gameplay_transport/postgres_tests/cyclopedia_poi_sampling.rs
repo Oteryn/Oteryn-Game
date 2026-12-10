@@ -19,6 +19,9 @@ use oteryn_world_bundle::{
     writer::{self, Sector},
 };
 
+#[path = "client_e2e/w12.rs"]
+mod client_e2e;
+
 const ENTRY: TilePos = TilePos {
     x: 8,
     y: 6,
@@ -42,10 +45,10 @@ fn postgres_case(retain: bool, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || scenario(retain, name))
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || scenario(retain, name, false))
 }
 
-fn scenario(retain: bool, name: &str) -> TestResult {
+fn scenario(retain: bool, name: &str, client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "cyclopedia_poi_sampling", true, false)
@@ -202,6 +205,14 @@ fn scenario(retain: bool, name: &str) -> TestResult {
                 .await
                 .map_err(debug)?;
 
+            if client {
+                let result = client_e2e::exercise(&h, &owner, admitted, hidden).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                return result;
+            }
             let actual = support::exchange(
                 &owner,
                 &mut admitted,

@@ -27,6 +27,14 @@ pub(super) fn world(
     deps: &Dependencies,
     generation: &crate::content::ActiveGeneration,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    world_with_city(deps, generation, false)
+}
+
+pub(super) fn world_with_city(
+    deps: &Dependencies,
+    generation: &crate::content::ActiveGeneration,
+    city: bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let index = generation
         .native_gameplay()
         .and_then(|n| n.item_index())
@@ -65,15 +73,48 @@ pub(super) fn world(
         families: &families,
     };
     let compiled = compile::compile(&input, &Ground(ground.get() - 1))?;
-    pins.digest = compiled.digest;
-    let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
+    let bytes = if city {
+        let mut source = oteryn_world_bundle::bundle::read(&compiled.bytes).map_err(debug)?;
+        let (_, id) = source
+            .manifest
+            .subareas
+            .resolve(32362, 31009, -7)
+            .ok_or("city fixture mask")?;
+        let areas = &mut source.manifest.subareas.areas;
+        let index = areas
+            .iter()
+            .position(|area| area.id == id)
+            .ok_or("city fixture area")?;
+        let thais = "oteryn:content.area.city.thais";
+        let old = std::mem::replace(&mut areas[index].key, thais.into());
+        if let Some((_, area)) = areas
+            .iter_mut()
+            .enumerate()
+            .find(|(i, area)| *i != index && area.key == thais)
+        {
+            area.key = old;
+        }
+        oteryn_world_bundle::writer::write_with_npcs(
+            &source.manifest,
+            &source.sectors,
+            &source.spawns,
+            &source.npcs,
+        )
+        .map_err(debug)?
+    } else {
+        compiled.bytes
+    };
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+        .map_err(debug)?
+        .digest;
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
     assert_eq!(
         base.subareas.resolve(32348, 31010, -7),
         None,
         "inaccessible mask pixel was filtered before boot"
     );
     crate::map::boot::boot(
-        &compiled.bytes,
+        &bytes,
         &crate::map::boot::BootPins {
             map_revision: crate::map::overlay::map_revision(&base),
             bundle: pins,
