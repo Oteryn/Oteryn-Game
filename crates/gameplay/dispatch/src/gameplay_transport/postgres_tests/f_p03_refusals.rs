@@ -157,10 +157,12 @@ fn scenario(fault: Fault) -> TestResult {
             .map_err(debug)?;
         admitted.item_fence = Some(current.item_fence());
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        let offered = crate::gameplay_transport::prey::offered(
-            crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
-            true,
-        );
+        let base_offered = if matches!(fault, Fault::TimerCheckpoint) {
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+        } else {
+            crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
+        };
+        let offered = crate::gameplay_transport::prey::offered(base_offered, true);
         let mut supported = vec![1, 6, wire::CAPABILITY_PREY_V1];
         if matches!(fault, Fault::TimerCheckpoint) {
             supported.extend([
