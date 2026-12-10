@@ -189,7 +189,9 @@ fn run_case(
             drop(seal);
             drop(source);
             result
-        }).await    })?;
+        })
+        .await
+    })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }

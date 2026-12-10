@@ -960,6 +960,8 @@ async fn check_ghost_tell(
     peer: AdmittedSession,
     actor: crate::foundation::ExactActorRef,
 ) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+
     let text = "quiet delivery after reconnect";
     let payload = chat::encode_chat_intent(&ChatIntent::Private {
         recipient_name: "Fixture Hero".into(),
