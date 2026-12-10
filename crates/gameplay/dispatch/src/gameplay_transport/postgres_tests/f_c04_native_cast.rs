@@ -275,6 +275,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if matches!(case, Case::Refusals) {
             let before = runtime.read_actor_position(actor).map_err(debug)?;
             runtime
+                .borrow_movement_position()
                 .commit_turn(before, crate::foundation::MovementFacing::North)
                 .map_err(debug)?;
         }
