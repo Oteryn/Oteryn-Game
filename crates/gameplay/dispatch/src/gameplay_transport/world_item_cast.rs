@@ -962,7 +962,15 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                     command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
+                    owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
+                } else { false };
+                let skull_allows=super::super::pvp_live::skull_allows_spell(
+                    &mut tx,&authority,spell,has_attacked_creature).await;
                 if pending.is_none(){
+                    if !skull_allows {
+                        return Ok(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()));
+                    }
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
                     let stream=oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(content.source_digest());
@@ -1005,8 +1013,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::Unavailable)?;
                 attempt.player.validate_current(runtime,states).map_err(|_|DurabilityError::Unavailable)?;
                 runtime.reserve_spell_batch(&mut attempt.physical).map_err(|_|DurabilityError::Unavailable)?;
-                owned.check_current_access(spell,owner.owner_now().get())
-                    .map_err(|_|items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                if skull_allows {
+                    owned.check_current_access(spell,owner.owner_now().get())
+                        .map_err(|_|items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                } else {
+                    Err(items::SpellItemError::Rejected(WORLD_ITEM_NEW_GRANT_REFUSED))
+                }
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             *guards=None;

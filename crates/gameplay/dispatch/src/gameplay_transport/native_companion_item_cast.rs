@@ -37,8 +37,8 @@ pub(super) struct PreparedDirectCompanionState {
     pub(super) restrictions: AcquisitionOwnerFacts,
 }
 
-/// Summon/Convince source scripts do not consume a skull predicate. Explicit
-/// source N/A is distinct from a current projection that says clear skull.
+/// The cast wrapper checks the caster's skull before entering the callback.
+/// Summon and Convince do not recheck it in the acquisition planner.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"

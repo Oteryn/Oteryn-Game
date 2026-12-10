@@ -59,6 +59,7 @@ const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 91];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
     ExactMana,
+    BlackSkull,
     Cap,
     CapLowMana,
     LowMana,
@@ -79,6 +80,11 @@ fn convince_exact_entity_at_species_mana_and_last_summon_slot() -> TestResult {
         Case::ExactMana,
         "convince_exact_entity_at_species_mana_and_last_summon_slot",
     )
+}
+
+#[test]
+fn black_skull_refuses_convince_without_payment() -> TestResult {
+    scenario(Case::BlackSkull, "black_skull_refuses_convince_without_payment")
 }
 
 #[test]
@@ -198,6 +204,7 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
+        Case::BlackSkull => UseDisposition::Rejected,
         Case::MissingRevision | Case::LowMana => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
         Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
@@ -589,6 +596,17 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
             .ok_or("present caster")?
             .enable_owned_training(&trained, formula)
             .map_err(debug)?;
+    }
+
+    if case == Case::BlackSkull {
+        sqlx::query(
+            "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 day')",
+        )
+        .bind(id(41).as_slice())
+        .bind(id(42).as_slice())
+        .execute(&harness.pool)
+        .await?;
     }
 
     let before = {
