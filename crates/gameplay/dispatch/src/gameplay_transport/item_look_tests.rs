@@ -904,7 +904,7 @@ fn reading_map_base_is_readable_without_materialization_or_a_handle() {
                     look_distance: -1
                 }
             ),
-            ItemLookOutcome::Unavailable
+            None
         );
     });
 }
