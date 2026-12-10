@@ -10,9 +10,8 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
 use crate::foundation::{ChannelRuntimeV1, CharacterId, CharacterLease};
-use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
-use crate::map::overlay::TilePos;
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
 const QUEST: &str = "oteryn:quest.giant_smithhammer_quest";
 const ENTRY: &str = "oteryn:quest-callback/authored-smith-cache";
@@ -59,27 +58,12 @@ async fn journey(admin: String) -> TestResult {
         x: trigger.x - 1,
         ..trigger
     };
-    let gold = callback("oteryn:quest-callback/authored-smith-cache-reward-gold")?
-        .selector
-        .position
-        .ok_or("smith cache gold box")?;
-    let world = super::source_world_crop::world(
-        TilePos {
-            x: reward.x,
-            y: reward.y,
-            floor: reward.floor,
-        },
-        TilePos {
-            x: gold.x,
-            y: trigger.y,
-            floor: trigger.floor,
-        },
-        TilePos {
-            x: start.x,
-            y: start.y,
-            floor: start.floor,
-        },
+    let world = super::quest_world_callbacks_fixtures::world_with_native_items(
+        entry,
+        trigger,
+        &super::questpc7_smith_fixtures::terrain(),
         native,
+        &super::questpc7_smith_fixtures::items(),
     )?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
