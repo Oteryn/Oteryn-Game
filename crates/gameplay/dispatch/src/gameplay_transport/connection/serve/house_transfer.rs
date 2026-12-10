@@ -755,6 +755,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if replay.is_none() && replayed.is_none() && buffered_original
                 && write.is_not_issued() && commands.requires_receipt(command.command_id)
             {
+                #[cfg(test)]
+                eprintln!("[DBG-STGPG] unresolved site=house_buffered_original");
                 return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
             }
             if replay.is_none() && permit.is_some() {
