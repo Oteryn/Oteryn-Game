@@ -1,10 +1,11 @@
+use super::super::kill_reward_e2e_fixtures::scenario_thread;
 use super::*;
 const STATUE_KEY: &str = "oteryn:item.tibia.i16198";
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
-    connection::{FreshAdmissionAuthority, UseCommand},
+    connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand},
     item_view::{ItemKey, ItemViewContinuity, SessionItemView},
 };
 use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -30,42 +31,22 @@ fn double_skill_event() -> Result<test_clock::Guard, Box<dyn std::error::Error>>
 
 #[test]
 fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload() -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| scenario(ExerciseCase::AtomicStop, None).map_err(|e| e.to_string()))?
-        .join()
-        .map_err(|_| "exercise PG panic")??;
-    Ok(())
+    scenario(ExerciseCase::AtomicStop, None)
 }
 
 #[test]
 fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| scenario(ExerciseCase::SplitBoundary, None).map_err(|e| e.to_string()))?
-        .join()
-        .map_err(|_| "exercise boundary PG panic")??;
-    Ok(())
+    scenario(ExerciseCase::SplitBoundary, None)
 }
 
 #[test]
 fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| scenario(ExerciseCase::TerminalReadback, None).map_err(|e| e.to_string()))?
-        .join()
-        .map_err(|_| "terminal exercise readback PG panic")??;
-    Ok(())
+    scenario(ExerciseCase::TerminalReadback, None)
 }
 
 #[test]
 fn loop_training_postgres_node_boot_offline_settlement_and_replay() -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| scenario(ExerciseCase::NodeBoot, None).map_err(|e| e.to_string()))?
-        .join()
-        .map_err(|_| "node boot training PG panic")??;
-    Ok(())
+    scenario(ExerciseCase::NodeBoot, None)
 }
 
 #[test]
@@ -73,22 +54,14 @@ fn exercise_second_start_refuses_and_preserves_first_run_and_dummy() -> TestResu
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            let started = std::time::Instant::now();
-            let result =
-                scenario(ExerciseCase::SecondStart, Some(admin)).map_err(|e| e.to_string());
-            eprintln!(
-                "POSTGRES_CASE_COMPLETED exercise_second_start_refuses_and_preserves_first_run_and_dummy duration={:?} success={}",
-                started.elapsed(),
-                result.is_ok()
-            );
-            result
-        })?
-        .join()
-        .map_err(|_| "second exercise Start PG panic")??;
-    Ok(())
+    let started = std::time::Instant::now();
+    let result = scenario(ExerciseCase::SecondStart, Some(admin));
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED exercise_second_start_refuses_and_preserves_first_run_and_dummy duration={:?} success={}",
+        started.elapsed(),
+        result.is_ok()
+    );
+    result
 }
 
 #[test]
@@ -226,7 +199,8 @@ fn statue_scenario(
                 .current_session(admitted.game_session_id)
                 .await?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         admitted.continuity.selected_capabilities =
@@ -538,6 +512,30 @@ enum ExerciseCase {
 }
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
+    scenario_thread::run_with_stack(
+        "loop-training-exercise",
+        scenario_thread::LARGE_STACK_BYTES,
+        move || exercise_scenario(case, admin),
+    )
+}
+
+// Keep the production command future out of the exercise coroutine and construct
+// it in a separate frame, including when a barrier or join wraps the command.
+#[inline(never)]
+fn boxed_training_command<'a>(
+    authority: &'a impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: UseCommand,
+    kind: u32,
+    payload: &'a [u8],
+    items: Option<&'a SessionItemView>,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Option<TrainingResult>> + 'a>> {
+    Box::pin(crate::gameplay_transport::loop_training::wire::dispatch(
+        authority, admitted, command, kind, payload, items,
+    ))
+}
+
+fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
     run(async |configured_admin| {
         let _neutral = test_clock::set(Schedule::parse(r#"{"events":[]}"#).map_err(debug)?, 0);
         let admin = admin.unwrap_or(configured_admin);
@@ -635,8 +633,13 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
-        let world =
-            super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start), STATUE_KEY)?;
+        let world = super::world::training_world(
+            index,
+            deps.admitted,
+            [1, 1],
+            u32::from(second_start),
+            STATUE_KEY,
+        )?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -901,17 +904,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let mut without = admitted;
         without.continuity.selected_capabilities = SelectedCapabilities::NONE;
         assert_eq!(
-            crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner,
-                without,
-                command,
-                67,
-                &start,
-                Some(&items)
-            )
-            .await
-            .ok_or("capability refusal")?
-            .disposition,
+            boxed_training_command(&owner, without, command, 67, &start, Some(&items))
+                .await
+                .ok_or("capability refusal")?
+                .disposition,
             4
         );
         let mut stale = admitted;
@@ -920,7 +916,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
         stale.item_fence = Some(stale_fence);
         assert_eq!(
-            crate::gameplay_transport::loop_training::wire::dispatch(
+            boxed_training_command(
                 &owner,
                 stale,
                 UseCommand {
@@ -955,16 +951,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             1
         };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
-        let result = crate::gameplay_transport::loop_training::wire::dispatch(
-            &owner,
-            admitted,
-            command,
-            67,
-            &start,
-            Some(&items),
-        )
-        .await
-        .ok_or("known start")?;
+        let result = boxed_training_command(&owner, admitted, command, 67, &start, Some(&items))
+            .await
+            .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
@@ -994,7 +983,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 actor
             };
             let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-            let stop = crate::gameplay_transport::loop_training::wire::dispatch(
+            let stop = boxed_training_command(
                 &owner,
                 admitted,
                 UseCommand {
@@ -1092,7 +1081,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 crate::gameplay_transport::canonical_uuid(admitted.game_session_id.as_bytes())
             );
             let send = async |id, payload: &[u8]| {
-                crate::gameplay_transport::loop_training::wire::dispatch(
+                boxed_training_command(
                     &owner,
                     admitted,
                     UseCommand {
@@ -1189,17 +1178,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             "stale connection cannot stop the current trainer"
         );
         assert_eq!(
-            crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner,
-                admitted,
-                command,
-                67,
-                &[8, 2],
-                Some(&items)
-            )
-            .await
-            .ok_or("current trainer")?
-            .disposition,
+            boxed_training_command(&owner, admitted, command, 67, &[8, 2], Some(&items))
+                .await
+                .ok_or("current trainer")?
+                .disposition,
             1
         );
 
@@ -1219,7 +1201,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(tick_clock);
         // A later checkpoint or replay must retain the rate already earned.
         let _checkpoint_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - 1));
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         assert!(
             !owner
                 .training_before_save(deps.actor, admitted.game_session_id, true)
@@ -1247,7 +1230,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             result = stopping.as_mut() =>
                 return Err(format!("exercise ended before its committed readback: {result}").into()),
         }
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         barrier.1.notify_one();
         assert!(
             !stopping.await,
@@ -1334,7 +1318,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         // check, even an idempotent replay that leaves the receipt count at one.
         let finishing = EXERCISE_READBACK_BARRIER.scope(
             Arc::clone(&barrier),
-            crate::gameplay_transport::loop_training::wire::dispatch(
+            boxed_training_command(
                 &owner,
                 admitted,
                 UseCommand {
@@ -1483,7 +1467,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
                 .fetch_one(&h.pool)
                 .await?;
-        let refused = crate::gameplay_transport::loop_training::wire::dispatch(
+        let refused = boxed_training_command(
             &owner,
             admitted,
             UseCommand {
@@ -1506,7 +1490,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .states
             .test_owner_time
             .fetch_add(1_000_000, std::sync::atomic::Ordering::Relaxed);
-        let result = crate::gameplay_transport::loop_training::wire::dispatch(
+        let result = boxed_training_command(
             &owner,
             admitted,
             UseCommand {
@@ -1564,7 +1548,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .map_err(debug)?;
         let mut statue_bytes = Vec::new();
         field(&mut statue_bytes, 8, sh.get());
-        let refused = crate::gameplay_transport::loop_training::wire::dispatch(
+        let refused = boxed_training_command(
             &owner,
             admitted,
             UseCommand {
@@ -1589,7 +1573,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             );
         owner.premium_coordinator = Some(&undelivered);
         assert_eq!(
-            crate::gameplay_transport::loop_training::wire::dispatch(
+            boxed_training_command(
                 &owner,
                 admitted,
                 UseCommand {
@@ -1621,7 +1605,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 Some(h.root.clone()),
             );
         owner.premium_coordinator = Some(&premium);
-        let logged_out = crate::gameplay_transport::loop_training::wire::dispatch(
+        let logged_out = boxed_training_command(
             &owner,
             admitted,
             UseCommand {

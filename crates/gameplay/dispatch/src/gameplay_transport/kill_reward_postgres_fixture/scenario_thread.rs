@@ -1,6 +1,9 @@
 //! The existing composed-scenario thread, extracted for other real-dispatch scenarios.
 use super::TestResult;
 
+// Composed scenarios that exhaust the default debug stack opt in at their fixture.
+pub(crate) const LARGE_STACK_BYTES: usize = 256 << 20;
+
 pub(crate) fn run(
     name: &str,
     scenario: impl FnOnce() -> TestResult + Send + 'static,
