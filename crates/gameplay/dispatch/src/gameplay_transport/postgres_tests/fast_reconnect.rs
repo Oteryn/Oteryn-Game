@@ -3,7 +3,7 @@ mod transport_loss;
 
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::RecoverySource;
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
+use super::kill_reward_e2e_fixtures::scenario_thread::{self, pin_future};
 use super::{Dependencies, TestResult};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -264,10 +264,19 @@ fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    run(async move |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "spine_reconnect_issue", case != Case::Death, false)
-                .await?;
+    let stack_bytes = if matches!(case, Case::Death | Case::CommitRetry) {
+        scenario_thread::LARGE_STACK_BYTES
+    } else {
+        scenario_thread::DEFAULT_STACK_BYTES
+    };
+    scenario_thread::run_async_with_stack(stack_bytes, async move |admin| {
+        let harness = Harness::create_with_admission_seed(
+            admin,
+            "spine_reconnect_issue",
+            case != Case::Death,
+            false,
+        )
+        .await?;
         let result: TestResult = async {
             let mut operator = if case == Case::OfflineExecutorBoundary {
                 let mut tx = harness.pool.begin().await?;
@@ -840,14 +849,16 @@ async fn assert_rotation_waits_at_commit(
         }
     })
     .await??;
-    let lock = sqlx::query(
-        "SELECT 1 FROM game_reconnect_signing_key WHERE singleton FOR UPDATE NOWAIT",
-    )
-    .execute(pool)
-    .await;
+    let lock =
+        sqlx::query("SELECT 1 FROM game_reconnect_signing_key WHERE singleton FOR UPDATE NOWAIT")
+            .execute(pool)
+            .await;
     assert_eq!(
         lock.err()
-            .and_then(|err| err.as_database_error()?.code().map(|code| code.into_owned()))
+            .and_then(|err| err
+                .as_database_error()?
+                .code()
+                .map(|code| code.into_owned()))
             .as_deref(),
         Some("55P03"),
     );
@@ -867,9 +878,7 @@ async fn prepared_case(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let rotated = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let serve = async {
-        let serve = async move {
-            admit_frame(&mut server, &first, owner, &Identifiers(92)).await
-        };
+        let serve = async move { admit_frame(&mut server, &first, owner, &Identifiers(92)).await };
         if case == Case::KeyRotatedWhileDeciding {
             let path = signing_file.0.clone();
             let rotated = rotated.clone();
@@ -878,7 +887,9 @@ async fn prepared_case(
                 rotated.store(result, std::sync::atomic::Ordering::Relaxed);
                 result
             });
-            crate::gameplay_transport::resume::COMMIT_CAPABILITY_TEST_HOOK.scope(rotate, serve).await
+            crate::gameplay_transport::resume::COMMIT_CAPABILITY_TEST_HOOK
+                .scope(rotate, serve)
+                .await
         } else {
             serve.await
         }
@@ -888,7 +899,8 @@ async fn prepared_case(
         let frame = decode_wire_envelope(&bytes).map_err(debug)?;
         assert_eq!(frame.message_type(), MessageType::ServerResumePrepared);
         let prepared = decode_resume_prepared(frame.payload()).map_err(debug)?;
-        let replacement = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_seed([80; 32]);
+        let replacement =
+            crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_seed([80; 32]);
         let gate = if case == Case::RotationWaitsForCommit {
             install_commit_gate(&harness.pool).await?;
             let mut gate = harness.pool.begin().await?;
@@ -901,7 +913,9 @@ async fn prepared_case(
             None
         };
         match case {
-            Case::CatalogRotated => publish_signing_fingerprint(&harness.pool, replacement.key_id()).await?,
+            Case::CatalogRotated => {
+                publish_signing_fingerprint(&harness.pool, replacement.key_id()).await?
+            }
             Case::RotationWaitsForCommit => {}
             Case::KeyRotated => rotate_fixture_key(&signing_file.0)?,
             Case::KeyRotatedWhileDeciding => {}
@@ -922,10 +936,13 @@ async fn prepared_case(
                 refused(harness, owner, admitted, proof, 93).await?;
             }
             Case::PreparedStale => {
-                sqlx::query("UPDATE game_durability_reconnect_sessions SET prepared_attempt_ref = NULL
-                    WHERE game_session_id = encode($1,'hex')::uuid")
-                    .bind(admitted.game_session_id.as_bytes().as_slice())
-                    .execute(&harness.pool).await?;
+                sqlx::query(
+                    "UPDATE game_durability_reconnect_sessions SET prepared_attempt_ref = NULL
+                    WHERE game_session_id = encode($1,'hex')::uuid",
+                )
+                .bind(admitted.game_session_id.as_bytes().as_slice())
+                .execute(&harness.pool)
+                .await?;
             }
             _ => return Err("unexpected prepared test mode".into()),
         }
@@ -937,7 +954,10 @@ async fn prepared_case(
         if let Some(gate) = gate {
             assert_rotation_waits_at_commit(&harness.pool, gate, replacement.key_id()).await?;
         }
-        if matches!(case, Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::CatalogRotated) {
+        if matches!(
+            case,
+            Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::CatalogRotated
+        ) {
             assert_eq!(read_refusal(&mut client).await?, 1119);
         } else if case == Case::PreparedStale {
             assert_eq!(read_refusal(&mut client).await?, 1123);
@@ -950,9 +970,15 @@ async fn prepared_case(
     .await?;
     exchange?;
     if case == Case::KeyRotatedWhileDeciding {
-        assert!(rotated.load(std::sync::atomic::Ordering::Relaxed), "rotation reached inside COMMIT");
+        assert!(
+            rotated.load(std::sync::atomic::Ordering::Relaxed),
+            "rotation reached inside COMMIT"
+        );
     }
-    if matches!(case, Case::Competing | Case::ActiveCompeting | Case::RotationWaitsForCommit) {
+    if matches!(
+        case,
+        Case::Competing | Case::ActiveCompeting | Case::RotationWaitsForCommit
+    ) {
         let resumed = outcome.map_err(debug)?;
         assert_eq!(
             resumed.continuity.connection_generation,
@@ -995,10 +1021,11 @@ async fn reconnect_and_logout(
     let first = resume_frame(admitted, proof)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serve = JOIN_RECOVERY.scope(JoinRecovery::default(), async move {
-        let resumed = admit_frame(&mut server, &first, owner, &Identifiers(92))
+        let identifiers = Identifiers(92);
+        let resumed = pin_future(|| admit_frame(&mut server, &first, owner, &identifiers))
             .await
             .map_err(debug)?;
-        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        let end = pin_future(|| serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS)).await;
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
             "{end:?}"
@@ -1032,7 +1059,8 @@ async fn reconnect_and_logout(
                     payload: &[],
                 },
                 &id(97),
-            ).map_err(debug)?;
+            )
+            .map_err(debug)?;
             write_frame(&mut client, &other_session).await?;
             write_frame(&mut client, &commit).await?;
             read_repeated_acceptance(&mut client, &acceptance).await?;
