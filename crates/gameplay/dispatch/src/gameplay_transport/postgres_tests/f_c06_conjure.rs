@@ -250,19 +250,10 @@ async fn scenario(
     case: Case,
 ) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "f_c06_conjure", true, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| {
-        run_fixture(h, world, controller, pin, case).await
-    })
-    .await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| run_fixture(h, world, controller, pin, case).await).await
 }
 
-async fn run_fixture(
-    h: &Harness,
-    world: crate::foundation::WorldId,
-    controller: &crate::content::ContentActivationController,
-    pin: &crate::content::NativeEntryContentPin,
-    case: Case,
-) -> TestResult {
+async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller: &crate::content::ContentActivationController, pin: &crate::content::NativeEntryContentPin, case: Case) -> TestResult {
     if case.facts().level == 14 {
         let mut transaction = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
@@ -301,14 +292,7 @@ async fn run_fixture(
         pin.identity().client_artifact_digest(),
         pin.frame_binding().digest(),
         room.map_revision_digest(),
-        if matches!(
-            case,
-            Case::ProtectedConjure | Case::BlackSkullProtectedConjure
-        ) {
-            (12, 14, -7)
-        } else {
-            (2, 11, -7)
-        },
+        if matches!(case, Case::ProtectedConjure | Case::BlackSkullProtectedConjure) { (12, 14, -7) } else { (2, 11, -7) },
     );
     let deps = Dependencies::with_content_and_capacity(
         channel_pin.clone(),
@@ -555,10 +539,7 @@ async fn run_fixture(
         assert_eq!(receipt_count(h).await?, 1);
         return Ok(());
     }
-    let black_skull = matches!(
-        case,
-        Case::BlackSkullConjure | Case::BlackSkullProtectedConjure
-    );
+    let black_skull = matches!(case, Case::BlackSkullConjure | Case::BlackSkullProtectedConjure);
     if black_skull {
         sqlx::query(
             "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
@@ -575,141 +556,75 @@ async fn run_fixture(
         };
 
         let mut admitted = deps.admitted;
-        let (current, _) =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(session)
-                .await?;
-        admitted.item_fence =
-            Some(crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?);
+        let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session).await?;
+        admitted.item_fence = Some(crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?);
         admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
-        let offered = crate::gameplay_transport::native_cue_offer::offered(
-            owner.offered_capabilities(),
-            true,
-        );
+        let offered = crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                &offered,
-                &[4, 6, CAPABILITY_PRESENTATION_V1],
-            )
-            .ok_or("conjure presentation capability")?;
+                &offered, &[4, 6, CAPABILITY_PRESENTATION_V1],
+            ).ok_or("conjure presentation capability")?;
 
         // The funded druid carries the reagent for Lightest Magic Missile.
-        let before = owner
-            .observe_vitals(actor, session)
-            .await
-            .ok_or("vitals before protected conjure")?;
+        let before = owner.observe_vitals(actor, session).await.ok_or("vitals before protected conjure")?;
         let book = native.spell_book();
-        let protected = matches!(
-            case,
-            Case::ProtectedConjure | Case::BlackSkullProtectedConjure
-        );
+        let protected = matches!(case, Case::ProtectedConjure | Case::BlackSkullProtectedConjure);
         let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
         let cast_at = owner.owner_now().get();
         clock.set(cast_at);
-        assert_eq!(
-            owner.logout_in_fight(actor, session, Some(protected)).await,
-            None
-        );
+        assert_eq!(owner.logout_in_fight(actor, session, Some(protected)).await, None);
         let names: &[&str] = if protected || black_skull {
             &["Blank Rune", "Lightest Magic Missile"]
         } else {
             &["Lightest Magic Missile"]
         };
-        let commands = names
-            .iter()
-            .map(|name| {
-                let index = (1..=u32::try_from(book.source_len())?)
-                    .filter_map(NonZeroU32::new)
-                    .find(|index| {
-                        book.source_indexed(*index).is_some_and(|(spell, enabled)| {
-                            enabled
-                                && spell.name == *name
-                                && spell.aggressive
-                                && matches!(
-                                    spell.execution,
-                                    crate::spell::Execution::Conjure { .. }
-                                )
-                        })
+        let commands = names.iter().map(|name| {
+            let index = (1..=u32::try_from(book.source_len())?)
+                .filter_map(NonZeroU32::new)
+                .find(|index| {
+                    book.source_indexed(*index).is_some_and(|(spell, enabled)| {
+                        enabled && spell.name == *name && spell.aggressive
+                            && matches!(spell.execution, crate::spell::Execution::Conjure { .. })
                     })
-                    .ok_or_else(|| format!("missing indexed aggressive Conjure profile {name}"))?;
-                Ok((
-                    wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                    wire::encode_spell_cast_intent(&SpellCastIntent {
-                        spell: index,
-                        target: SpellTarget::None,
-                        aim_at_target: false,
-                    }),
-                ))
-            })
-            .collect::<TestResult<Vec<_>>>()?;
+                }).ok_or_else(|| format!("missing indexed aggressive Conjure profile {name}"))?;
+            Ok((
+                wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                wire::encode_spell_cast_intent(&SpellCastIntent {
+                    spell: index,
+                    target: SpellTarget::None,
+                    aim_at_target: false,
+                }),
+            ))
+        }).collect::<TestResult<Vec<_>>>()?;
         let (replies, _) = super::parameter_spell_fixtures::exchange(
-            &owner,
-            &mut admitted,
-            &commands,
-            false,
-            false,
-        )
-        .await?;
-        let decoded = replies
-            .iter()
-            .map(|(status, payload)| {
-                Ok::<_, Box<dyn std::error::Error>>((
-                    *status,
-                    wire::decode_spell_cast_result_with_detail(payload).map_err(debug)?,
-                ))
-            })
-            .collect::<TestResult<Vec<_>>>()?;
+            &owner, &mut admitted, &commands, false, false,
+        ).await?;
+        let decoded = replies.iter().map(|(status, payload)| {
+            Ok::<_, Box<dyn std::error::Error>>((*status, wire::decode_spell_cast_result_with_detail(payload).map_err(debug)?))
+        }).collect::<TestResult<Vec<_>>>()?;
         if protected || black_skull {
-            let detail =
-                (protected && !black_skull).then_some(wire::SpellCastRefusalDetail::ProtectionZone);
-            assert_eq!(
-                decoded,
-                [(
-                    CommandStatus::Rejected,
-                    (SpellCastDisposition::Rejected, detail)
-                ); 2]
-            );
+            let detail = (protected && !black_skull).then_some(wire::SpellCastRefusalDetail::ProtectionZone);
+            assert_eq!(decoded, [(CommandStatus::Rejected, (SpellCastDisposition::Rejected, detail)); 2]);
             assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
             assert_eq!(quantity(h, BLANK).await?, 2);
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 0);
             assert_eq!(receipt_count(h).await?, 0);
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
-            assert!(
-                states
-                    .get(&runtime, actor, session)
-                    .ok_or("caster")?
-                    .source_cooldown_deadlines()
-                    .is_empty()
-            );
+            assert!(states.get(&runtime, actor, session).ok_or("caster")?.source_cooldown_deadlines().is_empty());
         } else {
-            assert_eq!(
-                decoded,
-                [(CommandStatus::Accepted, (SpellCastDisposition::Cast, None))]
-            );
-            let after = owner
-                .observe_vitals(actor, session)
-                .await
-                .ok_or("paid conjure vitals")?;
-            assert_eq!(
-                (after.1.mana, after.1.soul),
-                (before.1.mana - 5, before.1.soul)
-            );
+            assert_eq!(decoded, [(CommandStatus::Accepted, (SpellCastDisposition::Cast, None))]);
+            let after = owner.observe_vitals(actor, session).await.ok_or("paid conjure vitals")?;
+            assert_eq!((after.1.mana, after.1.soul), (before.1.mana - 5, before.1.soul));
             assert_eq!(quantity(h, BLANK).await?, 1);
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
             assert_eq!(receipt_count(h).await?, 1);
             let in_fight_ms = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
-                .ok_or("attack constants")?
-                .in_fight_ms;
-            assert_eq!(
-                owner.logout_in_fight(actor, session, Some(false)).await,
-                Some(u32::try_from(in_fight_ms)?)
-            );
+                .ok_or("attack constants")?.in_fight_ms;
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, Some(u32::try_from(in_fight_ms)?));
             clock.set(cast_at + in_fight_ms * 1000);
-            assert_eq!(
-                owner.logout_in_fight(actor, session, Some(false)).await,
-                None
-            );
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, None);
         }
         return Ok(());
     }

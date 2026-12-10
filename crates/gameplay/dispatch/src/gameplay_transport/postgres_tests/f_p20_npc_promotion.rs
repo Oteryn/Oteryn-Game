@@ -185,7 +185,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         ],
     )
     .ok_or("NPC service capability")?;
-    let disconnected = assert_promotion_dialogue(
+    let (disconnected, purchase_frame) = assert_promotion_dialogue(
         h,
         &owner,
         admitted,
@@ -235,7 +235,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         );
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
         if matches!(case, Case::RecoveredPurchase) {
-            assert_old_generation_is_refused(&owner, disconnected, npc).await?;
+            assert_old_generation_is_refused(&owner, disconnected, &purchase_frame).await?;
             assert_eq!(purse(h).await?, (1, 1, 1, 3));
         }
     } else {

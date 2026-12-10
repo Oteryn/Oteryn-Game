@@ -240,8 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             markers_selected
-                && super::item_ref_admission::pinned_index(&runtime, self.active_generation)
-                    .is_some()
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
         };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
@@ -412,12 +411,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     wire::full::Markers::default()
                 };
-                wire::full::encode_reply_with_extensions(
-                    &reply,
-                    markers,
-                    include_daily_bounty_claimed,
-                )
-                .ok()
+                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
+                    .ok()
             })
         };
         encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
@@ -485,9 +480,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        self.credit_task_board_kill_durable(fence, race, occurrence)
-            .await
-            .is_ok()
+        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
     }
 
     pub(super) async fn credit_task_board_kill_durable(

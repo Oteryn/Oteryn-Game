@@ -228,7 +228,7 @@ async fn relocate(
     );
     assert!(owner.premium_gate(id(40)).await.premium_current());
 
-    let purchased_from = if buy_promotion {
+    let purchase_frame = if buy_promotion {
         // The seeded predecessor logs out normally. Both tested entries use ClientBootstrap
         // and fresh transport/session identities accepted by the real admission route.
         assert!(owner.track_restored(
@@ -269,13 +269,17 @@ async fn relocate(
         )
         .await?;
         assert_eq!(purse(h).await?, (0, 0, 0, 5));
-        let purchased = assert_promotion_dialogue(
+        let (purchased, purchase_frame) = assert_promotion_dialogue(
             h,
             &owner,
             current,
             npc,
             "Hail King!",
-            Confirmation::Current,
+            if renew_after_placement {
+                Confirmation::ReplayConfirmed
+            } else {
+                Confirmation::Current
+            },
             "You are now promoted.",
         )
         .await?;
@@ -288,7 +292,7 @@ async fn relocate(
             owner.logout_session(purchased).await,
             LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
         );
-        Some(npc)
+        Some(purchase_frame)
     } else {
         None
     };
@@ -434,8 +438,8 @@ async fn relocate(
     .await?;
     wire?;
     let disconnected = disconnected?;
-    if renew_after_placement && let Some(npc) = purchased_from {
-        assert_old_generation_is_refused(&login, disconnected, npc).await?;
+    if renew_after_placement && let Some(frame) = purchase_frame {
+        assert_old_generation_is_refused(&login, disconnected, &frame).await?;
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
     }
     let relocations: i64 = sqlx::query_scalar(
