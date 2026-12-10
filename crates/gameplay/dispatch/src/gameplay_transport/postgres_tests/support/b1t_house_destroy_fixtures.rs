@@ -31,6 +31,7 @@ const OFFERS: &[OfferedCapability] = &[
 pub(super) enum Case {
     GuildAclLostAck,
     ResidentLostAck(u32),
+    ResidentCommitRollback,
     Resident,
     OwnerBusy,
     NonResident,
@@ -225,7 +226,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if case == Case::GuildAclLostAck {
         return check_guild_acl_resume(h, &owner, admitted).await;
     }
-    let target = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_)) {
+    let target = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_) | Case::ResidentCommitRollback) {
         successful_target(
             admitted,
             active.native_gameplay().ok_or("active native gameplay")?,
@@ -234,6 +235,16 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         id(72)
     };
     place_target(h, owner_id, target).await?;
+    if case == Case::ResidentCommitRollback {
+        sqlx::raw_sql(
+            "CREATE SEQUENCE destroy_fault_hits;
+             CREATE FUNCTION destroy_commit_timeout() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+             BEGIN PERFORM nextval('destroy_fault_hits'); RAISE EXCEPTION 'destroy COMMIT rolled back'
+             USING ERRCODE='25P04'; END $$;
+             CREATE CONSTRAINT TRIGGER zz_destroy_commit_timeout AFTER INSERT ON game_house_furniture_destroy_receipts
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION destroy_commit_timeout();"
+        ).execute(&h.pool).await?;
+    }
     super::b1t_house_destroy_wire::exchange(h, &owner, admitted, case, target).await
 }
 

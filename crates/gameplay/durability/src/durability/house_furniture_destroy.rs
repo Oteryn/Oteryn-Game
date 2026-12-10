@@ -85,6 +85,12 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+                        .bind(input.house.world_id().as_bytes().as_slice())
+                        .bind(input.house.house_key())
+                        .execute(&mut *tx)
+                        .await?;
                     let outcome: Option<String> = sqlx::query_scalar(
                         "SELECT outcome FROM game_house_furniture_destroy_receipts \
                          WHERE game_session_id=encode($1,'hex')::uuid \
