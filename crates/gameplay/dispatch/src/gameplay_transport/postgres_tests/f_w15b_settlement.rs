@@ -114,7 +114,7 @@ fn settle(name: &'static str, case: Case) -> TestResult {
         let log_index = if matches!(case, Case::ClientLog) {
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                    owner.offered_capabilities(), &[4, 6, 11, 16],
+                    owner.offered_capabilities(), &[16],
                 ).ok_or("journal capabilities")?;
             Some(client_e2e_log::configure(&mut owner)?)
         } else {
@@ -167,7 +167,6 @@ fn settle(name: &'static str, case: Case) -> TestResult {
                     use_chest(1, entry_chest::PLACEMENT).await.disposition,
                     UseDisposition::Committed
                 );
-                admitted.continuity.next_command_id = 2;
                 client_e2e_log::exercise(&h, &owner, admitted, log_index.ok_or("journal index")?)
                     .await?;
             }
