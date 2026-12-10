@@ -1,10 +1,12 @@
 //! Replays admitted map packets and a targeted rune refusal through the live client.
-use oteryn_client::play::{PlayEvent, PlayView, play_channel};
+use oteryn_client::combat_input::PlayCommand;
+use oteryn_client::input::StepDir;
+use oteryn_client::play::{PlayEvent, PlayLink, PlayView, Pushed, play_channel, run_session};
 use oteryn_client_runtime::world_interaction::{Action, Command, Response, Selection, Target};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, AppliedDelta, Session, SessionEvent, read_frame, write_frame};
 use std::num::NonZeroU32;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::DuplexStream;
 use wire::world_map::{
     DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1, MapItem, MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW,
@@ -14,7 +16,17 @@ use wire::world_spatial::ActorPosition;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22];
+const CAPS: &[u32] = &[
+    4,
+    6,
+    11,
+    wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+    15,
+    18,
+    22,
+    wire::appearance::CAPABILITY_APPEARANCE_V1,
+    wire::actor_motion::CAPABILITY_ACTOR_MOTION_V1,
+];
 const TARGET: ActorPosition = ActorPosition {
     x: 101,
     y: 100,
@@ -33,6 +45,7 @@ async fn admit_peer(
     map: &[u8],
     origin: ActorPosition,
     content: [u8; 32],
+    forecast: [u32; 8],
 ) -> Result<(), Error> {
     read_frame(peer).await?;
     write_frame(
@@ -60,12 +73,41 @@ async fn admit_peer(
         .map_err(|error| format!("{error:?}"))?;
     let container =
         encode_open_container(&OpenContainer::default()).map_err(|error| format!("{error:?}"))?;
+    let actor = own_actor(origin, forecast);
+    let appearance_context = wire::appearance::Context {
+        content_generation: content,
+        cosmetics_digest: [0x35; 32],
+    };
+    let appearance = wire::appearance::Snapshot {
+        catalogue: wire::appearance::Catalogue {
+            context: appearance_context,
+            root_revision: 1,
+            selected: None,
+            palette: vec![[0; 3]],
+            outfits: vec![],
+            mounts: vec![],
+        },
+        bindings: vec![wire::appearance::Binding {
+            context: appearance_context,
+            appearance_ref: 1,
+            entity: actor.entity,
+            root_revision: 1,
+            condition_revision: 0,
+            owner_time_us: 1,
+            look: wire::appearance::Look::EmptyOutfit,
+            selection_revision: None,
+            forge_stacks: None,
+        }],
+        high_water: 1,
+    }
+    .encode()
+    .map_err(|error| format!("{error:?}"))?;
     let spatial = encode_world_spatial_entities_snapshot_with_fields(
         &WorldSpatialEntitiesSnapshot {
             content_generation: content,
             actor_position: origin,
             own_identity: id(5),
-            entities: vec![own_actor(origin).entity],
+            entities: vec![actor],
         },
         EntityFields::selected(CAPS),
         &Default::default(),
@@ -100,6 +142,12 @@ async fn admit_peer(
                 snapshot_type: 1,
                 payload: map,
             },
+            wire::DomainSnapshot {
+                domain_id: wire::appearance::STATE_DOMAIN_APPEARANCE,
+                revision: 1,
+                snapshot_type: wire::appearance::SNAPSHOT_TYPE_APPEARANCE,
+                payload: &appearance,
+            },
         ],
     )? {
         write_frame(peer, &frame).await?;
@@ -115,28 +163,72 @@ fn map_stack(map: &WorldMapViewSnapshot) -> Result<&[MapItem], Error> {
         .ok_or_else(|| "recorded target tile missing".into())
 }
 
-fn own_actor(origin: ActorPosition) -> oteryn_session::VisibleAppearance {
+fn own_actor(
+    origin: ActorPosition,
+    forecast: [u32; 8],
+) -> wire::world_spatial_entities::WorldSpatialEntity {
     use wire::world_spatial_entities::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
-    oteryn_session::VisibleAppearance {
-        entity: WorldSpatialEntity {
-            motion: None,
-            display_name: None,
-            kind: EntityKind::Player,
-            entity: EntityRef {
-                identity: id(5),
-                generation: 1,
-            },
-            position: origin,
-            detail: EntityDetail::Actor {
-                direction: wire::world_spatial::StepDirection::East,
-                appearance_ref: 0,
-                health_percent: 100,
-            },
+    WorldSpatialEntity {
+        motion: Some(wire::actor_motion::ActorMotion {
+            prewalk_ms: forecast,
+            ..Default::default()
+        }),
+        display_name: None,
+        kind: EntityKind::Player,
+        entity: EntityRef {
+            identity: id(5),
+            generation: 1,
         },
-        look: None,
-        light: None,
-        forge_stacks: None,
+        position: origin,
+        detail: EntityDetail::Actor {
+            direction: wire::world_spatial::StepDirection::East,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
     }
+}
+
+async fn apply_until(
+    view: &mut PlayView,
+    link: &PlayLink,
+    delivered: impl Fn(&Pushed) -> bool,
+) -> Result<Box<Pushed>, Error> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match link.poll() {
+                Some(PlayEvent::Pushed(pushed)) => {
+                    view.apply_pushed(&pushed)?;
+                    if delivered(&pushed) {
+                        return Ok(pushed);
+                    }
+                }
+                Some(PlayEvent::Ended(class)) => {
+                    return Err(format!("barrier replay ended: {class:?}").into());
+                }
+                _ => tokio::task::yield_now().await,
+            }
+        }
+    })
+    .await?
+}
+
+fn assert_east_prediction(view: &PlayView, phase: &str, predicts: bool) -> Result<(), Error> {
+    let mut probe = view.clone();
+    let (link, mut commands, _outbox) = play_channel();
+    // Sample at zero glide age, even if the thread stalls during the input tick.
+    let sample = Instant::now();
+    probe.arrow(StepDir::East);
+    probe.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::RegisteredExchange { .. }
+    ));
+    assert_eq!(
+        probe.camera_offset(sample),
+        predicts.then(|| [view.scene().view().tile_px() as f32, 0.0]),
+        "east prewalk {phase}"
+    );
+    Ok(())
 }
 
 async fn replay_variant(
@@ -155,7 +247,8 @@ async fn replay_variant(
             &mut peer,
             snapshot,
             origin,
-            baseline.header.content_generation
+            baseline.header.content_generation,
+            EAST_OPEN_FORECAST
         ),
         async {
             Ok::<_, Error>(
@@ -176,7 +269,7 @@ async fn replay_variant(
         },
     )?;
     let mut view = PlayView::from_join(session.join_snapshot())?;
-    let (link, _commands, outbox) = play_channel();
+    let (link, commands, outbox) = play_channel();
     let base = session.world_map_snapshot().ok_or("admitted map")?;
     let base_stack = map_stack(&base)?;
     assert_eq!(base_stack.len(), 1);
@@ -186,13 +279,6 @@ async fn replay_variant(
         new_revision: 1,
         value: base.clone(),
     })]);
-    let Some(PlayEvent::Pushed(mut pushed)) = link.poll() else {
-        return Err("play feature dropped the initial map".into());
-    };
-    pushed.own_identity = Some(id(5));
-    pushed.appearances = Some(vec![own_actor(origin)]);
-    view.apply_pushed(&pushed)?;
-    let base_sprites = view.scene().sprites().len();
     let command = Command {
         target: Target::Position(TARGET),
         action: Action::UseDefinitionOn(source),
@@ -257,13 +343,53 @@ async fn replay_variant(
     assert!(session.take_events().is_empty());
     assert_eq!(session.world_map_snapshot().as_ref(), Some(&base));
 
+    let runner = tokio::spawn(run_session(session, commands, outbox));
+    apply_until(&mut view, &link, |pushed| pushed.appearances.is_some()).await?;
+    let base_sprites = view.scene().sprites().len();
+    assert_east_prediction(&view, "before placement", true)?;
+
+    use wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+    use wire::world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, EntityFields, WorldSpatialEntitiesDelta,
+        encode_world_spatial_entities_delta_with_fields,
+    };
     let mut barrier_atlas = Vec::new();
-    for (revision, payload, placed) in [(1, placement, true), (2, removal, false)] {
+    for (revision, phase, payload, forecast, placed) in [
+        (1, "after placement", placement, EAST_BLOCKED_FORECAST, true),
+        (2, "after removal", removal, EAST_OPEN_FORECAST, false),
+    ] {
+        let spatial = encode_world_spatial_entities_delta_with_fields(
+            &WorldSpatialEntitiesDelta {
+                content_generation: baseline.header.content_generation,
+                actor_position: origin,
+                enter: vec![],
+                update: vec![own_actor(origin, forecast)],
+                leave: vec![],
+            },
+            EntityFields::selected(CAPS),
+            &Default::default(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
         write_frame(
             &mut peer,
             &wire::encode_state_delta(
                 1,
-                revision + 2,
+                revision * 2 + 1,
+                STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision,
+                revision + 1,
+                DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                &spatial,
+            )?,
+        )
+        .await?;
+        // The later map publication fences receipt of the forecast through Session
+        // and the live runner, including when both deltas are coalesced.
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(
+                1,
+                revision * 2 + 2,
                 STATE_DOMAIN_WORLD_MAP_VIEW,
                 revision,
                 revision + 1,
@@ -272,20 +398,7 @@ async fn replay_variant(
             )?,
         )
         .await?;
-        let events = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                session.service_liveness(Duration::from_millis(1)).await?;
-                let events = session.take_events();
-                if !events.is_empty() {
-                    return Ok::<_, Error>(events);
-                }
-            }
-        })
-        .await??;
-        outbox.push(events);
-        let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
-            return Err("live client dropped the recorded barrier update".into());
-        };
+        let pushed = apply_until(&mut view, &link, |pushed| pushed.map.is_some()).await?;
         let items = map_stack(pushed.map.as_deref().ok_or("coalesced live map")?)?;
         assert_eq!(&items[..1], base_stack);
         assert_eq!(items.len(), if placed { 2 } else { 1 });
@@ -293,7 +406,7 @@ async fn replay_variant(
             assert_eq!(items[1].appearance_id, appearance);
             assert!(matches!(items[1].origin, MapOrigin::Handle(_)));
         }
-        view.apply_pushed(&pushed)?;
+        assert_east_prediction(&view, phase, !placed)?;
         if placed {
             assert!(view.scene().sprites().len() > base_sprites);
             barrier_atlas = view.scene().atlas().rgba().to_vec();
@@ -301,8 +414,16 @@ async fn replay_variant(
             assert_eq!(view.scene().sprites().len(), base_sprites);
         }
     }
+    drop(link);
+    tokio::time::timeout(Duration::from_secs(5), runner).await??;
     Ok(barrier_atlas)
 }
+
+// Actor motion is unselected in the bundle capture. Pair the captured map
+// windows with negotiated actor-motion fixtures. Use the owner's observed
+// clear-tile durations and script a blocked east forecast while the barrier is up.
+const EAST_OPEN_FORECAST: [u32; 8] = [400, 400, 400, 400, 1200, 1200, 1200, 1200];
+const EAST_BLOCKED_FORECAST: [u32; 8] = [400, 0, 400, 400, 1200, 1200, 1200, 1200];
 
 // Domain-17 payloads recorded from the admitted C16a cast and expiry.
 const SNAPSHOT: &[u8] = &[
@@ -347,13 +468,13 @@ const REMOVAL: &[u8] = &[
 ];
 
 #[test]
-fn replayed_wall_and_growth_render_above_ground_until_removed() -> Result<(), Error> {
+fn replayed_wall_and_growth_render_and_gate_east_prewalk() -> Result<(), Error> {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     if std::env::var_os(oteryn_client::map::ASSET_DIR_ENV).as_deref() != Some(assets.as_os_str()) {
         let result = std::process::Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
-                "replayed_wall_and_growth_render_above_ground_until_removed",
+                "replayed_wall_and_growth_render_and_gate_east_prewalk",
                 "--nocapture",
             ])
             .env(oteryn_client::map::ASSET_DIR_ENV, assets)
