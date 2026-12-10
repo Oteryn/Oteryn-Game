@@ -3,9 +3,13 @@ use super::TestResult;
 use super::support::{self, runtime::world_interaction as interaction};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_session::ActorPosition;
+use std::time::Duration;
 
 #[test]
 fn client_e2e_m09_ice_fishing() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::M09)
 }
 
@@ -22,9 +26,11 @@ pub(super) async fn exercise(
         ],
     )
     .await?;
-    support::with_step_peer(owner, admitted, async |mut session| {
+    support::play_selected(owner, admitted, async |mut session| {
         let position = ActorPosition { x: 6, ..session.world_spatial().actor_position };
-        assert_eq!(support::object_pose(&session, position)?.1, 7236);
+        let (_, appearance, initial_revision) = support::object_pose(&session, position)?;
+        assert_eq!((appearance, initial_revision), (7236, 0));
+        let before = session.inventory().ok_or("initial fishing inventory")?.clone();
         let rod = support::use_tool(&session, position, 3483)?;
         let catch = async {
             for _ in 0..128 {
@@ -37,7 +43,19 @@ pub(super) async fn exercise(
             Err::<(), Box<dyn std::error::Error>>("no ice catch in 128 commands".into())
         };
         catch.await?;
-        session.service_liveness(std::time::Duration::from_millis(50)).await?;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let (_, _, revision) = support::object_pose(&session, position)?;
+                if revision != initial_revision
+                    && session.inventory().is_some_and(|items| items != &before)
+                {
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                session.wait_for_events(Duration::from_secs(20)).await?;
+            }
+        })
+        .await
+        .map_err(|_| "timed out waiting for the ice fishing tile and inventory updates")??;
         let (_, appearance, revision) = support::object_pose(&session, position)?;
         assert_eq!((appearance, revision), (7237, 1));
         let items = session.inventory().ok_or("fishing inventory")?;
