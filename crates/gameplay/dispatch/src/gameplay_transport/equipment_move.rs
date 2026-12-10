@@ -754,6 +754,13 @@ async fn move_equipment_inner(
     let _permit = match lane {
         super::CheckoutOutcome::Acquired(permit) => permit,
         super::CheckoutOutcome::Busy(busy) => return EquipmentMoveResult::Busy(busy),
+        super::CheckoutOutcome::Failed(crate::durability::DurabilityError::Unavailable)
+            if changes_extra =>
+        {
+            // An earlier death still owns its reward qualification. The same equipment
+            // request can retry after the reward drains.
+            return EquipmentMoveResult::Unknown;
+        }
         super::CheckoutOutcome::Failed(error) => {
             super::report_checkout_failure(&error);
             return refused(RejectionStage::EquipmentAvailability);
