@@ -217,14 +217,6 @@ fn black_skull_refuses_indexed_aggressive_conjures_without_payment() -> TestResu
     )
 }
 
-#[test]
-fn black_skull_refuses_indexed_aggressive_conjures_without_payment() -> TestResult {
-    run_cases(
-        "black_skull_refuses_indexed_aggressive_conjures_without_payment",
-        &[Case::BlackSkullConjure, Case::BlackSkullProtectedConjure],
-    )
-}
-
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
