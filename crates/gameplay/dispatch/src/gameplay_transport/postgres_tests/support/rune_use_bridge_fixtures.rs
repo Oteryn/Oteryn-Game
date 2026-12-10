@@ -871,10 +871,22 @@ pub(super) async fn run_case_with_reward_holder(
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
-    prepare_current_session(&harness).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        run_fixture(harness, case, trained_caster, hold_reward_checkout).await
+    })
+    .await
+}
+
+async fn run_fixture(
+    harness: &Harness,
+    case: Case,
+    trained_caster: bool,
+    hold_reward_checkout: bool,
+) -> TestResult {
+    prepare_current_session(harness).await?;
     if case.player_target() {
         harness.seed_pvp_target().await?;
-        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness)
+        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(harness)
             .await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -1011,7 +1023,7 @@ pub(super) async fn run_case_with_reward_holder(
             });
         }
     }
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     owner.active_generation = Some(active);
     install_source_rune_rooms(&mut owner, &room);
     if case.player_target() {
@@ -1184,7 +1196,7 @@ pub(super) async fn run_case_with_reward_holder(
     };
     if case == Case::ClosedSuddenDeath {
         seed_main_backpack(
-            &harness,
+            harness,
             &[
                 ("oteryn:item.tibia.i3155", 3),
                 ("oteryn:item.tibia.i2854", 1),
@@ -1192,7 +1204,7 @@ pub(super) async fn run_case_with_reward_holder(
         )
         .await?;
     } else {
-        seed_main_backpack(&harness, &[(source_key, 3)]).await?;
+        seed_main_backpack(harness, &[(source_key, 3)]).await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -1214,14 +1226,11 @@ pub(super) async fn run_case_with_reward_holder(
         super::engenc_ordinary_hits_fixtures::prepare_rune(&mut owner, session).await?;
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            serve_cast(&owner, &harness, admitted, victim, case, None),
+            serve_cast(&owner, harness, admitted, victim, case, None),
         )
         .await??;
         super::engenc_ordinary_hits_fixtures::assert_rune(&harness.pool).await?;
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     if matches!(
         case,
@@ -1233,13 +1242,19 @@ pub(super) async fn run_case_with_reward_holder(
         } else {
             case
         };
-        super::paralyze_rune_fixtures::prepare_target_state(&owner, &harness, victim, fixture).await?;
+        super::paralyze_rune_fixtures::prepare_target_state(&owner, harness, victim, fixture)
+            .await?;
         // These scenarios cast at the end of the committed login protection window.
         let _login_window = if case.player_target() {
             let decided_at =
-                super::paralyze_rune_fixtures::login_protection_decided_at(&harness, session).await?;
-            let expires_at = decided_at.checked_add(10).ok_or("login protection expiry")?;
-            Some(crate::durability::pvp_live::login_protection_clock::at(expires_at))
+                super::paralyze_rune_fixtures::login_protection_decided_at(harness, session)
+                    .await?;
+            let expires_at = decided_at
+                .checked_add(10)
+                .ok_or("login protection expiry")?;
+            Some(crate::durability::pvp_live::login_protection_clock::at(
+                expires_at,
+            ))
         } else {
             None
         };
@@ -1248,10 +1263,12 @@ pub(super) async fn run_case_with_reward_holder(
         }
         let cast = tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            serve_cast(&owner, &harness, admitted, victim, case, None),
+            serve_cast(&owner, harness, admitted, victim, case, None),
         );
         if hold_reward_checkout {
-            owner.with_cast_reward_holder_busy_for_test(cast).await???;
+            owner
+                .with_cast_reward_holder_busy_for_test(cast)
+                .await???;
         } else {
             cast.await??;
         }
@@ -1286,10 +1303,7 @@ pub(super) async fn run_case_with_reward_holder(
                 );
             }
         }
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     let victim_actor = owner.runtime.lock().await.visible_entities().creatures[0].actor;
     let initial_health = owner
@@ -1300,7 +1314,7 @@ pub(super) async fn run_case_with_reward_holder(
         .ok_or("live target")?;
     let (resumed, original) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        serve_cast(&owner, &harness, admitted, victim, case, None),
+        serve_cast(&owner, harness, admitted, victim, case, None),
     )
     .await??;
     if case == Case::ClosedSuddenDeath {
@@ -1319,10 +1333,7 @@ pub(super) async fn run_case_with_reward_holder(
                 .unwrap_or(0)
                 < initial_health
         );
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     if case == Case::StaleSession {
         assert_eq!(
@@ -1412,7 +1423,8 @@ pub(super) async fn run_case_with_reward_holder(
         if case == Case::BeforeCommit {
             owner.root.request_ready();
             assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-            let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+            let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+                .map_err(debug)?;
             holder.close().await?;
             owner.root.request_ready();
             assert!(!owner.root.is_ready());
@@ -1421,7 +1433,7 @@ pub(super) async fn run_case_with_reward_holder(
             std::time::Duration::from_secs(30),
             serve_cast(
                 &owner,
-                &harness,
+                harness,
                 resumed,
                 victim,
                 case,
@@ -1508,8 +1520,5 @@ pub(super) async fn run_case_with_reward_holder(
     } else {
         assert_eq!(health, initial_health);
     }
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    harness.cleanup().await
+    Ok(())
 }
