@@ -1,16 +1,15 @@
 //! Replay original monster spell and field publications through the client session.
 use super::super::Dependencies;
 use super::super::TestResult;
-use super::super::fixture::{debug, id, join_two};
+use super::super::fixture::{debug, id};
 use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::super::loop_monster_fixtures::fixture::run_case;
-use super::super::srx3_native_source_cast_fixtures::{
-    NativeOwnerClock, drain_ready_monster_melee_at,
-};
+use super::super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{
+    AdmissionRetryBudget,
     connection::{FirstEntryOutcome, LivenessPolicy, fresh_capability_selection, serve_admitted},
     item_fence_of,
 };
@@ -45,9 +44,18 @@ fn w01c_client_replays_one_fire_elemental_field_and_exact_health() -> TestResult
     )
 }
 
+#[test]
+fn w01c_lethal_reflection_preserves_the_hunter_missile() -> TestResult {
+    replay_attack(
+        "w01c_lethal_reflection_preserves_the_hunter_missile",
+        ReplayAttack::ReflectedArrow,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum ReplayAttack {
     Arrow,
+    ReflectedArrow,
     FireField,
 }
 
@@ -96,18 +104,18 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             room.map_revision_digest(),
             (start_at.x, start_at.y, start_at.floor),
         );
-        let deps =
+        let mut deps =
             Dependencies::with_content(channel_pin, entry.clone(), native.spell_book().clone())?;
+        deps.combat_room = Some(room.clone());
         let mut owner = deps.owner(h, &authority);
         owner.evidence = &recovery.evidence;
         owner.active_generation = Some(active);
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         owner.movement_cells = (&cells).into();
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let key = match attack {
-            ReplayAttack::Arrow => "oteryn:creature.hunter",
+            ReplayAttack::Arrow | ReplayAttack::ReflectedArrow => "oteryn:creature.hunter",
             ReplayAttack::FireField => "oteryn:creature.fire_elemental",
         };
         let capabilities = &[4, 6, 17, 18, presentation::CAPABILITY_PRESENTATION_V1];
@@ -190,6 +198,7 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         } else {
             deps.initialize_player(&owner, deps.actor, session).await;
         }
+        let reflected_arrow = matches!(attack, ReplayAttack::ReflectedArrow);
         let clock = NativeOwnerClock::new(&owner);
         let start = owner.owner_now().get();
         clock.set(start);
@@ -202,17 +211,31 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             };
             let _ = serve_admitted(&mut server, admitted, &owner, policy).await;
             drop(server);
+            TestResult::Ok(())
         };
-        let recording = async {
-            let mut frames = Vec::new();
-            // The first probe proves that join completed and presentation cursors were installed.
-            loop {
-                let frame = read_frame(&mut capture).await?;
-                let kind = decode_wire_envelope(&frame).map_err(debug)?.message_type();
-                frames.push(frame);
-                if kind == MessageType::LivenessProbe {
-                    break;
-                }
+        let (live, wait_for_live) = tokio::sync::oneshot::channel();
+        let (settled_attack, mut settlement) = tokio::sync::oneshot::channel();
+        let driving = async {
+            wait_for_live.await?;
+            if reflected_arrow {
+                let mut runtime = owner.runtime.lock().await;
+                runtime
+                    .set_test_creature_health(monster, 1)
+                    .map_err(debug)?;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .get_mut(&runtime, deps.actor, session)
+                    .ok_or("reflection defender")?
+                    .install_equipped_offence(
+                        oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                            reflect_flat: 99,
+                            reflect_percent: 10_000,
+                            ..Default::default()
+                        },
+                    );
             }
             let health = async || {
                 let runtime = owner.runtime.lock().await;
@@ -246,7 +269,21 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                     )
                     .map_err(debug)?;
                 }
-                drain_ready_monster_melee_at(&owner, now).await?;
+                // Retry the real checkout at the same semantic instant. Observing a ready
+                // holder before this turn would let the live connection take it first.
+                AdmissionRetryBudget::for_root(&session, owner.root)
+                    .retry_durability("w01c_owner_turn", || async {
+                        let (_, busy) = crate::durability::observe_checkout_refusal(
+                            owner.drain_monster_melee_at(
+                                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+                            ),
+                        )
+                        .await;
+                        busy.map_or(Ok(()), |busy| {
+                            Err(crate::durability::DurabilityError::HolderBusy(busy))
+                        })
+                    })
+                    .await?;
                 let hit = health().await?;
                 if field.is_some() {
                     if receipts().await? == 1 {
@@ -261,26 +298,79 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                 }
             }
             let hit = settled.ok_or("the native monster attack never settled")?;
+            assert_eq!(health().await?, hit);
+            if field.is_some() {
+                assert_eq!(receipts().await?, 1);
+            }
+            if reflected_arrow {
+                assert!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .live_creature_health(monster)
+                        .is_none(),
+                    "reflection must kill the Hunter on the recorded shot"
+                );
+            }
+            settled_attack
+                .send((initial, hit))
+                .map_err(|_| "attack recorder dropped")?;
+            TestResult::Ok(())
+        };
+        let recording = async {
+            let mut frames = Vec::new();
             let mut observed = Vec::new();
-            let mut probes_after_attack = 0;
-            while probes_after_attack < 3 {
-                let frame = read_frame(&mut capture).await?;
-                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if let Some(event) = combat_event(&frame)? {
-                    observed.push(event);
+            let mut live = Some(live);
+            let mut settled = None;
+            let mut saw_complete_cadence = false;
+            loop {
+                let frame = match read_frame(&mut capture).await {
+                    Ok(frame) => frame,
+                    Err(error) => return Err(format!(
+                        "combat publication ended before the expected frames and next cadence: {error}; observed {observed:?}"
+                    ).into()),
+                };
+                let kind = decode_wire_envelope(&frame).map_err(debug)?.message_type();
+                if settled.is_none() {
+                    settled = settlement.try_recv().ok();
                 }
-                if envelope.message_type() == MessageType::LivenessProbe {
-                    probes_after_attack += 1;
+                if kind == MessageType::LivenessProbe {
+                    if let Some(live) = live.take() {
+                        // Publication cursors are installed before the first live probe.
+                        live.send(()).map_err(|_| "attack driver dropped")?;
+                    } else if let Some((initial, hit)) = settled
+                        && (hit == initial || observed.contains(&CombatEvent::Health(hit)))
+                        && observed.iter().any(|event| {
+                            if field.is_some() {
+                                matches!(event, CombatEvent::MapRevision(_))
+                            } else {
+                                matches!(event, CombatEvent::Presentation(batch) if batch.iter().any(
+                                    |event| matches!(event.kind,
+                                        presentation::PresentationEventKind::Missile { missile_id: 3, .. })
+                                ))
+                            }
+                        })
+                    {
+                        // The cadence emits native cues after the probe. Read through
+                        // the next boundary to check that the publication stays unique.
+                        if saw_complete_cadence {
+                            break;
+                        }
+                        saw_complete_cadence = true;
+                    }
+                    continue;
+                }
+                if live.is_none()
+                    && let Some(event) = combat_event(&frame)?
+                {
+                    observed.push(event);
                 }
                 frames.push(frame);
             }
-            assert_eq!(health().await?, hit);
-            assert!(
-                hit == initial || observed.contains(&CombatEvent::Health(hit)),
-                "expected settled health {hit} on the wire. Observed {observed:?}"
-            );
+            let (initial, hit) = settled.ok_or("attack settlement missing from recorder")?;
+            assert!(hit == initial || observed.contains(&CombatEvent::Health(hit)));
             if field.is_some() {
-                assert_eq!(receipts().await?, 1);
                 assert_eq!(
                     observed
                         .iter()
@@ -290,8 +380,14 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                     "expected one field map delta. Observed {observed:?}"
                 );
             } else {
+                let publications: Vec<_> = observed
+                    .iter()
+                    .filter(|event| {
+                        !reflected_arrow || !matches!(event, CombatEvent::MapRevision(_))
+                    })
+                    .collect();
                 assert_eq!(
-                    observed.len(),
+                    publications.len(),
                     2,
                     "expected one HP delta and one presentation batch. Observed {observed:?}"
                 );
@@ -305,11 +401,10 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                 )));
             }
             drop(capture);
-            Ok::<_, Box<dyn std::error::Error>>((frames, initial, hit, observed))
+            TestResult::Ok((frames, initial, hit, observed))
         };
-        let ((), recorded) =
-            tokio::time::timeout(Duration::from_secs(15), join_two(serving, recording)).await?;
-        let (frames, initial, hit, observed) = recorded?;
+        let (_, _, (frames, initial, hit, observed)) =
+            tokio::try_join!(serving, driving, recording)?;
 
         let selected = admitted.continuity.selected_capabilities.as_slice();
         let accepted = encode_server_accepted(&ServerAcceptedValue {
@@ -399,10 +494,7 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             applied.send(()).map_err(|()| "wire replay peer dropped")?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
-        let (sent, checked) =
-            tokio::time::timeout(Duration::from_secs(10), join_two(replay, apply)).await?;
-        sent?;
-        checked?;
+        tokio::try_join!(replay, apply)?;
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
     })

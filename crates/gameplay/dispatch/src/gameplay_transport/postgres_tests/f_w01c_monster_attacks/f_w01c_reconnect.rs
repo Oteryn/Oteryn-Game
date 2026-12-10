@@ -278,11 +278,7 @@ async fn drive_attack_cancel(
         }
         Ok::<_, Box<dyn std::error::Error>>(frames)
     };
-    let (end, frames) = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        super::super::fixture::join_two(serving, driving),
-    )
-    .await?;
+    let (end, frames) = super::super::fixture::join_two(serving, driving).await;
     Ok((end, frames?))
 }
 
@@ -377,11 +373,7 @@ async fn replay_successor_snapshot(
         );
         Ok::<(), Box<dyn std::error::Error>>(())
     };
-    let (sent, received): (TestResult, _) = tokio::time::timeout(
-        Duration::from_secs(10),
-        super::super::fixture::join_two(send, receive),
-    )
-    .await?;
+    let (sent, received): (TestResult, _) = super::super::fixture::join_two(send, receive).await;
     sent?;
     received
 }

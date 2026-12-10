@@ -80,7 +80,7 @@ fn refusal(
 ) -> TestResult {
     run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "w15b_refusal", false, false).await?;
-        prepare_current_session(&h).await?;
+        let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -122,6 +122,15 @@ fn refusal(
             .await
             .map_err(debug)?
             .ok_or("current quest fence")?;
+        super::w15b_entry_chest_fixtures::grant_entry_backpack(
+            &h,
+            &authority,
+            admitted,
+            &fence.item_fence(),
+            &request,
+            &content,
+        )
+        .await?;
         deps.initialize(&owner).await;
         {
             let mut runtime = owner.runtime.lock().await;

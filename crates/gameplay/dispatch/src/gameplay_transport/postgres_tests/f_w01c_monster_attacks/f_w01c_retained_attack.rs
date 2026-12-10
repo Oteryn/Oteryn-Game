@@ -599,10 +599,7 @@ async fn health(
 fn cues(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
 ) -> TestResult<Vec<(u64, crate::map::overlay::TilePos, u16)>> {
-    let room = owner
-        .effective_rooms()
-        .gate_monster_ai()
-        .ok_or("actual source room")?;
+    let room = owner.monster_ai_room().ok_or("actual source room")?;
     let map = crate::gameplay_transport::soul_war_scene::source_map(room)
         .ok_or("actual source effect owner")?;
     Ok(map.facts.movement_effects_since(0))
@@ -631,10 +628,7 @@ async fn drain_due(
         .ok_or("actual source timer lane")?;
     let mut runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
-    let room = owner
-        .effective_rooms()
-        .gate_monster_ai()
-        .ok_or("actual source timer room")?;
+    let room = owner.monster_ai_room().ok_or("actual source timer room")?;
     let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())

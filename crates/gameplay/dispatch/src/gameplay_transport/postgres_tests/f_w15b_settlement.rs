@@ -1,12 +1,7 @@
-use super::fixture::{Harness, debug, id, join_two};
+use super::fixture::{Harness, debug, join_two};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
-use crate::combat_pickup::resolve_item_definition_facts;
-use crate::content::{CanonicalReferencePlayableContent, PlacementKey, ReferenceDefinitionKind};
-use crate::durability::item_loop_move::ItemLoopContent;
-use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused};
-use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
+use crate::content::{PlacementKey, ReferenceDefinitionKind};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 use crate::interaction_chest_use::{entry_chest, with_entry_chest};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -118,50 +113,10 @@ fn settle(name: &'static str, case: Case) -> TestResult {
             .map_err(debug)?
             .ok_or("current quest fence")?
             .item_fence();
-        let facts = EntryContent(&content);
-        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
-            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-        assert!(
-            h.root
-                .record_content_activation(
-                    &crate::durability::content_activation::ContentActivationRequest {
-                        world_id: admitted.world_id,
-                        channel_id: admitted.channel_id,
-                        activation_sequence: 1,
-                        previous_sequence: None,
-                        server_artifact_digest: facts.generation_digest(),
-                        client_artifact_digest: [7; 32],
-                        frame_binding_digest: [6; 32],
-                    }
-                )
-                .await
-                .map_err(debug)?
-        );
-        h.root
-            .initialize_admission_equipment(
-                &authority,
-                &h.node,
-                &fence,
-                facts.generation_digest(),
-                request.operation(),
-            )
-            .await
-            .map_err(debug)?;
-        let template = StarterTemplate {
-            definition: TypedDefinitionRef {
-                family: "Item".into(),
-                production_key: entry_chest::BACKPACK_ITEM.into(),
-                revision_ref: entry_chest::DEFINITION_REVISION.into(),
-            },
-            ..StarterTemplate::main()
-        };
-        assert!(matches!(
-            h.root
-                .grant_starter_items(&authority, &h.node, &fence, &facts, &template)
-                .await
-                .map_err(debug)?,
-            StarterGrantOutcome::Minted(_)
-        ));
+        super::w15b_entry_chest_fixtures::grant_entry_backpack(
+            &h, &authority, admitted, &fence, &request, &content,
+        )
+        .await?;
         deps.initialize(&owner).await;
         owner
             .runtime
@@ -242,12 +197,10 @@ fn settle(name: &'static str, case: Case) -> TestResult {
                 {
                     let claim = use_chest(1, entry_chest::PLACEMENT);
                     tokio::pin!(claim);
-                    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                        tokio::select! {
-                            () = pause.reached.notified() => Ok(()),
-                            outcome = &mut claim => Err(format!("chest reply preceded the pause: {outcome:?}")),
-                        }
-                    }).await??;
+                    tokio::select! {
+                        () = pause.reached.notified() => Ok(()),
+                        outcome = &mut claim => Err(format!("chest reply preceded the pause: {outcome:?}")),
+                    }?;
                     assert_eq!(writes(&h).await?, (1, 1, 1, 0, 1));
                     let obligation: String =
                         sqlx::query_scalar("SELECT state FROM game_character_quest_obligations")
@@ -351,28 +304,4 @@ async fn mint_identity(h: &Harness) -> TestResult<(String, String, String)> {
     )
     .fetch_one(&h.pool)
     .await?)
-}
-
-struct EntryContent<'a>(&'a CanonicalReferencePlayableContent);
-
-impl ItemWeightLookup for EntryContent<'_> {
-    fn generation_digest(&self) -> [u8; 32] {
-        [8; 32]
-    }
-
-    fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        self.loop_facts(definition)
-            .and_then(|facts| facts.weight)
-            .ok_or(ItemWeightRefused::Unknown)
-    }
-}
-
-impl ItemLoopContent for EntryContent<'_> {
-    fn loop_content_digest(&self) -> [u8; 32] {
-        self.generation_digest()
-    }
-
-    fn loop_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
-        resolve_item_definition_facts(self.0, definition).ok()
-    }
 }

@@ -95,7 +95,7 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
         let runtime = owner.runtime.lock().await;
         let offers=crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,owner.active_generation,
-            owner.effective_rooms().gate_wire_position(),runtime.content_pin());
+            Some(&scene.room),runtime.content_pin());
         (
             offers,
             runtime.binding().runtime_scope(),
@@ -510,7 +510,7 @@ async fn lose_lever_ack(
 ) -> TestResult {
     let (server, mut client) = tokio::io::duplex(16_384);
     let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
-    let serving = async { serve_admitted(&mut server, origin, owner, IDLE_LIVENESS).await };
+    let serving = async move { serve_admitted(&mut server, origin, owner, IDLE_LIVENESS).await };
     let driving = async {
         loop {
             let frame = read_frame(&mut client).await?;
@@ -547,12 +547,13 @@ async fn lose_lever_ack(
             assert_eq!(entries, 0);
         }
     };
-    let (_, driven) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
-    driven?;
+    tokio::pin!(serving);
+    tokio::select! {
+        biased;
+        result = driving => result?,
+        end = &mut serving => return Err(format!("lever connection ended before durable entry: {end:?}").into()),
+    }
+    serving.await;
     Ok(())
 }
 

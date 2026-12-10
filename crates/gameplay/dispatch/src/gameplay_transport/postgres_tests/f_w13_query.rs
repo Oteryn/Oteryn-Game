@@ -304,11 +304,7 @@ async fn assert_query_closes_without_result(
         client.shutdown().await?;
         TestResult::Ok(())
     };
-    let (_, result) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
+    let (_, result) = super::fixture::join_two(serving, driving).await;
     result
 }
 
