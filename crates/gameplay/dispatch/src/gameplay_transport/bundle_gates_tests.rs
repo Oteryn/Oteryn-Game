@@ -89,6 +89,10 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            (
+                "gameplay_transport/postgres_tests/f_c17b_indexed_invisibility.rs",
+                1,
+            ),
         ],
     },
     Entry {
@@ -1124,6 +1128,37 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     // The full-pack reward fixture supplies the Bundle combat room for the Ground drop.
     (
         "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
+        1,
+    ),
+    // Wave 2 source trade and bundle combat fixtures.
+    (
+        "gameplay_transport/postgres_tests/f_c07_field_placement.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_c08_dispel.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/f_e04_lost_completion.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_e04_native_trade.rs", 2),
+    ("gameplay_transport/postgres_tests/f_i10_spill.rs", 1),
+    ("gameplay_transport/postgres_tests/f_i13_ground.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/f_i18b_browse_pickup.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_m07_rope_refusals.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_m11b_magic_rope.rs", 2),
+    (
+        "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_s16c_trial.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_cake_windows.rs",
         1,
     ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
