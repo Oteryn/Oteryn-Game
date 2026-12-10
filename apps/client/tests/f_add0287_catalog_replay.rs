@@ -1,7 +1,6 @@
 use oteryn_client::play::{play_channel, run_session};
-use oteryn_client_ui::spell_action_bar::{ActionBarPanel, slot_labels};
 use oteryn_protocol_oteryn as wire;
-use oteryn_session::{Admission, Session, SessionEvent, read_frame, write_frame};
+use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::actor_spell_catalog::{
@@ -132,15 +131,10 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                 .build()?
                 .block_on(async {
                     let (session, mut peer) = admit_replay(1, BEFORE_GRANT).await?;
-                    let (mut sampled, mut sampled_peer) = admit_replay(1, BEFORE_GRANT).await?;
-                    let snapshot = sampled
+                    let now = session
                         .actor_cooldown_snapshot()
-                        .ok_or("initial cooldowns")?;
-                    let now = snapshot.received_at;
-                    let mut timers = ActionBarPanel::default();
-                    timers.apply_cooldowns(snapshot);
-                    let spell_id = 19.try_into()?;
-                    assert!(timers.bar.bind(2, Some(spell_id)));
+                        .ok_or("initial cooldowns")?
+                        .received_at;
                     let (link, commands, outbox) = play_channel();
                     let runner = tokio::spawn(run_session(session, commands, outbox));
                     wait_for(|| link.spell_catalog_panel().selected).await?;
@@ -151,56 +145,40 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                         (19, false, false)
                     );
                     assert!(link.assign_spell_slot(2, Some(19)));
-                    assert_eq!(link.spell_slot_labels()[2], "3: Light Healing\nReady");
-                    for (sequence, domain, base, payload) in [
-                        (2, STATE_DOMAIN_ACTOR_SPELL_CATALOG, 1, GRANT_FRAME),
-                        (3, STATE_DOMAIN_ACTOR_COOLDOWNS, 1, COOLDOWN_FRAME),
-                        (4, STATE_DOMAIN_ACTOR_SPELL_CATALOG, 2, UNAVAILABLE_FRAME),
-                        (5, STATE_DOMAIN_ACTOR_COOLDOWNS, 2, COOLDOWN_CLEARED_FRAME),
-                    ] {
+                    let label = || link.spell_slot_labels_at(now)[2].clone();
+                    let ready = "3: Light Healing\nReady";
+                    let cooling = "3: Light Healing\n10000 ms";
+                    assert_eq!(label(), ready);
+                    for (revision, payload, available) in
+                        [(2, GRANT_FRAME, true), (3, UNAVAILABLE_FRAME, false)]
+                    {
                         write_frame(&mut peer, payload).await?;
-                        write_frame(&mut sampled_peer, payload).await?;
-                        let events = tokio::time::timeout(DEADLINE, async {
-                            while sampled.last_server_sequence() < sequence {
-                                sampled.service_liveness(Duration::from_millis(1)).await?;
-                            }
-                            Ok::<_, Error>(sampled.take_events())
+                        wait_for(|| {
+                            link.spell_catalog_panel().catalog.revision() == Some(revision)
                         })
-                        .await??;
-                        if domain == STATE_DOMAIN_ACTOR_SPELL_CATALOG {
-                            wait_for(|| {
-                                link.spell_catalog_panel().catalog.revision() == Some(base + 1)
-                            })
-                            .await?;
-                            let panel = link.spell_catalog_panel();
-                            let spell =
-                                panel.catalog.entries().first().ok_or("replacement spell")?;
-                            assert_eq!(
-                                (spell.cast_index, spell.learned, spell.available),
-                                (19, true, sequence == 2)
-                            );
-                            assert!(link.spell_slot_labels()[2].starts_with("3: Light Healing\n"));
-                        } else {
-                            let [SessionEvent::ActorCooldowns(delta)] = events.as_slice() else {
-                                return Err("expected exactly one cooldown publication".into());
-                            };
-                            let mut update = delta.value.clone();
-                            update.received_at = now;
-                            timers.apply_cooldowns(&update);
-                            if sequence == 3 {
-                                assert_eq!(timers.remaining_ms_at(spell_id, &[2], now), 10_000);
-                            } else {
-                                // Keep the same clock sample, so the prior timer would
-                                // still have 10 seconds without the replacement.
-                                assert_eq!(timers.remaining_ms_at(spell_id, &[2], now), 0);
-                                let catalog = link.spell_catalog_panel().catalog;
-                                assert_eq!(
-                                    slot_labels(&timers, &catalog)[2],
-                                    "3: Light Healing\nReady"
-                                );
-                            }
+                        .await?;
+                        let panel = link.spell_catalog_panel();
+                        let spell = panel.catalog.entries().first().ok_or("replacement spell")?;
+                        assert_eq!(
+                            (spell.cast_index, spell.learned, spell.available),
+                            (19, true, available)
+                        );
+                        assert!(label().starts_with("3: Light Healing\n"));
+                        if available {
+                            write_frame(&mut peer, COOLDOWN_FRAME).await?;
+                            wait_for(|| label().ends_with(" ms")).await.map_err(|_| {
+                                format!("live cooldown update missing: {}", label())
+                            })?;
                         }
+                        assert_eq!(label(), cooling);
                     }
+                    write_frame(&mut peer, COOLDOWN_CLEARED_FRAME).await?;
+                    // At the same sample the active timer cannot become Ready
+                    // through natural expiry.
+                    wait_for(|| label() == ready)
+                        .await
+                        .map_err(|_| format!("live cooldown replacement missing: {}", label()))?;
+                    assert_eq!(label(), ready);
                     drop(link);
                     tokio::time::timeout(DEADLINE, runner).await??;
                     Ok(())
