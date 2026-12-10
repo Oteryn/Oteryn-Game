@@ -12,7 +12,6 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, MovementFacing, MovementLocalPosition};
-use crate::gameplay_transport::SeamRooms;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -309,7 +308,7 @@ async fn scenario(
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content_and_capacity(
+    let mut deps = Dependencies::with_content_and_capacity(
         channel_pin,
         room.clone(),
         native.spell_book().clone(),
@@ -338,6 +337,11 @@ async fn scenario(
     } else {
         None
     };
+    deps.combat_room = if matches!(expected, Expected::MissingAuthority) {
+        None
+    } else {
+        Some(room.clone())
+    };
     let mut owner = deps.owner(&h, &authority);
     owner.premium_coordinator = premium.as_ref();
     if let Some(recovery) = &recovery {
@@ -345,8 +349,6 @@ async fn scenario(
     }
     owner.active_generation = Some(active);
     owner.movement_cells = room.movement_cells().into();
-    let relocation_room = (!matches!(expected, Expected::MissingAuthority)).then_some(room);
-    owner.rooms = SeamRooms::new(None, relocation_room);
     let mut admitted = deps.admitted;
     owner.admit_progression_session(&mut admitted).await;
     if bundle.is_some() {

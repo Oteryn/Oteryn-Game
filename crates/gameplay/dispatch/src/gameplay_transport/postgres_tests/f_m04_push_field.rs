@@ -10,6 +10,7 @@ use crate::durability::native_map_items_abi::{
     map_initializer_seal,
 };
 use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
@@ -18,7 +19,6 @@ use crate::gameplay_transport::connection::{
     serve_admitted,
 };
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::creature_push::{
@@ -118,14 +118,14 @@ fn pushed_player_field_effect_and_position_are_saved_and_published() -> TestResu
                     (2, 2, 7),
                 );
                 prepare_push_policy(&h, scope, &room).await?;
-                let deps = Dependencies::with_content(
+                let mut deps = Dependencies::with_content(
                     pin,
                     entry.clone(),
                     active.native_gameplay().ok_or("native content")?.spell_book().clone(),
                 )?;
+                deps.combat_room = Some(room.clone());
                 let mut owner = deps.owner(&h, &authority);
                 owner.active_generation = Some(active);
-                owner.rooms = SeamRooms::new(None, Some(&room));
                 owner.movement_cells = (&cells).into();
                 deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
                 owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(

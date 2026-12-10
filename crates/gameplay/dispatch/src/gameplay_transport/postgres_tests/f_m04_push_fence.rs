@@ -12,7 +12,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
@@ -102,17 +102,17 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                     (2, 2, 7),
                 );
                 prepare_push_policy(&h, scope, &room).await?;
-                let deps = Dependencies::with_content(
+                let mut deps = Dependencies::with_content(
                     runtime_pin,
                     entry.clone(),
                     active.native_gameplay().ok_or("native gameplay")?.spell_book().clone(),
                 )?;
+                deps.combat_room = Some(room);
                 let mut owner = deps.owner(&h, &authority);
                 if let Some(recovery) = &recovery {
                     owner.evidence = &recovery.evidence;
                 }
                 owner.active_generation = Some(active);
-                owner.rooms = SeamRooms::new(None, Some(&room));
                 owner.movement_cells = (&cells).into();
                 let store = FreshAdmissionStore::from_root(h.root.clone());
                 let mut primary = deps.admitted;

@@ -4,7 +4,6 @@ use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::ChannelContentPin;
-use crate::gameplay_transport::SeamRooms;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
@@ -108,7 +107,7 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                     room.map_revision_digest(),
                     (2, 2, 7),
                 );
-                let deps = Dependencies::with_content(
+                let mut deps = Dependencies::with_content(
                     pin,
                     entry.clone(),
                     active
@@ -117,9 +116,9 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                         .spell_book()
                         .clone(),
                 )?;
+                deps.combat_room = Some(room);
                 let mut owner = deps.owner(&h, &authority);
                 owner.active_generation = Some(active);
-                owner.rooms = SeamRooms::new(None, Some(&room));
                 owner.movement_cells = (&cells).into();
                 deps.runtime
                     .lock()

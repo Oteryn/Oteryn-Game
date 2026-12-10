@@ -50,7 +50,7 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                     .await
                     .map_err(debug)?;
                 let world_id = super::fixture::fence(1)?.runtime_scope.world_id();
-                let deps = Dependencies::with_content_and_capacity(
+                let mut deps = Dependencies::with_content_and_capacity(
                     crate::foundation::ChannelContentPin::from_activation(
                         world_id, 1, [1; 32], [2; 32], [3; 32], [4; 32], (0, 0, 7),
                     ),
@@ -110,13 +110,14 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                 let source = matches!(refusal, Refusal::MapUnavailable)
                     .then(crate::gameplay_transport::wire_position::test_scene::source_scene)
                     .transpose()?;
+                if let Some(source) = source {
+                    assert!(source.capture_room.source_world().is_some());
+                    deps.qualified_room = Some(source.capture_room);
+                }
                 let mut owner = deps.owner(&h, &authority);
                 owner.movement_cells = (&cells).into();
-                if let Some(source) = source.as_ref() {
-                    assert!(source.capture_room.source_world().is_some());
+                if matches!(refusal, Refusal::MapUnavailable) {
                     assert!(owner.active_generation.is_none());
-                    owner.rooms =
-                        crate::gameplay_transport::SeamRooms::new(Some(&source.capture_room), None);
                 }
 
                 let mut admitted = deps.admitted;

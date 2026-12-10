@@ -120,6 +120,7 @@ struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
     clock_origin: std::time::Instant,
     room: crate::content::QualifiedNativeEntryRoom,
+    qualified_room: Option<crate::content::QualifiedNativeEntryRoom>,
     combat_room: Option<crate::content::QualifiedNativeEntryRoom>,
     door: Mutex<crate::world_runtime::LocalObjectRuntime>,
     evidence: FreshEvidenceSource,
@@ -207,6 +208,7 @@ impl Dependencies {
             runtime: Mutex::new(runtime),
             clock_origin: std::time::Instant::now(),
             room,
+            qualified_room: None,
             combat_room: None,
             door: Mutex::new(door),
             evidence: FreshEvidenceSource::new(descriptor),
@@ -273,7 +275,10 @@ impl Dependencies {
         // Rebuilt session projections share the retained runtime's monotonic clock.
         owner.clock_origin = self.clock_origin;
         // Combat suites (creature move, kill reward) install their bundle combat view here.
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, self.combat_room.as_ref());
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(
+            self.qualified_room.as_ref(),
+            self.combat_room.as_ref(),
+        );
         owner
     }
     async fn initialize(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {
