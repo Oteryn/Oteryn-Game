@@ -10,6 +10,9 @@ needs CI.
 
 | Mechanic | Status | Case and evidence |
 | --- | --- | --- |
+| P09 | Covered | `p09::client_e2e_p09_remote_daily_reward` refuses a tokenless claim and confirms the claimed wall, token debit, and one claim and reward line. |
+| P12a | Covered | `p12a::client_e2e_p12a_title_selection` selects an earned title and refuses an unearned one, preserving the selected title and revision. |
 | P12b | Covered | `p12b::client_e2e_p12b_badge_visibility` hides an earned badge, verifies the rendered public visibility and the durable visibility and receipt, and refuses a foreign query. |
+| P12c | Covered | `p12c::client_e2e_p12c_private_kill_history` shows the recorded PvP kill and refuses a foreign history query without consent. |
 | P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
 | P22b | Covered | `p22b::client_e2e_p22b_bosstiary_kill_gate` refuses an uncredited boss and shows Ferumbras at one kill after credit, with the matching durable membership. |

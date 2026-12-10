@@ -29,7 +29,10 @@ pub(super) enum Case {
     ItemForgeOutOfReach,
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
+    P09,
+    P12a,
     P12b,
+    P12c,
     P22a,
     P22b,
     Store,
@@ -271,6 +274,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(
             case,
             Case::DailyBoost
+                | Case::P09
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
@@ -301,6 +305,12 @@ fn body(case: Case, admin: String) -> TestResult {
         let mut offers = owner.offered_capabilities().to_vec();
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
+        if matches!(case, Case::P09) {
+            offers = crate::gameplay_transport::daily_reward::offered(
+                &offers,
+                owner.daily_reward_available(),
+            );
+        }
         let capability = match case {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
@@ -317,12 +327,19 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeOutOfReach
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
-            Case::P12b => wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            Case::P12a => wire::character_info::CAPABILITY_CHARACTER_INFO_V1,
+            Case::P12b | Case::P12c => {
+                wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1
+            }
             Case::P22a | Case::P22b => wire::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::P09) {
+            supported.push(1); // Query also attempts the shrine USE.
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -392,7 +409,10 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.active_generation = None;
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
+            Case::P09 => super::p09::exercise(&h, &owner, admitted).await?,
+            Case::P12a => super::p12a::exercise(&h, &owner, admitted).await?,
             Case::P12b => super::p12b::exercise(&h, &owner, admitted).await?,
+            Case::P12c => super::p12c::exercise(&h, &owner, admitted).await?,
             Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,
             Case::P22b => super::p22b::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
