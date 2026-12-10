@@ -207,26 +207,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         context: &HouseActionContext,
         bundle: [u8; 32],
     ) -> Option<Vec<HouseBaseMapEntry>> {
-        let native = self.active_generation?.native_gameplay()?;
-        let index = native.item_index()?;
-        let mut stored = self
+        self.house_base_decoration_facts_checked(context, bundle)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    pub(in crate::gameplay_transport) async fn house_base_decoration_facts_checked(
+        &self,
+        context: &HouseActionContext,
+        bundle: [u8; 32],
+    ) -> Result<Option<Vec<HouseBaseMapEntry>>, DurabilityError> {
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let index = native
+            .item_index()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let Some(mut stored) = self
             .root
             .read_house_base_decorations(self.holder, context, bundle)
-            .await
-            .ok()?;
+            .await?
+        else {
+            return Ok(None);
+        };
         if !stored.materialized {
-            let map = self.bundle_map()?;
+            let map = self
+                .bundle_map()
+                .ok_or(DurabilityError::InvalidStoredState)?;
             if map.overlay.base().digest() != bundle {
-                return None;
+                return Err(DurabilityError::InvalidStoredState);
             }
-            let house = super::house_query::source_house_id(context.house().house_key())?;
-            let timed = timed_keys(native)?;
+            let house = super::house_query::source_house_id(context.house().house_key())
+                .ok_or(DurabilityError::InvalidStoredState)?;
+            let timed = timed_keys(native).ok_or(DurabilityError::InvalidStoredState)?;
             let base = map.facts.base_only();
             let mut initial = Vec::new();
             if !timed.is_empty() {
                 for pos in map.facts.house_tiles(house) {
                     let mut entries = Vec::new();
-                    view::compose_into(map.overlay.base(), None, &base, pos, &mut entries).ok()?;
+                    view::compose_into(map.overlay.base(), None, &base, pos, &mut entries)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
                     for entry in entries {
                         let view::MapEntryKey::Base(placement_key) = entry.source.key() else {
                             continue;
@@ -237,7 +259,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if entry.facts.bound {
                             continue;
                         }
-                        let definition = super::item_look::typed_definition(index, reference)?;
+                        let definition = super::item_look::typed_definition(index, reference)
+                            .ok_or(DurabilityError::InvalidStoredState)?;
                         if definition.revision_ref == "definition-r1"
                             && timed.contains(&definition.production_key)
                         {
@@ -254,35 +277,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
-            if !self
-                .root
+            self.root
                 .materialize_house_base_decorations(self.holder, context, bundle, initial)
-                .await
-                .ok()?
-            {
-                return None;
-            }
-            stored = self
+                .await?;
+            let Some(reloaded) = self
                 .root
                 .read_house_base_decorations(self.holder, context, bundle)
-                .await
-                .ok()?;
+                .await?
+            else {
+                return Ok(None);
+            };
+            if !reloaded.materialized {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            stored = reloaded;
         }
         let mut result = Vec::with_capacity(stored.entries.len());
         for state in stored.entries {
-            let reference = index.definition_ref("Item", &state.definition_key, "definition-r1")?;
+            let reference = index
+                .definition_ref("Item", &state.definition_key, "definition-r1")
+                .ok_or(DurabilityError::InvalidStoredState)?;
             let policy = native
-                .item_policy(&state.definition_key, "definition-r1")?
+                .item_policy(&state.definition_key, "definition-r1")
+                .ok_or(DurabilityError::InvalidStoredState)?
                 .record();
             result.push(HouseBaseMapEntry {
                 placement_key: state.placement_key,
                 definition: MapDefinition::Item(reference),
                 appearance_id: view::appearance_id(&state.definition_key, None),
-                blocks_projectile: policy.attributes.blocks_projectile?,
+                blocks_projectile: policy
+                    .attributes
+                    .blocks_projectile
+                    .ok_or(DurabilityError::InvalidStoredState)?,
                 revision: state.revision,
             });
         }
-        Some(result)
+        Ok(Some(result))
     }
 
     /// Source membership, current actor, and immutable command receipt are independent checks.

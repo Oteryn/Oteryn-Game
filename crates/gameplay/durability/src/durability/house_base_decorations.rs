@@ -107,7 +107,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         context: &HouseActionContext,
         bundle: [u8; 32],
-    ) -> Result<HouseBaseDecorationSnapshot, DurabilityError> {
+    ) -> Result<Option<HouseBaseDecorationSnapshot>, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
         self.try_issue_semantic_pass()?
@@ -125,10 +125,12 @@ impl DurabilityRoot {
                     if rows.len() > 2000 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
-                    let materialized = rows
-                        .first()
-                        .ok_or(DurabilityError::Unavailable)?
-                        .try_get("materialized")?;
+                    let Some(first) = rows.first() else {
+                        // The fenced loader emits a sentinel even for an empty authorized House.
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(None);
+                    };
+                    let materialized = first.try_get("materialized")?;
                     let mut result = Vec::with_capacity(rows.len());
                     for row in rows {
                         let Some(placement) = row.try_get::<Option<String>, _>("placement_key")?
@@ -147,10 +149,10 @@ impl DurabilityRoot {
                         });
                     }
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(HouseBaseDecorationSnapshot {
+                    Ok(Some(HouseBaseDecorationSnapshot {
                         materialized,
                         entries: result,
-                    })
+                    }))
                 })
             })
             .await
