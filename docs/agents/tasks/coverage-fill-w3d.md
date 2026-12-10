@@ -8,3 +8,8 @@
 ### Existing verification failure
 
 - `crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/guild_bank.rs:757`. The existing case expects a stale connection to close before its bank intent receives a reply. The exchange returns a command result. The same assertion fails with the bank implementation from the pinned base and with the receipt fix applied.
+
+### Verification
+
+- Verified locally (non-dispatch) `recorded_settlement_and_ledger_pages_match_guild_panels_and_refusals_keep_the_view` failed at `apps/client/tests/f_s03_client_replay.rs:257` because the confirmed summary was empty. It passed with `ec8f17b51`.
+- Unverified, needs CI. The dispatch build stopped before the lost withdrawal acknowledgement case ran. Run the case with the isolated receipt fix reverted, then on the candidate head. The expected proof is one durable debit and the replayed original response.
