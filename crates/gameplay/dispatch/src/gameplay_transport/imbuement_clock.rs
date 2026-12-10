@@ -183,6 +183,12 @@ impl ImbuementClock {
     pub(super) fn sampled_at_ms(&self) -> u64 {
         self.at_us / 1_000
     }
+
+    /// Retain `request` as a checkpoint whose durable write failed at `now`.
+    pub(super) fn retain_failed_request(&mut self, now: u64, request: ImbuementCheckpoint) {
+        self.pending = Some(request);
+        self.fail_write(now);
+    }
 }
 
 fn uuid(bytes: &[u8; 16]) -> String {
