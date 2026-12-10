@@ -354,6 +354,16 @@ mod tests {
     }
 
     #[test]
+    fn s6fu1_house_scope_reset_preserves_confirmed_raid_subscription() {
+        let (link, _, _) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.properties.raid_schedule.announcements = Some(false);
+        assert!(mailbox.commit_exchange_handoff(None));
+        mailbox.reset_scope_state();
+        assert_eq!(mailbox.properties.raid_schedule.announcements, Some(false));
+    }
+
+    #[test]
     fn m25_presented_scope_preserves_first_destination_step_after_legacy_reset() {
         let (link, commands, outbox) = crate::play::play_channel();
         let receiver = Arc::new(Mutex::new(commands));

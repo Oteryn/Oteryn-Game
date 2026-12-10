@@ -367,6 +367,8 @@ impl Mailbox {
             self.cyclopedia_character.inbox_items.open;
         destination.cyclopedia_character.blessings.open = self.cyclopedia_character.blessings.open;
         destination.properties.appearance.open = self.properties.appearance.open;
+        destination.properties.raid_schedule.announcements =
+            self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
         self.carry_exchanges_to(&mut destination);

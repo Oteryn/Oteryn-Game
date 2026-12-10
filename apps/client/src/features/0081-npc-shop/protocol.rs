@@ -15,6 +15,12 @@ use oteryn_session::{
 use std::time::Duration;
 #[path = "weights.rs"]
 mod weights;
+
+#[cfg(all(test, bevy_shell))]
+std::thread_local! {
+    pub(in crate::play) static AFTER_SALE_SETTLEMENT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
 impl Outbox {
     pub(in crate::play) fn npc_shop_initialize<T: Stepper>(&self, session: &T) {
         let mut mailbox = lock(&self.0);
@@ -264,15 +270,27 @@ impl Outbox {
                     shop_reply(session.feature_exchange(&command, None, &progress).await?)?;
                 if matches!(
                     response.status,
-                    CommandStatus::Accepted | CommandStatus::Rejected
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay | CommandStatus::Rejected
                 ) {
-                    attempt.settle();
+                    self.settle_sale(&response, Some(&mut attempt));
+                    #[cfg(all(test, bevy_shell))]
+                    AFTER_SALE_SETTLEMENT.with(|hook| {
+                        if let Some(run) = hook.take() {
+                            run();
+                        }
+                    });
                 }
                 Ok(response)
             } else if include_equipped {
-                shop_reply(session.feature(&shop_command(command, true)?).await?)
+                let response = shop_reply(session.feature(&shop_command(command, true)?).await?)?;
+                self.settle_sale(&response, None);
+                Ok(response)
             } else {
-                session.npc_shop(command).await
+                let response = session.npc_shop(command).await?;
+                if sell_all {
+                    self.settle_sale(&response, None);
+                }
+                Ok(response)
             }
         }
         .await;
@@ -288,14 +306,7 @@ impl Outbox {
             .as_ref()
             .filter(|result| result.disposition == NpcIntentDisposition::Stale)
             .map(|_| (intent.npc_actor, intent.catalogue_revision));
-        if sell_all
-            && let Some(result) = response.result.as_ref().filter(|result| result.disposition == NpcIntentDisposition::Ok)
-        {
-            lock(&self.0).connection.notices.hold_sale_ack(lfmt!(
-                "Sold {} units for {} gold", result.sold_units, result.total_gold_units,
-            ));
-        }
-        let refreshed = self.npc_shop_follow_up(
+        self.npc_shop_follow_up(
             session,
             Some(pending.request_id),
             stale_quote,
@@ -304,15 +315,22 @@ impl Outbox {
                 npc_shop_result(panel, &response, refusal);
             },
         )
-        .await;
+        .await
+    }
+
+    fn settle_sale(&self, response: &NpcShopResponse, attempt: Option<&mut Attempt>) {
         let mut mailbox = lock(&self.0);
-        if !mailbox.terminal_claimed()
-            && let Some(message) = mailbox.connection.notices.take_sale_ack()
-            && refreshed.is_err()
-        {
-            Receipt::report(&mut mailbox, message);
+        if mailbox.terminal_claimed() {
+            return;
         }
-        refreshed
+        if let Some(attempt) = attempt {
+            attempt.settle_in(&mut mailbox);
+        }
+        if let Some(result) = response.result.as_ref().filter(|result| result.disposition == NpcIntentDisposition::Ok) {
+            Receipt::report(&mut mailbox, lfmt!(
+                "Sold {} units for {} gold", result.sold_units, result.total_gold_units,
+            ));
+        }
     }
 
     pub(in crate::play) async fn recover_npc_sale(
