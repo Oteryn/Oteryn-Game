@@ -355,6 +355,7 @@ pub(super) async fn prepare(
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     protection: &mut SpellProtection,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     prepare_inner(
@@ -381,6 +382,7 @@ pub(super) async fn prepare(
         attack_target,
         pvp_modes,
         protection,
+        refusal_detail,
         draw,
     )
     .await
@@ -466,6 +468,7 @@ pub(super) async fn prepare_named(
         None,
         oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
         protection,
+        &mut None,
         draw,
     )
     .await

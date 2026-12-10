@@ -47,6 +47,7 @@ impl crate::play::Outbox {
         Ok(matches!(
             report,
             CombatReport::Cast(oteryn_session::SpellCastDisposition::CoolingDown)
+                | CombatReport::CastRefused(oteryn_session::SpellCastDisposition::CoolingDown, _)
         )
         .then_some(fallback))
     }
@@ -141,7 +142,7 @@ impl crate::play::mailbox::Mailbox {
         report: CombatReport,
         panel_command: Option<CombatCommand>,
     ) {
-        if matches!(report, CombatReport::Cast(_)) {
+        if report.spell_feedback().is_some() {
             return;
         }
         let matching_kind = matches!(

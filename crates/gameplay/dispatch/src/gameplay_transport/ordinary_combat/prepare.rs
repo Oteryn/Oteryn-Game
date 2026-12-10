@@ -208,6 +208,7 @@ pub(super) async fn prepare_inner(
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     protection: &mut SpellProtection,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let root = owner.root;
@@ -369,6 +370,7 @@ pub(super) async fn prepare_inner(
         &equipment,
         chain_start,
         caster_position,
+        refusal_detail,
         draw,
     )?;
     *protection = SpellProtection {
@@ -913,6 +915,7 @@ fn prepare_payment(
     equipment: &[SpellTargetEquipment],
     chain_start: ChainStart,
     caster_position: TilePosition,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PaidPreparation, SpellCastDisposition> {
     let wheel = crate::spell::wheel_formula::WheelFormulaMagic::from_owners(
@@ -932,8 +935,8 @@ fn prepare_payment(
                 .is_some_and(|(use_with, target)| {
                     use_with.targets_player(runtime, target.creature)
                 });
-    let prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
-        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_target(
+    let mut prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
+        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_refusal(
             book,
             before,
             spell,
@@ -950,7 +953,11 @@ fn prepare_payment(
             draw,
             wheel,
             rune_player_target,
-        )?;
+        )
+        .map_err(|refusal| {
+            *refusal_detail = refusal.detail;
+            refusal.disposition
+        })?;
         item_spell_augments::cooldown(owned, spell, &mut paid.next, &mut paid.anchor, now)?;
         paid.resolution.cooldowns = paid.next.cooldowns.clone();
         Ok(paid)

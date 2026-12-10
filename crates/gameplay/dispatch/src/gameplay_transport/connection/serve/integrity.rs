@@ -289,6 +289,7 @@ mod tests {
             SpellCastDisposition::TargetIllegal,
         ] {
             gate.observe(&Dispatch::Spell(SpellCastOutcome {
+                refusal_detail: None,
                 disposition,
                 vitals: None,
             }));
@@ -301,6 +302,7 @@ mod tests {
         gate.observe(&Dispatch::UseItem(OpenDecision::TooFar, None));
         gate.observe(&Dispatch::Attack(AttackIntentDisposition::TargetNotVisible));
         gate.observe(&Dispatch::Spell(SpellCastOutcome {
+            refusal_detail: None,
             disposition: SpellCastDisposition::Cast,
             vitals: None,
         }));
@@ -329,6 +331,7 @@ mod tests {
         assert_eq!(gate.take(now).ok_or("first event")?.flood, 1);
         gate.counts.exhaust = u64::MAX;
         gate.observe(&Dispatch::Spell(SpellCastOutcome {
+            refusal_detail: None,
             disposition: SpellCastDisposition::CoolingDown,
             vitals: None,
         }));

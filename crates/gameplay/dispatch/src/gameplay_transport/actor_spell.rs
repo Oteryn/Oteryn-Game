@@ -1808,6 +1808,7 @@ pub const SPELL_RL_01_CAST_INPUTS_PER_WORK_CYCLE: usize = 1;
 /// `ACTOR_VITALS` revision and value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpellCastOutcome {
+    pub refusal_detail: Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     pub disposition: SpellCastDisposition,
     pub vitals: Option<(u64, ActorVitals)>,
 }
@@ -1815,6 +1816,7 @@ pub struct SpellCastOutcome {
 impl SpellCastOutcome {
     pub const fn rejected() -> Self {
         Self {
+            refusal_detail: None,
             disposition: SpellCastDisposition::Rejected,
             vitals: None,
         }
@@ -1944,6 +1946,7 @@ pub fn cast_in_channel(
             let vitals = (next.revision(), next.vitals());
             if states.commit(runtime, actor, game_session_id, next) {
                 SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
                     vitals: Some(vitals),
                 }
@@ -1952,6 +1955,7 @@ pub fn cast_in_channel(
             }
         }
         Err(disposition) => SpellCastOutcome {
+            refusal_detail: None,
             disposition,
             vitals: None,
         },

@@ -437,13 +437,18 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
-            SpellCastDisposition::Rejected
+        let (disposition, refusal_detail) = if result.status == CommandStatus::Rejected
+            && result.payload.is_empty()
+        {
+            (SpellCastDisposition::Rejected, None)
         } else if self.is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
         {
-            actor_spell::decode_spell_cast_result_with_detail(&result.payload)?.0
+            actor_spell::decode_spell_cast_result_with_detail(&result.payload)?
         } else {
-            actor_spell::decode_spell_cast_result(&result.payload)?
+            (
+                actor_spell::decode_spell_cast_result(&result.payload)?,
+                None,
+            )
         };
         check_status_pairing(
             result.command_id,
@@ -472,6 +477,7 @@ impl<S: SessionStream> Session<S> {
             command_id: result.command_id,
             status: result.status,
             disposition,
+            refusal_detail,
             result_server_sequence: result.server_sequence,
             actor_vitals_delta,
         })

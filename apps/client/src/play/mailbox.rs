@@ -394,11 +394,8 @@ impl Mailbox {
     }
 
     pub(super) fn combat_report(&mut self, report: CombatReport) {
-        if let CombatReport::Cast(disposition) = &report {
-            self.spell_bar.feedback = oteryn_client_ui::localization::tr(
-                oteryn_client_runtime::spell::feedback_text(*disposition),
-            )
-            .into();
+        if let Some(feedback) = report.spell_feedback() {
+            self.spell_bar.feedback = oteryn_client_ui::localization::tr(feedback).into();
         }
         if self.combat.len() == MAX_COMBAT_REPORTS {
             self.combat.pop_front();
