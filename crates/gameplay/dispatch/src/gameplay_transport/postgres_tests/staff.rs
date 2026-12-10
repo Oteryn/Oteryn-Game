@@ -383,14 +383,34 @@ fn scenario() -> TestResult {
         }
         let mut stale = admitted;
         stale.continuity.connection_generation = 2;
-        assert_stale_staff_controller(&owner, stale, &signed).await?;
+        // A superseded transport is disconnected by the universal guard before setup.
+        assert!(
+            exchange_raw(
+                &owner,
+                stale,
+                wire::COMMAND_TYPE_STAFF_REQUEST,
+                &wire::encode_envelope(&signed)?
+            )
+            .await?
+            .is_none()
+        );
         stale
             .item_fence
             .as_mut()
             .ok_or("fence")?
             .connection_generation =
             crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
-        assert_stale_staff_controller(&owner, stale, &signed).await?;
+        // A superseded transport is disconnected by the universal guard before setup.
+        assert!(
+            exchange_raw(
+                &owner,
+                stale,
+                wire::COMMAND_TYPE_STAFF_REQUEST,
+                &wire::encode_envelope(&signed)?
+            )
+            .await?
+            .is_none()
+        );
         stale = admitted;
         stale
             .item_fence
