@@ -7,6 +7,9 @@ use oteryn_session::{
 };
 use std::time::Duration;
 
+// content/presentations/bindings/spell-cues.json binds Flame Strike's impact sound to this id.
+const FLAME_STRIKE_IMPACT_SOUND: u32 = 1089;
+
 #[test]
 fn client_e2e_add0023_committed_cast_plays_sound_and_refused_cast_has_no_cue() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -31,7 +34,10 @@ fn client_e2e_add0023_committed_cast_plays_sound_and_refused_cast_has_no_cue() -
             while !cues.iter().any(|event| {
                 matches!(
                     event.kind,
-                    PresentationEventKind::Sound { cue_id: 1080, .. }
+                    PresentationEventKind::Sound {
+                        cue_id: FLAME_STRIKE_IMPACT_SOUND,
+                        ..
+                    }
                 )
             }) {
                 let remaining = deadline
