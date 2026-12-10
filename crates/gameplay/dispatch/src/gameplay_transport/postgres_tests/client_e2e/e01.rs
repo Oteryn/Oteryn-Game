@@ -1,3 +1,4 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::super::fixture::Harness;
 use super::TestResult;
 use super::support::{
@@ -8,9 +9,6 @@ use oteryn_client_ui::npc_dialogue::DialoguePanel;
 
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const GOLD_INSTANCE: u8 = 72;
-
-#[path = "combat_wait.rs"]
-mod client_wait;
 
 #[test]
 fn client_e2e_e01_bank_dialogue_deposits_and_refuses_zero_amount() -> TestResult {

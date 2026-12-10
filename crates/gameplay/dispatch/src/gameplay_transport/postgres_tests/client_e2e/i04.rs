@@ -1,3 +1,4 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::super::client_e2e_runtime::play;
@@ -8,9 +9,6 @@ use oteryn_protocol_oteryn::mail::{self, MailIntent, MailOutcome};
 use runtime::raw_feature::{CommandStatus, FeatureCommand, send};
 
 const TEXT: &str = "One entry, sealed.";
-
-#[path = "combat_wait.rs"]
-mod client_wait;
 
 #[test]
 fn client_e2e_i04_write_once_displays_text_and_blocks_overwrite() -> TestResult {

@@ -1,3 +1,4 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::super::corpse_decay_fixtures::retire_hunted_corpse;
 use super::super::fixture::Harness;
 use super::super::kill_reward_e2e_fixtures::{scenario_thread, scenario_with_client_decay};
@@ -8,9 +9,6 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_session::{EntityDetail, EntityKind};
 use runtime::world_interaction::{Action, Command, Selection, Target, send};
 use std::{future::Future, pin::Pin};
-
-#[path = "combat_wait.rs"]
-mod client_wait;
 
 #[test]
 fn client_e2e_i06_corpse_opens_before_decay_and_refuses_stale_target() -> TestResult {

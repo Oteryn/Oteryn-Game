@@ -1,3 +1,4 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::TestResult;
 use super::super::client_e2e_runtime::play;
 use super::support::{Client, runtime};
@@ -6,9 +7,6 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_client_ui::player_trade::{Intent, PlayerTradePanel, apply_result, request};
 use runtime::player_trade::{EntityRef, player_trade::State, send};
 use std::{future::Future, pin::Pin};
-
-#[path = "combat_wait.rs"]
-mod client_wait;
 
 #[test]
 fn client_e2e_e04_trade_swaps_both_backpacks_and_refuses_unavailable_item() -> TestResult {
