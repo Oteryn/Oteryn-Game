@@ -463,7 +463,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
-        if matches!(case, Case::P09 | Case::P10) {
+        if matches!(case, Case::P10) {
             super::super::daily_reward_fixtures::epoch(&h, 2).await?;
         }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -621,7 +621,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E11) {
             owner.store = Some(super::e11::platform(&h).await?);
         }
-        if matches!(case, Case::P04) {
+        if matches!(case, Case::P04 | Case::P05) {
             let lowered =
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                     .map_err(debug)?;
@@ -797,9 +797,6 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(case, Case::P21) {
             supported.extend([11, 15, 470]);
-        }
-        if matches!(case, Case::P09) {
-            supported.push(1); // Query also attempts the shrine USE.
         }
         if matches!(
             case,
