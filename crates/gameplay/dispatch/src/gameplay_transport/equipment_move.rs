@@ -466,7 +466,7 @@ pub(super) async fn committed_equipment_move(
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
 ) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
-    match read_equipment_move_receipt(admission, actor, command, true).await {
+    match equipment_move_receipt_with_wait(admission, actor, command, true).await {
         Ok(replay) => replay,
         Err(busy) => {
             #[cfg(test)]
@@ -487,10 +487,10 @@ pub(super) async fn probe_equipment_move_receipt(
     super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
     super::HolderBusy,
 > {
-    read_equipment_move_receipt(admission, actor, command, false).await
+    equipment_move_receipt_with_wait(admission, actor, command, false).await
 }
 
-async fn read_equipment_move_receipt(
+async fn equipment_move_receipt_with_wait(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
