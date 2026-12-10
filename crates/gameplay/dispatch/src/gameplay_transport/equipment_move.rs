@@ -466,7 +466,7 @@ pub(super) async fn committed_equipment_move(
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
 ) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
-    match probe_equipment_move_receipt(admission, actor, command).await {
+    match read_equipment_move_receipt(admission, actor, command, true).await {
         Ok(replay) => replay,
         Err(busy) => {
             #[cfg(test)]
@@ -483,6 +483,18 @@ pub(super) async fn probe_equipment_move_receipt(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
+) -> Result<
+    super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+    super::HolderBusy,
+> {
+    read_equipment_move_receipt(admission, actor, command, false).await
+}
+
+async fn read_equipment_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    wait_for_checkout: bool,
 ) -> Result<
     super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
     super::HolderBusy,
@@ -553,9 +565,10 @@ pub(super) async fn probe_equipment_move_receipt(
                     }
                     return Err(busy);
                 }
-                if !budget
-                    .retries_unavailable(AdmissionRefusal::Unavailable)
-                    .await
+                if !wait_for_checkout
+                    || !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
                 {
                     return Err(busy);
                 }
