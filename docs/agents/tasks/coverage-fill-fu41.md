@@ -5,3 +5,4 @@ Scope is the eight P1s from #3944 and #3945 round one. P2s are deferred to the b
 | Finding | Test filter | Expected regression signal |
 | --- | --- | --- |
 | Convince refusal order | `convince_checks_skull_and_magic_level_before_empty_tile` | Red on the original positional bridge's early NoTarget. Green with Rejected for black skull, RequirementNotMet for magic level 4, and NoTarget for an eligible caster. All three preserve mana, charge, and ownership. |
+| Conjure failed skull read | `conjure_retries_the_same_occurrence_after_a_failed_skull_read` | Red when the aborted query settles as Rejected. Green when the same occurrence remains pending and commits exactly once after the table is restored. |

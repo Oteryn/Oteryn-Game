@@ -1839,7 +1839,7 @@ pub use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
 /// A refusal stands only on a transaction that still answers. The reads fold a failed statement
 /// into `Rejected`; when the pass deadline (`transaction_timeout`) or a lost connection ended the
 /// statement, PostgreSQL refuses every later one, and the cast stays pending for a new pass.
-async fn refusal_on_live_transaction(
+pub(in crate::gameplay_transport) async fn refusal_on_live_transaction(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), crate::durability::DurabilityError> {
     sqlx::query("SELECT 1")
