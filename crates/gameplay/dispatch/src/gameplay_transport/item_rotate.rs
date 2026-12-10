@@ -59,6 +59,8 @@ pub(super) async fn execute(
     intent: &[u8],
 ) -> Option<Reply> {
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+        #[cfg(test)]
+        eprintln!("[DBG-STGPG] rotate no_actor_or_fence");
         return Some(Reply::Rejected);
     };
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
@@ -80,7 +82,11 @@ pub(super) async fn execute(
             }
             Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
-            Err(_) => return Some(Reply::Rejected),
+            Err(_error) => {
+                #[cfg(test)]
+                eprintln!("[DBG-STGPG] rotate probe_owner_receipt err={_error:?}");
+                return Some(Reply::Rejected);
+            }
         }
     }
     if fence.game_session_id != admitted.game_session_id
@@ -146,6 +152,8 @@ pub(super) async fn execute(
                 .player_control_facts(actor, admitted.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
         {
+            #[cfg(test)]
+            eprintln!("[DBG-STGPG] rotate channel_path dead_or_pending_or_control_loss");
             return Some(Reply::Rejected);
         }
         if pinned_index(&runtime, owner.active_generation).is_none() {
@@ -423,18 +431,36 @@ async fn rotate_house_instance(
         )
         .await
     {
-        Ok(result) => Some(result.disposition),
+        Ok(result) => {
+            #[cfg(test)]
+            eprintln!(
+                "[DBG-STGPG] rotate house_instance ok={:?}",
+                result.disposition
+            );
+            Some(result.disposition)
+        }
         Err(DurabilityError::CommitOutcomeUnknown) => {
+            #[cfg(test)]
+            eprintln!("[DBG-STGPG] rotate house_instance commit_outcome_unknown");
             owner.states.command_ingress.wait_for_use_receipt(command);
             Some(Reply::Rejected)
         }
-        Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected) => {
+        Err(
+            error @ (DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected),
+        ) => {
+            #[cfg(test)]
+            eprintln!("[DBG-STGPG] rotate house_instance err={error:?}");
+            let _ = &error;
             owner.states.command_ingress.complete_item_use(
                 command,
                 oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
             );
             Some(Reply::Rejected)
         }
-        Err(_) => None,
+        Err(_error) => {
+            #[cfg(test)]
+            eprintln!("[DBG-STGPG] rotate house_instance other_err={_error:?}");
+            None
+        }
     }
 }
