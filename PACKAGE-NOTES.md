@@ -15,3 +15,11 @@ Base commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` on `staging`.
 - Reverted fixes and tests. None.
 - Validation. All-targets check passed. Five new PostgreSQL cases, one existing PostgreSQL case, and four existing dispatch unit tests passed.
 - Open finding. The privileged illusion override needs durable authority and schema support for a privileged group. See [BUGS.md](BUGS.md#c17c-creature-illusion).
+
+## C18a Held spell targets
+
+- Kept held-player resolution in `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs` so an aggressive target-or-direction cast can reach a legal held player. The PostgreSQL test `f_c18a_native_strike_harms_only_held_player_and_facing_strike_hits_the_rat` received `TargetIllegal` before the fix and passed with `Cast` with harm recorded against the selected target.
+- Kept the floor check in `crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs` so an off-floor target reaches the existing `TargetIllegal` disposition before sight calculation. The PostgreSQL test `f_c18a_held_target_on_another_floor_refuses_without_payment` received a generic command rejection before the fix and passed with the specific refusal with no payment.
+- Reverted fixes and tests. None.
+- Validation. All-targets check passed with dispatch PostgreSQL shard 13 of 13 after the unsharded attempt exceeded memory. Ten new PostgreSQL cases, one new client recording, nine existing crosshair PostgreSQL cases, and 19 existing dispatch unit tests passed.
+- Open findings. None for this mechanic.
