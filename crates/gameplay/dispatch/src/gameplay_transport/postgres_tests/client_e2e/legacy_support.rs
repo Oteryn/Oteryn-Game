@@ -537,7 +537,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 .ok_or("training fixture state")?
                 .training
                 .config = Some(std::sync::Arc::new(rates));
-            seed_build(&h, "druid", 1600).await?;
+            if matches!(case, Case::P15) {
+                seed_build(&h, "druid", 1600).await?;
+            }
         }
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
