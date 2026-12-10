@@ -632,6 +632,12 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
+        if matches!(case, Case::S06) {
+            offers = crate::gameplay_transport::appearance_change::offer::offered(
+                &offers,
+                owner.appearance_available(),
+            );
+        }
         if matches!(case, Case::P09) {
             offers = crate::gameplay_transport::daily_reward::offered(
                 &offers,
