@@ -40,8 +40,10 @@ impl PlayLink {
     pub(crate) fn store_open_history(&self) {
         {
             let mut mailbox = lock(&self.mailbox);
+            // A fresh Home load can stage Products. An in-flight load leaves History selected.
+            mailbox.store.page = oteryn_client_ui::store::StorePage::History;
             self.store_change_open_locked(&mut mailbox, true);
-            self.store_history_locked(&mut mailbox);
+            self.request_store_history_locked(&mut mailbox);
         }
         #[cfg(test)]
         STORE_HISTORY_OPEN_BOUNDARY.with(|hook| {
@@ -54,14 +56,14 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn store_select_history(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        self.store_history_locked(&mut mailbox)
+        mailbox.store.open = true;
+        mailbox.store.page = oteryn_client_ui::store::StorePage::History;
+        self.request_store_history_locked(&mut mailbox)
     }
 
     #[cfg(bevy_shell)]
-    fn store_history_locked(&self, mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
+    fn request_store_history_locked(&self, mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
         use crate::play::activity_scope::PanelRead;
-        mailbox.store.open = true;
-        mailbox.store.page = oteryn_client_ui::store::StorePage::History;
         mailbox.open_panel_read(PanelRead::StoreHistory, &self.commands, |mailbox, commands| {
             if let Some(command) = oteryn_client_ui::purchase_history::protocol::request(&mut mailbox.discovery.history, false)
                 && commands.send(PlayCommand::ServerMechanic(command)).is_err()
