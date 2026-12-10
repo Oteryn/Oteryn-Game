@@ -5,6 +5,9 @@ use super::TestResult;
 
 #[test]
 fn pvp_live_wire_melee_spell_death_replay_and_reload() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(2))
 }
 #[test]
@@ -23,6 +26,9 @@ fn pvp_live_no_pvp_tile_refuses_player_harm() -> TestResult {
 
 #[test]
 fn pvp_live_bundle_melee_spell_death_replay_and_reload() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(6))
 }
 
