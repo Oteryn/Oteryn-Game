@@ -315,12 +315,12 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
-        if matches!(case, Case::P14) {
+        if matches!(case, Case::P14 | Case::P15) {
             sector
                 .tiles
                 .iter_mut()
                 .find(|tile| tile.x == 7 && tile.y == 0)
-                .ok_or("offline training actor tile")?
+                .ok_or("training actor tile")?
                 .flags |= 1; // OTBM protection zone.
         }
         if matches!(case, Case::S09) {
