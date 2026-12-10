@@ -58,6 +58,9 @@ fn pvp_expert_white_hand_reads_party_and_guild_aggressors() -> TestResult {
 
 #[test]
 fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(15))
 }
 
