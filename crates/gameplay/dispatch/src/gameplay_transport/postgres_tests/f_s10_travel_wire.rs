@@ -1,6 +1,7 @@
-use super::fixture::{Harness, debug, id, join_two, run};
+use super::fixture::{debug, id, join_two};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::npc_paid_travel_fixtures::travel_world;
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::content::{NativeEntryStart, NpcDataCatalogue, npc_catalogue_preproduction_limits};
@@ -12,8 +13,8 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, IDLE_LIVENESS,
-    serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, UseCommand, serve_admitted,
 };
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
@@ -177,15 +178,14 @@ fn run_case(name: &'static str, passage: Passage) -> TestResult {
 }
 
 fn scenario(passage: Passage) -> TestResult {
-    run(async move |admin| {
-        super::reset();
-        let h = Harness::create_with_admission_seed(admin, "f_s10_travel", true, false).await?;
+    super::reset();
+    with_harness("f_s10_travel", true, async |h| {
         let source = if passage.reconnect() {
-            let source = RecoverySource::start(&h).await?;
-            prepare_owned_session(&h).await?;
+            let source = RecoverySource::start(h).await?;
+            prepare_owned_session(h).await?;
             Some(source)
         } else {
-            prepare_current_session(&h).await?;
+            prepare_current_session(h).await?;
             None
         };
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -228,7 +228,13 @@ fn scenario(passage: Passage) -> TestResult {
             2,
         )?;
         let (premium, _) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
-        let mut owner = deps.owner(&h, &authority);
+        let mut owner = deps.owner(h, &authority);
+        if matches!(passage, Passage::ReconnectQuote) {
+            owner
+                .states
+                .test_owner_time
+                .store(1_000_001, std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(source) = &source {
             owner.evidence = &source.evidence;
         }
@@ -288,7 +294,7 @@ fn scenario(passage: Passage) -> TestResult {
         } else {
             100
         };
-        super::item_look_fixtures::seed_main_backpack(&h, &[(GOLD, gold)]).await?;
+        super::item_look_fixtures::seed_main_backpack(h, &[(GOLD, gold)]).await?;
         assert!(owner.ensure_source_map_initialized().await);
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -349,7 +355,7 @@ fn scenario(passage: Passage) -> TestResult {
                     .await,
                 ControlLossResult::Recorded,
             );
-            let mut successor = resume_same_session(
+            let successor = resume_same_session(
                 &owner,
                 lost.game_session_id,
                 &RecoverySource::token(90)?,
@@ -368,14 +374,50 @@ fn scenario(passage: Passage) -> TestResult {
                 new_fence.connection_generation
             );
             if matches!(passage, Passage::ReconnectQuote) {
-                let next = successor.continuity.next_command_id;
-                super::grizzly_npc_fixtures::wire::talk(
-                    &mut owner,
-                    &mut successor,
-                    npc,
-                    &[(next, "hi"), (next + 1, "yes")],
-                )
-                .await?;
+                // Drive the production talk owner before the join snapshot resets NPC focus.
+                // The previous transport issued the quote and the real resume changed its fence.
+                let actor = successor.runtime_actor.ok_or("resumed Petros customer")?;
+                let session = successor.game_session_id;
+                let intent = NpcTalkIntent {
+                    npc_actor: npc,
+                    text: "yes".into(),
+                };
+                let command = UseCommand {
+                    game_session_id: session,
+                    command_id: successor.continuity.next_command_id,
+                    item_fence: Some(new_fence),
+                };
+                let context = owner
+                    .states
+                    .npc_conversations
+                    .current_npc(
+                        &owner.states.chat,
+                        &*owner.runtime.lock().await,
+                        actor,
+                        session,
+                        &intent,
+                    )
+                    .ok_or("original Petros conversation")?;
+                assert!(
+                    owner.has_pending_paid_confirmation(
+                        UseCommand {
+                            item_fence: Some(old_fence),
+                            ..command
+                        },
+                        &intent,
+                        &context,
+                        owner.owner_now(),
+                    ),
+                    "the predecessor's quote must still be live"
+                );
+                let reply = owner.npc_talk(actor, command, intent).await;
+                assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+                let reply = reply.conversation.ok_or("stale quote reply")?;
+                assert_eq!(
+                    reply.lines,
+                    ["The offer has expired. Please ask for your destination again."]
+                );
+                assert_eq!(reply.open, Some((npc, NpcConversationState::Open)));
                 None
             } else {
                 travel(&owner, successor, npc, Passage::ReplayArrival, &h.pool)
@@ -431,7 +473,7 @@ fn scenario(passage: Passage) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        h.cleanup().await
+        Ok(())
     })
 }
 
