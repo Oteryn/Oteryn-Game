@@ -60,6 +60,8 @@ const CAPS: &[u32] = &[4, 6, 11, 15, 18, 22, 23, 30, 91];
 enum Case {
     ExactMana,
     Cap,
+    CapLowMana,
+    LowMana,
     Controlled,
     Pz,
     Los,
@@ -80,8 +82,18 @@ fn convince_exact_entity_at_species_mana_and_last_summon_slot() -> TestResult {
 }
 
 #[test]
+fn convince_refuses_a_funded_cast_at_the_summon_cap() -> TestResult {
+    scenario(Case::Cap, "convince_refuses_a_funded_cast_at_the_summon_cap")
+}
+
+#[test]
+fn convince_one_mana_short_preserves_creature_and_charge() -> TestResult {
+    scenario(Case::LowMana, "convince_one_mana_short_preserves_creature_and_charge")
+}
+
+#[test]
 fn convince_reports_cap_before_insufficient_mana() -> TestResult {
-    scenario(Case::Cap, "convince_reports_cap_before_insufficient_mana")
+    scenario(Case::CapLowMana, "convince_reports_cap_before_insufficient_mana")
 }
 
 #[test]
@@ -166,6 +178,11 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
 }
 
 async fn run_case(admin: String, case: Case) -> TestResult {
+    let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+}
+
+async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
     let animate = matches!(
         case,
         Case::Animate
@@ -181,12 +198,11 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
-        Case::MissingRevision => UseDisposition::RequirementNotMet,
+        Case::MissingRevision | Case::LowMana => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
-        Case::Cap | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
+        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => UseDisposition::TargetIllegal,
     };
     let committed = expected == UseDisposition::Committed;
-    let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     static CONTENT: OnceLock<Result<(ContentActivationController, NativeEntryContentPin), String>> =
         OnceLock::new();
@@ -205,16 +221,16 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let recovery = if replay {
-        let source = RecoverySource::start(&harness).await?;
-        prepare_owned_session(&harness).await?;
+        let source = RecoverySource::start(harness).await?;
+        prepare_owned_session(harness).await?;
         Some(source)
     } else {
-        prepare_current_session(&harness).await?;
+        prepare_current_session(harness).await?;
         None
     };
     if case == Case::Controlled {
         harness.seed_pvp_target().await?;
-        observer::admit(&harness).await?;
+        observer::admit(harness).await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -371,7 +387,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         target_actor = creature.actor;
         let owned = match case {
             Case::ExactMana => 1,
-            Case::Cap => 2,
+            Case::Cap | Case::CapLowMana => 2,
             _ => 0,
         };
         for x in (102..).take(owned) {
@@ -392,7 +408,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             generation: creature.generation,
         };
     }
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     owner.emit = |_, line| {
         eprintln!(
             "utility rune owner: {} {} {:?}",
@@ -500,7 +516,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     } else {
         "oteryn:item.tibia.i3177"
     };
-    seed_main_backpack(&harness, &[(source_key, 3)]).await?;
+    seed_main_backpack(harness, &[(source_key, 3)]).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
@@ -538,9 +554,9 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         } else {
             "definition-r1"
         };
-        seed_corpse(&harness, &address, 180, 100, revision).await?;
+        seed_corpse(harness, &address, 180, 100, revision).await?;
         if case == Case::Stacked {
-            seed_corpse(&harness, &address, 190, 101, revision).await?;
+            seed_corpse(harness, &address, 190, 101, revision).await?;
         }
     }
     {
@@ -555,8 +571,8 @@ async fn run_case(admin: String, case: Case) -> TestResult {
                     CharacterCastFacts {
                         level: 50,
                         max_mana: match case {
-                            Case::ExactMana => RAT_MANA,
-                            Case::Cap => RAT_MANA - 1,
+                            Case::ExactMana | Case::Cap => RAT_MANA,
+                            Case::CapLowMana | Case::LowMana => RAT_MANA - 1,
                             _ => 2000,
                         },
                         magic_level: u32::from(magic_level),
@@ -587,8 +603,8 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             .vitals()
     };
     match case {
-        Case::ExactMana => assert_eq!(before.mana, RAT_MANA),
-        Case::Cap => assert_eq!(before.mana, RAT_MANA - 1),
+        Case::ExactMana | Case::Cap => assert_eq!(before.mana, RAT_MANA),
+        Case::CapLowMana | Case::LowMana => assert_eq!(before.mana, RAT_MANA - 1),
         _ => (),
     }
     let cue = if committed && !replay {
@@ -784,7 +800,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         usize::from(committed)
             + match case {
                 Case::ExactMana => 1,
-                Case::Cap => 2,
+                Case::Cap | Case::CapLowMana => 2,
                 _ => 0,
             }
     );
@@ -831,9 +847,9 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     .await?;
     assert_eq!(quantity, if committed { 2 } else { 3 });
     if animate {
-        assert_corpse(&harness, 180, !committed || case == Case::Stacked).await?;
+        assert_corpse(harness, 180, !committed || case == Case::Stacked).await?;
         if case == Case::Stacked {
-            assert_corpse(&harness, 190, false).await?;
+            assert_corpse(harness, 190, false).await?;
         }
     }
     let receipt_sql = if animate {
@@ -867,7 +883,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     drop(owner);
     drop(authority);
     drop(seal);
-    harness.cleanup().await
+    Ok(())
 }
 
 async fn send_use(

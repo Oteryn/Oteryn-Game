@@ -863,10 +863,42 @@ pub(super) async fn exchange_from(
     feedback_expected: bool,
     first_command_id: u64,
 ) -> TestResult<WireResults> {
+    let (results, _) = exchange_with_effects(
+        owner, admitted, commands, replay, feedback_expected, first_command_id, 0,
+    ).await?;
+    Ok(results)
+}
+
+pub(super) async fn exchange_with_effects(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u32, Vec<u8>)],
+    replay: bool,
+    feedback_expected: bool,
+    first_command_id: u64,
+    effect_count: usize,
+) -> TestResult<(WireResults, Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>)> {
+    use oteryn_protocol_oteryn::presentation::{
+        PresentationEventKind, STATE_DOMAIN_WORLD_PRESENTATION, decode_presentation_batch,
+    };
     let session = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
     let driving = async move {
+        let mut effects = Vec::new();
+        fn append_effects(
+            effects: &mut Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>,
+            delta: &oteryn_protocol_oteryn::StateDeltaView<'_>,
+        ) -> TestResult {
+            if delta.domain_id == STATE_DOMAIN_WORLD_PRESENTATION {
+                for event in decode_presentation_batch(delta.payload).map_err(debug)? {
+                    if let PresentationEventKind::MagicEffect { effect_id, position, .. } = event.kind {
+                        effects.push((effect_id, position));
+                    }
+                }
+            }
+            Ok(())
+        }
         loop {
             let frame = super::item_look_fixtures::read_frame(&mut client).await?;
             if decode_wire_envelope(&frame).map_err(debug)?.message_type()
@@ -896,6 +928,9 @@ pub(super) async fn exchange_from(
                 if envelope.message_type() == MessageType::StateDelta {
                     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                         .map_err(debug)?;
+                    if effect_count != 0 {
+                        append_effects(&mut effects, &delta)?;
+                    }
                     if delta.domain_id == 12 && delta.delta_type == 1 {
                         feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
                     }
@@ -907,29 +942,42 @@ pub(super) async fn exchange_from(
                 }
             }
         }
-        while feedback_expected && feedback.is_empty() {
-            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+        while (feedback_expected && feedback.is_empty()) || effects.len() < effect_count {
+            let frame = if effects.len() < effect_count {
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    super::item_look_fixtures::read_frame(&mut client),
+                )
+                .await
+                .map_err(|_| format!("expected {effect_count} presentation effects, got {effects:?}"))??
+            } else {
+                super::item_look_fixtures::read_frame(&mut client).await?
+            };
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::StateDelta {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(debug)?;
+                if effect_count != 0 {
+                    append_effects(&mut effects, &delta)?;
+                }
                 if delta.domain_id == 12 && delta.delta_type == 1 {
                     feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
                 }
             }
         }
         client.shutdown().await?;
-        Ok((results, feedback))
+        Ok(((results, feedback), effects))
     };
     let (end, results): (_, TestResult<_>) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+    let results = results?;
     match end {
         crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) => {
             *admitted = current
         }
         other => return Err(format!("parameter serving ended: {other:?}").into()),
     }
-    results
+    Ok(results)
 }
 
 #[path = "parameter_spell/exiva_settings.rs"]

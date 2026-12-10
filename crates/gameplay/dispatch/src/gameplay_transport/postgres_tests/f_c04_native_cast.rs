@@ -118,9 +118,7 @@ fn pg_case(name: &'static str, case: Case) -> TestResult {
                 let harness =
                     Harness::create_with_admission_seed(admin, "f_c04_native_cast", false, false)
                         .await?;
-                let result = exercise(&harness, case).await;
-                harness.cleanup().await?;
-                result
+                super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| exercise(harness, case).await).await
             })
             .map_err(|error| error.to_string())
         })?
@@ -131,6 +129,8 @@ fn pg_case(name: &'static str, case: Case) -> TestResult {
 }
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _schedule = test_clock::set(Schedule::default(), 0);
     let recovery = if matches!(case, Case::LostReply) {
         let source = RecoverySource::start(h).await?;
         prepare_owned_session(h).await?;
@@ -543,6 +543,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         if matches!(case, Case::Refusals) {
             let beam = index(book, "exevo vis lux")?;
+            let wave = index(book, "exevo flam hur")?;
             // The Thalom fixture places the caster in a PZ. An overlapping attack lock
             // must not mask the PZ gate (Canary Spell::playerSpellCheck order).
             {
@@ -572,8 +573,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     Cast::Rejected,
                 ),
                 (
-                    "protection zone before attack cooldown",
+                    "protection zone before attack cooldown for native beam",
                     cast_payload(beam),
+                    CommandStatus::Rejected,
+                    Cast::Rejected,
+                ),
+                (
+                    "protection zone before attack cooldown for ordinary wave",
+                    cast_payload(wave),
                     CommandStatus::Rejected,
                     Cast::Rejected,
                 ),
@@ -614,8 +621,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 let refused = reply(&mut client, command).await?;
                 assert_eq!(refused.status, status, "{gate}");
                 assert_eq!(
-                    actor_spell::decode_spell_cast_result(&refused.payload).map_err(debug)?,
-                    disposition,
+                    actor_spell::decode_spell_cast_result_with_detail(&refused.payload).map_err(debug)?,
+                    (
+                        disposition,
+                        gate.starts_with("protection zone before attack cooldown")
+                            .then_some(actor_spell::SpellCastRefusalDetail::ProtectionZone),
+                    ),
                     "{gate}"
                 );
                 assert!(refused.cooldowns.is_empty(), "{gate}");

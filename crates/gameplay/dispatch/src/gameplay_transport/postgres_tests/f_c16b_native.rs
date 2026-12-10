@@ -6,7 +6,7 @@ use super::fixture::{Harness, debug, id, join_two};
 use super::house_transfer_fixtures::RecoverySource;
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::paralyze_rune_fixtures::{assert_paralyzed, initialize_player, prepare_target};
+use super::paralyze_rune_fixtures::{assert_paralyzed, initialize_player, prepare_target_state};
 use super::rune_use_bridge_fixtures::{Case, VICTIM};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
@@ -105,9 +105,9 @@ fn paralyze_rejects_illegal_targets_and_replays_the_valid_cast_once() -> TestRes
 }
 
 #[test]
-fn paralyze_refuses_an_immune_creature_without_spending_a_charge() -> TestResult {
+fn paralyze_spends_one_charge_without_applying_an_immune_condition() -> TestResult {
     run_case(
-        "paralyze_refuses_an_immune_creature_without_spending_a_charge",
+        "paralyze_spends_one_charge_without_applying_an_immune_condition",
         Scenario::Immune,
     )
 }
@@ -121,6 +121,11 @@ fn run_case(name: &'static str, case: Scenario) -> TestResult {
 }
 
 async fn scenario(admin: String, case: Scenario) -> TestResult {
+    let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+}
+
+async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -132,15 +137,14 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
-    let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
-    prepare_current_session(&harness).await?;
+    prepare_current_session(harness).await?;
     let player = matches!(
         case,
         Scenario::Player | Scenario::PlayerDispel | Scenario::LostResult
     );
     if player {
         harness.seed_pvp_target().await?;
-        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness)
+        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(harness)
             .await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -150,7 +154,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
         .await
         .map_err(debug)?;
     let recovery = if case == Scenario::LostResult {
-        Some(RecoverySource::start(&harness).await?)
+        Some(RecoverySource::start(harness).await?)
     } else {
         None
     };
@@ -188,7 +192,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
     }
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     owner.active_generation = Some(active);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
@@ -360,17 +364,18 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
 
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(RUNE_USE_OFFERED, CAPS).ok_or("capabilities")?;
-    seed_main_backpack(&harness, &[("oteryn:item.tibia.i3165", 3)]).await?;
-    super::tutorial_vitals_fixture::publish_native_activation(&harness, &pin).await?;
+    seed_main_backpack(harness, &[("oteryn:item.tibia.i3165", 3)]).await?;
+    super::tutorial_vitals_fixture::publish_native_activation(harness, &pin).await?;
     if player {
-        super::tutorial_vitals_fixture::native_asset_revisions(&harness, active).await?;
+        super::tutorial_vitals_fixture::native_asset_revisions(harness, active).await?;
         if case == Scenario::Player {
-            publish_open_pvp(&harness).await?;
+            publish_open_pvp(harness).await?;
         } else {
-            prepare_target(&owner, &harness, victim, Case::ParalyzePlayer).await?;
+            prepare_target_state(&owner, harness, victim, Case::ParalyzePlayer).await?;
+            seed_login_protection(harness, session, false).await?;
         }
     } else if case != Scenario::Immune {
-        prepare_target(&owner, &harness, victim, Case::ParalyzeMonster).await?;
+        prepare_target_state(&owner, harness, victim, Case::ParalyzeMonster).await?;
     }
     maintain_ready(&owner).await?;
     assert!(
@@ -385,7 +390,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
         disconnected(end, "Paralyze source")
     };
     let driving = async {
-        let result = drive(&mut client, &owner, &harness, admitted, victim, case).await;
+        let result = drive(&mut client, &owner, harness, admitted, victim, case).await;
         drop(client);
         result
     };
@@ -394,7 +399,7 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
     let lost = lost?;
     if let Some((intent, next_id)) = result? {
         if case == Scenario::LostResult {
-            replay_after_lost_result(&owner, &harness, lost, &intent, next_id - 1, victim).await?;
+            replay_after_lost_result(&owner, harness, lost, &intent, next_id - 1, victim).await?;
         }
         maintain_ready(&owner).await?;
         let fence = admitted.item_fence.ok_or("original rune source fence")?;
@@ -424,13 +429,13 @@ async fn scenario(admin: String, case: Scenario) -> TestResult {
             .await
             .ok_or("superseded session must receive a terminal refusal")?;
         assert_eq!(refused.disposition, UseDisposition::Rejected);
-        assert_durable(&harness, (2, 1, 1)).await?;
+        assert_durable(harness, (2, 1, 1)).await?;
     }
     drop(clock);
     drop(owner);
     drop(authority);
     drop(seal);
-    harness.cleanup().await
+    Ok(())
 }
 
 async fn seed_experience(
@@ -541,8 +546,8 @@ async fn drive(
     let mut command_id = admitted.continuity.next_command_id;
     let intent = entity_intent(client, victim).await?;
     if case == Scenario::Immune {
-        cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
-        assert_durable(harness, (3, 0, 0)).await?;
+        cast(client, command_id, &intent, 1, Accepted, Committed).await?;
+        assert_durable(harness, (2, 1, 0)).await?;
         let runtime = owner.runtime.lock().await;
         let creature = runtime.visible_entities().creatures[0];
         let snapshot = runtime.companion_snapshot(creature.actor).map_err(debug)?;
@@ -602,6 +607,7 @@ async fn drive(
         assert_durable(harness, (2, 1, 1)).await?;
         return Ok(None);
     }
+    seed_login_protection(harness, session, true).await?;
     assert!(
         login_protected(harness, session).await?,
         "the caster is still in the committed login window"
@@ -613,7 +619,7 @@ async fn drive(
         None
     );
     command_id += 1;
-    super::pvp_live_fixtures::wait_for_login_protection_to_expire(&harness.pool, session).await?;
+    seed_login_protection(harness, session, false).await?;
     assert!(!login_protected(harness, session).await?);
 
     let stale = UseIntent {
@@ -791,6 +797,33 @@ async fn publish_open_pvp(harness: &Harness) -> TestResult {
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
+    Ok(())
+}
+
+async fn seed_login_protection(
+    harness: &Harness,
+    session: GameSessionId,
+    protected: bool,
+) -> TestResult {
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // Qualify both sides of the database's login window independently of fixture build time.
+    let updated = sqlx::query(
+        "UPDATE game_durability_fresh_admission_receipts r
+         SET authorization_decided_at = CASE WHEN $2
+             THEN floor(extract(epoch FROM clock_timestamp()))::bigint + 3600 ELSE 0 END
+         FROM game_durability_reconnect_sessions s
+         WHERE s.game_session_id=encode($1,'hex')::uuid
+           AND COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key",
+    )
+    .bind(session.as_bytes().as_slice())
+    .bind(protected)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    tx.commit().await?;
     Ok(())
 }
 

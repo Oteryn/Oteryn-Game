@@ -208,6 +208,10 @@ async fn scenario(
     case: Case,
 ) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "f_c06_conjure", true, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| run_fixture(h, world, controller, pin, case).await).await
+}
+
+async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller: &crate::content::ContentActivationController, pin: &crate::content::NativeEntryContentPin, case: Case) -> TestResult {
     if case.facts().level == 14 {
         let mut transaction = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
@@ -223,11 +227,11 @@ async fn scenario(
         transaction.commit().await?;
     }
     let recovery_source = if case.lost_reply() {
-        let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(h).await?;
         Some(recovery)
     } else {
-        prepare_current_session(&h).await?;
+        prepare_current_session(h).await?;
         None
     };
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -348,7 +352,7 @@ async fn scenario(
             }
         }
     }
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     if let Some(recovery) = &recovery_source {
         owner.evidence = &recovery.evidence;
     }
@@ -423,7 +427,7 @@ async fn scenario(
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
     let carried = case.rune().unwrap_or((BLANK, 2));
-    seed_main_backpack(&h, &[carried]).await?;
+    seed_main_backpack(h, &[carried]).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -452,18 +456,18 @@ async fn scenario(
         "source-map initialization before conjure"
     );
     if case.lost_reply() || matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
-        verify_framed_cast(&h, &owner, deps.admitted, &intent, case).await?;
+        verify_framed_cast(h, &owner, deps.admitted, &intent, case).await?;
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return Ok(());
     }
     if case.rune().is_some() {
-        verify_rune_use(&h, &owner, actor, session, case).await?;
+        verify_rune_use(h, &owner, actor, session, case).await?;
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return Ok(());
     }
     // A pending response keeps the original command outstanding. The direct test
     // owner must resubmit that command to obtain its terminal result.
@@ -491,15 +495,15 @@ async fn scenario(
             owner.observe_vitals(actor, session).await,
             Some((revision, before.1))
         );
-        assert_eq!(quantity(&h, BLANK).await?, 2);
-        assert_eq!(quantity(&h, HEALING_RUNE).await?, 0);
-        assert_eq!(quantity(&h, SUDDEN_DEATH).await?, 0);
-        assert_eq!(quantity(&h, "oteryn:item.tibia.i3158").await?, 0);
-        assert_eq!(receipt_count(&h).await?, 0);
+        assert_eq!(quantity(h, BLANK).await?, 2);
+        assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
+        assert_eq!(quantity(h, SUDDEN_DEATH).await?, 0);
+        assert_eq!(quantity(h, "oteryn:item.tibia.i3158").await?, 0);
+        assert_eq!(receipt_count(h).await?, 0);
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return Ok(());
     }
     let clock = &owner.states.test_owner_time;
     let cast_started = owner.owner_now().get().max(1);
@@ -534,9 +538,9 @@ async fn scenario(
     assert_eq!(group_ready, spell_ready);
     let deadline = cast_started + 2_000_000;
     assert_eq!(*group_ready, deadline);
-    assert_eq!(quantity(&h, BLANK).await?, 1);
-    assert_eq!(quantity(&h, HEALING_RUNE).await?, 1);
-    assert_eq!(receipt_count(&h).await?, 1);
+    assert_eq!(quantity(h, BLANK).await?, 1);
+    assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+    assert_eq!(receipt_count(h).await?, 1);
 
     let repeat = cast(1, intent).await.ok_or("duplicate slot completion")?;
     assert_eq!(repeat.disposition, SpellCastDisposition::Cast);
@@ -546,10 +550,10 @@ async fn scenario(
         .ok_or("support cooldown completion")?;
     assert_eq!(support.disposition, SpellCastDisposition::CoolingDown);
     assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
-    assert_eq!(quantity(&h, BLANK).await?, 1);
-    assert_eq!(quantity(&h, HEALING_RUNE).await?, 1);
-    assert_eq!(quantity(&h, "oteryn:item.tibia.i3198").await?, 0);
-    assert_eq!(receipt_count(&h).await?, 1);
+    assert_eq!(quantity(h, BLANK).await?, 1);
+    assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+    assert_eq!(quantity(h, "oteryn:item.tibia.i3198").await?, 0);
+    assert_eq!(receipt_count(h).await?, 1);
     clock.store(deadline + 1, Ordering::Relaxed);
     let next = cast(3, find(3198)?)
         .await
@@ -565,14 +569,14 @@ async fn scenario(
         (paid.1.mana, paid.1.soul),
         (after.1.mana - 350, after.1.soul - 2)
     );
-    assert_eq!(quantity(&h, BLANK).await?, 0);
-    assert_eq!(quantity(&h, HEALING_RUNE).await?, 1);
-    assert_eq!(quantity(&h, "oteryn:item.tibia.i3198").await?, 10);
-    assert_eq!(receipt_count(&h).await?, 2);
+    assert_eq!(quantity(h, BLANK).await?, 0);
+    assert_eq!(quantity(h, HEALING_RUNE).await?, 1);
+    assert_eq!(quantity(h, "oteryn:item.tibia.i3198").await?, 10);
+    assert_eq!(receipt_count(h).await?, 2);
     drop(owner);
     drop(authority);
     drop(seal);
-    h.cleanup().await
+    Ok(())
 }
 
 async fn verify_rune_use(

@@ -1,3 +1,4 @@
+use oteryn_client_runtime::combat::{CombatCommand, run_combat};
 use oteryn_client_runtime::spell::{ActionBar, SpellFeedback, cast_selected};
 use oteryn_session::{
     Admission, CharacterId, CommandStatus, Session, SessionEvent, SpellCastDisposition, read_frame,
@@ -39,7 +40,9 @@ async fn replay() -> Result<(), BoxError> {
         delta(&mut peer, 43, 3, 1, PAID_VITALS).await?;
 
         assert_eq!(read_frame(&mut peer).await?, cast_intent(8));
-        result(&mut peer, 44, 8, 2, &[8, 10, 16, 6]).await
+        result(&mut peer, 44, 8, 2, &[8, 10, 16, 6]).await?;
+        assert_eq!(read_frame(&mut peer).await?, cast_intent(9));
+        result(&mut peer, 45, 9, 2, &[8, 10, 16, 6]).await
     });
 
     let mut bar = ActionBar::default();
@@ -80,9 +83,17 @@ async fn replay() -> Result<(), BoxError> {
     );
     assert_eq!(refused.disposition, SpellCastDisposition::Rejected);
     assert!(refused.actor_vitals_delta.is_none());
-    assert_eq!(feedback.text(), Some("Spells unavailable"));
+    assert_eq!(
+        feedback.text(),
+        Some("This action is not permitted in a protection zone.")
+    );
     assert_eq!(session.actor_vitals().ok_or("actor vitals")?.mana, 80);
     assert!(session.take_events().is_empty());
+    let report = run_combat(&mut session, &mut feedback, CombatCommand::Cast(spell)).await?;
+    assert_eq!(
+        report.text(),
+        Some("This action is not permitted in a protection zone.")
+    );
     responder.await??;
     drop(session);
 

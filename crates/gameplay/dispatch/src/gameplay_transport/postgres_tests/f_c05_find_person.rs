@@ -110,16 +110,20 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     let _schedule = test_clock::set(Schedule::default(), 0);
     let h = Harness::create_with_admission_seed(admin, "c05_find_person", false, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| run_fixture(h, case).await).await
+}
+
+async fn run_fixture(h: &Harness, case: Case) -> TestResult {
     let recovery = if matches!(case, Case::Reconnect) {
-        let source = RecoverySource::start(&h).await?;
-        prepare_owned_session(&h).await?;
+        let source = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
         Some(source)
     } else {
-        prepare_current_session(&h).await?;
+        prepare_current_session(h).await?;
         None
     };
     h.seed_pvp_target().await?;
-    observer::admit(&h).await?;
+    observer::admit(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -150,7 +154,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     let mut deps =
         Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 2)?;
     deps.combat_room = Some(room);
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     if let Some(source) = &recovery {
         owner.evidence = &source.evidence;
@@ -308,7 +312,7 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     let result = match case {
         Case::Happy => {
             happy(
-                &h,
+                h,
                 &owner,
                 &mut admitted,
                 find_person,
@@ -319,14 +323,14 @@ async fn exercise(admin: String, case: Case) -> TestResult {
             .await
         }
         Case::InvalidNames => {
-            invalid_names(&h, &owner, &mut admitted, find_person, &clock, start).await
+            invalid_names(h, &owner, &mut admitted, find_person, &clock, start).await
         }
         Case::ResourceRefusals => {
-            resource_refusals(&h, &owner, &mut admitted, find_person, &clock, start).await
+            resource_refusals(h, &owner, &mut admitted, find_person, &clock, start).await
         }
         Case::Capability => {
             capabilities(
-                &h,
+                h,
                 &owner,
                 &mut admitted,
                 find_person,
@@ -345,13 +349,12 @@ async fn exercise(admin: String, case: Case) -> TestResult {
             )
             .await
         }
-        Case::Reconnect => reconnect(&h, &owner, admitted, find_person).await,
+        Case::Reconnect => reconnect(h, &owner, admitted, find_person).await,
     };
     drop(clock);
     drop(owner);
     drop(authority);
     drop(seal);
-    h.cleanup().await?;
     result
 }
 

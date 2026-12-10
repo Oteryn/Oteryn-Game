@@ -27,6 +27,13 @@ use oteryn_protocol_oteryn::{CommandStatus, actor_spell_v2 as wire};
 use std::num::NonZeroU32;
 
 #[test]
+fn native_summon_reports_insufficient_creature_mana() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, Case::OrdinaryLowMana).await
+    })
+}
+
+#[test]
 fn native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         scenario(admin, Case::Ordinary).await
@@ -101,6 +108,7 @@ enum Finish {
 #[derive(Clone, Copy)]
 enum Case {
     Ordinary,
+    OrdinaryLowMana,
     Familiar(Finish),
     LowLevel,
     ExpiredPremium,
@@ -110,6 +118,7 @@ enum Case {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     let (database, name, level, max_mana) = match case {
+        Case::OrdinaryLowMana => ("f_c13_low_mana", "native_summon_reports_insufficient_creature_mana", 25, 199),
         Case::Ordinary => (
             "f_c13_summon",
             "native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room",
@@ -166,12 +175,18 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         ),
     };
     let h = Harness::create_with_admission_seed(admin, database, false, false).await?;
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| run_fixture(h, case, level, max_mana).await).await?;
+    println!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
+}
+
+async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> TestResult {
     let recovery = if matches!(case, Case::Reconnect | Case::Familiar(Finish::Return)) {
-        let source = RecoverySource::start(&h).await?;
-        prepare_owned_session(&h).await?;
+        let source = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
         Some(source)
     } else {
-        prepare_current_session(&h).await?;
+        prepare_current_session(h).await?;
         None
     };
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -188,7 +203,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         )),
     )?;
-    super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let active = generation.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
@@ -213,7 +228,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         let (coordinator, expire) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
         expire_premium = Some(expire);
         Some(coordinator)
-    } else if !matches!(case, Case::Ordinary) {
+    } else if !matches!(case, Case::Ordinary | Case::OrdinaryLowMana) {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
@@ -232,7 +247,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     } else {
         None
     };
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.premium_coordinator = premium.as_ref();
     if let Some(recovery) = &recovery {
@@ -363,9 +378,10 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         super::track(&owner, &deps)?;
     }
     match case {
-        Case::Ordinary => exercise_summon(&h, &owner, admitted, origin).await?,
-        Case::Familiar(finish) => exercise_familiar(&h, &owner, admitted, finish).await?,
-        Case::Reconnect => exercise_reconnect(&h, &owner, admitted).await?,
+        Case::Ordinary | Case::OrdinaryLowMana =>
+            exercise_summon(h, &owner, admitted, origin, matches!(case, Case::OrdinaryLowMana)).await?,
+        Case::Familiar(finish) => exercise_familiar(h, &owner, admitted, finish).await?,
+        Case::Reconnect => exercise_reconnect(h, &owner, admitted).await?,
         Case::ExistingSummon => {
             // Crystal 201189f8 data/libs/functions/player.lua:327-330 refuses a
             // familiar when a normal caster already controls even one summon.
@@ -387,7 +403,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                     0,
                 )
                 .map_err(debug)?;
-            exercise_familiar_refusal(&h, &owner, admitted, 1).await?;
+            exercise_familiar_refusal(h, &owner, admitted, 1).await?;
         }
         Case::LowLevel | Case::ExpiredPremium => {
             if let Some(expire) = expire_premium {
@@ -396,15 +412,13 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 expire();
                 assert!(!coordinator.premium_gate(id(40)).await.premium_current());
             }
-            exercise_familiar_refusal(&h, &owner, admitted, 0).await?;
+            exercise_familiar_refusal(h, &owner, admitted, 0).await?;
         }
     }
     drop(clock);
     drop(owner);
     drop(authority);
     drop(seal);
-    h.cleanup().await?;
-    println!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
@@ -413,6 +427,7 @@ async fn exercise_summon(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     origin: MovementLocalPosition,
+    low_mana: bool,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("summoner")?;
     let session = admitted.game_session_id;
@@ -441,6 +456,25 @@ async fn exercise_summon(
         .1;
     // TibiaWiki, Summon Creature: https://tibia.fandom.com/wiki/Summon_Creature
     // Druids and sorcerers can control at most two normal summons.
+    if low_mana {
+        assert_eq!(before.mana, 199);
+        let (outcome, _) = owner
+            .complete_parameter_spell(actor, session, admitted.continuity.next_command_id, request("Rat"))
+            .await.ok_or("terminal mana refusal")?;
+        assert_eq!(outcome.disposition, SpellCastDisposition::NotEnoughMana);
+        assert_eq!(owner.observe_vitals(actor, session).await.ok_or("refused vitals")?.1, before);
+        assert!(owner.runtime.lock().await.owned_companions(actor, session).map_err(debug)?.is_empty());
+        let receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_spell_direct_companion_acquisition_receipts",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(receipts, 0);
+        return Ok(());
+    }
+    let offered = crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered, &[4, 6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
+    ).ok_or("summon presentation capabilities")?;
     let second = {
         let mut runtime = owner.runtime.lock().await;
         let at = MovementLocalPosition {
@@ -456,12 +490,14 @@ async fn exercise_summon(
         wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2,
         wire::encode_parameter_spell_cast_intent(&request("Rat")).map_err(debug)?,
     );
-    let (outcomes, _) = super::parameter_spell_fixtures::exchange(
+    let ((outcomes, _), effects) = super::parameter_spell_fixtures::exchange_with_effects(
         owner,
         &mut admitted,
         &[rat.clone(), rat],
         true,
         false,
+        command,
+        2,
     )
     .await?;
     assert_eq!(outcomes.len(), 2);
@@ -483,6 +519,10 @@ async fn exercise_summon(
         .find(|entry| entry.actor != second)
         .ok_or("native summon")?;
     assert_eq!(summoned.state.policy.definition_key, "canary:creature/rat");
+    let frame = owner.wire_position_frame(&runtime).ok_or("summon wire frame")?;
+    let spawn = runtime.read_actor_position(summoned.actor).map_err(debug)?.position();
+    assert_eq!(effects, [(13, frame.project(origin).ok_or("caster wire position")?),
+        (11, frame.project(spawn).ok_or("summon wire position")?)]);
     drop(runtime);
     let after = owner
         .observe_vitals(actor, session)
