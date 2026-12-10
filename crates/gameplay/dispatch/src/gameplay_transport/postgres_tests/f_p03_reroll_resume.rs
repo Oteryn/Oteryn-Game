@@ -13,7 +13,7 @@ fn paid_prey_reroll_with_lost_commit_ack_replays_once_and_preserves_other_slots_
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(Case::PaidReroll).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Prey reroll reconnect scenario panicked")??;
     eprintln!(
@@ -22,7 +22,39 @@ fn paid_prey_reroll_with_lost_commit_ack_replays_once_and_preserves_other_slots_
     Ok(())
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn prey_refresh_with_lost_commit_ack_replays_checkpoint_reply_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_checkpoint_thread(Case::Refresh)
+}
+
+#[test]
+fn prey_offered_today_with_lost_commit_ack_replays_checkpoint_reply_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_checkpoint_thread(Case::OfferedToday)
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    PaidReroll,
+    Refresh,
+    OfferedToday,
+}
+
+fn on_checkpoint_thread(case: Case) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || scenario(case).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Prey checkpoint reconnect scenario panicked")??;
+    Ok(())
+}
+
+fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "prey_lost_reroll", true, false).await?;
@@ -140,6 +172,7 @@ fn scenario() -> TestResult {
         let list = wire::encode_request(&wire::Request::ListReroll { slot: 1 }).map_err(debug)?;
         let select =
             wire::encode_request(&wire::Request::Select { slot: 2, index: 1 }).map_err(debug)?;
+        let paid_reroll = matches!(case, Case::PaidReroll);
         let opened = exchange(&owner, &mut admitted, &[(1, &list), (2, &select)]).await?;
         assert_eq!(opened[0].0, CommandStatus::Accepted);
         assert_eq!(opened[1].0, CommandStatus::Accepted);
@@ -167,20 +200,35 @@ fn scenario() -> TestResult {
                 );
             }
         }
-        assert!(owner.flush_prey(admitted.game_session_id).await);
-        let pre_loss = exchange(&owner, &mut admitted, &[(3, &query)]).await?;
-        let pre_loss = wire::decode_reply(&pre_loss[0].1).map_err(debug)?;
-        assert_eq!(pre_loss.slots[1].hunting_seconds, 7140);
-        // Advance the offered-creature epoch while retaining the paid reroll cooldown.
-        super::daily_reward_fixtures::epoch(&h, 2).await?;
-        seed_coins(
-            &h,
-            owner
-                .active_generation
-                .and_then(|active| active.native_gameplay())
-                .ok_or("native gameplay")?,
-        )
-        .await?;
+        let pre_loss = if paid_reroll {
+            assert!(owner.flush_prey(admitted.game_session_id).await);
+            let pre_loss = exchange(&owner, &mut admitted, &[(3, &query)]).await?;
+            let pre_loss = wire::decode_reply(&pre_loss[0].1).map_err(debug)?;
+            assert_eq!(pre_loss.slots[1].hunting_seconds, 7140);
+            // Advance the offered-creature epoch while retaining the paid reroll cooldown.
+            super::daily_reward_fixtures::epoch(&h, 2).await?;
+            seed_coins(
+                &h,
+                owner
+                    .active_generation
+                    .and_then(|active| active.native_gameplay())
+                    .ok_or("native gameplay")?,
+            )
+            .await?;
+            Some(pre_loss)
+        } else {
+            assert_eq!(checkpoint_seconds(&h).await?, 7200);
+            None
+        };
+        let payload = match case {
+            Case::PaidReroll => list.clone(),
+            Case::Refresh => query.clone(),
+            Case::OfferedToday => wire::encode_request(&wire::Request::OfferedToday {
+                slot: 1,
+                after: String::new(),
+            })
+            .map_err(debug)?,
+        };
 
         let original = admitted;
         let ordinal = original.continuity.next_command_id;
@@ -201,7 +249,7 @@ fn scenario() -> TestResult {
                 &mut admitted,
                 ordinal,
                 wire::COMMAND_TYPE_PREY,
-                &list,
+                &payload,
             ));
             let receipt_blocked = tokio::time::timeout(Duration::from_secs(10), async {
                 loop {
@@ -222,7 +270,7 @@ fn scenario() -> TestResult {
                 }
             });
             tokio::select! {
-                result = &mut exchange => return Err(format!("reroll returned before its write: {result:?}").into()),
+                result = &mut exchange => return Err(format!("Prey command returned before its write: {result:?}").into()),
                 blocked = receipt_blocked => blocked??,
             }
             gate.rollback().await?;
@@ -230,16 +278,28 @@ fn scenario() -> TestResult {
         };
         assert!(
             committed,
-            "the stall starts after the paid PostgreSQL COMMIT"
+            "the stall starts after the Prey PostgreSQL COMMIT"
         );
         assert!(
             first.is_err(),
-            "the original stream acknowledged its reroll: {first:?}"
+            "the original stream acknowledged its Prey command: {first:?}"
         );
-        let (expected, level, fee): (Vec<u8>, i64, i64) = sqlx::query_as(
-            "SELECT result, level_before, fee_gold_units FROM game_character_prey_receipts WHERE fee_gold_units > 0",
-        ).fetch_one(&h.pool).await?;
-        assert_eq!(fee, level * 200);
+        let paid_receipt = if paid_reroll {
+            let (expected, level, fee): (Vec<u8>, i64, i64) = sqlx::query_as(
+                "SELECT result, level_before, fee_gold_units FROM game_character_prey_receipts WHERE fee_gold_units > 0",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(fee, level * 200);
+            Some((expected, fee))
+        } else {
+            assert_eq!(
+                checkpoint_seconds(&h).await?,
+                7140,
+                "the minute committed before the connection was lost"
+            );
+            None
+        };
         owner.root.await_ready().await?;
         assert_eq!(
             owner
@@ -252,11 +312,33 @@ fn scenario() -> TestResult {
             admitted,
             reference,
             wire::COMMAND_TYPE_PREY,
-            &list,
+            &payload,
             original.continuity.server_sequence,
         )
         .await?;
-        assert_eq!(replayed, expected);
+        if let Some((expected, _)) = &paid_receipt {
+            assert_eq!(&replayed, expected);
+        } else {
+            let occurrence = crate::gameplay_transport::prey::command_occurrence(
+                original.game_session_id,
+                ordinal,
+            );
+            let expected: Vec<u8> = sqlx::query_scalar(
+                "SELECT result FROM game_character_prey_receipts
+                 WHERE character_id=encode($1,'hex')::uuid AND occurrence=encode($2,'hex')::uuid",
+            )
+            .bind(id(41).as_slice())
+            .bind(occurrence.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(replayed, expected);
+            let reply = wire::decode_reply(&replayed).map_err(debug)?;
+            assert_eq!(reply.slots[1].hunting_seconds, 7140);
+            assert_eq!(
+                reply.offered_today.is_empty(),
+                matches!(case, Case::Refresh)
+            );
+        }
         assert_eq!(
             resumed.continuity.connection_generation,
             original.continuity.connection_generation + 1
@@ -265,19 +347,39 @@ fn scenario() -> TestResult {
         let restored = exchange(&owner, &mut resumed, &[(next, &query)]).await?;
         assert_eq!(restored[0].0, CommandStatus::Accepted);
         let state = wire::decode_reply(&restored[0].1).map_err(debug)?;
-        assert_eq!(state.slots[1], pre_loss.slots[1]);
-        assert!(matches!(
-            owner.prey_command(original, 99, &list).await,
-            GuildReply::Rejected
-        ));
+        if let Some(pre_loss) = pre_loss {
+            assert_eq!(state.slots[1], pre_loss.slots[1]);
+            assert!(matches!(
+                owner.prey_command(original, 99, &list).await,
+                GuildReply::Rejected
+            ));
+        } else {
+            assert_eq!(next, ordinal + 1, "the original reservation was completed");
+            assert_eq!(state.slots[1].hunting_seconds, 7140);
+            assert_eq!(checkpoint_seconds(&h).await?, 7140);
+        }
         let charges: Vec<i64> = sqlx::query_scalar(
             "SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_kind=12",
         )
         .fetch_all(&h.pool)
         .await?;
-        assert_eq!(charges, [fee]);
+        if let Some((_, fee)) = paid_receipt {
+            assert_eq!(charges, [fee]);
+        } else {
+            assert!(charges.is_empty());
+        }
         Ok(())
     })
+}
+
+async fn checkpoint_seconds(h: &Harness) -> TestResult<i32> {
+    Ok(sqlx::query_scalar(
+        "SELECT hunting_s_left FROM game_character_prey_slots
+         WHERE character_id=encode($1,'hex')::uuid AND slot=2",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?)
 }
 
 async fn seed_coins(
