@@ -1,7 +1,8 @@
-use super::fixture::{Harness, debug, run};
+use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::item_look_fixtures::read_frame;
 use super::{Dependencies, TestResult, reset, track};
+use crate::bestiary_postgres_harness::{configured_admin, runtime};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{AuthenticatedTransportRefV1, ExactActorRef};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -33,6 +34,7 @@ const POLICY: LivenessPolicy = LivenessPolicy {
 struct WeatherClock<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
     utc_ms: Cell<u64>,
+    sampled: tokio::sync::Notify,
 }
 
 impl FreshAdmissionAuthority for WeatherClock<'_, '_, '_, '_> {
@@ -60,6 +62,7 @@ impl FreshAdmissionAuthority for WeatherClock<'_, '_, '_, '_> {
     }
 
     fn world_clock_utc_ms(&self) -> Option<u64> {
+        self.sampled.notify_one();
         Some(self.utc_ms.get())
     }
 }
@@ -175,12 +178,19 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
 }
 
 fn scenario(case: Case, name: &'static str) -> TestResult {
-    run(async |admin| {
+    let admin = configured_admin().ok_or("PostgreSQL admin route")?;
+    let rt = runtime()?;
+    let harness = rt.block_on(Harness::create_with_admission_seed(
+        admin,
+        "regional_weather",
+        false,
+        false,
+    ))?;
+    let exercise = async {
+        let harness = &harness;
         reset();
-        let harness =
-            Harness::create_with_admission_seed(admin, "regional_weather", false, false).await?;
-        let recovery = RecoverySource::start(&harness).await?;
-        prepare_owned_session(&harness).await?;
+        let recovery = RecoverySource::start(harness).await?;
+        prepare_owned_session(harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -188,7 +198,7 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
             .await
             .map_err(debug)?;
         let deps = Dependencies::new()?;
-        let mut owner = deps.owner(&harness, &authority);
+        let mut owner = deps.owner(harness, &authority);
         owner.evidence = &recovery.evidence;
         deps.initialize(&owner).await;
         owner
@@ -232,6 +242,7 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
         let clock = WeatherClock {
             owner: &owner,
             utc_ms: Cell::new(BEFORE),
+            sampled: tokio::sync::Notify::new(),
         };
         let (mut server, client) = tokio::io::duplex(1 << 20);
         let serving = async {
@@ -249,20 +260,21 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
             match case {
                 Case::Duplicate => {
                     clock.utc_ms.set(AFTER);
-                    frames
-                        .through(&mut client, 1, MessageType::LivenessProbe)
-                        .await?;
+                    while frames.deltas.is_empty() {
+                        frames.record(&read_frame(&mut client).await?, 1)?;
+                    }
                     assert_eq!(frames.deltas, [(7, 8, after)]);
-                    frames
-                        .through(&mut client, 1, MessageType::LivenessProbe)
-                        .await?;
+                    // Consume the sample that produced the delta, then wait for a
+                    // fresh weather observation at the tail of a later visibility refresh.
+                    clock.sampled.notified().await;
+                    clock.sampled.notified().await;
                     assert_eq!(frames.deltas, [(7, 8, after)]);
                 }
                 Case::Reconnect => {}
                 Case::Superseded => {
                     let update = sqlx::query(
                         "UPDATE game_durability_reconnect_sessions SET current_generation=2
-                         WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=1",
+                             WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=1",
                     )
                     .bind(admitted.game_session_id.as_bytes().as_slice())
                     .execute(&harness.pool)
@@ -356,11 +368,11 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
                 );
             }
         }
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        harness.cleanup().await?;
-        println!("POSTGRES_CASE_COMPLETED {name}");
-        Ok(())
-    })
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(exercise)));
+    rt.block_on(harness.cleanup())?;
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    println!("POSTGRES_CASE_COMPLETED {name}");
+    Ok(())
 }
