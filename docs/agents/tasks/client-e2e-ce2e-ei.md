@@ -10,7 +10,10 @@ The owner directed Codex Cloud to leave dispatch compilation and PostgreSQL vali
 | E07 | Covered, needs CI | `client_e2e_e07_stow_and_chosen_withdraw_refuses_excess` checks stash quantities and player feedback for stow, an excessive withdrawal and a chosen-count withdrawal. |
 | E08 | Covered, needs CI | `client_e2e_e08_retrieve_all_updates_custody_and_refuses_empty_retrieval` checks search, detail, successful retrieval, an empty retrieval and final custody. |
 | E10 | Covered, needs CI | `client_e2e_e10_store_purchase_updates_history_and_refuses_stale_quote` checks a stale quote, accepted sword purchase, rendered history and durable purchase and delivery rows. |
+| I01 | Covered, needs CI | `client_e2e_i01_counted_drop_updates_inventory_and_refuses_excess` checks the split stack and preserves the live backpack and durable custody when a request exceeds the remainder. |
+| I04 | Covered, needs CI | `client_e2e_i04_write_once_displays_text_and_blocks_overwrite` checks the sealed item and read-only text window after the server refuses an overwrite. |
 | I08 | Covered, needs CI | `client_e2e_i08_primal_bag_draw_is_visible_and_overweight_use_refuses` checks the Primal Bag draw, displayed items, craft record and an overweight refusal. |
+| I09 | Covered, needs CI | `client_e2e_i09_rotation_updates_item_and_refuses_keyed_chair` checks the authored chair rotation in the live inventory and PostgreSQL and refuses a keyed chair. |
 | I13 | Covered, needs CI | `client_e2e_i13_covet_bag_draw_is_visible_and_overweight_use_refuses` checks the Bag You Covet draw, displayed items, craft record and an overweight refusal. |
 | I17a | Covered, needs CI | `client_e2e_i17a_hotkey_equips_by_definition_and_refuses_missing_copy` checks the helmet in the visible head slot and durable equipment, then refuses a missing sword. |
 | I17b | Covered, needs CI | `client_e2e_i17b_toggle_returns_worn_item_and_refuses_full_backpack` checks a full-backpack toggle refusal followed by the sword returning to carried custody. |

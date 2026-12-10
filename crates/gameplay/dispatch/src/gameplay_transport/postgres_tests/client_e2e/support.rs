@@ -23,7 +23,10 @@ pub(super) enum Case {
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
+    I01,
+    I04,
     I08,
+    I09,
     I13,
     I17a,
     I17b,
@@ -277,6 +280,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => 151,
             Case::DepotDetail | Case::DepotSearch | Case::E08 => wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+            Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+            Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
             Case::I08 | Case::I13 => wire::world_object::CAPABILITY_ITEM_USE_V1,
             Case::I17a | Case::I17b | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
@@ -354,6 +360,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
+            Case::I01 => super::i01::exercise(&h, &owner, admitted).await?,
+            Case::I04 => super::i04::exercise(&h, &owner, admitted).await?,
+            Case::I09 => super::i09::exercise(&h, &owner, admitted).await?,
             Case::I08 => super::i08::exercise(&h, &owner, admitted).await?,
             Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
             Case::I17a => super::i17a::exercise(&h, &owner, admitted).await?,
