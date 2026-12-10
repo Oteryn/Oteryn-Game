@@ -384,7 +384,7 @@ fn scenario(case: Case) -> TestResult {
             let mut admitted = if case == Case::Death {
                 // Exercise the real proof writer without a cancelled title
                 // refresh competing for the single holder at acceptance.
-                crate::gameplay_transport::connection::STALL_OPTIONAL_JOIN_STAGE
+                crate::gameplay_transport::connection::OMIT_OPTIONAL_JOIN_ENRICHMENT
                     .scope((), admission)
                     .await
             } else {
