@@ -793,8 +793,14 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::S09) {
             supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
         }
+        if matches!(case, Case::Add0012) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+        }
         if matches!(case, Case::Add0066) {
-            supported.push(12);
+            supported.extend([
+                12,
+                wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+            ]);
         }
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
