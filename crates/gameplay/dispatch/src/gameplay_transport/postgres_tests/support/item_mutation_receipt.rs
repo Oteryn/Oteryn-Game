@@ -42,7 +42,7 @@ pub(super) async fn fail_recovery_read(
 
     let ingress = &owner.states.command_ingress;
     assert!(ingress.pending_reconciliation(reference));
-    super::maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     let armed = Arc::new(AtomicBool::new(true));
     assert_eq!(
         crate::durability::with_commit_transport_loss(
@@ -54,7 +54,8 @@ pub(super) async fn fail_recovery_read(
     );
     assert!(!armed.load(Ordering::Acquire), "the actual recovery read must reach its transaction boundary");
     assert!(ingress.pending_reconciliation(reference));
-    super::maintain_ready(owner.root).await
+    owner.root.await_ready().await?;
+    Ok(())
 }
 
 pub(super) async fn recover(
