@@ -308,7 +308,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(Some(receipt)) => receipt,
-                    Ok(None) => return Some((true, Vec::new())),
+                    Ok(None) => {
+                        let reply = super::super::stash::rejected_reply(intent.page);
+                        return Some((true, encode_stash_reply(&reply).ok()?));
+                    }
                     Err(error) => return failed(&error),
                 };
                 // Replay the mutation receipt. Opening a new stash page is separately
