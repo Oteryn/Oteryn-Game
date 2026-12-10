@@ -904,7 +904,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 15 | 19) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -1397,7 +1397,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         // Reserve the receipt window without consuming the time for the
         // initial fault checks, spell, logout and replay.
         let mut wire_timeout = Duration::from_secs(45);
-        if matches!(mode, 2 | 6 | GEARED_OPEN) {
+        if matches!(mode, 2 | 6 | 14 | GEARED_OPEN) {
             wire_timeout += HELD_ATTACK_RECEIPT_TIMEOUT;
         }
         let (_, result) = tokio::time::timeout(wire_timeout, join_two(serving, driving)).await?;

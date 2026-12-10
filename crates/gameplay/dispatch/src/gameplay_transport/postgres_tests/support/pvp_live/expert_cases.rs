@@ -103,7 +103,6 @@ pub(super) async fn drive(
         sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($3,'hex')::uuid,1,1,encode($4,'hex')::uuid),(encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,1,encode($4,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(101).as_slice()).bind(id(80).as_slice()).bind(id(43).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
-        wait_live(client, Duration::from_millis(10_100)).await?;
         set(client, 1, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         target(client, 2, Some(&entity), Rejected).await?;
@@ -127,7 +126,15 @@ pub(super) async fn drive(
             .await?;
         tx.commit().await?;
         target(client, 3, Some(&entity), Accepted).await?;
-        wait_live(client, Duration::from_secs(3)).await?;
+        // Selection holds the target. A later combat turn lands the swing.
+        tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+            while health(owner, victim).await? >= before {
+                wait_live(client, Duration::from_millis(25)).await?;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await
+        .map_err(|_| "counterfactual attack did not damage the non-member")??;
         target(client, 4, None, Accepted).await?;
         assert!(health(owner, victim).await? < before);
         let (harm,ledger):(i64,i64)=sqlx::query_as("SELECT (SELECT sum(damage)::bigint FROM game_character_pvp_harm),(SELECT sum((b->>'damage')::bigint)::bigint FROM game_character_pvp_ledger l CROSS JOIN LATERAL jsonb_array_elements(l.buckets) b)").fetch_one(pool).await?;
