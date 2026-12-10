@@ -646,11 +646,15 @@ pub(super) async fn exercise(
     );
     owner.clock_origin -= Duration::from_millis(200);
     let recovery_started = std::time::Instant::now();
-    assert!(
-        owner
-            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-            .await
-    );
+    // Isolate replay from fresh debt accrued after the pending write is confirmed.
+    {
+        let _clock = owner.freeze_owner_clock_for_test();
+        assert!(
+            owner
+                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+                .await
+        );
+    }
     let recovery_finished = std::time::Instant::now();
     assert_eq!(
         budget(h, 70).await?,
