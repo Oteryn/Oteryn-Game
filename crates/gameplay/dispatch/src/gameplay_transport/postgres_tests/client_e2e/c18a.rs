@@ -7,8 +7,14 @@ use oteryn_client_runtime::{
 };
 use std::num::NonZeroU32;
 
+#[path = "combat_wait.rs"]
+mod combat_wait;
+
 #[test]
 fn client_e2e_c18a_scorch_aims_from_the_held_target_and_refuses_without_it() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::run_case(
         stringify!(client_e2e_c18a_scorch_aims_from_the_held_target_and_refuses_without_it),
         super::Case::ClientAim,
@@ -49,7 +55,15 @@ pub(super) async fn exercise(
             client.actor_vitals().ok_or("paid Scorch mana")?.mana,
             mana - 8
         );
-        support::wait_for(&mut client, |client| !visible(client, east)).await?;
+        assert_eq!(
+            owner.runtime.lock().await.live_creature_health(east),
+            None,
+            "Scorch should defeat the east rat before its removal is published"
+        );
+        combat_wait::for_client_state(&mut client, "Scorch east rat removal", |client| {
+            !visible(client, east)
+        })
+        .await?;
         assert!(visible(&client, north));
         assert!(
             client
