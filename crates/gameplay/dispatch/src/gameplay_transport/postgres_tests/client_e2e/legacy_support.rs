@@ -634,7 +634,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 &admitted.game_session_id,
                 owner.root,
             )
-            .retry_command_guard(async {
+            .retry_command_guard(async || {
                 owner.current_quest_fence_durable(admitted.game_session_id).await
             })
             .await?
