@@ -30,11 +30,14 @@ pub(super) enum Case {
     HotkeyEquipOpenPvp,
     I01,
     I04,
+    I05,
     I08,
     I09,
+    I10,
     I11,
     I12,
     I13,
+    I14,
     I17a,
     I17b,
     I17c,
@@ -285,6 +288,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::E05
                 | Case::E06
                 | Case::I17c
+                | Case::I14
                 | Case::I17a
                 | Case::I17b
                 | Case::I17d
@@ -317,8 +321,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
             Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
             Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+            Case::I05 => wire::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
             Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
-            Case::I08 | Case::I11 | Case::I12 | Case::I13 | Case::I19 => wire::world_object::CAPABILITY_ITEM_USE_V1,
+            Case::I08 | Case::I10 | Case::I11 | Case::I12 | Case::I13 | Case::I14 | Case::I19 => wire::world_object::CAPABILITY_ITEM_USE_V1,
             Case::I17a | Case::I17b | Case::I17c | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
@@ -350,7 +355,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::I17c) {
             supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
         }
-        if matches!(case, Case::E03 | Case::I08 | Case::I11 | Case::I12 | Case::I13 | Case::I19) {
+        if matches!(case, Case::E03 | Case::I08 | Case::I10 | Case::I11 | Case::I12 | Case::I13 | Case::I14 | Case::I19) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
         if matches!(case, Case::E03) {
@@ -410,6 +415,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
+            Case::I05 => super::i05::exercise(&h, &owner, admitted).await?,
+            Case::I10 => super::i10::exercise(&h, &owner, admitted).await?,
+            Case::I14 => super::i14::exercise(&h, &owner, admitted).await?,
             Case::I01 => super::i01::exercise(&h, &owner, admitted).await?,
             Case::I04 => super::i04::exercise(&h, &owner, admitted).await?,
             Case::I09 => super::i09::exercise(&h, &owner, admitted).await?,
@@ -877,4 +885,16 @@ pub(super) fn carried_handle(client: &Client, definition: std::num::NonZeroU32) 
 pub(super) async fn use_on_carried(client: &mut Client, source: runtime::inventory::ItemHandle, target: runtime::inventory::ItemHandle) -> TestResult<String> {
     use runtime::world_interaction::{Action, Command, Target, send};
     Ok(send(client, &Command { target: Target::Item(target), action: Action::UseOn(source), selection: None }).await?)
+}
+
+pub(super) async fn wait_vitals(
+    client: &mut Client,
+    ready: impl Fn(&oteryn_session::ActorVitals) -> bool,
+) -> TestResult {
+    loop {
+        if client.actor_vitals().is_some_and(&ready) {
+            return Ok(());
+        }
+        client.wait_for_events(std::time::Duration::from_secs(5)).await?;
+    }
 }
