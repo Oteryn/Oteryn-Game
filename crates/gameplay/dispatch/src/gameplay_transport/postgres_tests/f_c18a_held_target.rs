@@ -334,6 +334,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         runtime
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
+        let held_y = if case == Case::ClientAim {
+            // The client sends ATTACK_TARGET, which uses the exact bearing.
+            // Hold a rat due east to distinguish the wave from north-facing fallback.
+            caster.y
+        } else {
+            caster.y + 3
+        };
         let coordinates = [
             (caster.x + 1, caster.y, caster.floor),
             (
@@ -341,7 +348,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 caster.y + if source_map { 1 } else { -1 },
                 caster.floor,
             ),
-            (caster.x + 3, caster.y + 3, caster.floor),
+            (caster.x + 3, held_y, caster.floor),
         ];
         let rat_maximum = runtime
             .companion_policy("oteryn:creature.rat")
