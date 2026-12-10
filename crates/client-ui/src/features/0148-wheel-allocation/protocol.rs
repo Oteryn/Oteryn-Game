@@ -213,7 +213,7 @@ fn prepare(
         .ok_or(tr!("Atelier change could not be sent"))
 }
 
-fn operation_refused(response: &WheelResponse, reshape_choice_selected: bool) -> Option<bool> {
+fn operation_refused(response: &WheelResponse) -> Option<bool> {
     match response.kind {
         wheel::COMMAND_TYPE_WHEEL_ALLOCATION => wheel::decode_wheel_reply(&response.payload)
             .ok()
@@ -223,19 +223,6 @@ fn operation_refused(response: &WheelResponse, reshape_choice_selected: bool) ->
         | atelier::COMMAND_TYPE_ATELIER_MUTATE => atelier::decode_reply(&response.payload)
             .ok()
             .map(|v| v.refused),
-        atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY
-        | atelier::v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK
-        | atelier::v2::COMMAND_TYPE_ATELIER_V2_MUTATE
-        | atelier::v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL
-        | atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE => {
-            gem_atelier::decode_reply(&response.payload, reshape_choice_selected)
-                .map(|v| v.atelier.refused)
-        }
-        atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE => match response.payload.as_slice() {
-            [0] => Some(false),
-            [1] => Some(true),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -355,10 +342,12 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         return false;
     }
     panel.resources_rejected = matches!(response.resources, Some(Err(CommandStatus::Rejected)));
+    let detail_outcome = response.atelier_outcome(panel.reshape_choice_selected);
+    let detail = detail_outcome.and_then(|(_, detail)| detail);
     let outcome = match response.status {
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
-            operation_refused(response, panel.reshape_choice_selected)
-        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => detail_outcome
+            .map(|(refused, _)| refused)
+            .or_else(|| operation_refused(response)),
         CommandStatus::Rejected => Some(true),
         CommandStatus::DuplicateOutcomeExpired => None,
     };
@@ -376,7 +365,9 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         panel.reshape_offer = None;
     }
     let rejected = response.status == CommandStatus::Rejected;
-    panel.feedback = match outcome {
+    panel.feedback = detail
+        .map(|reason| crate::localization::tr(reason.reference_message()))
+        .or_else(|| match outcome {
         Some(true) if rejected && !resolves_reshape => Some(tr!("The server refused the request")),
         Some(true) if resolves_reshape => {
             Some("The reshape choice was refused. You can still Keep a pending offer.")
@@ -388,7 +379,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         None => Some(tr!(
             "The outcome is not confirmed; Retry sends the same request without a second payment"
         )),
-    };
+    });
     let atelier = response.atelier.as_ref().and_then(|result| {
         let bytes = result.as_ref().ok()?;
         if panel.atelier_v2 {
@@ -448,7 +439,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
         .zip(atelier)
     else {
-        if !rejected && panel.atelier_feedback.is_none() {
+        if !rejected && detail.is_none() && panel.atelier_feedback.is_none() {
             panel.feedback = Some(tr!(
                 "The current view is unavailable; refresh before editing"
             ));
@@ -456,7 +447,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         return false;
     };
     if wheel.refused || atelier.refused {
-        if wheel.refused && !rejected {
+        if wheel.refused && !rejected && detail.is_none() {
             panel.feedback = Some(tr!(
                 "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
             ));

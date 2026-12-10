@@ -233,6 +233,7 @@ pub(super) fn physical_context(
         let mut admitted = deps.admitted;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        deps.bind_lease(admitted.item_fence.ok_or("arena session fence")?).await?;
         let mut supported = vec![4, 6, 17, 170];
         if matches!(case, Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline) {
             supported.push(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);

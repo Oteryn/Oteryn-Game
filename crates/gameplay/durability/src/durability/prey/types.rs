@@ -1,9 +1,12 @@
-use super::super::character_progression::CharacterProgressionError;
+use super::super::{DurabilityError, character_progression::CharacterProgressionError};
 use oteryn_protocol_oteryn::prey::{self as wire, Request};
 use serde::{Deserialize, Serialize};
 
 /// Trusted deltas bound to one selected race and one selection lifetime.
 /// A zero-time delta records settled kills/loot without consuming a minute.
+/// An immutable activity sample with its own durable occurrence.
+pub type PreyCheckpointBatch = ([u8; 16], Vec<PreyCheckpoint>);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreyCheckpoint {
     pub slot: u8,
@@ -58,5 +61,48 @@ pub enum PreyExpansionError {
 impl From<CharacterProgressionError> for PreyExpansionError {
     fn from(value: CharacterProgressionError) -> Self {
         Self::Rejected(value)
+    }
+}
+
+/// Refusals proved while deciding a fresh Prey operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PreyRefusal {
+    SlotLocked,
+    WrongSlotState,
+    NotOffered,
+    AlreadySelected,
+    QuoteChanged,
+    InsufficientCards,
+    InsufficientFunds,
+    Unavailable,
+}
+
+#[derive(Debug)]
+pub enum PreyCommandError {
+    Refused(PreyRefusal),
+    Progression(CharacterProgressionError),
+}
+
+impl From<CharacterProgressionError> for PreyCommandError {
+    fn from(error: CharacterProgressionError) -> Self {
+        Self::Progression(error)
+    }
+}
+
+impl From<DurabilityError> for PreyCommandError {
+    fn from(error: DurabilityError) -> Self {
+        Self::Progression(error.into())
+    }
+}
+
+impl From<PreyCommandError> for CharacterProgressionError {
+    fn from(error: PreyCommandError) -> Self {
+        match error {
+            PreyCommandError::Progression(error) => error,
+            PreyCommandError::Refused(PreyRefusal::SlotLocked | PreyRefusal::Unavailable) => {
+                Self::AuthorityRejected
+            }
+            PreyCommandError::Refused(_) => Self::InvalidInput,
+        }
     }
 }

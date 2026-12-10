@@ -13,6 +13,7 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
@@ -700,18 +701,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return disposition(UseDisposition::NothingToUse);
             };
             let rod = rod.item.item_instance_id;
-            let worm = entries
-                .clone()
-                .find(|entry| {
-                    entry.item.definition.production_key == oteryn_gameplay_items::fishing::WORM
+            let bait = if mechanical_sewer {
+                oteryn_gameplay_items::fishing::NAIL
+            } else {
+                oteryn_gameplay_items::fishing::WORM
+            };
+            let fish_refusal = |reason| {
+                Some(UseOutcome {
+                    disposition: UseDisposition::NothingToUse,
+                    refusal_detail: Some(reason),
+                    ..UseOutcome::rejected()
                 })
-                .map(|entry| entry.item.item_instance_id);
-            let nail = entries
+            };
+            let Some(consumable) = entries
                 .clone()
-                .find(|entry| {
-                    entry.item.definition.production_key == oteryn_gameplay_items::fishing::NAIL
-                })
-                .map(|entry| entry.item.item_instance_id);
+                .find(|entry| entry.item.definition.production_key == bait)
+                .map(|entry| entry.item.item_instance_id)
+            else {
+                return fish_refusal(RefusalDetail::FishingMissingBait);
+            };
             let now = u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
             let skill = {
                 let runtime = self.runtime.lock().await;
@@ -744,12 +752,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 at: now,
                 credited: AtomicBool::new(false),
             }));
-            let consumable = if mechanical_sewer { nail } else { worm };
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
-                return disposition(UseDisposition::NothingToUse);
+            if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                return fish_refusal(RefusalDetail::FishingNoCatch);
             }
             request.tool = Some(rod);
-            request.source = consumable?;
+            request.source = consumable;
             #[cfg(test)]
             if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
                 barrier.0.notify_one();

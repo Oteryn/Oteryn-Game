@@ -103,8 +103,9 @@ evidence (`OTS_HYPOTHESIS_ONLY`), without adding a new training rule or reward.
 Command 6196 uses the command 185 Store purchase request and optional Hireling
 customization encoding. It requires selected capabilities 450, 154 and 250 and
 the exact current connected actor. Only the admitted Hireling rename and sex-change
-offers are accepted. Rename supplies a valid name without a Hireling identity;
-sex change supplies no customization. The quote and purchase-request UUID are
+offers are accepted. Rename can supply a valid name without a Hireling identity.
+A session that selected 490 can also omit the customization and collect the name
+in a server dialog. Sex change supplies no customization. The quote and purchase-request UUID are
 retained unchanged until the answer. No debit or reservation occurs at this step.
 The client retains its confirmed request until a terminal reply. Opening the
 selector preserves the purchase UUID.
@@ -140,12 +141,23 @@ decoded terminal result acknowledges the answer, and the next query presents the
 purchase result as an informational dialog. Disconnect discards pending connection
 state and preserves purchases retained by the durable Store owner.
 
+With 490 selected, a rename request omitting both customization and the base
+request's name field opens a single-line text dialog with a 3–18 byte bound.
+Cancel clears it. Continue checks the name with the existing Hireling name
+rules, acknowledges the checked 737 answer and makes the Hireling selector
+available through query 736. The same answer can recover its acknowledgement
+while the selector is pending. An invalid name leaves the prompt available for
+correction. The first step retains the original quote and purchase-request UUID
+and performs no Store purchase. Without 490, a rename request still requires
+the name in the Hireling customization field.
+
 Rule sources: `docs/reference/tibia-manual/interface.md` (official interface
 capture, 2026-09-28) and `products.md:115-119` (Hireling name and sex services).
 Crystal `201189f871d23597b82caf88fd611454a2ddefb8`,
 `data/libs/systems/hireling.lua:676-708` defines choices and Select/Cancel;
-`data/modules/scripts/gamestore/init.lua:1914-1948,1981-2020` consumes the selected
-Hireling for rename and sex change and refuses an active Hireling. Canary
+`data/modules/scripts/gamestore/init.lua:1914-1975,1981-2020` requests a missing
+name before selection, consumes the selected Hireling for rename and sex change
+and refuses an active Hireling. Canary
 `47dfd51f45280a59a1d3e50ba7edd573d7234446` has the same selection helper.
 The OTS callback behavior is compatibility evidence (`OTS_HYPOTHESIS_ONLY`);
 the official manual owns the service semantics. Exercise rewards and GM teleport
@@ -163,7 +175,11 @@ client-gap rows when the owner and native UI are connected.
 
 `server_modal_hireling_store_selection_dispatches_cancel_rename_and_sex_once`
 drives the real connection dispatcher and PostgreSQL Store owner, including
-cancellation, duplicate answers, and an uncertain Platform response.
+cancellation, duplicate answers, an uncertain Platform response and V1 reply
+bytes for a connection without 490.
+`server_modal_hireling_rename_collects_name_before_purchase` covers the input
+dialog, correction, cancellation, exact acknowledgement replay and the single
+Store purchase after Hireling selection.
 `store_hireling_confirmation_queues_server_modal_selection` drives the native
 Store confirmation into the play queue. `store_hireling_without_identity_requests_server_choice_before_purchase`
 covers the frozen quote retry and capability fallback.
@@ -213,7 +229,7 @@ retry must repeat the same value and choice. The owner receives the checked
 value and the "don't show again" choice with its selection. A connection
 without 490 is never offered an input dialog.
 
-Current coverage: the Bed and Hireling Store rule dialogs ask for no input, so
-no in-tree owner offers an input dialog yet; `offer_rule_with_input` is the
-owner entry point. `server_modal_input_value_reaches_the_owner_only_when_checked`
-covers the hub checks and the delivered value.
+The Hireling rename name prompt uses `offer_rule_with_input`. The subsequent
+Hireling selector and the Bed rule dialog use input kind 0.
+`server_modal_input_value_reaches_the_owner_only_when_checked` covers the hub
+checks and the delivered value.

@@ -207,6 +207,7 @@ fn one_character_postgres_dispatch_logout_frees_account() -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         track(&owner, &deps)?;
+        deps.bind_current_lease(&owner).await?;
         assert_eq!(
             owner.logout_session(deps.admitted).await,
             LogoutReply::Result(LogoutResult::Accepted)

@@ -1616,6 +1616,14 @@ async fn devil(
             .map_err(debug)?;
         actor
     };
+    super::bind_admitted_lease(&owner.runtime, holder, peer).await?;
+    sqlx::query(
+        "INSERT INTO game_character_equipment_state(character_id, revision)
+         VALUES (encode($1, 'hex')::uuid, 1) ON CONFLICT (character_id) DO NOTHING",
+    )
+    .bind(peer.character_id.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
     let mut plate_holder = *admitted;
     plate_holder.game_session_id = peer.game_session_id;
     plate_holder.item_fence = Some(peer);

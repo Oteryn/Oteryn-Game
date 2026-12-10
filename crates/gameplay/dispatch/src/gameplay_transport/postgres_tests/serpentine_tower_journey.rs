@@ -2,10 +2,9 @@ use super::TestResult;
 
 #[test]
 fn serpentine_tower_full_journey() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if super::fixture::configured_admin()?.is_none() {
         return Ok(());
-    };
-    drop(admin);
+    }
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run(
         "serpentine-tower",

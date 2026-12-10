@@ -18,14 +18,34 @@ fn prey_postgres_real_dispatch_draw_select_reroll_expiry_and_replay() -> TestRes
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(|| scenario(None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "prey scenario panicked")??;
     eprintln!("PREY_DIFF POSTGRES_CASE_COMPLETED");
     Ok(())
 }
-fn scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn prey_route_distinguishes_cards_quote_and_slot_refusals() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            (|| {
+                scenario(Some(true))?;
+                scenario(Some(false))
+            })()
+            .map_err(|e| e.to_string())
+        })?
+        .join()
+        .map_err(|_| "Prey refusal scenario panicked")??;
+    eprintln!("PREY_REFUSALS POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
+fn scenario(refusals: Option<bool>) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "prey_live", true, false).await?;
         eprintln!("PREY_POSTGRES_STARTED");
@@ -151,8 +171,30 @@ fn scenario() -> TestResult {
         );
         let offered = crate::gameplay_transport::prey::offered(&base, true);
         assert!(offered.iter().any(|c| c.id == 140));
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &[1, 6, 182, 140]).ok_or("prey capability")?;
+        use oteryn_protocol_oteryn::refusal_detail::{
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+        };
+        let mut supported = vec![1, 6, 182, 140];
+        if let Some(selected) = refusals {
+            supported.push(CAPABILITY_REFUSAL_DETAIL_V1);
+            if selected {
+                supported.push(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+            }
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                &crate::gameplay_transport::prey::offered(
+                    &crate::gameplay_transport::daily_reward::offered(
+                        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        true,
+                    ),
+                    true,
+                ),
+                &supported,
+            )
+            .ok_or("Prey refusal capability")?;
+        } else {
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(&offered, &supported).ok_or("prey capability")?;
+        }
         sqlx::query("UPDATE game_prey_decision_root SET secret=decode($1,'hex')")
             .bind("a9f248eab2b6a601f753a75c7741a6c8be1e428c3923b13995e3f3ef64b0ac2a")
             .execute(&h.pool)
@@ -172,6 +214,13 @@ fn scenario() -> TestResult {
         assert_eq!(state.slots[0].creatures.len(), 9);
         assert_eq!(state.slots[1].state, 0);
         assert_eq!(state.slots[2].state, 0);
+        if let Some(selected) = refusals {
+            verify_refusals(&h, &owner, &mut admitted, &state, selected).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let locked = wire::encode_request(&wire::Request::ListReroll { slot: 3 }).map_err(debug)?;
         let native = owner
             .active_generation
@@ -209,6 +258,40 @@ fn scenario() -> TestResult {
             .bind("a9f248eab2b6a601f753a75c7741a6c8be1e428c3923b13995e3f3ef64b0ac2a")
             .execute(&h.pool)
             .await?;
+        let session = admitted.game_session_id;
+        let actor = admitted.runtime_actor.ok_or("Prey actor")?;
+        {
+            let runtime = owner.runtime.lock().await;
+            owner.states.spell_states.lock().await.load_stamina(&runtime, actor, session, 2520);
+        }
+        let owner_ref = &owner;
+        let creature = selected.slots[0].selected.as_str();
+        let tick = |now| async move {
+            let runtime = owner_ref.runtime.lock().await;
+            owner_ref.states.spell_states.lock().await.prey_activity(
+                &runtime,
+                actor,
+                session,
+                crate::gameplay_transport::prey::PreyActivity {
+                    creature,
+                    kind: oteryn_gameplay_progression::prey::PreyActivityKind::DealtDamage,
+                    now,
+                },
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tick(0).await?;
+        tick(60_000_000).await?;
+        sqlx::raw_sql(
+            "CREATE FUNCTION fail_prey_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'injected periodic Prey write failure'; END $$;
+             CREATE TRIGGER fail_prey_checkpoint BEFORE INSERT ON game_character_prey_receipts
+             FOR EACH ROW EXECUTE FUNCTION fail_prey_checkpoint();",
+        ).execute(&h.pool).await?;
+        assert!(!owner.flush_prey(admitted.game_session_id).await);
+        sqlx::query("DROP TRIGGER fail_prey_checkpoint ON game_character_prey_receipts")
+            .execute(&h.pool).await?;
+        tick(120_000_000).await?;
         let values = exchange(&owner, &mut admitted, &[(5, &reroll)]).await?;
         let rerolled = wire::decode_reply(&values[0].1).map_err(debug)?;
         assert_eq!(rerolled.slots[0].state, 1);
@@ -217,6 +300,10 @@ fn scenario() -> TestResult {
         assert_eq!(rerolled.slots[0].hunting_seconds, 0);
         assert_eq!(rerolled.slots[0].creatures.len(), 9);
         assert!(rerolled.slots[0].free_reroll_at > state.slots[0].free_reroll_at);
+        let consumed: i64 = sqlx::query_scalar(
+            "SELECT consumed_combat_seconds FROM game_character_prey_history WHERE slot=1 AND end_reason='CANCELLED'",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(consumed, 120, "reroll settles the retained minute and the next minute");
         // No coins or bank: paid reroll is refused and preserves its free deadline.
         assert_eq!(
             exchange(&owner, &mut admitted, &[(6, &reroll)]).await?[0].0,
@@ -581,4 +668,190 @@ async fn consume_120_minutes(
                 now: *now,
             });
     }
+}
+
+async fn verify_refusals(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    state: &wire::Reply,
+    selected: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        RefusalDetail as Reason, command_refusal_detail_selected, split_command_refusal_detail,
+    };
+    assert_eq!(
+        command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()),
+        selected
+    );
+    let slot = 1;
+    let offered = wire::encode_request(&wire::Request::OfferedToday {
+        slot,
+        after: String::new(),
+    })
+    .map_err(debug)?;
+    let offers = exchange(owner, admitted, &[(2, &offered)]).await?;
+    assert_eq!(offers[0].0, CommandStatus::Accepted);
+    let offer = wire::decode_reply(&offers[0].1)
+        .map_err(debug)?
+        .offered_today
+        .into_iter()
+        .find(|offer| offer.occupied_slot == 0)
+        .ok_or("offered creature")?;
+    let request = |expected_price_gold| wire::Request::PickAgain {
+        slot,
+        creature: offer.creature.clone(),
+        expected_price_gold,
+    };
+    let expected = [
+        Reason::SlotLocked,
+        Reason::WrongSlotState,
+        Reason::NotOffered,
+        Reason::InsufficientPreyCards,
+        Reason::QuoteChanged,
+        Reason::InsufficientFunds,
+        Reason::InvalidRequest,
+    ];
+    let mut payloads = [
+        wire::Request::ListReroll { slot: 3 },
+        wire::Request::BonusReroll { slot },
+        wire::Request::Select {
+            slot,
+            index: u8::try_from(state.slots[0].creatures.len() + 1)?,
+        },
+        wire::Request::SetOption { slot, option: 2 },
+        request(offer.price_gold + 1),
+        request(offer.price_gold),
+    ]
+    .iter()
+    .map(wire::encode_request)
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(debug)?;
+    payloads.push(vec![0xff]);
+    let mut reasons = Vec::new();
+    for (command, payload) in (3..).zip(&payloads) {
+        let request = [(command, payload.as_slice())];
+        let actual = exchange(owner, admitted, &request).await?;
+        assert_eq!(actual[0].0, CommandStatus::Rejected);
+        let replay = exchange(owner, admitted, &request).await?;
+        assert_eq!(replay[0].0, CommandStatus::DuplicateReplay);
+        assert_eq!(replay[0].1, actual[0].1, "retained refusal bytes");
+        let (body, reason) = split_command_refusal_detail(&actual[0].1).map_err(debug)?;
+        assert!(body.is_empty());
+        reasons.push(reason);
+    }
+    let query = wire::encode_request(&wire::Request::Query).map_err(debug)?;
+    let values = exchange(owner, admitted, &[(10, &query)]).await?;
+    assert_eq!(
+        values[0],
+        (
+            CommandStatus::Accepted,
+            wire::encode_reply(state).map_err(debug)?
+        )
+    );
+    let spends: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='SPEND'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    let fees: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=12")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!((spends, fees), (0, 0));
+    let invalid_tier = wire::encode_request(&wire::Request::SetTier {
+        slot,
+        tier: state.slots[0].allowed_tier + 1,
+    })
+    .map_err(debug)?;
+    let results = exchange(owner, admitted, &[(11, &invalid_tier)]).await?;
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    assert_eq!(
+        wire::decode_reply(&results[0].1).map_err(debug)?.status,
+        wire::STATUS_INVALID_TIER
+    );
+    assert_eq!(
+        exchange(owner, admitted, &[(11, &invalid_tier)]).await?[0],
+        (CommandStatus::DuplicateReplay, results[0].1.clone())
+    );
+    sqlx::query("INSERT INTO game_account_prey_unlocks(account_id,world_id,unlock_kind,target,source,claiming_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'PREY_SLOT_PERMANENT',3,'STORE_CLAIM',encode($3,'hex')::uuid)")
+        .bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
+    assert!(owner.admit_prey(*admitted).await);
+    let select = wire::encode_request(&wire::Request::Select { slot, index: 1 }).map_err(debug)?;
+    let results = exchange(owner, admitted, &[(12, &select)]).await?;
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    let active = wire::decode_reply(&results[0].1).map_err(debug)?;
+    let duplicate = wire::encode_request(&wire::Request::SelectAny {
+        slot: 3,
+        creature: active.slots[0].selected.clone(),
+    })
+    .map_err(debug)?;
+    let duplicate = exchange(owner, admitted, &[(13, &duplicate)]).await?;
+    assert_eq!(duplicate[0].0, CommandStatus::Rejected);
+    let (body, reason) = split_command_refusal_detail(&duplicate[0].1).map_err(debug)?;
+    assert!(body.is_empty());
+    reasons.push(reason);
+    let expected: Vec<_> = expected
+        .into_iter()
+        .chain([Reason::AlreadySelected])
+        .map(|reason| selected.then_some(reason))
+        .collect();
+    assert_eq!(reasons, expected, "Prey refusal reasons");
+    let hunting_before = active.slots[0].hunting_seconds;
+    {
+        let runtime = owner.runtime.lock().await;
+        let actor = admitted.runtime_actor.ok_or("Prey actor")?;
+        let mut states = owner.states.spell_states.lock().await;
+        states.load_stamina(&runtime, actor, admitted.game_session_id, 2520);
+        for now in [0, 60_000_000] {
+            states.prey_activity(&runtime, actor, admitted.game_session_id,
+                crate::gameplay_transport::prey::PreyActivity {
+                    creature: &active.slots[0].selected,
+                    kind: oteryn_gameplay_progression::prey::PreyActivityKind::DealtDamage,
+                    now,
+                });
+        }
+    }
+    let seconds_left = || sqlx::query_scalar::<_, i32>(
+        "SELECT hunting_s_left FROM game_character_prey_slots WHERE slot=1",
+    ).fetch_one(&h.pool);
+    let command = admitted.continuity.next_command_id;
+    // Slot two stays locked. Its refusal must leave slot one's checkpoint pending.
+    let locked = wire::encode_request(&wire::Request::ListReroll { slot: 2 }).map_err(debug)?;
+    let refused = exchange(owner, admitted, &[(command, &locked)]).await?;
+    assert_eq!(refused[0].0, CommandStatus::Rejected);
+    assert_eq!(
+        split_command_refusal_detail(&refused[0].1).map_err(debug)?,
+        (&[][..], selected.then_some(Reason::SlotLocked)),
+    );
+    assert_eq!(seconds_left().await?, i32::try_from(hunting_before)?);
+    let paid_occurrence = crate::gameplay_transport::npc_trade_command::derived(
+        b"prey:command:v1", admitted.game_session_id, 8,
+    );
+    let retained: (i64, i64) = sqlx::query_as(
+        "SELECT fee_gold_units,wildcards_spent::bigint FROM game_character_prey_receipts
+         WHERE occurrence=encode($1,'hex')::uuid",
+    ).bind(paid_occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(retained, (0, 0), "the refused paid occurrence is durable");
+    let viewed = exchange(owner, admitted, &[(command + 1, &query)]).await?;
+    assert_eq!(viewed[0].0, CommandStatus::Accepted);
+    let viewed = wire::decode_reply(&viewed[0].1).map_err(debug)?;
+    assert_eq!(viewed.slots[0].hunting_seconds, hunting_before - 60);
+    assert_eq!(seconds_left().await?, i32::try_from(hunting_before - 60)?);
+    // Recreate the ingress ledger after slot three became available. Only its
+    // durable refusal receipt can settle the original reroll occurrence now.
+    owner.states.command_ingress.forget(admitted.game_session_id);
+    admitted.continuity.next_command_id = 1;
+    let retained = exchange(
+        owner,
+        admitted,
+        &[(1, &query), (2, &offered), (3, &payloads[0])],
+    )
+    .await?;
+    assert_eq!(retained[2].0, CommandStatus::Rejected);
+    assert_eq!(
+        split_command_refusal_detail(&retained[2].1).map_err(debug)?,
+        (&[][..], selected.then_some(Reason::SlotLocked)),
+    );
+    Ok(())
 }

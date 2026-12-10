@@ -194,9 +194,21 @@ impl CurrentPartyPresence {
         check_scope_transaction(tx, authority)
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
+        self.read_current_character_in_scope(
+            tx, root, authority.runtime_scope(), authority.generation(),
+        ).await
+    }
+
+    /// Read canonical presence for an already checked transaction and scope.
+    pub(in crate::durability) async fn read_current_character_in_scope(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
         let Self { binding, session, .. } = *self;
-        if authority.runtime_scope() != binding.runtime_scope()
-            || authority.generation() != binding.scope_generation().get()
+        if scope != binding.runtime_scope() || generation != binding.scope_generation().get()
         {
             return Ok(None);
         }

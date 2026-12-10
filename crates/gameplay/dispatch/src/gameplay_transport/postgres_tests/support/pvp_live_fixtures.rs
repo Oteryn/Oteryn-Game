@@ -595,7 +595,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let source = include_bytes!(
             "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         );
-        let bundle_fixture = matches!(mode, 5 | 6 | 15);
+        let bundle_fixture = matches!(mode, 5 | 6 | 10 | 15);
         let (controller, pin) = production_generation_with_source(
             world,
             "content-1",
@@ -838,6 +838,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             owner.offered_capabilities(),
             if mode == 9 {
                 &[6, 17, 21][..]
+            } else if mode == 10 {
+                use oteryn_protocol_oteryn::refusal_detail::{
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+                };
+                &[6, 17, 21, CAPABILITY_REFUSAL_DETAIL_V1, 87, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1][..]
             } else if mode == 15 {
                 &[4, 6, 11, 15, 17, 18, 21, 30, 87][..]
             } else {
@@ -912,6 +917,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         }
         if mode == 17 {
             seed_protective_charges(&h, native).await?;
+        }
+        if mode == 10 {
+            assert!(admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ));
         }
         let original_health = health(&owner, target).await?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);

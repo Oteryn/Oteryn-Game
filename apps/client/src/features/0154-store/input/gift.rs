@@ -128,7 +128,14 @@ impl ExchangeProjection for GiftExchange {
         current: bool,
     ) -> Option<TerminalDisposition> {
         if current {
-            oteryn_client_ui::store::gift_result(&mut mailbox.store, &reply);
+            let store = &mut mailbox.store;
+            oteryn_client_ui::store::gift_result(store, &reply);
+            if matches!(self.request.action, 2 | 3)
+                && store.gift.last_operation == Some(self.request.operation)
+                && store.feedback.as_ref() == Some(&store.gift.receipt)
+            {
+                mailbox.connection.notices.confirm(ExchangeSlot::Gift, &store.gift.receipt);
+            }
         }
         None
     }

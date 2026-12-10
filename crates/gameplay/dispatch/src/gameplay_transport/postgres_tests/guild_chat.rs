@@ -160,6 +160,7 @@ fn scenario() -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 36])
                 .ok_or("guild capability selected")?;

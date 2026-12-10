@@ -32,27 +32,30 @@ pub(super) async fn execute(
     admitted: AdmittedSession,
     q: &Query,
     recent: bool,
-) -> Option<Page> {
-    super::gameplay_fence(owner, admitted).await?;
+) -> Result<Page, RefusalDetail> {
+    super::browse_fence(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
-            .player_control_facts(admitted.runtime_actor?, admitted.game_session_id)
-            .ok()?;
+            .player_control_facts(
+                admitted.runtime_actor.ok_or(RefusalDetail::AuthorityChanged)?,
+                admitted.game_session_id,
+            )
+            .map_err(|_| RefusalDetail::AuthorityChanged)?;
     }
     let native = owner
         .active_generation
         .and_then(|generation| generation.native_gameplay());
     if !recent && native.is_none() {
-        return None;
+        return Err(RefusalDetail::CatalogueUnavailable);
     }
     let mut catalogues = vec![
-        CATALOGUE.as_ref()?,
-        COSMETIC_CATALOGUE.as_ref()?,
-        BLESSING_CATALOGUE.as_ref()?,
+        CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
+        COSMETIC_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
+        BLESSING_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
     ];
     if admitted.continuity.selected_capabilities.contains(250) {
-        catalogues.push(HIRELING_CATALOGUE.as_ref()?);
+        catalogues.push(HIRELING_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?);
     }
     let mut products = Vec::new();
     let mut offer_orders = BTreeMap::new();
@@ -71,7 +74,7 @@ pub(super) async fn execute(
                 if recent {
                     continue;
                 }
-                return None;
+                return Err(RefusalDetail::CatalogueUnavailable);
             };
             products.push(Product {
                 category: offer.category.clone(),
@@ -94,7 +97,7 @@ pub(super) async fn execute(
             .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
             .await
             .inspect_err(purchase_recovery::flag)
-            .ok()?
+            .map_err(|_| RefusalDetail::Unavailable)?
     };
     let cursor_domain = if recent {
         b"store-recent-v1\0".as_slice()
@@ -103,27 +106,30 @@ pub(super) async fn execute(
     };
     let mut page = project_in_view(products, q, &ranks, &offer_orders, cursor_domain)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
-    let account = uuid_text(&admitted.controller?.account_id);
-    let mut client = owner.store.as_ref()?.lock().await;
-    let balances = client.balance(&account).await.inspect_err(purchase_recovery::flag_protocol).ok()?;
+    let account = uuid_text(&admitted.controller.ok_or(RefusalDetail::AuthorityChanged)?.account_id);
+    let mut client = owner.store.as_ref().ok_or(RefusalDetail::Unavailable)?.lock().await;
+    let balances = client.balance(&account).await.inspect_err(purchase_recovery::flag_protocol).map_err(|_| RefusalDetail::Unavailable)?;
     let [balance] = balances.balances.as_slice() else {
-        return None;
+        return Err(RefusalDetail::Unavailable);
     };
     if balance.currency != "COINS" {
-        return None;
+        return Err(RefusalDetail::Unavailable);
     }
-    page.total = balance.available.parse().ok()?;
+    page.total = balance.available.parse().map_err(|_| RefusalDetail::Unavailable)?;
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
-    super::gameplay_fence(owner, admitted).await?;
+    super::browse_fence(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
-            .player_control_facts(admitted.runtime_actor?, admitted.game_session_id)
-            .ok()?;
+            .player_control_facts(
+                admitted.runtime_actor.ok_or(RefusalDetail::AuthorityChanged)?,
+                admitted.game_session_id,
+            )
+            .map_err(|_| RefusalDetail::AuthorityChanged)?;
     }
-    Some(page)
+    Ok(page)
 }
 fn artwork(
     native: &NativeGameplayState,
@@ -200,7 +206,7 @@ fn title(key: &str) -> String {
 }
 #[cfg(test)]
 fn project(products: Vec<Product>, q: &Query, ranks: &BTreeMap<String, u64>) -> Option<Page> {
-    project_in_view(products, q, ranks, &BTreeMap::new(), b"store-browse-v1\0")
+    project_in_view(products, q, ranks, &BTreeMap::new(), b"store-browse-v1\0").ok()
 }
 
 fn project_in_view(
@@ -209,8 +215,8 @@ fn project_in_view(
     ranks: &BTreeMap<String, u64>,
     offer_orders: &BTreeMap<String, u16>,
     cursor_domain: &[u8],
-) -> Option<Page> {
-    q.encode().ok()?;
+) -> Result<Page, RefusalDetail> {
+    q.encode().map_err(|_| RefusalDetail::InvalidRequest)?;
     let mut categories = vec![Category {
         key: "featured".into(),
         parent: String::new(),
@@ -232,7 +238,7 @@ fn project_in_view(
     keys.remove("featured");
     for key in keys {
         let parent = key.rsplit_once('.').map_or("", |r| r.0).to_owned();
-        let label = title(key.rsplit('.').next()?);
+        let label = title(key.rsplit('.').next().ok_or(RefusalDetail::InvalidRequest)?);
         categories.push(Category {
             key,
             parent,
@@ -240,7 +246,7 @@ fn project_in_view(
         });
     }
     if !categories.iter().any(|c| c.key == q.category) {
-        return None;
+        return Err(RefusalDetail::InvalidRequest);
     }
     let search = q.search.trim().to_lowercase();
     products.retain(|p| {
@@ -284,7 +290,7 @@ fn project_in_view(
     digest.update(cursor_domain);
     let mut bound = q.clone();
     bound.cursor.clear();
-    digest.update(bound.encode().ok()?);
+    digest.update(bound.encode().map_err(|_| RefusalDetail::InvalidRequest)?);
     for p in &products {
         digest.update((p.offer.offer_key.len() as u32).to_le_bytes());
         digest.update(p.offer.offer_key.as_bytes());
@@ -308,19 +314,19 @@ fn project_in_view(
     use std::fmt::Write;
     let mut signature = String::new();
     for byte in digest.finalize() {
-        write!(&mut signature, "{byte:02x}").ok()?;
+        write!(&mut signature, "{byte:02x}").map_err(|_| RefusalDetail::Unavailable)?;
     }
     let offset = if q.cursor.is_empty() {
         0
     } else {
-        let (hash, offset) = q.cursor.split_once(':')?;
+        let (hash, offset) = q.cursor.split_once(':').ok_or(RefusalDetail::InvalidCursor)?;
         if hash != signature {
-            return None;
+            return Err(RefusalDetail::InvalidCursor);
         }
-        offset.parse::<usize>().ok()?
+        offset.parse::<usize>().map_err(|_| RefusalDetail::InvalidCursor)?
     };
     if offset > products.len() || offset % 32 != 0 {
-        return None;
+        return Err(RefusalDetail::InvalidCursor);
     }
     let next = if products.len() - offset > wire::MAX_STORE_PAGE_ENTRIES {
         format!("{signature}:{}", offset + 32)
@@ -335,8 +341,8 @@ fn project_in_view(
         transferable: 0,
         transferable_known: false,
     };
-    page.encode().ok()?;
-    Some(page)
+    page.encode().map_err(|_| RefusalDetail::Unavailable)?;
+    Ok(page)
 }
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "browse/tests.rs"]

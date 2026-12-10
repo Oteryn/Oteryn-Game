@@ -107,6 +107,7 @@ fn scenario() -> TestResult {
                 .current_session(admitted.game_session_id)
                 .await?,
         );
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         owner.admit_loop_training(&mut admitted).await;
         let offers = owner.offered_capabilities();
         let requested = [
@@ -166,6 +167,12 @@ fn scenario() -> TestResult {
             sqlx::query("UPDATE game_character_pvp_state SET pz_block_until=NULL WHERE character_id=encode($1,'hex')::uuid")
                 .bind(id(41).as_slice()).execute(&mut *tx).await?;
             tx.commit().await?;
+            // The fixture clears the PvP lock in both the durable row and the live owner.
+            *crate::gameplay_transport::pvp_live::lock_mut(
+                &mut *owner.states.spell_states.lock().await,
+                deps.actor,
+                deps.admitted.game_session_id,
+            ) = Default::default();
             let reply = peer.send(peer.next, COMMAND_TYPE_USE_INTENT, &stale).await?;
             assert_ne!(decode_use_result_with_gate(&reply).map_err(debug)?.0, UseDisposition::MultiOfflineTraining);
             let reply = peer.send(peer.next, COMMAND_TYPE_USE_INTENT, &payload).await?;

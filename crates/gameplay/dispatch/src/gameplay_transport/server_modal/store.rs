@@ -1,10 +1,14 @@
 //! Crystal 201189f hireling.lua:676-708; gamestore/init.lua:1914-2020.
-//! The modal selects an identity; the ordinary Store owner alone can buy the service.
+//! Collect rename input and select an identity before the ordinary Store owner buys the service.
 use super::{ComposedFreshAdmission, owner::Root};
+use crate::durability::store::canonical_hireling_name;
 use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::AdmittedSession};
 use oteryn_protocol_oteryn::{
     CommandStatus,
-    server_modal::{Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply},
+    server_modal::{
+        Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply,
+        input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue},
+    },
     store::{self as wire, StoreHirelingCustomization, StorePurchaseRequest},
 };
 
@@ -15,6 +19,26 @@ pub(super) struct Selection {
     identities: Vec<[u8; 16]>,
     // The hub compares selections before replaying an existing descriptor.
     select_button: u8,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct RenamePrompt {
+    selector: Dialog,
+    selection: Selection,
+}
+
+impl Selection {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.request == other.request
+            && self.customization == other.customization
+            && self.select_button == other.select_button
+    }
+}
+
+impl RenamePrompt {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.selection.same_request(&other.selection)
+    }
 }
 
 fn selected(admitted: AdmittedSession) -> bool {
@@ -36,13 +60,23 @@ pub(super) async fn start(
         return None;
     }
     let (request, customization) = wire::decode_purchase_request_with_hireling(payload).ok()?;
-    match (request.offer_key.as_str(), customization.as_ref()) {
+    let ask_name = match (request.offer_key.as_str(), customization.as_ref()) {
         ("store:hireling:25438", Some(c)) if c.hireling_id.is_none() && c.sex.is_none() => {
-            crate::durability::store::canonical_hireling_name(c.name.as_deref()?)?;
+            canonical_hireling_name(c.name.as_deref()?)?;
+            false
         }
-        ("store:hireling:25437", None) => {}
+        ("store:hireling:25438", None)
+            if request.requested_name.is_none()
+                && admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_SERVER_MODAL_INPUT_V1) =>
+        {
+            true
+        }
+        ("store:hireling:25437", None) => false,
         _ => return None,
-    }
+    };
     let targets = owner
         .root
         .read_hireling_store_targets(
@@ -57,7 +91,7 @@ pub(super) async fn start(
         .ok()?;
     // Re-prove the connected actor after the fenced read, before replying.
     let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted)
+    if !super::actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
@@ -97,20 +131,42 @@ pub(super) async fn start(
         cancel_button: Some(2),
         image: None,
     };
-    owner
-        .states
-        .server_modals
-        .offer_rule(
+    let selection = Selection {
+        request,
+        customization,
+        identities: hirelings.into_iter().map(|(id, _)| id).collect(),
+        select_button,
+    };
+    if ask_name {
+        return owner.states.server_modals.offer_rule_with_input(
             root,
-            dialog,
-            super::rules::Selection::HirelingStore(Selection {
-                request,
-                customization,
-                identities: hirelings.into_iter().map(|(id, _)| id).collect(),
-                select_button,
+            Dialog {
+                id: 1,
+                title: "Rename a Hireling".into(),
+                message: "Enter the new name.".into(),
+                choices: Vec::new(),
+                buttons: vec![(1, "Continue".into()), (2, "Cancel".into())],
+                default_button: Some(1),
+                cancel_button: Some(2),
+                image: None,
+            },
+            Some(DialogInput {
+                kind: InputKind::Text,
+                minimum: 3,
+                maximum: 18,
+                initial: None,
             }),
-        )
-        .map(super::ServerModalOutcome::Reply)
+            super::rules::Selection::HirelingRenameName(RenamePrompt {
+                selector: dialog,
+                selection,
+            }),
+        ).map(super::ServerModalOutcome::Reply);
+    }
+    owner.states.server_modals.offer_rule(
+        root,
+        dialog,
+        super::rules::Selection::HirelingStore(selection),
+    ).map(super::ServerModalOutcome::Reply)
 }
 
 /// Dispatch an answer only when this dialog belongs to Hireling checkout.
@@ -123,26 +179,63 @@ pub(super) async fn answer(
     original_payload: &[u8],
 ) -> Option<super::ServerModalOutcome> {
     let answer = Answer::decode(payload).ok()?;
-    // The Hireling dialog asks for no input, so an answer carrying a value never reaches it.
-    let (super::rules::Selection::HirelingStore(selection), None, _) =
-        owner.states.server_modals.rule_selection(root, answer)?
-    else {
+    let (selection, value, _) = owner.states.server_modals.rule_selection(root, answer)?;
+    let rejected = || super::ServerModalOutcome::Receipt(
+        ReceiptOutcome::Committed((CommandStatus::Rejected, Vec::new())),
+    );
+    match selection {
+        super::rules::Selection::HirelingRenameName(prompt) => {
+            if answer.button_id == 2 {
+                return Some(owner.states.server_modals.finish_rule(root, answer)
+                    .map_or_else(rejected, super::ServerModalOutcome::Reply));
+            }
+            let reply = advance_rename(owner, admitted, root, answer, prompt, value).await;
+            if reply.is_none() {
+                owner.states.server_modals.refused_rule(root, answer)?;
+            }
+            Some(reply.map_or_else(rejected, super::ServerModalOutcome::Reply))
+        }
+        super::rules::Selection::HirelingStore(selection) if value.is_none() => {
+            Some(complete(owner, admitted, root, command_id, answer, selection, original_payload)
+                .await.unwrap_or_else(rejected))
+        }
+        _ => None,
+    }
+}
+
+async fn advance_rename(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    root: Root,
+    answer: Answer,
+    RenamePrompt {
+        selector,
+        mut selection,
+    }: RenamePrompt,
+    value: Option<InputValue>,
+) -> Option<Vec<u8>> {
+    let Some(InputValue::Text(name)) = value else {
         return None;
     };
-    Some(
-        complete(
-            owner,
-            admitted,
-            root,
-            command_id,
-            answer,
-            selection,
-            original_payload,
-        )
-        .await
-        .unwrap_or(super::ServerModalOutcome::Receipt(
-            super::super::ReceiptOutcome::Committed((CommandStatus::Rejected, Vec::new())),
-        )),
+    let name = canonical_hireling_name(&name)?;
+    let runtime = owner.runtime.lock().await;
+    if !super::actor_is_current(&runtime, admitted)
+        || owner.states.server_messages.connection_root(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) != Some(root)
+    {
+        return None;
+    }
+    selection.customization = Some(StoreHirelingCustomization {
+        name: Some(name),
+        ..StoreHirelingCustomization::default()
+    });
+    owner.states.server_modals.advance_input_rule(
+        root,
+        answer,
+        selector,
+        super::rules::Selection::HirelingStore(selection),
     )
 }
 

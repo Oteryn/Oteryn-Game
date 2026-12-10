@@ -1,6 +1,8 @@
 //! RECEIPT-ALL R3: real COMMIT loss after a holder wake must retain the Store command.
 use super::fixture::{Harness, debug};
-use super::store_fixtures::{FakePlatform, Ledger, purchase, purchase_request, serve, uuid};
+use super::store_fixtures::{
+    FakePlatform, Ledger, purchase, purchase_request, serve, serve_connection, uuid,
+};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -62,6 +64,7 @@ fn case(read_failure: bool, restore_race: bool) -> TestResult {
             .await?
             .0;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         // Match the fixture's durable Account, rather than assuming the runtime controller seed.
         let account: sqlx::types::Uuid = sqlx::query_scalar(
             "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -201,9 +204,11 @@ fn case(read_failure: bool, restore_race: bool) -> TestResult {
                 crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let commands = [(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload.clone())];
             let reply = {
-                let mut serving = std::pin::pin!(
-                    LOSE_RETRIEVAL_ACK.scope((), serve(&owner, &mut admitted, &commands))
-                );
+                // A live peer keeps the dispatch wait open while the fixture owns the holder.
+                let mut serving = std::pin::pin!(LOSE_RETRIEVAL_ACK.scope(
+                    (),
+                    serve_connection(&owner, &mut admitted, &commands, false),
+                ));
                 tokio::time::timeout(Duration::from_secs(10), async {
                     loop {
                         tokio::select! {
@@ -398,6 +403,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             .await?
             .0;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         // Match the fixture's durable Account, rather than assuming the runtime controller seed.
         let account: sqlx::types::Uuid = sqlx::query_scalar(
             "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -1016,6 +1022,7 @@ fn store_token_noncommit_case(timeout: bool) -> TestResult {
             .await?
             .0;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         // Match the fixture's durable Account, rather than assuming the runtime controller seed.
         let account: sqlx::types::Uuid = sqlx::query_scalar(
             "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -1292,6 +1299,7 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
             .await?
             .0;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         // Match the fixture's durable Account, rather than assuming the runtime controller seed.
         let account: sqlx::types::Uuid = sqlx::query_scalar(
             "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",

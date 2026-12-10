@@ -30,6 +30,12 @@ impl crate::play::mailbox::Mailbox {
             return;
         }
         self.connection.recovering_hireling_purchase = false;
+        if answer.button_id == 1 && answer.choice_id.is_some() {
+            self.connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::HirelingCheckout,
+                tr!("Hireling purchase confirmed."),
+            );
+        }
         if let (Some(record), Some(confirmation)) = (
             &self.connection.store_receipt,
             self.store.confirmed_purchase.take(),
@@ -70,8 +76,15 @@ impl Outbox {
         mailbox.store.hireling_modal_selected = hireling_modal_selected;
         mailbox.store.hireling_modal_id = None;
         mailbox.store.hireling_modal_unsubmitted = false;
+        mailbox.store.hireling_modal_input_selected = false;
         mailbox.initialize_store_gift();
     }
+    pub(in crate::play) fn store_hireling_modal_input(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.store.hireling_modal_input_selected =
+            selected && mailbox.store.hireling_modal_selected;
+    }
+
     pub(in crate::play) fn store_extensions_initialize(&self, home: bool, name: bool) {
         let mut mailbox = lock(&self.0);
         let store = &mut mailbox.store;

@@ -250,6 +250,31 @@ pub(super) async fn house_scenario(
     assert_eq!(count(harness, "SELECT count(*) FROM game_reward_claim_inbox_mint_receipts").await?, 1);
     assert_eq!(count(harness, "SELECT count(*) FROM game_hireling_inbox_scope_receipts").await?, 1);
 
+    if previous_generation.is_none() {
+        use oteryn_protocol_oteryn::{house as house_wire, server_modal};
+        let acl = house_wire::encode_house_acl_read_query(
+            *admitted.world_id.as_bytes(),
+            "oteryn:content.area.city.liberty_bay",
+            &house_wire::HouseAclRead {
+                house: house.clone(),
+                selector: house_wire::HouseAclSelector::Guest,
+            },
+        ).map_err(debug)?;
+        let (_, rename) = command(70, 25438, 250, None)?;
+        let (_, frames) = super::daily_reward_fixtures::serve(owner, &mut admitted, &[
+            (house_wire::COMMAND_TYPE_HOUSE_QUERY, &acl),
+            (server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION, &rename),
+        ]).await?;
+        let replies = super::daily_reward_fixtures::results(&frames)?;
+        assert_eq!(replies.len(), 2);
+        assert_eq!([replies[0].1, replies[1].1], [CommandStatus::Accepted; 2]);
+        assert!(house_wire::decode_house_acl_snapshot(&replies[0].2).is_ok(), "current House ACL");
+        assert!(matches!(
+            server_modal::input::decode_reply_with_input(&replies[1].2)?,
+            (server_modal::Reply::Dialog(dialog), Some(_)) if dialog.title == "Rename a Hireling"
+        ));
+    }
+
     let skill = purchase(owner, &mut admitted, command(52, 1004, 250, None)?).await?;
     assert_eq!(skill.code, wire::StorePurchaseCode::Accepted, "{skill:?}");
     assert_eq!(purchase(owner, &mut admitted, command(52, 1004, 250, None)?).await?, skill);

@@ -146,6 +146,7 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
             super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         } else {
             deps.initialize(&owner).await;
+            deps.bind_current_lease(&owner).await?;
         }
         let catalogue = NpcDataCatalogue::load(
             std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),

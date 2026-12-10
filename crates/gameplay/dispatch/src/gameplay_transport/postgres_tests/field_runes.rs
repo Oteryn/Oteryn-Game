@@ -209,6 +209,24 @@ fn field_runes_postgres_safe_wall_rollback_keeps_step_and_barrier_atomic() -> Te
 }
 
 #[test]
+fn field_runes_postgres_safe_wall_requires_live_lane() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3180, 1, 10181, true, false, false, Scenario::SafeWallLane).await
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_field_restage_requires_live_lane() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::EquippedBusyLane).await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_safe_fire_stays_safe_after_creator_loss_through_decay() -> TestResult {
     large_stack(|| run(async |admin| field_case(admin, 3188, 1, 21465, true, false, true).await))
 }
@@ -384,6 +402,7 @@ enum Scenario {
     GiftOfLife(bool),
     RevokedCaster,
     DepartedCaster,
+    SafeWallLane,
     PeriodicRollback,
     PeriodicCommit,
     PeriodicPermissionChange,
@@ -397,6 +416,7 @@ enum Scenario {
     EquippedLastCharge,
     EquippedWrongSlot,
     EquippedDeadline,
+    EquippedBusyLane,
     EquippedRollback,
     EquippedCommit,
 }
@@ -411,6 +431,7 @@ fn equipped(scenario: Scenario) -> bool {
             | Scenario::EquippedLastCharge
             | Scenario::EquippedWrongSlot
             | Scenario::EquippedDeadline
+            | Scenario::EquippedBusyLane
             | Scenario::EquippedRollback
             | Scenario::EquippedCommit
     )
@@ -566,10 +587,10 @@ fn equipped_generation(
     resistances.push(serde_json::json!({"kind":"FIRE_FIELD","percent":{"state":"KNOWN","value":{"numerator":20,"denominator":1}}}));
     record["semantics"]["protection"] = serde_json::json!({"state":"KNOWN","value":{"armor":{"state":"UNKNOWN"},"resistances":{"state":"KNOWN","value":resistances}}});
     record["semantics"]["charges"]["value"]["count"]["value"] =
-        serde_json::json!(if scenario == Scenario::EquippedLastCharge {
-            1
-        } else {
-            5
+        serde_json::json!(match scenario {
+            Scenario::EquippedLastCharge => 1,
+            Scenario::EquippedBusyLane => 2,
+            _ => 5,
         });
     record["semantics"]["skill_modifiers"] = serde_json::json!({"state":"KNOWN","value":{"modifiers":{"state":"KNOWN","value":if matches!(scenario,Scenario::EquippedMantra|Scenario::EquippedMantraAmmo) {vec![serde_json::json!({"kind":"MANTRA","parameter":{"state":"KNOWN","value":{"kind":"SIGNED_POINTS","value":3}},"evaluation_phase":{"state":"UNKNOWN"},"priority":{"state":"UNKNOWN"},"target_domain":{"state":"UNKNOWN"}})]}else{vec![]}}}});
     if scenario == Scenario::EquippedPair {
@@ -781,6 +802,65 @@ fn field_residual_ticks(output: u32) -> u32 {
         // Fire at nine seconds; energy at eleven seconds.
         _ => 1,
     }
+}
+
+async fn protective_field_writes(harness: &Harness) -> TestResult<(i64, i64, i64, i16, Option<i32>)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_player_field_charge_writes),
+                (SELECT count(*) FROM game_player_field_cycles),
+                (SELECT count(*) FROM game_character_pvp_harm WHERE octet_length(field_occurrence)=32),
+                i.lifecycle,t.charges
+         FROM game_item_instances i LEFT JOIN game_item_timed_states t USING(item_instance_id)
+         WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(180).as_slice()).fetch_one(&harness.pool).await?)
+}
+
+async fn safe_wall_without_lane(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::actor_spell::field_step_ingress::{FIELD_STEP_READ, FieldStepTurn};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    // PostgreSQL sequences survive rollback, so this also detects a write in a rejected STEP.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE wall_write_attempts;
+         CREATE FUNCTION count_wall_write() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM nextval('wall_write_attempts'); RETURN NEW; END $$;
+         CREATE TRIGGER count_wall_write BEFORE INSERT ON game_field_removals
+         FOR EACH ROW EXECUTE FUNCTION count_wall_write();",
+    ).execute(&harness.pool).await?;
+    let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+    let mut turn = Some(FieldStepTurn {
+        permit: owner.optional_spell_lane_permit().await.ok_or("STEP permit")?,
+        runtime: owner.runtime.lock().await,
+        states: owner.states.spell_states.lock().await,
+        objects: Some(owner.door.lock().await),
+    });
+    let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
+    let read = Arc::new(Notify::new());
+    let resume = Arc::new(Notify::new());
+    let stepping = FIELD_STEP_READ.scope(
+        std::cell::Cell::new(Some((Arc::clone(&read), Arc::clone(&resume)))),
+        owner.step_with_field_ingress(&mut turn, Ok(pass), actor, session, owner.owner_now().get(),
+            crate::movement::CardinalStep::East, &blocking, None, None),
+    );
+    tokio::pin!(stepping);
+    tokio::select! {
+        () = read.notified() => {}
+        result = &mut stepping => return Err(format!("STEP ended before detached read: {result:?}").into()),
+    }
+    let intervening = owner.spell_lane.try_acquire_unparked().ok_or("detached STEP lane")?;
+    resume.notify_one();
+    assert!(matches!(stepping.await, Err(crate::movement::MovementError::NotQualified)));
+    drop(intervening);
+    let attempted: bool = sqlx::query_scalar("SELECT is_called FROM wall_write_attempts")
+        .fetch_one(&harness.pool).await?;
+    assert!(!attempted, "detached STEP attempted safe-wall retirement without a live lane");
+    Ok(())
 }
 
 async fn read_field_setup_fence(
@@ -1584,6 +1664,9 @@ async fn field_scenario_inner(
                 .await
                 .read_actor_position(actor)
                 .map_err(debug)?;
+            if scenario == Scenario::SafeWallLane {
+                safe_wall_without_lane(&owner, &harness, actor, session).await?;
+            }
             let mut self_interrupted = if scenario == Scenario::SelfHardcore {
                 Some(crate::gameplay_transport::field_removal::faults::arm(
                     crate::gameplay_transport::field_removal::faults::PLAYER,
@@ -1670,6 +1753,13 @@ async fn field_scenario_inner(
                         !durable_barrier,
                         "a completed safe-wall step cannot leave its durable barrier behind"
                     );
+                    if scenario == Scenario::SafeWallLane {
+                        let removals: i64 = sqlx::query_scalar(
+                            "SELECT count(*) FROM game_field_removals r JOIN game_item_instances i USING(item_instance_id) WHERE i.lifecycle=2 AND i.quantity=0",
+                        ).fetch_one(&harness.pool).await?;
+                        assert_eq!(removals, 1, "the normal STEP retires the wall once");
+                        eprintln!("safe-wall STEP refused its detached write and retired the wall under the live lane");
+                    }
                 }
             }
             if matches!(output, 2128 | 2130) {
@@ -2034,6 +2124,7 @@ async fn field_scenario_inner(
                 Scenario::PeriodicRollback
                     | Scenario::PeriodicCommit
                     | Scenario::PeriodicPermissionChange
+                    | Scenario::EquippedBusyLane
                     | Scenario::EquippedRollback
                     | Scenario::EquippedCommit
             ) {
@@ -2097,6 +2188,18 @@ async fn field_scenario_inner(
                         },
                     )
                     .map_err(debug)?;
+            }
+            if scenario == Scenario::EquippedBusyLane {
+                use crate::gameplay_transport::actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE;
+
+                let before = protective_field_writes(&harness).await?;
+                assert_eq!(before, (1, 1, 1, 1, Some(1)), "rolled back pulse leaves only the entry hit");
+                drop(FIELD_RESTAGE_BUSY_LANE.scope((), owner.optional_spell_lane_permit()).await);
+                assert_eq!(
+                    protective_field_writes(&harness).await?,
+                    before,
+                    "detached restage cannot write a charge, field cycle, or PvP harm without a live lane",
+                );
             }
             drop(
                 owner
@@ -2184,7 +2287,7 @@ async fn field_scenario_inner(
             i64::from(spent),
             "each applied field pulse consumes exactly one durable charge, including after unknown COMMIT"
         );
-        if scenario == Scenario::EquippedLastCharge {
+        if matches!(scenario, Scenario::EquippedLastCharge | Scenario::EquippedBusyLane) {
             assert_eq!(lifecycle, 2, "the last charge retires its real Item");
         } else {
             assert_eq!(lifecycle, 1);
@@ -2197,6 +2300,11 @@ async fn field_scenario_inner(
                 }
             );
         }
+    }
+    if scenario == Scenario::EquippedBusyLane {
+        let (charges, cycles, harms, lifecycle, _) = protective_field_writes(&harness).await?;
+        assert_eq!((charges, cycles, harms, lifecycle), (2, 2, 2, 2));
+        eprintln!("field restage refused detached writes and then spent exactly one charge under the live lane");
     }
     if scenario == Scenario::EquippedPair {
         let charges: i32=sqlx::query_scalar("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(183).as_slice()).fetch_one(&harness.pool).await?;
@@ -2237,11 +2345,12 @@ async fn field_scenario_inner(
             )
             .await?;
             let read=crate::durability::spell_item_transaction::read_standing_player_tile_in_transaction(&mut tx,&permit,owner.root,owner.character,owner.holder,&fence,native.source_digest(),&address).await.map_err(debug)?;
+            let write = read.authorize_write(&mut tx, &permit, owner.root).await.map_err(debug)?;
             assert_eq!(
                 owner
                     .equipped_field_damage(
                         &mut tx,
-                        &read,
+                        &write,
                         oteryn_gameplay_domain::domain::condition::DotElement::Fire,
                         10,
                         false,

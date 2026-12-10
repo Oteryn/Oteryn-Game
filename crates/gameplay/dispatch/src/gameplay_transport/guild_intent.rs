@@ -43,7 +43,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Keep Channel custody across the durable decision, as Guild chat does. The native writer
         // independently checks recovery, admission, node, session generation, roots and Guild.
         let runtime = self.runtime.lock().await;
-        if !guild_fence_current(&runtime, admitted, fence) {
+        let house_query = command_type == wire::COMMAND_TYPE_GUILD_QUERY
+            && guild_session_current(&runtime, admitted, fence)
+            && admitted.runtime_actor.is_some_and(|actor| {
+                super::house_transfer::current_house_actor(
+                    &runtime, actor, admitted.game_session_id, fence,
+                )
+            });
+        if !house_query && !guild_fence_current(&runtime, admitted, fence) {
             return GuildReply::Rejected;
         }
         if command_type == wire::COMMAND_TYPE_GUILD_QUERY {
@@ -53,6 +60,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Canonical encoding also exercises the shared request encoder on the production path.
             if wire::encode_guild_query(&query).is_err() {
                 return GuildReply::Rejected;
+            }
+            if house_query {
+                drop(runtime);
             }
             return match self
                 .root
@@ -233,13 +243,7 @@ pub(super) fn guild_fence_current(
     fence: CurrentCharacterItemFence,
 ) -> bool {
     let binding = runtime.binding();
-    admitted
-        .continuity
-        .selected_capabilities
-        .contains(wire::CAPABILITY_GUILD_V1)
-        && fence.game_session_id == admitted.game_session_id
-        && fence.connection_generation.get() == admitted.continuity.connection_generation
-        && admitted.world_id == binding.world_id()
+    guild_session_current(runtime, admitted, fence)
         && Some(admitted.channel_id) == binding.channel_id()
         && fence.runtime_scope == binding.runtime_scope()
         && fence.scope_ownership_generation == binding.scope_generation()
@@ -249,6 +253,19 @@ pub(super) fn guild_fence_current(
                 .player_control_facts(actor, admitted.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
         })
+}
+fn guild_session_current(
+    runtime: &ChannelRuntimeV1,
+    admitted: AdmittedSession,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_GUILD_V1)
+        && fence.game_session_id == admitted.game_session_id
+        && fence.connection_generation.get() == admitted.continuity.connection_generation
+        && admitted.world_id == runtime.binding().world_id()
 }
 fn failure(error: GuildError) -> GuildReply {
     match error {

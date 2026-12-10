@@ -27,6 +27,7 @@ impl Outbox {
     }
     pub(in crate::play) fn task_board_result(
         &self,
+        command: &oteryn_client_runtime::task_board::TaskBoardCommand,
         response: &oteryn_client_runtime::task_board::TaskBoardResponse,
     ) {
         let mut mailbox = lock(&self.0);
@@ -36,20 +37,49 @@ impl Outbox {
             oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay
         ) && response.reply.as_ref().is_some_and(|reply| !reply.refused);
-        crate::play::feature_0010_analyser::protocol::task_progress(&mut mailbox, confirmed);
+        publish_progress(&mut mailbox, confirmed, command.0.action == 3);
     }
 }
 
 impl crate::play::Outbox {
+    pub(in crate::play) fn task_board_feature_result(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    ) {
+        let talisman = oteryn_client_runtime::task_board::task_board::full::decode_request(&command.payload)
+            .is_ok_and(|request| matches!(request.action, 17 | 18));
+        self.apply_task_board_full_result(result, talisman);
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn task_board_full_result(
         &self,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
+        self.apply_task_board_full_result(result, false);
+    }
+
+    fn apply_task_board_full_result(
+        &self,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+        talisman: bool,
+    ) {
         let mut mailbox = lock(&self.0);
         let confirmed =
             oteryn_client_ui::task_board::apply_full_result(&mut mailbox.task_board, result);
-        crate::play::feature_0010_analyser::protocol::task_progress(&mut mailbox, confirmed);
+        publish_progress(&mut mailbox, confirmed, talisman);
     }
+}
+
+fn publish_progress(mailbox: &mut crate::play::mailbox::Mailbox, confirmed: bool, talisman: bool) {
+    if confirmed && talisman {
+        mailbox.connection.notices.confirm(
+            crate::play::mailbox::logout::ExchangeSlot::TaskBoard,
+            tr!("Bounty Talisman updated."),
+        );
+    }
+    crate::play::feature_0010_analyser::protocol::task_progress(mailbox, confirmed);
 }
 
 impl crate::play::Outbox {

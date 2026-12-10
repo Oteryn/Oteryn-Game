@@ -141,10 +141,11 @@ impl PlayLink {
     }
     pub fn guildhall_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.properties.guildhall.open = true;
-        if mailbox.properties.guildhall.selected && mailbox.guild.own.is_none() {
-            request_locked(&mut mailbox, &self.commands, guild::Intent::RefreshOwn);
-        }
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Guildhall, &self.commands, |mailbox, commands| {
+            if mailbox.properties.guildhall.selected && mailbox.guild.own.is_none() {
+                request_locked(mailbox, commands, guild::Intent::RefreshOwn);
+            }
+        });
     }
     pub fn guildhall_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::guildhall::open_key(events) {

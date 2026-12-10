@@ -46,7 +46,7 @@ struct Candidate {
 
 enum Retrieval {
     Definition { client_id: u32, all: bool, wire: Option<Vec<u8>> },
-    StoreItem { item: [u8; 16], delivery: [u8; 16], wire: Vec<u8> },
+    StoreItem { item: [u8; 16], delivery: [u8; 16], operation: [u8; 16], wire: Vec<u8> },
     MailRoot([u8; 16]),
 }
 
@@ -226,6 +226,35 @@ impl DurabilityRoot {
         })).await
     }
 
+    /// Resolve a lost Store Inbox acknowledgement under the original retrieval lock.
+    pub async fn recover_store_inbox_claim(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        delivery: [u8; 16],
+        operation: [u8; 16],
+        item: [u8; 16],
+    ) -> Result<Option<StoreClaimSource>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let bound = store_claim_binding(&mut tx, fence, delivery, operation, item).await?;
+            let source = if bound {
+                claim_source_in_transaction(&mut tx, delivery).await?
+            } else {
+                None
+            };
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(source)
+        })).await
+    }
+
     /// Claim one exact Store Inbox instance through the native retrieval transaction.
     #[allow(clippy::too_many_arguments, reason = "same authorities and native content as depot search")]
     pub async fn commit_store_inbox_retrieval<C: ItemLoopContent>(
@@ -239,9 +268,10 @@ impl DurabilityRoot {
         item: [u8; 16],
         delivery: [u8; 16],
         wire: &[u8],
+        operation: [u8; 16],
     ) -> std::result::Result<std::result::Result<Option<StoreClaimSource>, LoopMoveRefusal>, DurabilityError> {
         self.commit_custody_retrieval(permit, recovery, node, fence, command, content,
-            Retrieval::StoreItem { item, delivery, wire: wire.to_vec() }).await.map(|result| result.map(|(_, source)| source))
+            Retrieval::StoreItem { item, delivery, operation, wire: wire.to_vec() }).await.map(|result| result.map(|(_, source)| source))
     }
 
     #[allow(clippy::too_many_arguments, reason = "retrieval uses the existing fenced item owners")]
@@ -256,6 +286,10 @@ impl DurabilityRoot {
         retrieval: Retrieval,
     ) -> std::result::Result<CustodyRetrievalResult, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
+        let claim = match &retrieval {
+            Retrieval::StoreItem { delivery, operation, .. } => Some((*delivery, *operation)),
+            _ => None,
+        };
         let (request, key, all, exact_item, delivery, mail, wire) = match retrieval {
             Retrieval::Definition { client_id: 0, .. } => return Ok(Err(LoopMoveRefusal::Rejected)),
             Retrieval::Definition { client_id, all, wire } => {
@@ -263,7 +297,7 @@ impl DurabilityRoot {
                 request.push(u8::from(all));
                 (request, Some(format!("oteryn:item.tibia.i{client_id}")), all, None, None, false, wire)
             }
-            Retrieval::StoreItem { item, delivery, wire } => (item.to_vec(), None, false, Some(item), Some(delivery), false, Some(wire)),
+            Retrieval::StoreItem { item, delivery, wire, .. } => (item.to_vec(), None, false, Some(item), Some(delivery), false, Some(wire)),
             Retrieval::MailRoot(item) => {
                 let Some(binding) = mail_receipt_binding(item) else {
                     return Ok(Err(LoopMoveRefusal::Rejected));
@@ -332,6 +366,21 @@ impl DurabilityRoot {
             let attempt: LoopResult<(bool, u32)> = async {
                 assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
                 let (world, _) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
+                if let (Some((delivery, operation)), Some(item)) = (claim, exact_item) {
+                    sqlx::query(
+                        "INSERT INTO game_store_claim_operations(delivery_operation_id,claim_operation_id)
+                         SELECT operation_id,encode($2,'hex')::uuid FROM store_delivery_receipts
+                         WHERE operation_id=encode($1,'hex')::uuid
+                           AND item_instance_id=encode($3,'hex')::uuid
+                           AND character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid
+                         ON CONFLICT DO NOTHING",
+                    ).bind(delivery.as_slice()).bind(operation.as_slice()).bind(item.as_slice())
+                        .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
+                        .execute(&mut *tx).await?;
+                    if !store_claim_binding(&mut tx, fence, delivery, operation, item).await? {
+                        return Err(LoopError::Refused(LoopMoveRefusal::Rejected));
+                    }
+                }
                 // Roots in fixed order, then their nested entries; each row carries its ancestry,
                 // so an entry inside an already moved match travels with it, never twice.
                 let rows = if let Some(item) = exact_item.filter(|_| mail) {
@@ -446,6 +495,20 @@ impl DurabilityRoot {
                     tx.rollback().await?;
                     Ok(Ok((DepotSearchRetrieval::NotFound, None)))
                 }
+                Ok((found, 0)) if delivery.is_some() => {
+                    // Registration and inventory are part of the same claim. A capacity
+                    // refusal rolls back both; a concurrent successful move can be replayed.
+                    let source = match (found, delivery) {
+                        (false, Some(delivery)) => claim_source_in_transaction(&mut tx, delivery).await?,
+                        _ => None,
+                    };
+                    if source.is_some() {
+                        super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    } else {
+                        tx.rollback().await?;
+                    }
+                    Ok(Ok((DepotSearchRetrieval::Retrieved(0), source)))
+                }
                 Ok((found, retrieved)) => {
                     sqlx::query("INSERT INTO game_depot_search_retrieve_receipts(game_session_id,command_id,character_id,request,found,retrieved,original_fence,wire_intent) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")
                         .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice())
@@ -457,12 +520,36 @@ impl DurabilityRoot {
                 Err(error) => { tx.rollback().await?; loop_error(error).map(Err) }
             }
         })).await;
-        if wire_retrieval { pass.finish_receipted_write().await } else { pass.finish().await }
+        if wire_retrieval || claim.is_some() { pass.finish_receipted_write().await } else { pass.finish().await }
     }
 }
 
 type CustodyRetrieval = (DepotSearchRetrieval, Option<StoreClaimSource>);
 type CustodyRetrievalResult = std::result::Result<CustodyRetrieval, LoopMoveRefusal>;
+
+async fn store_claim_binding(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: CurrentCharacterItemFence,
+    delivery: [u8; 16],
+    operation: [u8; 16],
+    item: [u8; 16],
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_claim_operations c
+         JOIN store_delivery_receipts r ON r.operation_id=c.delivery_operation_id
+         WHERE c.delivery_operation_id=encode($1,'hex')::uuid
+           AND c.claim_operation_id=encode($2,'hex')::uuid
+           AND r.item_instance_id=encode($3,'hex')::uuid
+           AND r.character_id=encode($4,'hex')::uuid AND r.world_id=encode($5,'hex')::uuid)",
+    )
+    .bind(delivery.as_slice())
+    .bind(operation.as_slice())
+    .bind(item.as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await
+}
 
 async fn finish_retrieval(
     mut tx: Transaction<'_, Postgres>,

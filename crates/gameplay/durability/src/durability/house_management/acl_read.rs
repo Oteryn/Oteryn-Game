@@ -1,10 +1,19 @@
 use super::*;
 use oteryn_gameplay_housing::house_management::{HOUSE_ACL_MEMBERS_MAX, HouseManagementList};
+use oteryn_protocol_oteryn::house::MAX_GUILD_SELECTOR_BYTES;
+
+#[derive(Clone)]
+pub struct HouseAclQuery {
+    pub house: HouseId,
+    pub list: HouseManagementList,
+    pub include_guild_selectors: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HouseAclView {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
+    pub guild_selectors: Option<Vec<String>>,
 }
 impl DurabilityRoot {
     pub async fn read_house_acl(
@@ -12,10 +21,14 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
-        house: HouseId,
-        list: HouseManagementList,
+        query: HouseAclQuery,
         content_digest: [u8; 32],
     ) -> Result<HouseAclView> {
+        let HouseAclQuery {
+            house,
+            list,
+            include_guild_selectors,
+        } = query;
         if house.world_id() != fence.runtime_scope.world_id() || content_digest == [0; 32] {
             return Err(HouseManagementError::Rejected);
         }
@@ -28,7 +41,10 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+            let current = assert_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+                || (matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+                    && active_house_session_account(&mut tx, &node, &fence).await?.is_some());
+            if !current {
                 return Ok(Err(HouseManagementError::Rejected));
             }
             let world = house.world_id().as_bytes().to_vec();
@@ -37,7 +53,7 @@ impl DurabilityRoot {
             // port so the runtime role can keep the ACL members and revision consistent.
             sqlx::query("SELECT g.guild_id FROM game_guilds g JOIN game_house_properties p ON p.owner_guild_id=g.guild_id WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2 FOR SHARE OF g")
                 .bind(&world).bind(key).fetch_optional(&mut *tx).await?;
-            let property = sqlx::query("SELECT p.state,p.content_digest,p.acl_revision::text,coalesce(game_house_effective_owner(p.world_id,p.house_key)=encode($3,'hex')::uuid,false) AS owned FROM game_house_property_lock(encode($1,'hex')::uuid,$2) p")
+            let property = sqlx::query("SELECT p.state,p.content_digest,p.ownership_generation::text,p.acl_revision::text,coalesce(game_house_effective_owner(p.world_id,p.house_key)=encode($3,'hex')::uuid,false) AS owned FROM game_house_property_lock(encode($1,'hex')::uuid,$2) p")
                 .bind(&world).bind(key).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(property) = property else { return Ok(Err(HouseManagementError::Rejected)) };
             if ![3_i16,4].contains(&property.try_get("state")?) || property.try_get::<Vec<u8>,_>("content_digest")? != content_digest {
@@ -54,7 +70,53 @@ impl DurabilityRoot {
             let Ok(members) = ids.into_iter().map(|id| id.try_into()).collect::<std::result::Result<Vec<[u8;16]>,_>>() else {
                 return Ok(Err(HouseManagementError::Rejected));
             };
-            Ok(Ok(HouseAclView { revision: numeric_u64(&property,"acl_revision")?, members }))
+            let guild_selectors = if include_guild_selectors {
+                // The list's guild rules can predate the current property-wide ACL revision.
+                // Match the active tenure and rank identity, as the access check does.
+                let rows = sqlx::query(
+                    "SELECT g.name AS guild_name, r.name AS rank_name
+                     FROM game_house_acl_guild_ranks a
+                     CROSS JOIN LATERAL jsonb_to_recordset(a.rules) AS rule(guild UUID,rank SMALLINT,identity BIGINT)
+                     JOIN game_guilds g ON g.guild_id=rule.guild AND g.world_id=a.world_id AND g.state IN(1,2)
+                     LEFT JOIN game_guild_ranks r ON r.guild_id=g.guild_id AND r.level=rule.rank
+                       AND r.house_acl_identity=rule.identity
+                     WHERE a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3
+                       AND a.ownership_generation=$4::text::numeric
+                       AND (rule.rank IS NULL OR r.level IS NOT NULL)",
+                )
+                .bind(&world)
+                .bind(key)
+                .bind(&list_key)
+                .bind(property.try_get::<&str, _>("ownership_generation")?)
+                .fetch_all(&mut *tx)
+                .await?;
+                let mut selectors = Vec::with_capacity(rows.len());
+                for row in &rows {
+                    let guild: &str = row.try_get("guild_name")?;
+                    let rank = row
+                        .try_get::<Option<&str>, _>("rank_name")?
+                        .map(|name| name.trim_matches(' '));
+                    if rank.is_some_and(|name| {
+                        name.is_empty() || name != name.trim() || name.contains(['@', '\r', '\n'])
+                    }) {
+                        return Ok(Err(HouseManagementError::Rejected));
+                    }
+                    let selector = format!("{}@{guild}", rank.unwrap_or_default());
+                    if selector.len() > MAX_GUILD_SELECTOR_BYTES {
+                        return Ok(Err(HouseManagementError::Rejected));
+                    }
+                    selectors.push(selector);
+                }
+                selectors.sort_unstable();
+                Some(selectors)
+            } else {
+                None
+            };
+            Ok(Ok(HouseAclView {
+                revision: numeric_u64(&property, "acl_revision")?,
+                members,
+                guild_selectors,
+            }))
         })).await?
     }
 }

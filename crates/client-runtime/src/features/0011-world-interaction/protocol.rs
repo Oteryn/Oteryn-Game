@@ -43,6 +43,7 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Response {
     Feedback(String),
+    FishingRefusal(oteryn_session::refusal_detail::RefusalDetail),
     Imbuement(ImbueResponse),
     PotionUtterance(world_object::PotionUtterance),
     RewardGranted([u8; 16]),
@@ -109,6 +110,7 @@ pub async fn send_framed<S: SessionStream>(
     Ok(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
+            Response::FishingRefusal(reason) => reason.reference_message().into(),
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
             Response::PotionUtterance(utterance) => utterance.text().into(),
             Response::MultiOfflineTraining => "Choose characters for offline training".into(),
@@ -274,9 +276,15 @@ fn decode_response(
             result.status,
             CommandStatus::Accepted | CommandStatus::Rejected | CommandStatus::DuplicateReplay
         )
-        && let Some(message) = refusal_message(&result.payload, selected_capabilities)
+        && let Some(detail) = use_refusal(&result.payload, selected_capabilities)
     {
-        return Response::Feedback(message.into());
+        use oteryn_session::refusal_detail::RefusalDetail;
+        return match detail {
+            RefusalDetail::FishingNoCatch | RefusalDetail::FishingMissingBait => {
+                Response::FishingRefusal(detail)
+            }
+            _ => Response::Feedback(detail.reference_message().into()),
+        };
     }
     if !matches!(
         result.status,
@@ -475,7 +483,10 @@ mod tests {
     }
 }
 
-fn refusal_message(payload: &[u8], selected_capabilities: &[u32]) -> Option<&'static str> {
+fn use_refusal(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> Option<oteryn_session::refusal_detail::RefusalDetail> {
     use oteryn_session::refusal_detail as wire;
     let (payload, detail) = if wire::command_refusal_detail_selected(selected_capabilities) {
         wire::split_command_refusal_detail(payload)
@@ -489,7 +500,12 @@ fn refusal_message(payload: &[u8], selected_capabilities: &[u32]) -> Option<&'st
     if !wire::use_can_carry_refusal_detail(disposition) {
         return None;
     }
-    detail.map(|detail| detail.reference_message())
+    detail.filter(|detail| {
+        !matches!(
+            detail,
+            wire::RefusalDetail::FishingNoCatch | wire::RefusalDetail::FishingMissingBait
+        ) || disposition == world_object::UseDisposition::NothingToUse
+    })
 }
 #[cfg(test)]
 mod refusal_tests {
@@ -555,6 +571,44 @@ mod refusal_tests {
     }
 
     #[test]
+    fn fishing_refusals_preserve_the_negotiated_reason() {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        for detail in [
+            RefusalDetail::FishingNoCatch,
+            RefusalDetail::FishingMissingBait,
+        ] {
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: vec![
+                    8,
+                    world_object::UseDisposition::NothingToUse as u8,
+                    120,
+                    detail as u8,
+                ],
+            };
+            assert_eq!(
+                decode_response(&command, "Fishing", &result, &[66, 744], None),
+                Response::FishingRefusal(detail)
+            );
+            let legacy = GatedCommandResult {
+                payload: result.payload[..2].to_vec(),
+                ..result
+            };
+            assert_eq!(
+                decode_response(&command, "Fishing", &legacy, &[66], None),
+                Response::Feedback("Fishing: nothing caught".into())
+            );
+        }
+    }
+
+    #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
         use oteryn_session::refusal_detail::{
             CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
@@ -572,11 +626,8 @@ mod refusal_tests {
                 &legacy,
                 Some(detail),
             );
-            assert_eq!(
-                refusal_message(&payload, &legacy),
-                Some(expected.reference_message())
-            );
-            assert_eq!(refusal_message(&payload, &[]), None);
+            assert_eq!(use_refusal(&payload, &legacy), Some(expected));
+            assert_eq!(use_refusal(&payload, &[]), None);
         }
         let selected = [
             CAPABILITY_REFUSAL_DETAIL_V1,
@@ -588,10 +639,7 @@ mod refusal_tests {
             120,
             RefusalDetail::Busy as u8,
         ];
-        assert_eq!(refusal_message(&busy, &legacy), None);
-        assert_eq!(
-            refusal_message(&busy, &selected),
-            Some(RefusalDetail::Busy.reference_message()),
-        );
+        assert_eq!(use_refusal(&busy, &legacy), None);
+        assert_eq!(use_refusal(&busy, &selected), Some(RefusalDetail::Busy));
     }
 }

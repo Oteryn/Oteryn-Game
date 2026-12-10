@@ -9,6 +9,11 @@ use crate::charm_wire::{
     set_once,
 };
 
+use crate::refusal_detail::{
+    MAX_REFUSAL_DETAIL_BYTES, REFUSAL_DETAIL_FIELD, RefusalDetail, split_command_refusal_detail,
+};
+
+const REFUSAL_TAG: u64 = REFUSAL_DETAIL_FIELD << 3;
 pub const CAPABILITY_GEM_ATELIER_V2: u32 = 483;
 pub const CAPABILITY_GEM_RESHAPE_CHOICE: u32 = 733;
 pub const COMMAND_TYPE_RESOLVE_RESHAPE: u32 = 6475;
@@ -443,17 +448,29 @@ pub fn decode_reply_for_session(
     bytes: &[u8],
     reshape_choice_selected: bool,
 ) -> Result<(AtelierReply, Option<ReshapeOffer>), Error> {
+    let (reply, offer, _) = decode_board_result(bytes, reshape_choice_selected, false)?;
+    Ok((reply, offer))
+}
+
+/// Decode the board and its negotiated trailing refusal field in the top-level parser.
+pub fn decode_board_result(
+    bytes: &[u8],
+    reshape_choice_selected: bool,
+    refusal_detail_selected: bool,
+) -> Result<(AtelierReply, Option<ReshapeOffer>, Option<RefusalDetail>), Error> {
     if bytes.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
     let (mut refused, mut revision, mut wheel_revision) = (None, None, None);
     let (mut in_temple, mut premium, mut bonus) = (None, None, None);
     let (mut resistance_capped, mut offer) = (None, None);
+    let mut detail = None;
     let (mut gems, mut grades, mut vessels, mut vessel_nodes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut quality_quotes, mut grade_quotes) = (Vec::new(), Vec::new());
     let mut at = 0;
     while at < bytes.len() {
+        let start = at;
         match read_varint(bytes, &mut at)? {
             8 => set_once(&mut refused, read_bool(bytes, &mut at)?)?,
             16 => set_once(&mut revision, read_varint(bytes, &mut at)?)?,
@@ -509,6 +526,10 @@ pub fn decode_reply_for_session(
             114 => {
                 read_bytes(bytes, &mut at)?;
             }
+            REFUSAL_TAG if refusal_detail_selected => {
+                detail = decode_outer_refusal(&bytes[start..], true)?;
+                break;
+            }
             _ => return Err(Error::Malformed),
         }
     }
@@ -528,7 +549,40 @@ pub fn decode_reply_for_session(
         resistance_capped: resistance_capped.ok_or(Error::Malformed)?,
     };
     encode_reply(&value)?;
-    Ok((value, offer))
+    if detail.is_some() && !value.refused {
+        return Err(Error::Malformed);
+    }
+    Ok((value, offer, detail))
+}
+
+/// An outer rejection has the empty legacy body and may carry only field 15.
+pub fn decode_outer_refusal(
+    bytes: &[u8],
+    refusal_detail_selected: bool,
+) -> Result<Option<RefusalDetail>, Error> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if !refusal_detail_selected || bytes.len() != MAX_REFUSAL_DETAIL_BYTES {
+        return Err(Error::Malformed);
+    }
+    let (body, detail) = split_command_refusal_detail(bytes)?;
+    if !body.is_empty() || detail.is_none() {
+        return Err(Error::Malformed);
+    }
+    Ok(detail)
+}
+
+/// The resolution result retains its one-byte inner disposition.
+pub fn decode_resolution_result(
+    bytes: &[u8],
+    refusal_detail_selected: bool,
+) -> Result<(bool, Option<RefusalDetail>), Error> {
+    match bytes {
+        [0] => Ok((false, None)),
+        [1, suffix @ ..] => Ok((true, decode_outer_refusal(suffix, refusal_detail_selected)?)),
+        _ => Err(Error::Malformed),
+    }
 }
 
 fn decode_gem(bytes: &[u8]) -> Result<GemView, Error> {
@@ -686,6 +740,45 @@ mod tests {
         let mut unordered = value;
         unordered.vessel_nodes.swap(0, 1);
         assert!(encode_reply(&unordered).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn atelier_v2_refusal_detail_requires_a_negotiated_final_field_and_refused_result()
+    -> Result<(), Error> {
+        let mut refused = reply();
+        refused.refused = true;
+        let legacy = encode_reply(&refused)?;
+        let detail = RefusalDetail::GemLocked;
+        let field = [REFUSAL_TAG as u8, detail as u8];
+        let detailed = [legacy.as_slice(), &field].concat();
+        assert_eq!(
+            decode_board_result(&legacy, false, true)?,
+            (refused.clone(), None, None)
+        );
+        assert_eq!(
+            decode_board_result(&detailed, false, true)?,
+            (refused, None, Some(detail))
+        );
+        assert_eq!(
+            decode_resolution_result(&[1, field[0], field[1]], true)?,
+            (true, Some(detail))
+        );
+        assert_eq!(decode_resolution_result(&[0], true)?, (false, None));
+        assert!(decode_board_result(&detailed, false, false).is_err());
+        let mut success = reply();
+        success.refused = false;
+        for bad in [
+            [encode_reply(&success)?.as_slice(), &field].concat(),
+            [detailed.as_slice(), &field].concat(),
+            [legacy.as_slice(), &[field[0], 0]].concat(),
+            [legacy.as_slice(), &[field[0]]].concat(),
+            [field.as_slice(), legacy.as_slice()].concat(),
+        ] {
+            assert!(decode_board_result(&bad, false, true).is_err());
+        }
+        assert!(decode_resolution_result(&[0, field[0], field[1]], true).is_err());
+        assert!(decode_resolution_result(&[1, field[0], field[1]], false).is_err());
         Ok(())
     }
 

@@ -126,6 +126,7 @@ fn scenario() -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let digest = world.base().digest();
         // The bundle World offers capability 66; the door at (12, 1) has no route.
         for (command_id, requested, expected) in [

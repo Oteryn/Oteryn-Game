@@ -553,3 +553,59 @@ fn ticket_requests(stack: &Stack) -> usize {
         .filter(|request| request.starts_with("POST /api/v1/game-auth/tickets "))
         .count()
 }
+
+#[test]
+fn rem01c_admitted_play_exit_makes_diagnostic_visible() -> TestResult {
+    test_thread(|| {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(async {
+            let mut owner = HostOwner::new(None)?;
+            let (link, mut peer, task) = crate::play::PlayLink::fixture_start_wire(&[6])
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+            view.set_preference_character([4; 16]);
+            owner.finish_admission(Ok((view, link)), None);
+            assert_eq!(owner.phase, Phase::Playing);
+            assert!(!owner.login.visible);
+            use oteryn_protocol_oteryn::{FoundationProtocolError, encode_protocol_error};
+            oteryn_session::write_frame(
+                &mut peer,
+                &encode_protocol_error(FoundationProtocolError::MalformedFrame, 1)?,
+            )
+            .await?;
+            task.await?;
+            owner.poll([800, 600]);
+            assert!(owner.login.visible);
+            assert!(
+                owner
+                    .login
+                    .form
+                    .alert()
+                    .is_some_and(|(_, text)| text.contains("Server error"))
+            );
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn rem01c_switch_maintenance_keeps_carried_advice_through_countdown() -> TestResult {
+    let mut owner = HostOwner::new(None)?;
+    owner.arrival_advice = "Moved 1. 2 remaining.".into();
+    let now = Instant::now();
+    let retry_at = now + Duration::from_secs(120);
+    owner.finish_admission(
+        Err(crate::GameplayEntryError::Maintenance { retry_at }),
+        None,
+    );
+    for instant in [now + Duration::from_secs(1), retry_at] {
+        owner.login.form.refresh_gate_message(instant);
+        assert!(owner.login.visible);
+        let (_, text) = owner.login.form.alert().ok_or("login alert")?;
+        assert!(text.contains("Moved 1. 2 remaining."), "{text}");
+    }
+    Ok(())
+}

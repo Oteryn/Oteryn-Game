@@ -123,7 +123,7 @@ fn drop_on(
     let play = owner.play.as_ref().ok_or("play")?;
     assert!(play.link.item_drag_begin(source.drag(owner).ok_or("drag")?));
     play.link.item_drag_drop(target.destination);
-    let PlayCommand::MoveItem(request) = commands.try_recv()? else {
+    let Some(request) = play.link.fixture_item_move(&commands.try_recv()?) else {
         return Err("move".into());
     };
     Ok(request.destination)
@@ -202,7 +202,7 @@ fn the_fallback_backpack_panel_sends_its_slot_in_manual_sort_mode() -> Result {
         let play = owner.play.as_ref().ok_or("play")?;
         assert!(play.link.item_drag_begin(source.drag(owner).ok_or("drag")?));
         play.link.item_drag_drop(target.destination);
-        let PlayCommand::MoveItem(request) = commands.try_recv()? else {
+        let Some(request) = play.link.fixture_item_move(&commands.try_recv()?) else {
             return Err("move".into());
         };
         assert_eq!(

@@ -1,6 +1,8 @@
 //! Commands and confirmed views share the session's capability, ordering and replay checks.
 use oteryn_session::{
-    CharacterId, wheel_presentation,
+    CharacterId, FoundationProtocolError,
+    refusal_detail::{REFUSAL_DETAIL_FIELD, RefusalDetail, command_refusal_detail_selected},
+    wheel_presentation,
     world_context::world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
 };
 pub use oteryn_session::{CommandStatus, atelier, wheel};
@@ -88,6 +90,82 @@ pub struct WheelResponse {
     pub gift_activation: Option<Result<Vec<u8>, CommandStatus>>,
 }
 
+impl WheelResponse {
+    /// Includes an outer refusal retained in a replay as well as a board or resolution refusal.
+    pub fn atelier_outcome(
+        &self,
+        reshape_choice_selected: bool,
+    ) -> Option<(bool, Option<RefusalDetail>)> {
+        atelier_outcome(
+            self.kind,
+            self.status,
+            &self.payload,
+            reshape_choice_selected,
+        )
+        .ok()
+        .flatten()
+    }
+}
+
+fn atelier_outcome(
+    kind: u32,
+    status: CommandStatus,
+    payload: &[u8],
+    reshape_choice_selected: bool,
+) -> Result<Option<(bool, Option<RefusalDetail>)>, SessionError> {
+    use atelier::v2;
+    let resolve = kind == v2::COMMAND_TYPE_RESOLVE_RESHAPE;
+    if !resolve
+        && !(v2::COMMAND_TYPE_ATELIER_V2_QUERY..=v2::COMMAND_TYPE_ATELIER_V2_RESHAPE)
+            .contains(&kind)
+    {
+        return Ok(None);
+    }
+    let outcome = match status {
+        CommandStatus::DuplicateOutcomeExpired => return Ok(None),
+        // A replay whose original payload cannot be shown has an empty fallback.
+        CommandStatus::DuplicateReplay if payload.is_empty() => return Ok(None),
+        CommandStatus::Rejected => {
+            v2::decode_outer_refusal(payload, true).map(|detail| (true, detail))
+        }
+        CommandStatus::DuplicateReplay
+            if payload.first() == Some(&((REFUSAL_DETAIL_FIELD as u8) << 3)) =>
+        {
+            v2::decode_outer_refusal(payload, true).map(|detail| (true, detail))
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if resolve => {
+            v2::decode_resolution_result(payload, true)
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            v2::decode_board_result(payload, reshape_choice_selected, true)
+                .map(|(reply, _, detail)| (reply.refused, detail))
+        }
+    };
+    outcome
+        .map(Some)
+        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedEnvelope))
+}
+
+fn validate_atelier_result(
+    kind: u32,
+    result: &GatedCommandResult,
+    choice_selected: bool,
+    detail_selected: bool,
+) -> Result<(), SessionError> {
+    let outcome = atelier_outcome(kind, result.status, &result.payload, choice_selected);
+    if detail_selected {
+        return outcome.map(|_| ());
+    }
+    // Legacy exchanges leave invalid legacy projections to the panel. A known
+    // extension still requires negotiation before the panel can consume it.
+    if matches!(outcome, Ok(Some((_, Some(_))))) {
+        return Err(SessionError::Protocol(
+            FoundationProtocolError::MalformedEnvelope,
+        ));
+    }
+    Ok(())
+}
+
 fn query_payload(result: GatedCommandResult) -> Result<Vec<u8>, CommandStatus> {
     match result.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(result.payload),
@@ -106,6 +184,8 @@ fn refresh_result(
             | SessionError::ScopeChanged
             | SessionError::LogoutInterrupted { .. }),
         ) => Err(error),
+        // A malformed reply is a protocol failure, not a lost read: it ends the session.
+        Err(error @ (SessionError::Protocol(_) | SessionError::SessionUnusable)) => Err(error),
         // A failed read cannot undo a received mutation. The session still owns
         // transport failure handling and rejects further traffic if poisoned.
         Err(_) if preserve_receipt => Ok(None),
@@ -145,6 +225,9 @@ pub async fn send_with_refresh<S: SessionStream>(
     let result = session
         .gated_command(request_capability, request.kind, &request.payload)
         .await?;
+    let choice_selected = session.is_selected(atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE);
+    let detail_selected = command_refusal_detail_selected(session.selected_capabilities());
+    validate_atelier_result(request.kind, &result, choice_selected, detail_selected)?;
     let mut response = WheelResponse {
         kind: request.kind,
         status: result.status,
@@ -187,6 +270,15 @@ pub async fn send_with_refresh<S: SessionStream>(
                     &atelier::v2::encode_query(),
                 )
                 .await
+                .and_then(|result| {
+                    validate_atelier_result(
+                        atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+                        &result,
+                        choice_selected,
+                        detail_selected,
+                    )?;
+                    Ok(result)
+                })
         } else {
             session
                 .gated_command(

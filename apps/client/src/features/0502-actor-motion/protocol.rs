@@ -4,7 +4,7 @@ use crate::play::{
 };
 #[cfg(bevy_shell)]
 use crate::play::{PlayLink, feature_local_text_messages::view::NoticeKind};
-use oteryn_session::{CommandStatus, SessionEvent};
+use oteryn_session::{CommandStatus, GatedCommandResult, SessionEvent};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::play) struct PendingMount {
@@ -30,7 +30,24 @@ impl Outbox {
         }
     }
 
-    pub(in crate::play) fn mount_result(&self, status: CommandStatus) {
+    pub(in crate::play) fn mount_result(&self, result: &GatedCommandResult, detailed: bool) {
+        use oteryn_session::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+        let status = if result.status == CommandStatus::Accepted && !result.payload.is_empty() {
+            CommandStatus::Rejected
+        } else {
+            result.status
+        };
+        let detail = if detailed
+            && matches!(
+                result.status,
+                CommandStatus::Rejected | CommandStatus::DuplicateReplay
+            ) {
+            split_command_refusal_detail(&result.payload)
+                .ok()
+                .and_then(|(body, detail)| detail.filter(|_| body.is_empty()))
+        } else {
+            None
+        };
         let mut mailbox = lock(&self.0);
         if let Some(pending) = mailbox.mount_pending {
             mailbox.mount_pending = (status == CommandStatus::Accepted
@@ -40,10 +57,25 @@ impl Outbox {
                 accepted: true,
                 ..pending
             });
+            if detail == Some(RefusalDetail::NoUsableMount)
+                && mailbox.properties.appearance.selected
+            {
+                #[cfg(bevy_shell)]
+                if !mailbox.properties.appearance.open {
+                    use crate::play::feature_0199_cyclopedia_character::input::Window;
+                    mailbox.cyclopedia_openings.begin(Window::Outfit);
+                }
+                mailbox.properties.appearance.open = true;
+                #[cfg(bevy_shell)]
+                return;
+            }
             #[cfg(bevy_shell)]
-            if status == CommandStatus::Rejected {
-                // The Mount reply carries only a status, so use the generic cancel message.
-                mailbox.window_notice(NoticeKind::System, tr!("Sorry, not possible.").into());
+            if status == CommandStatus::Rejected || detail.is_some() {
+                let text = detail.map_or("Sorry, not possible.", RefusalDetail::reference_message);
+                mailbox.window_notice(
+                    NoticeKind::System,
+                    oteryn_client_ui::localization::tr(text).into(),
+                );
             }
         }
     }

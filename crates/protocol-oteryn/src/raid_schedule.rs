@@ -1,5 +1,5 @@
-//! Read-only raid progress observed by an admitted player. Raid execution remains
-//! entirely server driven: this command cannot start, advance, or cancel a raid.
+//! Raid progress and live announcement controls for an admitted player. Raid
+//! execution remains entirely server driven.
 use crate::charm_wire::{
     CyclopediaWireError, WireResult, push_message_field, push_nonzero_varint_field, read_bytes,
     read_varint, set_once,
@@ -8,6 +8,7 @@ pub const CAPABILITY_RAID_SCHEDULE_V1: u32 = 149;
 pub const COMMAND_TYPE_RAID_SCHEDULE_QUERY: u32 = 171;
 pub const COMMAND_TYPE_RAID_SUBSCRIBE: u32 = 172;
 pub const COMMAND_TYPE_RAID_NOTICE_ACK: u32 = 173;
+pub const MAX_RAID_NOTICE_ID_BYTES: usize = 16;
 pub const MAX_RAID_KEY_BYTES: usize = 128;
 pub const MAX_RAID_QUERY_RESULT_BYTES: usize = 192;
 
@@ -25,6 +26,23 @@ pub fn decode_raid_schedule_query(payload: &[u8]) -> WireResult<()> {
     } else {
         Err(CyclopediaWireError::Malformed)
     }
+}
+
+pub fn decode_raid_subscribe(payload: &[u8]) -> WireResult<bool> {
+    match payload {
+        [0] => Ok(false),
+        [1] => Ok(true),
+        _ => Err(CyclopediaWireError::Malformed),
+    }
+}
+
+/// The server-message delta's new revision, encoded as eight big-endian bytes.
+/// Other identifiers within the wire limit are unknown to this delivery stream.
+pub fn decode_raid_notice_ack(payload: &[u8]) -> WireResult<Option<u64>> {
+    if payload.len() > MAX_RAID_NOTICE_ID_BYTES {
+        return Err(CyclopediaWireError::LimitExceeded);
+    }
+    Ok(payload.try_into().ok().map(u64::from_be_bytes))
 }
 
 pub fn encode_raid_schedule_state(state: &RaidScheduleState) -> WireResult<Vec<u8>> {

@@ -65,15 +65,29 @@ impl Outbox {
     ) {
         lock(&self.0).browse_field.inventory = inventory;
     }
+    #[cfg(test)]
     pub(in crate::play) fn browse_field_moved(
         &self,
         outcome: Option<oteryn_client_runtime::inventory::MoveResponse>,
     ) {
-        let mut m = lock(&self.0);
-        if finish_reply(&mut m.browse_field) {
-            m.browse_field.feedback =
-                Some(oteryn_client_runtime::inventory::feedback(outcome).into());
+        if let Some(response) = outcome
+            && self.fixture_settle_slot(
+                crate::play::mailbox::logout::ExchangeSlot::ItemMove,
+                crate::play::mailbox::logout::ExchangeReply::ItemMove { command_id: 1, response },
+            )
+        {
+            return;
         }
+        apply_move(&mut lock(&self.0).browse_field, outcome);
+    }
+}
+
+pub(in crate::play) fn apply_move(
+    panel: &mut BrowseFieldPanel,
+    outcome: Option<oteryn_client_runtime::inventory::MoveResponse>,
+) {
+    if finish_reply(panel) {
+        panel.feedback = Some(oteryn_client_runtime::inventory::feedback(outcome).into());
     }
 }
 
@@ -91,7 +105,7 @@ pub(super) fn request(
     Some(command)
 }
 
-pub(super) fn begin_move(
+pub(in crate::play) fn begin_move(
     panel: &mut BrowseFieldPanel,
     source: ItemHandle,
     destination: ItemMoveDestination,
@@ -114,7 +128,7 @@ pub(super) fn begin_move(
     true
 }
 
-pub(super) fn send_failed(panel: &mut BrowseFieldPanel) {
+pub(in crate::play) fn send_failed(panel: &mut BrowseFieldPanel) {
     panel.pending = false;
     panel.feedback_target = None;
     panel.feedback = Some(tr!("The session has ended").into());

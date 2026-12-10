@@ -36,12 +36,12 @@ fn srx3_soulpit_native_use_scope_barrier_and_spawn_postgres() -> TestResult {
 
 #[test]
 fn srx3_soulpit_occupied_boss_cell_still_spawns_and_awards_xp_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::Player))
+    run_native_soulpit_scenario(false, false, false, false, false, Some(BossTileOccupant::Player))
 }
 
 #[test]
 fn srx3_soulpit_ordinary_monster_boss_collision_awards_xp_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::OrdinaryMonster))
+    run_native_soulpit_scenario(false, false, false, false, false, Some(BossTileOccupant::OrdinaryMonster))
 }
 
 #[test]
@@ -62,7 +62,12 @@ fn srx3_soulpit_native_early_exit_retires_private_encounter_postgres() -> TestRe
 
 #[test]
 fn srx3_soulpit_native_entry_delivers_source_teleport_effect_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, true, None)
+    run_native_soulpit_scenario(false, false, false, true, false, None)
+}
+
+#[test]
+fn fast_reconnect_loss_overlap_malformed_activity_ack_postgres() -> TestResult {
+    run_native_soulpit_scenario(false, false, false, false, true, None)
 }
 
 fn native_soulpit_scenario(
@@ -70,7 +75,7 @@ fn native_soulpit_scenario(
     retained_grace: bool,
     early_exit: bool,
 ) -> TestResult {
-    run_native_soulpit_scenario(fault_after_commit, retained_grace, early_exit, false, None)
+    run_native_soulpit_scenario(fault_after_commit, retained_grace, early_exit, false, false, None)
 }
 
 fn run_native_soulpit_scenario(
@@ -78,6 +83,7 @@ fn run_native_soulpit_scenario(
     retained_grace: bool,
     early_exit: bool,
     entry_cue_only: bool,
+    malformed_ack: bool,
     occupy_before_final_wave: Option<BossTileOccupant>,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -337,6 +343,14 @@ fn run_native_soulpit_scenario(
                 .await } else {
                 let build_payload = |frames: &[Vec<u8>]| capture::core_use_payload(frames,&intent,reference.get(),
                     source_admission.continuity.selected_capabilities.as_slice().contains(&oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1));
+                if malformed_ack {
+                    super::guild_wire_fixtures::exchange_malformed_activity_ack(
+                        &owner, &mut admitted,
+                        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT, build_payload,
+                    ).await?;
+                    eprintln!("PG_EXECUTED activity ack: MalformedEnvelope on destination generation");
+                    return Ok(());
+                }
                 let (status, payload, scope, actual_command) = if entry_cue_only {
                     // Canary47df soulpit fight:75 -> libs/functions/lever.lua165-175:
                     // the actual destination player receives CONST_ME_TELEPORT (11).

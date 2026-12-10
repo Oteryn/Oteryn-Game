@@ -68,7 +68,7 @@ impl SequencedOutcome for AtelierOutcome {
             Self::Committed { revision, .. } | Self::AlreadyCommitted { revision, .. } => {
                 Some(*revision)
             }
-            Self::Refused | Self::RecordedRefusal(_) => None,
+            Self::Refused(_) | Self::RecordedRefusal(_) => None,
         }
     }
 }

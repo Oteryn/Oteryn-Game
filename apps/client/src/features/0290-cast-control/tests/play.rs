@@ -79,7 +79,7 @@ fn s17a_native_consent_reads_and_uses_the_confirmed_character_revision()
         Message::decode(&query.payload).map_err(|e| format!("{e:?}"))?,
         Message::ConsentQuery
     );
-    outbox.cast_consent_result(&ServerMechanicResponse {
+    outbox.cast_consent_result(&query, &ServerMechanicResponse {
         command_id: 1,
         status: CommandStatus::Accepted,
         server_sequence: 1,

@@ -38,7 +38,10 @@ message HouseIntentV1 {
 // Owner may read every list; Subowner may read only Guest. Session/World/content
 // and the real door binding are checked by the same server owner as writes.
 message HouseAclReadV1 { string house_key = 1; uint32 role = 2; HouseDoorPositionV1 door = 3; } // role 1 Guest, 2 Subowner, 3 Door
-message HouseAclSnapshotV1 { repeated bytes character_ids = 1; } // <=200 unique UUIDv7, canonical order
+message HouseAclSnapshotV1 {
+  repeated bytes character_ids = 1; // <=200 unique UUIDv7, canonical order
+  HouseGuildSelectorsV1 guild_selectors = 2; // present with selected capability 752, including an empty list
+}
 message HouseQueryV1 { bytes world_id = 1; string town = 2; optional string cursor = 3; optional bool details = 4; HouseAclReadV1 acl = 5; }
 message HouseSummaryV1 {
   string house_key = 1;

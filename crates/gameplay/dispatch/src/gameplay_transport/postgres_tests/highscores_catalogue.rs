@@ -267,3 +267,243 @@ fn highscores_catalogue_and_type_predicate_reach_dispatch_client_state_and_selec
     }
     Ok(())
 }
+
+#[test]
+fn highscores_catalogue_route_distinguishes_invalid_filter_and_unavailable_read() -> TestResult {
+    use super::cyclopedia_fixtures::support::{exchange, exchange_frame};
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::highscores::{HighscoresQuery, decode_highscores_result};
+    use oteryn_protocol_oteryn::highscores_loyalty::{
+        CAPABILITY_HIGHSCORES_LOYALTY_V2, LOYALTY_CATEGORY,
+    };
+    use oteryn_protocol_oteryn::refusal_detail::{
+        RefusalDetail as Reason, split_command_refusal_detail,
+    };
+
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_async(|admin| async move {
+        let h =
+            Harness::create_with_admission_seed(admin, "highscores_refusals", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        deps.runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let owner = deps.owner(&h, &authority);
+        deps.initialize(&owner).await;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(deps.admitted.game_session_id)
+                .await?
+                .0;
+        let mut admitted = deps.admitted;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let world = admitted.world_id;
+        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',1,20,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'catalogue-fixture')")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        super::highscores_world_fixtures::snapshot(
+            &h.pool,
+            world,
+            1,
+            current.commit().character_id().as_bytes(),
+            1,
+        )
+        .await?;
+        let query = HighscoresQuery {
+            world: None,
+            details: true,
+            category: 1,
+            vocation: 3,
+            page: 1,
+            snapshot_id: 0,
+        };
+        let valid = wire::encode_query(query, Some(WorldType::Optional)).map_err(debug)?;
+        let wrong = wire::encode_query(query, Some(WorldType::Open)).map_err(debug)?;
+        let missing = wire::encode_query(
+            HighscoresQuery {
+                category: 2,
+                ..query
+            },
+            None,
+        )
+        .map_err(debug)?;
+        let loyalty = wire::encode_query(
+            HighscoresQuery {
+                category: LOYALTY_CATEGORY,
+                ..query
+            },
+            None,
+        )
+        .map_err(debug)?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[9, 507, 66, 744])
+                .ok_or("catalogue selection")?;
+        let frame = exchange_frame(&owner, &mut admitted, 1, wire::COMMAND_QUERY, &loyalty).await?;
+        let envelope = crate::foundation::decode_wire_envelope(&frame).map_err(debug)?;
+        let terminal = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+        assert_eq!(terminal.status, CommandStatus::Rejected);
+        assert_eq!(
+            terminal.error_code,
+            oteryn_protocol_oteryn::FoundationProtocolError::NotSupported as u32
+        );
+        assert!(terminal.payload.is_empty());
+
+        let mut details = Vec::new();
+        let mut expected = Vec::new();
+        let mut previous = None;
+        for selected in [false, true] {
+            let mut caps = vec![9, 66, 507, CAPABILITY_HIGHSCORES_LOYALTY_V2];
+            if selected {
+                caps.push(744);
+            }
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &caps)
+                    .ok_or("catalogue selection")?;
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_HIGHSCORES_LOYALTY_V2)
+            );
+            for (kind, payload, reason) in [
+                (wire::COMMAND_CATALOGUE, &[0][..], Reason::InvalidRequest),
+                (wire::COMMAND_QUERY, &[0][..], Reason::InvalidRequest),
+                (wire::COMMAND_QUERY, &wrong[..], Reason::InvalidRequest),
+                (wire::COMMAND_QUERY, &missing[..], Reason::Unavailable),
+                (wire::COMMAND_QUERY, &loyalty[..], Reason::Unavailable),
+            ] {
+                let id = admitted.continuity.next_command_id;
+                let (status, bytes) = exchange(&owner, &mut admitted, id, kind, payload).await?;
+                assert_eq!(status, CommandStatus::Rejected);
+                let (base, detail) = split_command_refusal_detail(&bytes).map_err(debug)?;
+                assert!(base.is_empty());
+                details.push(detail);
+                expected.push(selected.then_some(reason));
+            }
+            let (status, bytes, replay) =
+                busy_query_and_replay(&owner, &mut admitted, &valid).await?;
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(bytes, replay, "the retained Busy reply keeps its bytes");
+            let (base, detail) = split_command_refusal_detail(&bytes).map_err(debug)?;
+            assert!(base.is_empty());
+            details.push(detail);
+            expected.push(selected.then_some(Reason::Busy));
+
+            let id = admitted.continuity.next_command_id;
+            let (status, bytes) =
+                exchange(&owner, &mut admitted, id, wire::COMMAND_QUERY, &valid).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert!(
+                decode_highscores_result(&bytes)
+                    .map_err(debug)?
+                    .rows
+                    .is_empty()
+            );
+            let (status, catalogue) =
+                exchange(&owner, &mut admitted, id + 1, wire::COMMAND_CATALOGUE, &[]).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::decode_catalogue(&catalogue).map_err(debug)?.len(), 1);
+            if let Some(legacy) = &previous {
+                assert_eq!(legacy, &(bytes, catalogue));
+            } else {
+                previous = Some((bytes, catalogue));
+            }
+        }
+        assert_eq!(details, expected, "highscores route refusal details");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await.map_err(debug)?;
+        Ok(())
+    })
+}
+
+async fn busy_query_and_replay(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::AdmittedSession,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>, Vec<u8>)> {
+    use super::party_membership_fixtures::read_live_frame;
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        fixture_checkout,
+        tcp_tls::write_frame,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, decode_command_result, encode_client_command,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let session = *admitted;
+    let generation = session.continuity.connection_generation;
+    let id = session.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1024);
+    let drive = async {
+        loop {
+            let frame = read_live_frame(&mut client, generation).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        let held = fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let command = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id: id,
+                command_type: wire::COMMAND_QUERY,
+                payload,
+            },
+        )?;
+        let first = read_query_reply(&mut client, generation, &command).await?;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let replay = read_query_reply(&mut client, generation, &command).await?;
+        assert_eq!(replay.0, CommandStatus::DuplicateReplay);
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>((first.0, first.1, replay.1))
+    };
+    async fn read_query_reply(
+        client: &mut tokio::io::DuplexStream,
+        generation: u64,
+        command: &[u8],
+    ) -> TestResult<(CommandStatus, Vec<u8>)> {
+        write_frame(client, command).await?;
+        loop {
+            let frame = read_live_frame(client, generation).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                return Ok((reply.status, reply.payload.to_vec()));
+            }
+        }
+    }
+    let (end, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(
+            serve_admitted(&mut server, session, owner, IDLE_LIVENESS),
+            drive,
+        ),
+    )
+    .await?;
+    let result = result?;
+    let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+        return Err(format!("highscores serve ended: {end:?}").into());
+    };
+    *admitted = current;
+    Ok(result)
+}

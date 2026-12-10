@@ -257,12 +257,7 @@ fn pc04_house_move_out_scenario() -> Result<(), Error> {
                     assert!(!ended.pending && !ended.selected && !ended.open);
                     assert!(ended.summary.is_empty() && ended.fields.iter().all(String::is_empty));
                     assert!(ended.feedback.contains("ended"));
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

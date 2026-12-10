@@ -176,6 +176,8 @@ fn seam_join_named_entities_retry_busy_holder_before_chat_open() -> TestResult {
 
 #[test]
 fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> TestResult {
+    use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
+
     super::kill_reward_e2e_fixtures::scenario_thread::run("seam-house-input", || {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(admin, "seam_house_input", false, false)
@@ -208,7 +210,9 @@ fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> Test
                 missing.item_fence = None;
                 assert!(matches!(
                     owner.house_transfer_input(missing).await,
-                    Err(crate::durability::DurabilityError::Unavailable)
+                    Err(crate::durability::DurabilityError::SessionUseAuthorization(
+                        GameSessionUseAuthorizationErrorV1::StaleAuthority
+                    ))
                 ));
                 let input = crate::durability::DurabilityRoot::with_holder_owner(
                     owner.house_transfer_input(admitted),

@@ -1,7 +1,7 @@
 //! Session seam and feature defaults used by the production driver and synthetic scenarios.
 pub use super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp;
 use crate::combat_input::{CombatCommand, CombatReport};
-use oteryn_client_runtime::{imbue::ImbueResponse, prey::PreyResponse, stash::StashResponse};
+use oteryn_client_runtime::{prey::PreyResponse, stash::StashResponse};
 use oteryn_session::{
     LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome, WorldSpatialEntity,
 };
@@ -204,13 +204,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn imbue_selected(&self) -> bool {
         false
     }
-    fn imbue(
-        &mut self,
-        _command: &oteryn_client_runtime::imbue::ImbueCommand,
-    ) -> impl Future<Output = Result<ImbueResponse, SessionError>> + Send
-    {
-        async { Err(SessionError::CapabilityNotSelected { capability: 68 }) }
-    }
     fn player_trade_items(&self) -> oteryn_client_runtime::player_trade::TradeItems {
         Default::default()
     }
@@ -336,6 +329,9 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         None
     }
+    fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
+        None
+    }
     fn feature_snapshot(&self, _domain: u32) -> Option<Vec<u8>> {
         None
     }
@@ -352,6 +348,16 @@ super::feature_0014_container_tree::protocol::session_trait! {
         >,
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
+    }
+    fn receipt_resume_available(&self, _kind: oteryn_session::ResumeReceipt) -> bool {
+        false
+    }
+    fn recover_receipt(
+        &mut self,
+        _kind: oteryn_session::ResumeReceipt,
+        _key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> impl Future<Output = Result<Option<oteryn_session::GatedCommandResult>, SessionError>> + Send {
+        async { Ok(None) }
     }
     fn market_selected(&self) -> bool {
         false

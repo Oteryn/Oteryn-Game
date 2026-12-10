@@ -14,7 +14,10 @@ impl<S: crate::SessionStream> crate::Session<S> {
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await;
         let result = self.poison_on_error(result)?;
-        if result.status != crate::CommandStatus::Rejected || !result.payload.is_empty() {
+        // A duplicate replay repeats the original result bytes.
+        if result.status == crate::CommandStatus::Accepted
+            || (result.status == crate::CommandStatus::Rejected && !result.payload.is_empty())
+        {
             let validation = self.decode_use_receipt(&result.payload).map(|_| ());
             // A shrine's accepted object Use returns its negotiated window instead of a receipt.
             let validation = validation.or_else(|error| {

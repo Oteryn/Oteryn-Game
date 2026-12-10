@@ -33,6 +33,7 @@ enum FieldUse {
 
 #[derive(Debug)]
 pub(super) struct PendingFieldRemoval {
+    pub(super) actor: crate::foundation::ExactActorRef,
     pub(super) fence: CurrentCharacterItemFence,
     pub(super) content: [u8; 32],
     pub(super) target: SpellGroundTarget,
@@ -277,8 +278,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(FieldUse::Jam);
             }
             let item=item.item_instance_id;
-            crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&read,item,Some(tool),Some(command.command_id),Some(binding)).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let pending=PendingFieldRemoval{fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding)};
+            let write = read.authorize_write(&mut tx, permit, owner.root).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+            crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&write,item,Some(tool),Some(command.command_id),Some(binding)).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let pending=PendingFieldRemoval{actor,fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding)};
             let mut window=permit.open_commit_window(pending,park);
             *committing=true;
             crate::durability::pvp_live::commit_live_pvp_transaction(tx,deadline,&mut window).await?;
@@ -403,10 +405,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                {
+                    let runtime = owner.runtime.try_lock().map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    if !runtime.bound_attacker_lease(pending.actor, pending.fence.game_session_id)
+                        .is_ok_and(|lease| {
+                            lease.generation() == pending.fence.character_lease_generation
+                                && lease.character_id().as_bytes() == pending.fence.character_id.as_bytes()
+                        })
+                    {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                }
+                let write = read.authorize_write(&mut tx, window.permit(), owner.root)
+                    .await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 crate::durability::field_removal::remove_field_in_transaction(
                     &mut tx,
                     owner.root,
-                    &read,
+                    &write,
                     pending.item,
                     pending.tool,
                     pending.command,

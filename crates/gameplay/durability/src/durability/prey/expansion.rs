@@ -57,7 +57,8 @@ impl DurabilityRoot {
                 gate,
                 Some((delivery, slot_purchase)),
             )
-            .await?;
+            .await
+            .map_err(CharacterProgressionError::from)?;
         receipt.ok_or(PreyExpansionError::AlreadyOwned)
     }
 

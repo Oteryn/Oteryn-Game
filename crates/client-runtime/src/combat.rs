@@ -43,6 +43,7 @@ pub enum CombatReport {
     Stop(AttackIntentDisposition),
     Modes(AttackIntentDisposition),
     Cast(SpellCastDisposition),
+    Refused(oteryn_session::refusal_detail::RefusalDetail),
 }
 
 impl CombatReport {
@@ -55,6 +56,7 @@ impl CombatReport {
             Self::Modes(AttackIntentDisposition::Ok) => Some("Combat modes updated"),
             Self::Stop(disposition) | Self::Modes(disposition) => Some(attack_text(disposition)),
             Self::Cast(disposition) => Some(crate::spell::feedback_text(disposition)),
+            Self::Refused(detail) => Some(detail.reference_message()),
         }
     }
 }

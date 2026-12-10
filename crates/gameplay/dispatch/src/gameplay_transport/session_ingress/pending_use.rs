@@ -59,6 +59,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         super::super::npc_trade_command::Mode,
     ),
     PackedNpcTrade,
+    PartyHunt {
+        fence: CurrentCharacterItemFence,
+        binding: [u8; 32],
+    },
     Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),
     HouseGuildCommand(

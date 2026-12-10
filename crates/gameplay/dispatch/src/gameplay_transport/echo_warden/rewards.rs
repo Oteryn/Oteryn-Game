@@ -91,7 +91,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             {
-                Ok(_) => {}
+                Ok(outcome) => {
+                    if outcome.first_species && !outcome.replayed {
+                        self.states.server_messages.send_leader_monster_killed(
+                            recipient.session,
+                            fence.connection_generation.get(),
+                            &entry.creature,
+                            outcome.points,
+                        );
+                    }
+                }
                 Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                 Err(error) => operator_event(&format!(
                     "echo_warden_reward_refused creature={} reason={error:?}",

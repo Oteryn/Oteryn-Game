@@ -24,10 +24,21 @@ const OFFERS: &[OfferedCapability] = &[
     OfferedCapability { id: 11, requires: &[15, 18] }, OfferedCapability { id: 15, requires: &[4] },
     OfferedCapability { id: 18, requires: &[4, 6] }, OfferedCapability { id: 49, requires: &[] },
     OfferedCapability { id: 86, requires: &[] },
+    OfferedCapability { id: 515, requires: &[49] },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Case { ResidentLostAck(u32), Resident, OwnerBusy, NonResident, Guest, WrongScope, ChannelIdle, ChannelSpellReserved }
+pub(super) enum Case {
+    GuildAclLostAck,
+    ResidentLostAck(u32),
+    Resident,
+    OwnerBusy,
+    NonResident,
+    Guest,
+    WrongScope,
+    ChannelIdle,
+    ChannelSpellReserved,
+}
 
 pub(super) fn run_case(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -71,7 +82,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let room = native_pin.qualified_room().clone();
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     let pin = ChannelContentPin::from_activation(base.admitted.world_id, 1, active.identity().server_artifact_digest(), native_pin.identity().client_artifact_digest(), native_pin.frame_binding().digest(), native_pin.qualified_room().map_revision_digest(), (32309, 32805, 7));
-    if matches!(case, Case::ResidentLostAck(_)) {
+    if matches!(case, Case::ResidentLostAck(_) | Case::GuildAclLostAck) {
         // House resume validates the runtime's content pin against the origin Channel's activation.
         let world = base.admitted.world_id;
         let channel = base.admitted.channel_id;
@@ -167,8 +178,21 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     h.root.assign_house_scope(HouseScopeAssignmentRequest { operation_key: OperationKey::from_bytes([82; 32]), actor: ControlActor::new("oteryn_test_admin").map_err(debug)?, actor_role: "oteryn_test_admin".into(), command: HouseScopeAssignmentCommand::Assign { house: HouseId::new(deps.admitted.world_id, HOUSE).ok_or("House")?, target: h.node.fact() } }).await.map_err(debug)?;
     let (current, _) = FreshAdmissionStore::from_root(h.root.clone()).current_session_at(deps.admitted.game_session_id).await?;
     let mut admitted = deps.admitted; admitted.first_entry = FirstEntryOutcome::Positioned; admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18, 49, 86]).ok_or("House destroy capability selection")?;
-    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3280", 1), (target_key(case), 1)]).await?;
+    let supported: &[u32] = if case == Case::GuildAclLostAck {
+        &[4, 6, 11, 15, 18, 49, 86, 515]
+    } else {
+        &[4, 6, 11, 15, 18, 49, 86]
+    };
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), supported)
+            .ok_or("House capability selection")?;
+    if case != Case::GuildAclLostAck {
+        super::item_look_fixtures::seed_main_backpack(
+            h,
+            &[("oteryn:item.tibia.i3280", 1), (target_key(case), 1)],
+        )
+        .await?;
+    }
     let house_scope = !matches!(case, Case::WrongScope | Case::ChannelIdle | Case::ChannelSpellReserved);
     if house_scope {
         let mut transfer = vec![8, 1, 18, HOUSE.len() as u8];
@@ -197,6 +221,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .is_ok_and(|facts| facts.control_loss.is_none())
             && states.spell_idle(&runtime, deps.actor, admitted.game_session_id);
         assert_eq!(old_expression, case == Case::ChannelIdle);
+    }
+    if case == Case::GuildAclLostAck {
+        return check_guild_acl_resume(h, &owner, admitted).await;
     }
     let target = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_)) {
         successful_target(
@@ -274,4 +301,100 @@ async fn place_target(h: &Harness, owner_id: [u8; 16], target: [u8; 16]) -> Test
     sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)").bind(target.as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)").bind(target.as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(owner_id).bind(id(74).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?; Ok(())
+}
+
+async fn check_guild_acl_resume(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::house_management::{HouseManagementError, HouseManagementRequest};
+    use crate::foundation::{CommandId, CommandRef, GameSessionState};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use oteryn_gameplay_housing::house_management::{HouseManagementAction, HouseManagementList};
+    use oteryn_protocol_oteryn::house as wire;
+
+    let revision = || async {
+        let value: String = sqlx::query_scalar(
+            "SELECT acl_revision::text FROM game_house_properties WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+        )
+        .bind(admitted.world_id.as_bytes().as_slice())
+        .bind(HOUSE)
+        .fetch_one(&h.pool)
+        .await?;
+        Ok::<u64, Box<dyn std::error::Error>>(value.parse()?)
+    };
+    let before = revision().await?;
+    let payload =
+        wire::encode_house_guild_acl(*admitted.world_id.as_bytes(), HOUSE, false, before, &[])
+            .map_err(debug)?;
+    let (lost, reference) = super::guild_wire_fixtures::commit_without_reply(
+        owner,
+        admitted,
+        wire::COMMAND_TYPE_HOUSE_GUILD_ACL,
+        &payload,
+        &h.pool,
+        "game_house_management_receipts",
+    )
+    .await?;
+    assert_eq!(revision().await?, before + 1);
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control(lost, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(lost.game_session_id)
+        .await?;
+    assert_eq!(current.session_state(), GameSessionState::Reconnectable);
+
+    let content_digest = owner
+        .runtime
+        .lock()
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    let fresh = h
+        .root
+        .commit_house_management(
+            owner.character,
+            owner.holder,
+            lost.item_fence.ok_or("House fence")?,
+            HouseManagementRequest {
+                house: HouseId::new(admitted.world_id, HOUSE).ok_or("House")?,
+                command: CommandRef::new(
+                    lost.game_session_id,
+                    CommandId::new(reference.command_id().get() + 1).map_err(debug)?,
+                ),
+                action: HouseManagementAction::ReplaceGuildAcl {
+                    list: HouseManagementList::Guest,
+                    expected_revision: before + 1,
+                    rules: vec![],
+                },
+                content_digest,
+            },
+        )
+        .await;
+    assert!(
+        matches!(fresh, Err(HouseManagementError::AuthorityChanged)),
+        "{fresh:?}"
+    );
+
+    let (_, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        wire::COMMAND_TYPE_HOUSE_GUILD_ACL,
+        &payload,
+        admitted.continuity.server_sequence,
+    )
+    .await?;
+    assert_eq!(
+        replay,
+        wire::encode_house_result(wire::HouseDisposition::Ok, before + 1)
+    );
+    assert_eq!(revision().await?, before + 1);
+    Ok(())
 }

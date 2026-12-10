@@ -470,7 +470,7 @@ fn scenario_case(
         } else if committed {
             match unique {
                 6038 | 6113 | 6155 | 6196 => (chest.0, chest.1 + 1),
-                6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                5008 | 6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
                 _ => (chest.0 - 1, chest.1),
             }
         } else {
@@ -483,6 +483,8 @@ fn scenario_case(
             committed || classic_region.is_some() || grease_shelf || retained.is_some();
         let pinned_source = pinned_completion_chest || use_source_start;
         let corrected_reward = committed && matches!(unique, 6196 | 6202 | 6310);
+        // The Ornamented Shield chest needs an enterable neighbor selected after boot.
+        let choose_approach_after_boot = corrected_reward || committed && unique == 6062;
         let world = if let Some(world) = retained {
             world.fresh_channel_for_test()?
         } else if grease_shelf {
@@ -496,7 +498,7 @@ fn scenario_case(
                 ..source
             };
             super::source_world_crop::world(source, south, south, native)?
-        } else if corrected_reward {
+        } else if choose_approach_after_boot {
             super::qc_pinned_world::world_near(native, &[(chest.0, chest.1)])?
         } else if committed && classic_region.is_none() {
             use oteryn_gameplay_quests::quest::world_callbacks::Position;
@@ -579,7 +581,7 @@ fn scenario_case(
                     .is_some_and(|tile| tile.walkable())
             );
             start
-        } else if corrected_reward {
+        } else if choose_approach_after_boot {
             // Boot uses the published entry. Stage USE at an enterable neighbor.
             let at = [
                 (-1, 0),

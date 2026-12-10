@@ -463,7 +463,7 @@ impl crate::gameplay_transport::channel_states::ChannelSessionStates {
             .native_callbacks
             .register_ghulosh(template, runtime, room, active)
             .map_err(|_| {
-                crate::gameplay_transport::activity_runtime::ActivityRuntimeRegistrationError
+                crate::gameplay_transport::activity_runtime::ActivityRuntimeRegistrationError::ContentUnavailable
             })
     }
 }

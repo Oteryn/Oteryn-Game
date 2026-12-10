@@ -5,7 +5,7 @@ use crate::content::{
     ReferenceSkillModifierKind,
 };
 use crate::durability::item_mint_audit::Type2Transaction;
-use crate::durability::spell_item_transaction::StandingTileRead;
+use crate::durability::spell_item_transaction::StandingTileWrite;
 use crate::durability::{
     DurabilityError,
     item_timed_runtime::{TimedOperation, TimedRequest},
@@ -22,12 +22,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn equipped_field_damage(
         &self,
         tx: &mut Type2Transaction<'_>,
-        read: &StandingTileRead,
+        write: &StandingTileWrite<'_>,
         element: DotElement,
         damage: u32,
         initial: bool,
         cycle: [u8; 32],
     ) -> Result<u32, DurabilityError> {
+        let read = write.read();
         let unavailable = || DurabilityError::Unavailable;
         let content = self
             .active_generation
@@ -198,7 +199,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let result =
                 crate::durability::item_timed_runtime::consume_field_protection_in_transaction(
                     tx,
-                    read,
+                    write,
                     equipment.character_revision,
                     cycle,
                     &request,

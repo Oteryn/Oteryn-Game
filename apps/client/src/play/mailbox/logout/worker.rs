@@ -1,7 +1,7 @@
 use super::*;
 
 impl Outbox {
-    pub(in crate::play) fn begin_exchange_admission(&self) {
+    pub(crate) fn begin_exchange_admission(&self) {
         ExchangeRegistry::begin_admission(&mut lock(&self.0));
     }
 
@@ -173,6 +173,59 @@ impl Outbox {
     }
 
     #[cfg(test)]
+    pub(crate) fn fixture_item_move(
+        &self,
+        marker: &PlayCommand,
+    ) -> Option<oteryn_session::item_movement::MoveRequest> {
+        let PlayCommand::RegisteredExchange { epoch, serial } = *marker else {
+            return None;
+        };
+        let mailbox = lock(&self.0);
+        match &mailbox
+            .exchanges
+            .entries
+            .get(&ExchangeId { epoch, serial })?
+            .request
+            .command
+        {
+            ExchangeCommand::ItemMove(request) => Some(*request),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_imbue_request(
+        &self,
+        marker: PlayCommand,
+    ) -> Option<oteryn_session::imbuement::ImbuementRequest> {
+        let command = self.fixture_feature_command(marker)?;
+        if command.kind != oteryn_session::imbuement::COMMAND_TYPE_IMBUEMENT {
+            return None;
+        }
+        oteryn_session::imbuement::decode_imbuement_request(&command.payload).ok()
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn fixture_settle_slot(
+        &self,
+        slot: ExchangeSlot,
+        reply: ExchangeReply,
+    ) -> bool {
+        let mut mailbox = lock(&self.0);
+        let Some((&id, entry)) = mailbox
+            .exchanges
+            .entries
+            .iter_mut()
+            .find(|(_, entry)| entry.request.projection.slot() == Some(slot))
+        else {
+            return false;
+        };
+        entry.held = Some(reply);
+        ExchangeRegistry::publish(&mut mailbox, id);
+        true
+    }
+
+    #[cfg(test)]
     pub(crate) fn fixture_next_feature(&self) -> Option<FeatureCommand> {
         self.next_exchange().map(|wire| wire.command)
     }
@@ -235,28 +288,28 @@ impl Outbox {
         id: ExchangeId,
         result: Result<ExchangeReply, SessionError>,
     ) -> Result<(), SessionError> {
-        ExchangeRegistry::hold(&mut lock(&self.0), id, result)
+        let committed = {
+            let mut mailbox = lock(&self.0);
+            let open = !mailbox.terminal_claimed();
+            ExchangeRegistry::hold(&mut mailbox, id, result)?;
+            open && mailbox.terminal_claimed()
+        };
+        if committed {
+            self.clear_end_panels();
+        }
+        Ok(())
     }
 
     #[cfg(test)]
     pub(in crate::play) fn publish_exchange_reply(&self, id: ExchangeId) -> bool {
         let mut mailbox = lock(&self.0);
+        let open = !mailbox.terminal_claimed();
         ExchangeRegistry::publish(&mut mailbox, id);
-        mailbox.exchanges.terminal_end
+        open && mailbox.terminal_claimed()
     }
 
-    pub(in crate::play) fn publish_exchange_before_drain(&self, id: ExchangeId) -> bool {
-        let mut mailbox = lock(&self.0);
-        let terminal_receipt = mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
-            entry
-                .held
-                .as_ref()
-                .is_some_and(|reply| entry.request.projection.ends_before_drain(&mailbox, reply))
-        });
-        if terminal_receipt {
-            ExchangeRegistry::publish(&mut mailbox, id);
-        }
-        mailbox.exchanges.terminal_end
+    pub(in crate::play) fn terminal_claimed(&self) -> bool {
+        lock(&self.0).terminal_claimed()
     }
 
     /// Reduce, reserve and take an eligible child in one transaction. The caller then
@@ -265,15 +318,31 @@ impl Outbox {
         &self,
         id: ExchangeId,
     ) -> (bool, Option<WireExchange<ExchangeCommand>>) {
-        let mut mailbox = lock(&self.0);
-        let child = ExchangeRegistry::publish(&mut mailbox, id)
-            .and_then(|id| ExchangeRegistry::next_wire(&mut mailbox, Some(id)));
-        (mailbox.exchanges.terminal_end, child)
+        let (ended, child, committed) = {
+            let mut mailbox = lock(&self.0);
+            let open = !mailbox.terminal_claimed();
+            let child = ExchangeRegistry::publish(&mut mailbox, id)
+                .and_then(|id| ExchangeRegistry::next_wire(&mut mailbox, Some(id)));
+            let ended = mailbox.terminal_claimed();
+            (ended, child, open && ended)
+        };
+        if committed {
+            self.clear_end_panels();
+        }
+        (ended, child)
     }
 }
 
 #[cfg(test)]
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn fixture_item_move(
+        &self,
+        marker: &PlayCommand,
+    ) -> Option<oteryn_session::item_movement::MoveRequest> {
+        Outbox(self.mailbox.clone()).fixture_item_move(marker)
+    }
+
     pub(crate) fn fixture_step_command(
         &self,
         marker: PlayCommand,

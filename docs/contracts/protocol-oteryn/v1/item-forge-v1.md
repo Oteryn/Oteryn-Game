@@ -90,8 +90,9 @@ Without capability 0066 (`REFUSAL_DETAIL_V1`), a terminally evaluated command
 uses `Accepted` and the existing JSON result. Rejected commands keep the empty
 legacy payload. With capability 0066, a refusal uses `Rejected` and the two-byte
 payload `0xf6` followed by its `RefusalReason` code. Applied fusion failures still
-return their JSON result. For capability 0066, new mutations require a visible
-Forge on the same floor within one tile in each axis.
+return their JSON result. All new mutations require a visible Forge on the same
+floor within one tile in each axis. An out-of-reach mutation returns `Rejected`
+with `NotAtForge` when capability 0066 is selected and an empty payload otherwise.
 
 Before live mutation gates, the server probes the receipt using the authenticated
 Character, command type, command ID, exact wire bytes and original fence. Exact

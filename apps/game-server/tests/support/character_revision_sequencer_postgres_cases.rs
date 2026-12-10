@@ -833,14 +833,17 @@ pub(super) fn fence(revision: u64) -> TestResult<CurrentCharacterGameplayFence> 
     })
 }
 
-fn configured_admin() -> Option<String> {
+pub(super) fn configured_admin() -> TestResult<Option<String>> {
     match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
-        Ok(value) => Some(value),
-        Err(_) => {
+        Ok(value) => Ok(Some(value)),
+        Err(std::env::VarError::NotPresent) => {
             eprintln!(
                 "PRE-ROUTING / NONCANONICAL: OTERYN_TEST_POSTGRES_ADMIN_URL is not configured"
             );
-            None
+            Ok(None)
+        }
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err("OTERYN_TEST_POSTGRES_ADMIN_URL must be valid UTF-8".into())
         }
     }
 }
@@ -993,7 +996,7 @@ pub(super) fn run<F>(body: F) -> TestResult
 where
     F: AsyncFnOnce(String) -> TestResult,
 {
-    let Some(admin) = configured_admin() else {
+    let Some(admin) = configured_admin()? else {
         return Ok(());
     };
     // Keep the executor's stack frame and monomorphization independent of the

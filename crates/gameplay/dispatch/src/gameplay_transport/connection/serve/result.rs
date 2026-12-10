@@ -104,6 +104,11 @@ pub(super) fn unavailable_payload(
                 .ok_or(ServeEnd::Disconnected)?
                 .1
         }
+        oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY => {
+            oteryn_protocol_oteryn::server_modal::Reply::None
+                .encode()
+                .map_err(|_| ServeEnd::Disconnected)?
+        }
         oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
             encode_npc_intent_result(NpcIntentDisposition::Rejected)
         }

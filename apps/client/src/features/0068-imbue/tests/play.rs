@@ -1,6 +1,6 @@
 use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{PlayLink, Stepper, play_channel, run_session};
-use oteryn_client_runtime::imbue::{ImbueCommand, ImbueResponse, imbuement};
+use oteryn_client_runtime::imbue::{ImbueResponse, imbuement};
 use oteryn_client_ui::imbue::{Intent, panel_text};
 use oteryn_session::{
     CommandStatus, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
@@ -76,10 +76,13 @@ impl Stepper for Peer {
     fn imbue_selected(&self) -> bool {
         true
     }
-    async fn imbue(&mut self, command: &ImbueCommand) -> Result<ImbueResponse, SessionError> {
-        let bytes = imbuement::encode_imbuement_request(&command.0)
-            .map_err(|_| SessionError::SessionUnusable)?;
-        let request = imbuement::decode_imbuement_request(&bytes)
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        let request = imbuement::decode_imbuement_request(&command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
         self.requests
             .lock()
@@ -127,14 +130,14 @@ impl Stepper for Peer {
         };
         let encoded =
             imbuement::encode_imbuement_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
-        Ok(ImbueResponse {
-            status: CommandStatus::Accepted,
-            success: Vec::new(),
-            reply: Some(
-                imbuement::decode_imbuement_reply(&encoded)
-                    .map_err(|_| SessionError::SessionUnusable)?,
-            ),
-        })
+        crate::play::tests::tests_audit::fixture_feature_exchange(
+            command, progress, oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: encoded,
+            },
+        )
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
         tokio::time::sleep(duration).await;
@@ -161,8 +164,11 @@ async fn ready(
 ) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            if link.imbue_panel().selected
-                && !link.imbue_panel().pending
+            let ready = {
+                let mailbox = crate::play::mailbox::lock(&link.mailbox);
+                mailbox.imbue.selected && !mailbox.imbue.pending && !mailbox.scope_initialize
+            };
+            if ready
                 && requests
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -305,7 +311,7 @@ fn t174_all_scroll_families_reach_the_client_imbue_play_queue() -> Result<(), Er
 #[test]
 fn paid_imbuement_requires_confirmation_of_the_exact_snapshot() -> Result<(), Error> {
     for intent in [Intent::Apply, Intent::Clear] {
-        let (link, mut receiver, _) = play_channel();
+        let (link, mut receiver, outbox) = play_channel();
         let mut m = crate::play::mailbox::lock(&link.mailbox);
         m.imbue.selected = true;
         m.imbue.open = true;
@@ -364,10 +370,8 @@ fn paid_imbuement_requires_confirmation_of_the_exact_snapshot() -> Result<(), Er
             intent,
             true
         ));
-        assert!(matches!(
-            receiver.try_recv()?,
-            crate::combat_input::PlayCommand::Imbue(_)
-        ));
+        drop(m);
+        assert!(outbox.fixture_imbue_request(receiver.try_recv()?).is_some());
     }
     Ok(())
 }

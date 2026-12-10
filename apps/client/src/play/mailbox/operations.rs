@@ -15,9 +15,8 @@ impl Mailbox {
 }
 impl Outbox {
     pub(in crate::play) fn session_cancelled(&self) -> bool {
-        // Only owner disposal sets this permanent dialog-lifetime flag. A transport end
-        // can reconnect on the same mailbox, so ordinary end state is not cancellation.
-        lock(&self.0).player_typing_shutdown
+        let mailbox = lock(&self.0);
+        mailbox.player_typing_shutdown || mailbox.terminal_claimed()
     }
 
     #[cfg(test)]
@@ -37,10 +36,22 @@ impl Outbox {
     }
 
     /// The first end wins.
+    #[cfg(test)]
     pub(in crate::play) fn end(&self, class: PublicClass) {
+        if lock(&self.0).claim_fault(class, None) {
+            self.clear_end_panels();
+        }
+    }
+
+    pub(in crate::play) fn end_with_error(&self, error: &oteryn_session::SessionError) {
+        if lock(&self.0).claim_fault(crate::play::public_class(error), Some(error)) {
+            self.clear_end_panels();
+        }
+    }
+
+    pub(super) fn clear_end_panels(&self) {
         self.market_details_end();
         self.performance_reset();
-        lock(&self.0).terminate_exchanges();
         self.flush_support_settlements();
         self.inventory_end();
         self.container_end();
@@ -105,7 +116,6 @@ impl Outbox {
         mailbox.skill_progress = Default::default();
         mailbox.party_effects = Default::default();
         mailbox.potion_durations = Default::default();
-        mailbox.ended.get_or_insert(PlayEvent::Ended(class));
     }
 }
 
@@ -207,11 +217,13 @@ impl PlayLink {
                 .as_ref()
                 .and_then(|traffic| traffic.last_read())
                 == Some(sent);
-        if current && let Some(task) = mailbox.connection.session_task.clone() {
-            mailbox.terminate_exchanges();
+        if !current || !mailbox.claim_fault(PublicClass::SessionUnavailable, None) {
+            return false;
+        }
+        if let Some(task) = &mailbox.connection.session_task {
             task.abort();
         }
-        current
+        true
     }
 
     /// The next event: pushes older than the step outcome, the outcome, coalesced pushes, then end.
@@ -242,7 +254,7 @@ impl PlayLink {
         if let Some(report) = mailbox.combat.pop_front() {
             return Some(PlayEvent::Combat(report));
         }
-        mailbox.ended.take()
+        mailbox.take_terminal_event()
     }
 }
 

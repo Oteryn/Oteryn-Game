@@ -47,20 +47,21 @@ async fn owner(
     let channel_id = scope.channel_id();
     // One strongly ordered World owner across every Channel. The independently current acting
     // Channel/session fence is already held; no actor-supplied World or prepared evidence grants it.
-    sqlx::query("SELECT pg_advisory_xact_lock(45,hashtext($1))")
-        .bind(
-            world_id
-                .as_bytes()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>(),
-        )
-        .execute(&mut **tx)
-        .await?;
+    lock_world_owner(tx, world_id.as_bytes()).await?;
     Ok((
         *world_id.as_bytes(),
         channel_id.map(|channel| *channel.as_bytes()),
     ))
+}
+async fn lock_world_owner(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &[u8; 16],
+) -> std::result::Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(45,hashtext(encode($1::bytea,'hex')))")
+        .bind(world.as_slice())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 /// Strong read under the actual World owner. Explicit SQL absence means solo; a missing
 /// Character/World/source authority is an error. Cache absence never supplies this observation.

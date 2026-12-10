@@ -76,7 +76,7 @@ pub(crate) fn reject_parked_command(
     if super::command::store_prewrite_command(command_type) {
         return Ok(ParkedCommandExit::Reply(
             CommandStatus::Rejected,
-            Vec::new(),
+            store_read_refusal_payload(admitted, command_type, state),
         ));
     }
     if routing::npc_trade::packed_command(&selected, command) {
@@ -94,6 +94,26 @@ pub(crate) fn reject_parked_command(
         );
     }
     unissued_refusal(selected, command_type, channel_step_expiry)
+}
+
+pub(super) fn store_read_refusal_payload(
+    admitted: &AdmittedSession,
+    command_type: u32,
+    state: WriteState,
+) -> Vec<u8> {
+    use oteryn_protocol_oteryn::{refusal_detail::RefusalDetail, store};
+    if matches!(state, WriteState::ReceiptReadFailed(_))
+        && matches!(
+            command_type,
+            store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+                | store::browse::COMMAND_TYPE
+                | store::browse::COMMAND_TYPE_RECENT
+        )
+    {
+        crate::gameplay_transport::store::refused(*admitted, RefusalDetail::Unavailable).1
+    } else {
+        Vec::new()
+    }
 }
 
 fn unissued_refusal(
@@ -160,12 +180,20 @@ fn unissued_refusal(
             })
             .map_err(|_| "chat_refusal_encoding")?,
         ),
-        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => ParkedCommandExit::Reply(
-            CommandStatus::Rejected,
-            oteryn_protocol_oteryn::attack::encode_attack_intent_result(
-                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected,
-            ),
-        ),
+        oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+            use oteryn_protocol_oteryn::{
+                attack::{AttackIntentDisposition, encode_attack_intent_result},
+                refusal_detail::{RefusalDetail, append_command_refusal_detail},
+            };
+            let mut payload = if command_type == COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT {
+                encode_attack_intent_result(AttackIntentDisposition::Rejected)
+            } else {
+                Vec::new()
+            };
+            append_command_refusal_detail(&mut payload, selected.as_slice(), RefusalDetail::Busy);
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+        }
         oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
         | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
             ParkedCommandExit::Reply(

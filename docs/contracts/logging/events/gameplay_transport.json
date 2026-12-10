@@ -926,6 +926,17 @@
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
     },
     {
+      "event": "transport_frame_failure",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "The first definite frame or I/O failure on a published gameplay transport."
+    },
+    {
       "event": "vip_premium_gate_refused",
       "level": "warn",
       "span": false,

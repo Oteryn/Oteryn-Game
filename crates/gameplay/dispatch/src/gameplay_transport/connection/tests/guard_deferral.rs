@@ -13,6 +13,8 @@ use oteryn_protocol_oteryn::refusal_detail::{
 
 struct GuardAuthority {
     movement: StepAuthority,
+    combat_fault: Option<u64>,
+    combat_changes: Cell<u32>,
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
     retry: bool,
@@ -145,9 +147,53 @@ impl FreshAdmissionAuthority for GuardAuthority {
         &self,
         _: ExactActorRef,
         _: GameSessionId,
-        _: u64,
+        id: u64,
         _: Option<WireEntityRef>,
     ) -> AttackIntentDisposition {
+        if self.combat_fault == Some(id) {
+            AttackIntentDisposition::Rejected
+        } else {
+            self.combat_changes.set(self.combat_changes.get() + 1);
+            AttackIntentDisposition::Ok
+        }
+    }
+
+    async fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        id: u64,
+        target: Option<WireEntityRef>,
+    ) -> Result<AttackIntentDisposition, RefusalDetail> {
+        if self.combat_fault == Some(id) {
+            Err(RefusalDetail::Busy)
+        } else {
+            Ok(self.attack_target(actor, session, id, target).await)
+        }
+    }
+
+    async fn expert_fight_modes(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        id: u64,
+        _: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Result<AttackIntentDisposition, DurabilityError> {
+        if self.combat_fault == Some(id) {
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        } else {
+            self.combat_changes.set(self.combat_changes.get() + 1);
+            Ok(AttackIntentDisposition::Ok)
+        }
+    }
+
+    async fn fight_modes(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: FightModes,
+    ) -> AttackIntentDisposition {
+        self.combat_changes.set(self.combat_changes.get() + 1);
         AttackIntentDisposition::Ok
     }
 
@@ -303,6 +349,8 @@ fn guard_case(
                         continue;
                     }
                     let authority = GuardAuthority {
+                        combat_fault: None,
+                        combat_changes: Cell::new(0),
                         movement: StepAuthority {
                             steps: RefCell::new(Vec::new()),
                             tutorial_notices: Default::default(),
@@ -596,6 +644,8 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                 assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
                 admitted.continuity.house_input_pending = Some(false);
                 let authority = GuardAuthority {
+                    combat_fault: None,
+                    combat_changes: Cell::new(0),
                     movement: StepAuthority {
                         steps: RefCell::new(Vec::new()),
                         tutorial_notices: Default::default(),
@@ -739,6 +789,8 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
                             SelectedCapabilities::select(&offered, &[capability])
                                 .ok_or("Charm capability")?;
                         let authority = GuardAuthority {
+                            combat_fault: None,
+                            combat_changes: Cell::new(0),
                             movement: StepAuthority {
                                 steps: RefCell::new(Vec::new()),
                                 tutorial_notices: Default::default(),
@@ -852,6 +904,8 @@ fn retained_reply_suppresses_private_data_but_preserves_committed_step()
             run(async {
                 for capability_loss in [true, false] {
                     let authority = GuardAuthority {
+                        combat_fault: None,
+                        combat_changes: Cell::new(0),
                         movement: StepAuthority {
                             steps: RefCell::new(Vec::new()),
                             tutorial_notices: Default::default(),
@@ -936,4 +990,199 @@ fn retained_reply_suppresses_private_data_but_preserves_committed_step()
         .join()
         .map_err(|_| "replay authorization test thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn attack_target_rate_limit_and_root_busy_have_distinct_replies() -> Result<(), Box<dyn Error>> {
+    combat_refusal_case(false)
+}
+
+#[test]
+fn expert_mode_busy_and_rate_limit_have_distinct_replies() -> Result<(), Box<dyn Error>> {
+    combat_refusal_case(true)
+}
+
+fn combat_refusal_case(expert: bool) -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, attack, pvp_expert,
+        refusal_detail::{CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, append_command_refusal_detail},
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async {
+                tokio::time::pause();
+                let (kind, payload, limit) = if expert {
+                    (
+                        pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+                        pvp_expert::encode_expert_fight_modes(&pvp_expert::ExpertFightModes {
+                            modes: FightModes::DEFAULT,
+                            expert: pvp_expert::ExpertMode::Dove,
+                        }),
+                        attack::MAX_FIGHT_MODE_CHANGES_PER_SECOND,
+                    )
+                } else {
+                    (
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        attack::encode_attack_target_intent(Some(&WireEntityRef {
+                            identity: uuid_v7(0x66),
+                            generation: 1,
+                        }))
+                        .map_err(|error| format!("{error:?}"))?,
+                        attack::MAX_ATTACK_TARGET_CHANGES_PER_SECOND,
+                    )
+                };
+                for selected in [true, false] {
+                    let mut admitted = positioned()?;
+                    let mut caps = vec![
+                        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                        attack::CAPABILITY_ATTACK_V1,
+                        pvp_expert::CAPABILITY_PVP_EXPERT_V1,
+                        CAPABILITY_REFUSAL_DETAIL_V1,
+                    ];
+                    if selected {
+                        caps.push(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+                    }
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &caps,
+                    )
+                    .ok_or("combat capability selection")?;
+                    if selected {
+                        assert!(
+                            admitted
+                                .continuity
+                                .selected_capabilities
+                                .contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                        );
+                    }
+                    let authority = GuardAuthority {
+                        combat_fault: Some(1),
+                        combat_changes: Cell::new(0),
+                        movement: StepAuthority {
+                            steps: RefCell::new(Vec::new()),
+                            tutorial_notices: Default::default(),
+                        },
+                        failure: Cell::new(None),
+                        activity: false,
+                        retry: false,
+                        training_unavailable: Cell::new(false),
+                        commands: Default::default(),
+                    };
+                    let command = |generation, id, payload: &[u8]| {
+                        oteryn_protocol_oteryn::encode_client_command(
+                            generation,
+                            &ClientCommandValue {
+                                command_id: id,
+                                command_type: kind,
+                                payload,
+                            },
+                        )
+                    };
+                    let last = u64::from(limit) + 1;
+                    let mut commands = (1..=last)
+                        .map(|id| command(1, id, &payload))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if expert {
+                        commands[1] = oteryn_protocol_oteryn::encode_client_command(
+                            1,
+                            &ClientCommandValue {
+                                command_id: 2,
+                                command_type: attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
+                                payload: &attack::encode_fight_modes_intent(&FightModes::DEFAULT),
+                            },
+                        )?;
+                    }
+                    commands.insert(1, commands[0].clone());
+                    commands.push(command(1, last, &payload)?);
+                    let (end, frames) = drive_session(&authority, admitted, &commands).await?;
+                    let results = combat_command_results(&frames)?;
+                    assert_eq!(results.len(), commands.len());
+                    assert_eq!(authority.combat_changes.get(), limit - 1);
+                    let mut busy =
+                        attack::encode_attack_intent_result(AttackIntentDisposition::Rejected);
+                    let mut limited = Vec::new();
+                    append_command_refusal_detail(&mut busy, &caps, RefusalDetail::Busy);
+                    append_command_refusal_detail(&mut limited, &caps, RefusalDetail::RateLimited);
+                    let last_pair = &results[results.len() - 2..];
+                    assert_eq!(
+                        [
+                            (results[0].status, results[0].payload),
+                            (last_pair[0].status, last_pair[0].payload)
+                        ],
+                        [
+                            (CommandStatus::Rejected, busy.as_slice()),
+                            (CommandStatus::Rejected, limited.as_slice())
+                        ],
+                        "root refusal and rate limit",
+                    );
+                    assert_eq!(
+                        (results[1].status, results[1].payload),
+                        (CommandStatus::DuplicateReplay, busy.as_slice())
+                    );
+                    let success = attack::encode_attack_intent_result(AttackIntentDisposition::Ok);
+                    for result in &results[2..results.len() - 2] {
+                        assert_eq!(
+                            (result.status, result.payload),
+                            (CommandStatus::Accepted, success.as_slice())
+                        );
+                    }
+                    assert_eq!(
+                        (last_pair[1].status, last_pair[1].payload),
+                        (CommandStatus::DuplicateReplay, limited.as_slice())
+                    );
+                    let ConnectionEnd::AdmittedThenDisconnected(mut admitted) = end else {
+                        return Err(format!("combat session ended: {end:?}").into());
+                    };
+                    admitted.continuity.connection_generation = 2;
+                    tokio::time::advance(crate::gameplay_transport::attack::ATTACK_INTENT_WINDOW)
+                        .await;
+                    let (_, frames) = drive_session(
+                        &authority,
+                        admitted,
+                        &[command(2, last + 1, &[0])?, command(2, last + 2, &payload)?],
+                    )
+                    .await?;
+                    let results = combat_command_results(&frames)?;
+                    let [malformed, recovered] = results.as_slice() else {
+                        return Err("expected malformed and recovered results".into());
+                    };
+                    let mut invalid = Vec::new();
+                    append_command_refusal_detail(
+                        &mut invalid,
+                        &caps,
+                        RefusalDetail::InvalidRequest,
+                    );
+                    assert_eq!(
+                        (malformed.status, malformed.payload),
+                        (CommandStatus::Rejected, invalid.as_slice())
+                    );
+                    assert_eq!(
+                        (recovered.status, recovered.payload),
+                        (CommandStatus::Accepted, success.as_slice())
+                    );
+                    assert_eq!(authority.combat_changes.get(), limit);
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "combat refusal test panicked")?
+        .map_err(Into::into)
+}
+
+fn combat_command_results(
+    frames: &[Vec<u8>],
+) -> Result<Vec<oteryn_protocol_oteryn::CommandResultView<'_>>, Box<dyn Error>> {
+    let mut results = Vec::new();
+    for frame in frames {
+        let envelope = decode_wire_envelope(frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            results.push(oteryn_protocol_oteryn::decode_command_result(
+                envelope.payload(),
+            )?);
+        }
+    }
+    Ok(results)
 }

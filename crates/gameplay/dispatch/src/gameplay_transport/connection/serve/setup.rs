@@ -28,6 +28,26 @@ impl JoinFailure {
 /// A join that could not be prepared reports `SESSION_JOIN_UNAVAILABLE` before the same end;
 /// a failed snapshot write has no transport left to report on, and a session that already
 /// joined ends as before (FND-02 §13.3: unresolved pending work only disconnects).
+// The live loop must not retain scratch space for constructing the join coroutine.
+#[inline(never)]
+pub(super) fn start<'a, S, A>(
+    stream: &'a mut S,
+    admitted: &'a mut AdmittedSession,
+    authority: &'a A,
+    policy: LivenessPolicy,
+    actor: ExactActorRef,
+    baseline: WorldSpatialObservation,
+    integrity: integrity::Integrity,
+) -> std::pin::Pin<Box<impl Future<Output = Result<ServeState, ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(prepare(
+        stream, admitted, authority, policy, actor, baseline, integrity,
+    ))
+}
+
 pub(super) async fn prepare<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
@@ -238,6 +258,13 @@ where
     )
     .await
     .map_err(|end| JoinFailure::Unprepared(end, "cooldowns"))?;
+    crate::gameplay_transport::quick_loot::append_filter_snapshot(
+        authority,
+        *admitted,
+        &mut payloads,
+    )
+    .await
+    .map_err(|()| JoinFailure::Unprepared(ServeEnd::Disconnected, "quick_loot_filters"))?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
@@ -337,7 +364,10 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
         )
         .await
         .flatten()
-        .ok_or(ServeEnd::Disconnected)?
+        .ok_or_else(|| {
+            crate::gameplay_transport::tcp_tls::record_write_timeout();
+            ServeEnd::Disconnected
+        })?
         .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.npc.conversation_revision = revision;

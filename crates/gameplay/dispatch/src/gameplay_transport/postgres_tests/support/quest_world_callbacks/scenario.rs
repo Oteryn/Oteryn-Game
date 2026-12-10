@@ -3010,6 +3010,7 @@ fn scenario_case(
                     .await?
                     .ok_or("active reset epoch")?;
                 deps.initialize(&owner).await;
+                deps.bind_lease(next.item_fence.ok_or("fresh reset Item fence")?).await?;
                 owner.admit_progression_session(&mut next).await;
                 pin_scenario_future!(super::super::l6_world_pickups_fixtures::exercise(
                     &owner, &mut next, &h, 1,

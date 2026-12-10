@@ -71,7 +71,10 @@ where
                     {
                         Ok(Ok(())) => partial_probe = false,
                         Ok(Err(_)) => return Err(ServeEnd::Disconnected),
-                        Err(_) => return Err(ServeEnd::ControlLost("spell_repair_probe_timeout")),
+                        Err(_) => {
+                            crate::gameplay_transport::tcp_tls::record_write_timeout();
+                            return Err(ServeEnd::ControlLost("spell_repair_probe_timeout"));
+                        }
                     }
                 }
                 PendingSpellEvent::Repaired(repaired) => {

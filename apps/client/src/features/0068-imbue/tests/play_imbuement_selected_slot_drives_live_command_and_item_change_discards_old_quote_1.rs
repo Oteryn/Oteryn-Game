@@ -97,11 +97,11 @@ fn imbuement_selected_slot_drives_live_command_and_item_change_discards_old_quot
         "Slot 2: empty"
     );
     link.imbue_request(Intent::Apply);
-    let crate::combat_input::PlayCommand::Imbue(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(receiver.try_recv()?) else {
         return Err("missing apply command".into());
     };
     assert_eq!(
-        command.0,
+        command,
         imbuement::ImbuementRequest {
             item,
             action: imbuement::ImbuementAction::Apply {
@@ -122,10 +122,10 @@ fn imbuement_selected_slot_drives_live_command_and_item_change_discards_old_quot
     assert!(link.imbue_panel().window.is_none());
     assert!(link.imbue_panel().refresh_required);
     link.imbue_request(Intent::Refresh);
-    let crate::combat_input::PlayCommand::Imbue(refresh) = receiver.try_recv()? else {
+    let Some(refresh) = outbox.fixture_imbue_request(receiver.try_recv()?) else {
         return Err("missing post-mutation refresh".into());
     };
-    assert_eq!(refresh.0.action, imbuement::ImbuementAction::Query);
+    assert_eq!(refresh.action, imbuement::ImbuementAction::Query);
     outbox.imbue_result(&ImbueResponse {
         status: CommandStatus::Accepted,
         success: Vec::new(),
