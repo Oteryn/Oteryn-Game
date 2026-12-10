@@ -27,14 +27,17 @@ pub(super) enum Case {
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
     S01,
+    S02,
     S03,
     S04a,
     S04c,
     S05,
+    S09,
     S11,
     S12,
     S14a,
     S18,
+    S19,
     Store,
 }
 
@@ -122,6 +125,11 @@ fn body(case: Case, admin: String) -> TestResult {
         bundle.sectors.first_mut().ok_or("bundle sector")?
             .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
             .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        if matches!(case, Case::S09) {
+            let start = bundle.sectors.first_mut().ok_or("bundle sector")?
+                .tiles.iter_mut().find(|tile| tile.x == 7 && tile.y == 0).ok_or("start tile")?;
+            start.flags |= 8; // OTBM NOLOGOUT.
+        }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -251,7 +259,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::S02
                 | Case::S05
+                | Case::S09
                 | Case::S14a
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
@@ -272,7 +282,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
-        let mut offers = if matches!(case, Case::S04c | Case::S14a) {
+        let mut offers = if matches!(case, Case::S04c | Case::S14a | Case::S19) {
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
         } else {
             owner.offered_capabilities().to_vec()
@@ -298,18 +308,24 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::S01 => wire::party::CAPABILITY_PARTY_V1,
+            Case::S02 => wire::party_skull::CAPABILITY_PARTY_SKULL_V1,
             Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
             Case::S04a => wire::vip::CAPABILITY_VIP_V1,
             Case::S04c => wire::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1,
             Case::S05 => wire::house::CAPABILITY_HOUSE_V1,
+            Case::S09 => wire::logout::CAPABILITY_LOGOUT_V1,
             Case::S11 => wire::highscores::CAPABILITY_HIGHSCORES_V1,
             Case::S12 => wire::player_report::CAPABILITY_PLAYER_REPORT_V1,
             Case::S14a => wire::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
             Case::S18 => wire::chat::CAPABILITY_CHAT_V1,
+            Case::S19 => wire::player_typing::CAPABILITY_PLAYER_TYPING_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::S09) {
+            supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -380,14 +396,17 @@ fn body(case: Case, admin: String) -> TestResult {
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
             Case::S01 => super::s01::exercise(&h, &owner, admitted).await?,
+            Case::S02 => super::s02::exercise(&h, &owner, admitted).await?,
             Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
             Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
             Case::S04c => super::s04c::exercise(&h, &owner, admitted).await?,
             Case::S05 => super::s05::exercise(&h, &owner, admitted).await?,
+            Case::S09 => super::s09::exercise(&h, &owner, admitted).await?,
             Case::S11 => super::s11::exercise(&h, &owner, admitted).await?,
             Case::S12 => super::s12::exercise(&h, &owner, admitted).await?,
             Case::S14a => super::s14a::exercise(&h, &owner, admitted).await?,
             Case::S18 => super::s18::exercise(&h, &owner, admitted).await?,
+            Case::S19 => super::s19::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
@@ -584,7 +603,7 @@ pub(super) async fn with_client<T>(
     })
     .await??;
     assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_) | ConnectionEnd::AdmittedThenLoggedOut(_)),
         "{end:?}"
     );
     Ok(result)

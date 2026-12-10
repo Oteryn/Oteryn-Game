@@ -14,6 +14,8 @@ mod hotkey_equip;
 mod item_forge;
 #[path = "client_e2e/s01.rs"]
 mod s01;
+#[path = "client_e2e/s02.rs"]
+mod s02;
 #[path = "client_e2e/s03.rs"]
 mod s03;
 #[path = "client_e2e/s04a.rs"]
@@ -22,6 +24,8 @@ mod s04a;
 mod s04c;
 #[path = "client_e2e/s05.rs"]
 mod s05;
+#[path = "client_e2e/s09.rs"]
+mod s09;
 #[path = "client_e2e/s11.rs"]
 mod s11;
 #[path = "client_e2e/s12.rs"]
@@ -30,6 +34,8 @@ mod s12;
 mod s14a;
 #[path = "client_e2e/s18.rs"]
 mod s18;
+#[path = "client_e2e/s19.rs"]
+mod s19;
 #[path = "client_e2e/store.rs"]
 mod store;
 #[path = "client_e2e/support.rs"]
