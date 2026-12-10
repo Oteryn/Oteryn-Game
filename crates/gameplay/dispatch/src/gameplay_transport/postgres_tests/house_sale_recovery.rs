@@ -29,15 +29,27 @@ fn lose_sale_commit(_: CommandRef) {
 
 #[test]
 fn house_sale_channel_lost_ack_and_unreadable_receipt_settle_postgres() -> TestResult {
-    recovery_case(false)
+    recovery_case(SaleFault::LostCommitted)
+}
+
+#[test]
+fn house_sale_channel_unknown_commit_and_receipt_miss_replay_refusal_postgres() -> TestResult {
+    recovery_case(SaleFault::LostRolledBack)
 }
 
 #[test]
 fn house_sale_channel_transaction_timeout_sequences_refusal_postgres() -> TestResult {
-    recovery_case(true)
+    recovery_case(SaleFault::Timeout)
 }
 
-fn recovery_case(rollback: bool) -> TestResult {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SaleFault {
+    LostCommitted,
+    LostRolledBack,
+    Timeout,
+}
+
+fn recovery_case(fault: SaleFault) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -47,11 +59,11 @@ fn recovery_case(rollback: bool) -> TestResult {
             let started = std::time::Instant::now();
             let h = Harness::create_with_admission_seed(admin, "house_sale_recovery", true, false)
                 .await?;
-            let result = scenario(&h, rollback).await;
+            let result = scenario(&h, fault).await;
             h.cleanup().await?;
             result?;
             eprintln!(
-                "PG_MARKER house-sale rollback={rollback} elapsed={:?}",
+                "PG_MARKER house-sale fault={fault:?} elapsed={:?}",
                 started.elapsed()
             );
             Ok(())
@@ -59,7 +71,7 @@ fn recovery_case(rollback: bool) -> TestResult {
     })
 }
 
-async fn scenario(h: &Harness, rollback: bool) -> TestResult {
+async fn scenario(h: &Harness, fault: SaleFault) -> TestResult {
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -109,7 +121,7 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
         CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
     let commands = [(wire::COMMAND, payload)];
-    if rollback {
+    if fault == SaleFault::Timeout {
         sqlx::raw_sql(
             "CREATE SEQUENCE sale_fault_hits;
              CREATE FUNCTION sale_timeout() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
@@ -158,14 +170,21 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
             before_commit.is_none(),
             "the real command must reach its writer"
         );
-        let (result, stalled) = crate::durability::with_stalled_commit_response(serving).await;
-        assert!(
-            stalled,
-            "PostgreSQL must commit before the writer loses its reply"
-        );
-        result?
+        if fault == SaleFault::LostCommitted {
+            let (result, stalled) = crate::durability::with_stalled_commit_response(serving).await;
+            assert!(
+                stalled,
+                "PostgreSQL must commit before the writer loses its reply"
+            );
+            result?
+        } else {
+            let result = with_commit_transport_loss(Arc::clone(&armed), serving).await;
+            assert!(!armed.load(Ordering::Acquire), "the fault must hit the sale COMMIT");
+            result?
+        }
     };
-    assert_eq!(sale_receipts(h).await?, 1, "the sale must reach COMMIT");
+    let expected_receipts = i64::from(fault == SaleFault::LostCommitted);
+    assert_eq!(sale_receipts(h).await?, expected_receipts);
     assert!(replies.is_empty(), "{replies:?}");
     assert!(
         owner
@@ -228,9 +247,13 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
     let result =
         oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
     assert_eq!(result.status, CommandStatus::DuplicateReplay);
-    let reply = wire::decode_reply(result.payload).map_err(debug)?;
-    assert_eq!(reply.rows[0].move_out_state, 1);
-    assert_eq!(sale_receipts(h).await?, 1);
+    if fault == SaleFault::LostCommitted {
+        let reply = wire::decode_reply(result.payload).map_err(debug)?;
+        assert_eq!(reply.rows[0].move_out_state, 1);
+    } else {
+        assert!(result.payload.is_empty(), "the exact missing receipt must replay a refusal");
+    }
+    assert_eq!(sale_receipts(h).await?, expected_receipts);
     Ok(())
 }
 
