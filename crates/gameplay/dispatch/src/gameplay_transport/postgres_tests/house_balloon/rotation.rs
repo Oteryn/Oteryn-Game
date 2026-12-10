@@ -204,6 +204,21 @@ async fn instance_receipts(
     assert!(committed);
     assert!(result.is_none());
     drop(stream);
+    super::super::maintain_ready(owner.root).await?;
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    assert_eq!(
+        crate::durability::with_commit_transport_loss(
+            std::sync::Arc::clone(&armed),
+            owner.recover_pending_use_receipt(&admitted),
+        )
+        .await,
+        None
+    );
+    assert!(
+        !armed.load(std::sync::atomic::Ordering::Acquire),
+        "the House rotation receipt must reach its read boundary"
+    );
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(
         rotation::Reply::decode(&payload),
