@@ -231,7 +231,8 @@ pub(super) async fn read_or_write_failure(
                 (StashAction::Browse, None, CommandStatus::Rejected)
             }
             FailureCase::Withdraw => {
-                sqlx::query("REVOKE SELECT ON game_character_stash_operations FROM oteryn_game_runtime")
+                // Leave receipt reads available and fail the withdrawal writer before COMMIT.
+                sqlx::query("REVOKE INSERT ON game_character_stash_operations FROM oteryn_game_runtime")
                     .execute(pool).await?;
                 (withdraw, None, CommandStatus::Rejected)
             }
@@ -261,7 +262,7 @@ pub(super) async fn read_or_write_failure(
                     .execute(pool).await?;
             }
             FailureCase::Withdraw => {
-                sqlx::query("GRANT SELECT ON game_character_stash_operations TO oteryn_game_runtime")
+                sqlx::query("GRANT INSERT ON game_character_stash_operations TO oteryn_game_runtime")
                     .execute(pool).await?;
             }
             FailureCase::Refresh => {

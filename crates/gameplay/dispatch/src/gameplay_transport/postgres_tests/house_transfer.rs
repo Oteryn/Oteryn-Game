@@ -294,11 +294,11 @@ async fn resume_case(
         barrier.release.notify_one();
     }
     wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
-    let busy = hold_holder(&h.root, std::time::Duration::from_millis(300))?;
+    let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
     drop(runtime);
     let readback_busy = if delayed_readback {
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
-        let busy = hold_holder(&h.root, std::time::Duration::from_millis(300))?;
+        let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
         barrier.readback_release.notify_one();
         Some(busy)
     } else {
@@ -758,7 +758,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     );
     // NODEBOOT-1: a resume whose first read, its receipt, meets a busy holder retries it
     // instead of closing.
-    let busy = hold_holder(restarted.root, std::time::Duration::from_millis(300))?;
+    let busy = hold_holder(restarted.root, std::time::Duration::from_millis(300)).await?;
     let recovered = resume_transfer(&restarted, source.game_session_id, &token, 10)
         .await
         .map_err(|e| format!("first House recovery: {e}"))?;
@@ -1056,11 +1056,12 @@ async fn lose_ack(
         _ => Err(format!("lost ack end {ended:?}").into()),
     }
 }
-/// Takes `root`'s holder at once and keeps it for `hold` in a semantic pass.
-fn hold_holder(
+/// Takes an observed ready holder and keeps it for `hold` in a semantic pass.
+async fn hold_holder(
     root: &crate::durability::DurabilityRoot,
     hold: std::time::Duration,
 ) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
+    root.await_ready().await?;
     let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?;
     Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
         Box::pin(async move {
@@ -1346,6 +1347,8 @@ async fn c08_logout_case(h: &Harness) -> TestResult {
         }
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    // Direct admission has no node pump to replenish a holder retired by logout.
+    h.root.await_ready().await?;
     let admission_before = fresh_owner.owner_now().get();
     let fresh = crate::gameplay_transport::connection::admit_frame(
         &mut server,

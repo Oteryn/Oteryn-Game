@@ -211,7 +211,8 @@ pub(super) async fn exercise(
     );
     assert_eq!(state(pool, letter).await?, carried);
     // The addressed letter is stamped into the recipient's Inbox once.
-    set_text(pool, letter, &format!("{name}\nThais")).await?;
+    let addressed_text = format!("{name}\nThais");
+    set_text(pool, letter, &addressed_text).await?;
     let (letter_command, current) = if mode == Mode::Mail {
         let keg = charge_item.ok_or("mail recovery fixture keg")?;
         move_charged_keg_through_depot(owner, admitted, pool, keg, true).await?;
@@ -356,7 +357,8 @@ pub(super) async fn exercise(
         admitted.continuity.selected_capabilities = inbox_capabilities(owner)?;
         match mode {
             Mode::Inbox => {
-                exercise_inbox_container(owner, admitted, pool, letter, parcel, &name).await?
+                exercise_inbox_container(owner, admitted, pool, letter, parcel, &addressed_text)
+                    .await?
             }
             Mode::InboxParcel => {
                 let observed = crate::gameplay_transport::loop_move::observe_container(
@@ -393,7 +395,7 @@ pub(super) async fn exercise(
                     .ok_or("the delivered letter must be readable in the Inbox")?;
                 let inscription = oteryn_protocol_oteryn::item_inscription::Reply::decode(&bytes)
                     .ok_or("letter inscription")?;
-                assert_eq!(inscription.text, name);
+                assert_eq!(inscription.text, addressed_text);
                 assert!(!inscription.writable);
                 assert_eq!(state(pool, letter).await?.1, 1);
             }

@@ -147,7 +147,7 @@ async fn exercise(h: &Harness, phase: ForgeCommitPhase) -> TestResult {
             }
         }
         let payload = request.encode().ok_or("forge request")?;
-        h.root.maintain_ready_once().await.map_err(debug)?;
+        h.root.await_ready().await?;
         let mut holder =
             crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         let command = async move {

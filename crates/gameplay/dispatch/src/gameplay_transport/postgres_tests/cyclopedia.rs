@@ -195,6 +195,15 @@ fn scenario(canonical: bool) -> TestResult {
                 .0;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         let offers = crate::gameplay_transport::cyclopedia::offered(
             owner.offered_capabilities(),
