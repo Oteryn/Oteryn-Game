@@ -162,6 +162,9 @@ fn background_quest_sweep_yields_between_sessions_postgres() -> TestResult {
 
 #[test]
 fn background_expired_quest_timer_executes_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("background-expired-quest-timer", || {
         super::quest_world_callbacks_fixtures::scenario(
             "l6-tomb-switch-treasure-background-expired-12121",
