@@ -155,6 +155,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
             && runtime.binding().runtime_scope() == fence.runtime_scope
         {
+            let removed_from_view = retired
+                || ((schedule.complete || confirmed_absent.is_some())
+                    && runtime.visible_corpses().iter().any(|corpse| {
+                        let item = corpse.item.item_instance_id;
+                        confirmed_absent == Some(item)
+                            || (schedule.complete && !live.contains(&item))
+                    }));
             // A cache containing off-page items must be rebuilt from Ground custody.
             self.states
                 .loop_ground
@@ -183,6 +190,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &corpse.definition.production_key,
                     &corpse.definition.revision_ref,
                 );
+            }
+            if removed_from_view {
+                // A connection holding the corpse open must also refresh its container.
+                self.states
+                    .item_deadline_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
             }
             return retired;
         }

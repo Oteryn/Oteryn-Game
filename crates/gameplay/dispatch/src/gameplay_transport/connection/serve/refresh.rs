@@ -687,6 +687,11 @@ where
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
     {
+        if view.item_deadline_epoch != item_deadline_epoch
+            && view.continuity().open_corpse.is_some()
+        {
+            view.corpse_refresh_pending = true;
+        }
         item_use_view_refresh::refresh(
             stream,
             authority,
