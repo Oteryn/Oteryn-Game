@@ -1,0 +1,19 @@
+# Coverage fill fix package
+
+The package starts at staging commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`.
+
+## f-e02 · Coin exchange
+
+- `apps/client/src/features/0003-npc-service/protocol.rs` retains the greeting when the same NPC sends the amount prompt. `recorded_exchange_updates_history_and_inventory_and_reconnect_closes_prompt` failed with only the prompt on the base and passed with the fix.
+- `crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs` quotes the paid denomination before the received denomination for both downgrades. `coin_exchange_matches_crystal_prompt_order_and_denomination_boundaries` reproduced the reversed platinum-to-gold quote on PostgreSQL and passed the check for both downgrades with the fix.
+- The same dispatch file retains the settled reply across a lost acknowledgement. `coin_exchange_replays_one_historical_reply_after_the_socket_loses_confirmation` produced an empty reply on PostgreSQL with the fix removed and received exactly one historical reply with the fix.
+- All three fixes retained. All-targets checks passed for the client and dispatch crates. Seven new tests passed (one client and six PostgreSQL), six existing NPC service unit cases passed, and three existing coin PostgreSQL cases passed.
+
+Two existing PostgreSQL failures reproduced at clean `origin/staging` (`f0f2db01c9277b6d82d637c70cd818c876461706`).
+
+- `coin_use_postgres_wire_atomic_replay_and_refusals` received a completion under the stale fence.
+- `n5_magic_converter_plain_and_targeted_toggles_use_live_wire_handles` received a USE result after loss of the acknowledgement.
+
+The complete dispatch test harness and the four-way dedicated shard exceeded the local memory limit. Targeted PostgreSQL tests use the repository's shard mechanism with sixteen shards and a Cargo command-line override for dispatch debug information.
+
+The existing coin parser unit test and all 14 `bundle_gates_tests` passed in a temporary focused harness after the primary dispatch shard also hit the compiler memory limit. The harness included the original bundle guard file and used the original coin test and helper bodies.
