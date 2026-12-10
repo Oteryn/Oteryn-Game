@@ -32,11 +32,14 @@ pub(super) enum Case {
     I04,
     I08,
     I09,
+    I11,
+    I12,
     I13,
     I17a,
     I17b,
     I17c,
     I17d,
+    I19,
     ItemForge,
     ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
     ItemForgeTypedRefusal,
@@ -315,7 +318,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
             Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
-            Case::I08 | Case::I13 => wire::world_object::CAPABILITY_ITEM_USE_V1,
+            Case::I08 | Case::I11 | Case::I12 | Case::I13 | Case::I19 => wire::world_object::CAPABILITY_ITEM_USE_V1,
             Case::I17a | Case::I17b | Case::I17c | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
@@ -347,7 +350,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::I17c) {
             supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
         }
-        if matches!(case, Case::E03 | Case::I08 | Case::I13) {
+        if matches!(case, Case::E03 | Case::I08 | Case::I11 | Case::I12 | Case::I13 | Case::I19) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
         if matches!(case, Case::E03) {
@@ -411,6 +414,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I04 => super::i04::exercise(&h, &owner, admitted).await?,
             Case::I09 => super::i09::exercise(&h, &owner, admitted).await?,
             Case::I08 => super::i08::exercise(&h, &owner, admitted).await?,
+            Case::I11 => super::i11::exercise(&h, &owner, admitted).await?,
+            Case::I12 => super::i12::exercise(&h, &owner, admitted).await?,
+            Case::I19 => super::i19::exercise(&h, &owner, admitted).await?,
             Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
             Case::I17a => super::i17a::exercise(&h, &owner, admitted).await?,
             Case::I17b => super::i17b::exercise(&h, &owner, admitted).await?,
@@ -860,4 +866,15 @@ pub(super) async fn npc_line(
             }
         }
     }
+}
+
+pub(super) fn carried_handle(client: &Client, definition: std::num::NonZeroU32) -> TestResult<runtime::inventory::ItemHandle> {
+    client.inventory().and_then(|inventory| inventory.entries.iter().find(|entry| entry.item_definition_ref == definition))
+        .map(|entry| entry.handle)
+        .ok_or_else(|| format!("No carried item for definition {definition}").into())
+}
+
+pub(super) async fn use_on_carried(client: &mut Client, source: runtime::inventory::ItemHandle, target: runtime::inventory::ItemHandle) -> TestResult<String> {
+    use runtime::world_interaction::{Action, Command, Target, send};
+    Ok(send(client, &Command { target: Target::Item(target), action: Action::UseOn(source), selection: None }).await?)
 }

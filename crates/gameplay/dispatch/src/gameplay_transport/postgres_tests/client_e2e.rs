@@ -36,6 +36,10 @@ mod i04;
 mod i08;
 #[path = "client_e2e/i09.rs"]
 mod i09;
+#[path = "client_e2e/i11.rs"]
+mod i11;
+#[path = "client_e2e/i12.rs"]
+mod i12;
 #[path = "client_e2e/i13.rs"]
 mod i13;
 #[path = "client_e2e/i17a.rs"]
@@ -52,6 +56,8 @@ mod i18a;
 mod i18b;
 #[path = "client_e2e/i18c.rs"]
 mod i18c;
+#[path = "client_e2e/i19.rs"]
+mod i19;
 #[path = "client_e2e/item_forge.rs"]
 mod item_forge;
 #[path = "client_e2e/store.rs"]
