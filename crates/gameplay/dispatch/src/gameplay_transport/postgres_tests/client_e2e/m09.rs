@@ -1,4 +1,7 @@
-use super::super::{fixture::Harness, item_forge_fixtures::support::seed_items};
+use super::super::{
+    client_e2e_combat_wait::for_client_state, fixture::Harness,
+    item_forge_fixtures::support::seed_items,
+};
 use super::TestResult;
 use super::support::{self, runtime::world_interaction as interaction};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
@@ -6,6 +9,9 @@ use oteryn_session::ActorPosition;
 
 #[test]
 fn client_e2e_m09_ice_fishing() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::M09)
 }
 
@@ -22,9 +28,11 @@ pub(super) async fn exercise(
         ],
     )
     .await?;
-    support::with_step_peer(owner, admitted, async |mut session| {
+    support::play_selected(owner, admitted, async |mut session| {
         let position = ActorPosition { x: 6, ..session.world_spatial().actor_position };
-        assert_eq!(support::object_pose(&session, position)?.1, 7236);
+        let (_, appearance, open_revision) = support::object_pose(&session, position)?;
+        assert_eq!((appearance, open_revision), (7236, 0));
+        let initial_inventory = session.inventory().ok_or("initial fishing inventory")?.clone();
         let rod = support::use_tool(&session, position, 3483)?;
         let catch = async {
             for _ in 0..128 {
@@ -37,7 +45,22 @@ pub(super) async fn exercise(
             Err::<(), Box<dyn std::error::Error>>("no ice catch in 128 commands".into())
         };
         catch.await?;
-        session.service_liveness(std::time::Duration::from_millis(50)).await?;
+
+        let terrain: (i64, i64) = sqlx::query_as(
+            "SELECT state_item_id,object_revision FROM game_terrain_tool_transforms",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(terrain, (7237, 1));
+
+        // The USE result precedes the inventory and visibility publications.
+        for_client_state(&mut session, "ice hole and fishing inventory updates", |session| {
+            support::object_pose(session, position)
+                .is_ok_and(|(_, _, revision)| revision != open_revision)
+                && session.inventory().is_some_and(|items| items != &initial_inventory)
+        })
+        .await?;
+
         let (_, appearance, revision) = support::object_pose(&session, position)?;
         assert_eq!((appearance, revision), (7237, 1));
         let items = session.inventory().ok_or("fishing inventory")?;

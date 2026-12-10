@@ -29,6 +29,15 @@ pub(super) async fn exercise(
     monster: ExactActorRef,
 ) -> TestResult {
     let player = admitted.runtime_actor.ok_or("rat chase target")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, player, admitted.game_session_id)
+            .ok_or("rat chase target vitals")?;
+        // With both pools full, a classed character saves NULL for health and mana.
+        state.restore_saved_vitals(state.vitals().health, 0);
+    }
     let rat = EntityRef {
         identity: monster.placement_identity(),
         generation: monster.actor_local_generation(),

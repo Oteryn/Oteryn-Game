@@ -183,6 +183,8 @@ fn client_e2e_add0287_catalog_updates_from_durable_grant_and_shows_level_refusal
                 ..Default::default()
             };
             panel_ui::protocol::apply(&mut panel, initial);
+            // The full spell list spans multiple pages. Keep the grant's row on the rendered page.
+            panel_ui::protocol::navigate(&mut panel, "Light Healing", 0);
             let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
             while !panel
                 .visible_spells()
