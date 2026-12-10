@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::super::source_boss_handoff_fixtures::with_client_peer;
+use super::super::client_e2e_runtime::play_selected;
 use super::{Case, Harness, TestResult, debug, settle, writes};
 use crate::gameplay_transport::{
     ComposedFreshAdmission, connection::AdmittedSession, quest_log::QuestLogLines,
@@ -18,6 +18,9 @@ const QUEST: &str = "oteryn:quest.a_father_s_burden_quest";
 
 #[test]
 fn client_e2e_w15a_started_quest_list_and_unknown_quest_refusal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     settle(
         "client_e2e_w15a_started_quest_list_and_unknown_quest_refusal",
         Case::ClientLog,
@@ -43,7 +46,7 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
     quest_index: u32,
 ) -> TestResult {
-    with_client_peer(owner, admitted, async |mut peer| {
+    play_selected(owner, admitted, async |mut peer| {
         let mut journal = QuestState::from_snapshot(
             peer.selected_capabilities(),
             peer.gated_snapshot(STATE_DOMAIN_QUEST_LOG),
@@ -55,12 +58,23 @@ pub(super) async fn exercise(
         journal
             .record_result(result.status, &result.payload)
             .map_err(debug)?;
-        peer.service_liveness(Duration::from_millis(250)).await?;
-        for event in peer.take_events() {
-            if let SessionEvent::QuestLog(delta) = event {
-                journal.apply(&delta).map_err(debug)?;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let mut received = false;
+                for event in peer.take_events() {
+                    if let SessionEvent::QuestLog(delta) = event {
+                        journal.apply(&delta).map_err(debug)?;
+                        received = true;
+                    }
+                }
+                if received {
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                peer.service_liveness(Duration::from_millis(20)).await?;
             }
-        }
+        })
+        .await
+        .map_err(|_| "timed out waiting for the quest list delta")??;
         assert!(journal.list.contains(&QuestListEntry {
             quest_index,
             completed: false
@@ -72,12 +86,14 @@ pub(super) async fn exercise(
             quest_index: quest_index + 10_000,
         };
         assert_eq!(journal.command(&query), Err(QuestRefusal::UnknownQuest));
-        let refused = send(&mut peer, &encode_quest_log_query(&query).map_err(debug)?).await?;
+        let unknown = encode_quest_log_query(&query).map_err(debug)?;
+        let refused = send(&mut peer, &unknown).await?;
         assert_eq!(refused.status, CommandStatus::Rejected);
         journal
             .record_result(refused.status, &refused.payload)
             .map_err(debug)?;
-        peer.service_liveness(Duration::from_millis(250)).await?;
+        // The next result follows all effects from the first refused command.
+        assert_eq!(send(&mut peer, &unknown).await?.status, CommandStatus::Rejected);
         assert!(
             peer.take_events()
                 .iter()

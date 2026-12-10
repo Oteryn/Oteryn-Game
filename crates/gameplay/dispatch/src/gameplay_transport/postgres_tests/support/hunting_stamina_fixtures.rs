@@ -380,19 +380,28 @@ pub(super) async fn qualify(
     if client {
         use crate::gameplay_transport::{
             capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-            connection::{AdmittedSession, FirstEntryOutcome, SessionContinuity},
+            connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity},
         };
+        let account: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(account_id) FROM game_character_roots WHERE uuid_send(character_id)=$1",
+        )
+        .bind(item.character_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
         let admitted = AdmittedSession {
             game_session_id: session,
             world_id: owner.world_id,
             channel_id: owner.channel_id,
             runtime_actor: Some(actor),
             first_entry: FirstEntryOutcome::Positioned,
-            controller: None,
+            controller: Some(ControllerBinding {
+                transport: current.current_transport().ok_or("Cyclopedia controller")?,
+                account_id: account.try_into().map_err(|_| "Cyclopedia account ID")?,
+            }),
             item_fence: Some(item),
             continuity: SessionContinuity {
                 selected_capabilities: SelectedCapabilities::select(
-                    BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 199],
+                    BUNDLE_WORLD_OFFERED_CAPABILITIES, &[199],
                 ).ok_or("Cyclopedia capability")?,
                 ..SessionContinuity::FRESH
             },
