@@ -46,3 +46,7 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - `crates/client-ui/src/features/0233-player-typing/state.rs` clears the previous typing indicators when initializing a new session view. `resumed_snapshot_clears_lost_stop_and_ignores_a_predecessor_start` found a stale indicator in the resumed view with the old initialization.
 - All production changes from this member are retained. Both of its `BUGS.md` entries are fixed.
 - Validation passed with all touched crates checked for all targets and 24 tests passed (5 new, 19 existing).
+
+## Package validation
+
+`cargo fmt --all` and `cargo fmt --all --check` passed. `cargo clippy --locked` with `-D warnings` passed for dispatch, durability, client, and client UI. The six member runs recorded 143 test passes with local PostgreSQL for the database cases.
