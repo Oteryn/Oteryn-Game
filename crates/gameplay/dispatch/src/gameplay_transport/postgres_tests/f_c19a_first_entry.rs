@@ -4,6 +4,7 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::tutorial_vitals_fixture::publish_native_activation;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{AuthenticatedTransportRefV1, WorldId};
+use crate::gameplay_transport::composed_admission::{FRESH_ENTRY_BARRIER, FreshEntryBarrier};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_view::ItemKey;
 use sha2::{Digest, Sha256};
@@ -94,25 +95,7 @@ fn first_entry(name: &'static str, scenario: Scenario) -> TestResult {
         owner.active_generation = controller.active();
         let expected = match scenario {
             Scenario::EmptySlot => FirstEntryOutcome::Positioned,
-            Scenario::MissingInterpretation => {
-                // Change the interpretation after the equipment fence has read it.
-                // The starter route must independently read the new interpretation.
-                sqlx::raw_sql(
-                    "CREATE FUNCTION c19a_supersede_interpretation() RETURNS trigger
-                       LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-                     BEGIN
-                         PERFORM game_character_configure_interpretation(
-                             'profile-2', 'ruleset-1', 'content-1', 'newhaven-starter-r1');
-                         RETURN NEW;
-                     END $$;
-                     CREATE TRIGGER c19a_supersede_interpretation
-                       AFTER INSERT ON game_character_equipment_state FOR EACH ROW
-                       EXECUTE FUNCTION c19a_supersede_interpretation();",
-                )
-                .execute(&h.pool)
-                .await?;
-                FirstEntryOutcome::RefusedStaleAuthority
-            }
+            Scenario::MissingInterpretation => FirstEntryOutcome::RefusedStaleAuthority,
             Scenario::MissingDefinition => FirstEntryOutcome::RefusedUnavailable,
             Scenario::FailedWriter => {
                 // Abort when the starter transaction checks its inventory writes.
@@ -131,13 +114,32 @@ fn first_entry(name: &'static str, scenario: Scenario) -> TestResult {
             }
         };
         let session = dependencies.admitted.game_session_id;
-        let (outcome, fence, position) = Box::pin(owner.initialize_first_entry(
+        let entry = Box::pin(owner.initialize_first_entry(
             &request,
             session,
             AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
             dependencies.actor,
-        ))
-        .await;
+        ));
+        let (outcome, fence, position) = if matches!(scenario, Scenario::MissingInterpretation) {
+            // Change the root after committed admission resolves and before first entry
+            // classifies the interpretation for its equipment and starter writes.
+            let barrier = std::sync::Arc::new(FreshEntryBarrier::default());
+            let mut entry = std::pin::pin!(FRESH_ENTRY_BARRIER.scope(barrier.clone(), entry));
+            tokio::select! {
+                () = barrier.finished_resolving.notified() => {}
+                _ = &mut entry => return Err("first entry ended before resolving admission".into()),
+            }
+            sqlx::query(
+                "SELECT game_character_configure_interpretation(
+                    'profile-2', 'ruleset-1', 'content-1', 'newhaven-starter-r1')",
+            )
+            .execute(&h.pool)
+            .await?;
+            barrier.writer_released.notify_one();
+            entry.await
+        } else {
+            entry.await
+        };
         assert_eq!(outcome, expected);
         if matches!(scenario, Scenario::MissingInterpretation) {
             let character = super::fixture::fence(1)?.character_id;
@@ -285,7 +287,10 @@ async fn resume_after_lost_reply(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.evidence = &source.evidence;
-    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&deps.room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(
+        Some(&deps.room),
+        Some(&deps.room),
+    );
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
         &[],
         scope,
