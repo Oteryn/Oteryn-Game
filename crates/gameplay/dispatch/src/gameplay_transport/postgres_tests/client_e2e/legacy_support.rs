@@ -1757,14 +1757,15 @@ pub(super) fn vertical_scenario(
                 admin, case, async |h, owner, mut admitted, spell| {
                     Some(async {
                         admitted.first_entry = FirstEntryOutcome::Positioned;
-                        let fence = super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
-                            .await?;
+                        let fence = super::super::death_ml_loss_composed_fixtures::current_fence(
+                            owner, admitted.game_session_id,
+                        ).await?;
                         admitted.item_fence = Some(fence.item_fence());
-                        if matches!(case, 0) {
-                            // The pre-positioned Levitate actor skips first-entry tracking.
+                        if matches!(case, 0 | 3) {
+                            // Pre-positioned Levitate and Magic Rope actors skip first-entry tracking.
                             assert!(owner.track_restored(
                                 admitted.game_session_id,
-                                admitted.runtime_actor.ok_or("Levitate actor")?,
+                                admitted.runtime_actor.ok_or("vertical spell caster")?,
                                 &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
                                 fence,
                             ));
