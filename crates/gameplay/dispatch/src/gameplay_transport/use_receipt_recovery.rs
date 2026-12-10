@@ -54,6 +54,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .is_some(),
             UseReceipt::QuestDoor(..) => false,
+            // Recover the craft receipt and credit its try while the actor can
+            // still receive training. Terminal release saves that training next.
+            UseReceipt::Fishing(_) => self
+                .recover_pending_use_receipt_at_loss(admitted, None)
+                .await
+                .is_some(),
             _ => true,
         }
     }
