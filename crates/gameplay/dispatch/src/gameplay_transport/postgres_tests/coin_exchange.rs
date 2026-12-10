@@ -773,8 +773,13 @@ fn coin_use_scenario() -> TestResult {
         assert!(restarted.resume_npc_bank(deps.actor, command).await.is_none());
         assert_eq!(h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("bank cannot resume use")?, before);
         // A different source under the same command is rejected before executing the pending use.
-        assert!(restarted.use_item_completion(deps.actor, command, ItemKey::Instance(id(221))).await.is_none());
+        let mismatch = restarted
+            .use_item_completion(deps.actor, command, ItemKey::Instance(id(221)))
+            .await
+            .ok_or("mismatched source must receive a refusal")?;
+        assert_eq!(mismatch.disposition, UseDisposition::Rejected);
         assert_eq!(h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("mismatch")?, before);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0 AND command_id=9").fetch_one(&h.pool).await?, 1);
         let recovered = restarted.use_item_completion(deps.actor, command, ItemKey::Instance(id(222))).await.ok_or("pending recovery")?;
         assert_eq!(recovered.disposition, UseDisposition::Committed);
         let after = h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("recovered")?;
