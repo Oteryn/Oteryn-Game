@@ -3,52 +3,59 @@ use super::{TestResult, fixture};
 
 #[test]
 fn rune_fixture_drops_its_database_after_serving_timeout() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+
+    use super::rune_use_bridge_fixtures::RUNE_SERVING_TIMEOUT;
     use sqlx::Connection;
-    use std::time::Duration;
+    use std::cell::{Cell, RefCell};
 
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let harness = fixture::Harness::create_with_admission_seed(
-            admin.clone(),
-            "rune_cleanup",
-            true,
-            false,
-        )
-        .await?;
-        let database = harness.database.clone();
-        let name: String = sqlx::query_scalar("SELECT current_database()")
-            .fetch_one(&harness.pool)
-            .await?;
-        let mut admin = sqlx::PgConnection::connect(&admin).await?;
-        let exists = "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)";
-        assert!(
-            sqlx::query_scalar::<_, bool>(exists)
+        RUNE_SERVING_TIMEOUT
+            .scope((RefCell::new(None), Cell::new(false)), async {
+                let failure = run_case(
+                    admin.clone(),
+                    Case::OffensiveRune(3179, OffensiveTarget::Horizontal),
+                )
+                .await;
+                let name = RUNE_SERVING_TIMEOUT
+                    .with(|(name, _)| name.take())
+                    .ok_or("shared rune fixture never opened its database")?;
+                let mut admin = sqlx::PgConnection::connect(&admin).await?;
+                let leaked = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)",
+                )
                 .bind(&name)
                 .fetch_one(&mut admin)
-                .await?
-        );
-
-        let failure =
-            super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |_| {
-                tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await?;
+                .await?;
+                if leaked {
+                    // Clean up after the red control. PostgreSQL quotes the identifier.
+                    let drop_database: String = sqlx::query_scalar(
+                        "SELECT format('DROP DATABASE %I WITH (FORCE)', $1::text)",
+                    )
+                    .bind(&name)
+                    .fetch_one(&mut admin)
+                    .await?;
+                    sqlx::query(sqlx::AssertSqlSafe(drop_database))
+                        .execute(&mut admin)
+                        .await?;
+                }
+                assert!(
+                    RUNE_SERVING_TIMEOUT.with(|(_, reached)| reached.get()),
+                    "the rune reply must reach the fixture peer before it stalls"
+                );
+                assert!(matches!(
+                    failure,
+                    Err(error) if error.is::<tokio::time::error::Elapsed>()
+                ));
+                assert!(
+                    !leaked,
+                    "rune fixture database survived the serving timeout"
+                );
                 Ok(())
             })
-            .await;
-        let leaked = sqlx::query_scalar::<_, bool>(exists)
-            .bind(&name)
-            .fetch_one(&mut admin)
-            .await?;
-        if leaked {
-            database.cleanup().await?;
-        }
-        assert!(matches!(
-            failure,
-            Err(error) if error.is::<tokio::time::error::Elapsed>()
-        ));
-        assert!(
-            !leaked,
-            "rune fixture database survived the serving timeout"
-        );
-        Ok(())
+            .await
     })
 }
 
