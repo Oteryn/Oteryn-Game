@@ -80,7 +80,7 @@ impl PlayView {
         }
         self.present_vip_channel_notices(link);
         self.apply_target_turn(link).map_err(|_error| UNAVAILABLE)?;
-        self.advance_presentation(std::time::Instant::now())
+        self.advance_presentation(tokio::time::Instant::now().into_std())
             .map_err(|_error| UNAVAILABLE)?;
         self.world_context_feedback = link.world_context_feedback();
         self.project_death(link).map_err(|_error| UNAVAILABLE)?;
@@ -126,7 +126,7 @@ impl PlayView {
             .and_then(|combat| combat.target);
         self.party_summons = super::mailbox::lock(&link.mailbox).party_summons.clone();
         self.sync_spell_words(link);
-        self.project_presentation(std::time::Instant::now())
+        self.project_presentation(tokio::time::Instant::now().into_std())
             .map_err(|_| UNAVAILABLE)?;
         let battle = link.battle_instinct_status_panel();
         self.battle_instinct = if battle.selected && battle.error.is_none() {
