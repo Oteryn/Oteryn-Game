@@ -10,10 +10,17 @@ use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_chara
 use crate::spell::Vocation;
 use oteryn_simulation_determinism::ExactI64;
 
+#[path = "client_e2e/c14.rs"]
+mod c14;
+
 #[test]
 fn automatic_spell_known_spell_level_up_replay_and_fence_postgres() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("automatic-spell", || {
-        run(async |admin| {
+    scenario(false)
+}
+
+fn scenario(client: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("automatic-spell", move || {
+        run(async move |admin| {
             let h = Harness::create_with_admission_seed(admin, "automatic_spell", false, false).await?;
             let request = prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -44,6 +51,30 @@ fn automatic_spell_known_spell_level_up_replay_and_fence_postgres() -> TestResul
             owner.active_generation = Some(active);
             let fence = owner.current_quest_fence(session).await.map_err(|()| "fence")?.ok_or("session")?;
             let spell = deps.spells.spells.iter().find(|s| !s.learning_required && s.level > 1 && s.level <= 20 && s.vocations.contains(&Vocation::Druid)).ok_or("level gated druid spell")?;
+            let client_spell = if client {
+                use crate::gameplay_transport::{
+                    capabilities::SelectedCapabilities,
+                    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
+                    item_fence_of,
+                };
+                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(session).await?;
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = item_fence_of(current);
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 287])
+                        .ok_or("spell catalog capability")?;
+                let index = (1..=deps.spells.source_len())
+                    .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
+                    .find(|index| deps.spells.indexed(*index).is_some_and(|row| row.key == spell.key))
+                    .ok_or("automatic spell index")?;
+                c14::check_catalog(&owner, admitted, index, false).await?;
+                // The low-level cast used one command. The next snapshot starts a new client view
+                // of the same retained controller and must keep that ordinal spent.
+                admitted.continuity.next_command_id += 1;
+                Some(index)
+            } else {
+                None
+            };
             let keys: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_known_spells").fetch_one(&h.pool).await?;
             assert_eq!(keys, 0);
             let award = ExperienceAwardRequest {
@@ -57,6 +88,10 @@ fn automatic_spell_known_spell_level_up_replay_and_fence_postgres() -> TestResul
             let outcome = h.root.commit_character_experience(&authority, &h.node, fence, award.clone()).await.map_err(debug)?;
             owner.states.level_refresh.mark(crate::gameplay_transport::level_up_live::leveled_character(&outcome));
             Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
+            if let Some(index) = client_spell {
+                c14::check_catalog(&owner, admitted, index, true).await?;
+                eprintln!("POSTGRES_CASE_COMPLETED client_e2e_c14_level_up_changes_the_player_spell_catalog");
+            }
             let first: Vec<(String, String)> = sqlx::query_as("SELECT spell_key, learned_at::text FROM game_character_known_spells ORDER BY spell_key").fetch_all(&h.pool).await?;
             assert!(first.iter().any(|(key, _)| key == &spell.key));
             let CastFactsLoad::Ready { facts, character_revision } = load_character_cast_facts(&h.root, &authority, fence.character_id).await else { return Err("cast facts".into()); };

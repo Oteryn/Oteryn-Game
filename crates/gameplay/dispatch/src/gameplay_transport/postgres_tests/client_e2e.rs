@@ -1,6 +1,4 @@
-//! CLIENT-E2E-1 uses protocol-oteryn at the native client's wire boundary. The app and UI
-//! remain outside the server dependency graph; each case names its app request builder.
-//! This proves wire compatibility, not rendering or the app mailbox reducer.
+//! PostgreSQL-backed gameplay connections for protocol and client-runtime scenarios.
 #[path = "client_e2e/browse_field.rs"]
 mod browse_field;
 #[path = "client_e2e/daily_boost.rs"]
@@ -15,7 +13,7 @@ mod hotkey_equip;
 mod item_forge;
 #[path = "client_e2e/store.rs"]
 mod store;
-#[path = "client_e2e/support.rs"]
+#[path = "client_e2e/legacy_support.rs"]
 mod support;
 
 use super::TestResult;

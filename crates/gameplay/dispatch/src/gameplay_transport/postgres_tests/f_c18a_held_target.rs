@@ -31,10 +31,14 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[path = "client_e2e/c18a.rs"]
+mod c18a;
+
 const HEALTH: u64 = 10_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
+    ClientAim,
     Aim,
     Facing,
     Stale,
@@ -529,6 +533,28 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             })
         })
         .ok_or("spell index")?;
+
+    if case == Case::ClientAim {
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+                .ok_or("spell and attack capabilities")?;
+        deps.runtime.lock().await.set_test_creature_health(east, 1).map_err(debug)?;
+        c18a::exercise(&owner, admitted, spell, held_ref, east, north).await?;
+        let costs: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT (convert_from(cost, 'UTF8')::jsonb->>'mana_before')::bigint,
+                    (convert_from(cost, 'UTF8')::jsonb->>'mana_after')::bigint
+             FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid
+                AND spell_production_key='candidate:spell/scorch'",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let [(before, after)] = costs.as_slice() else {
+            return Err("expected one paid Scorch receipt".into());
+        };
+        assert_eq!(before - after, 8);
+        return Ok(());
+    }
 
     assert_eq!(
         owner

@@ -26,6 +26,9 @@ use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::{CommandStatus, actor_spell_v2 as wire};
 use std::num::NonZeroU32;
 
+#[path = "client_e2e/c13.rs"]
+mod c13;
+
 #[test]
 fn native_summon_reports_insufficient_creature_mana() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
@@ -128,6 +131,8 @@ enum Finish {
 
 #[derive(Clone, Copy)]
 enum Case {
+    ClientFamiliar,
+    ClientLowLevel,
     Ordinary,
     OrdinaryLowMana,
     OrdinaryLowManaPz,
@@ -142,6 +147,18 @@ enum Case {
 
 async fn scenario(admin: String, case: Case) -> TestResult {
     let (database, name, level, max_mana) = match case {
+        Case::ClientFamiliar => (
+            "client_c13_familiar",
+            "client_e2e_c13_familiar_cast_and_level_refusal_are_visible",
+            200,
+            4_000,
+        ),
+        Case::ClientLowLevel => (
+            "client_c13_level",
+            "client_e2e_c13_familiar_cast_and_level_refusal_are_visible",
+            199,
+            4_000,
+        ),
         Case::OrdinaryLowMana => ("f_c13_low_mana", "native_summon_reports_insufficient_creature_mana", 25, 199),
         Case::OrdinaryLowManaPz => (
             "f_c13_pz_low_mana",
@@ -423,6 +440,20 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         super::track(&owner, &deps)?;
     }
     match case {
+        Case::ClientFamiliar | Case::ClientLowLevel => {
+            let spell = owner.active_familiar_index("druid").ok_or("Druid familiar")?;
+            let expected = matches!(case, Case::ClientFamiliar);
+            let character = fence.character_id;
+            let before = h.root.read_character_familiar_state(&authority, character).await?;
+            c13::exercise(&owner, admitted, spell, expected).await?;
+            let after = h.root.read_character_familiar_state(&authority, character).await?;
+            if expected {
+                assert!(after.state().lifecycle.as_ref().is_some_and(|lifecycle| lifecycle.open && lifecycle.familiar_remaining_ms == 900_000));
+                assert_eq!(after.state().familiar_definition.as_deref(), Some("canary:creature/druid_familiar"));
+            } else {
+                assert_eq!(after, before);
+            }
+        }
         Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz | Case::OrdinaryBlackSkull | Case::OrdinaryLowLevel =>
             exercise_summon(h, &owner, admitted, origin, case).await?,
         Case::Familiar(finish) => exercise_familiar(h, &owner, admitted, finish).await?,

@@ -19,17 +19,20 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 
+#[path = "client_e2e/c17b.rs"]
+mod c17b;
+
 #[test]
 fn a4_invisible_postgres_real_dispatch() -> TestResult {
-    invisibility_case::<false>()
+    invisibility_case::<false>(false)
 }
 
 #[test]
 fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResult {
-    invisibility_case::<true>()
+    invisibility_case::<true>(false)
 }
 
-fn invisibility_case<const WITH_OBSERVER: bool>() -> TestResult {
+fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -230,6 +233,31 @@ fn invisibility_case<const WITH_OBSERVER: bool>() -> TestResult {
             } else {
                 None
             };
+            if client {
+                use crate::gameplay_transport::{
+                    capabilities::SelectedCapabilities,
+                    connection::FirstEntryOutcome,
+                };
+                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(session).await?;
+                let mut admitted = deps.admitted;
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 276])
+                        .ok_or("condition status capability")?;
+                let paid = c17b::exercise(&owner, admitted, spell).await?;
+                let costs: Vec<(i64, i64)> = sqlx::query_as(
+                    "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint,
+                            (convert_from(cost,'UTF8')::jsonb->>'mana_after')::bigint
+                     FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid",
+                ).bind(session.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+                assert_eq!(costs, [(i64::from(paid.0), i64::from(paid.1))]);
+                eprintln!("POSTGRES_CASE_COMPLETED client_e2e_c17b_invisibility_appears_in_conditions_and_cannot_be_recast");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let outcome = owner
                 .cast_spell_completion(
                     actor,

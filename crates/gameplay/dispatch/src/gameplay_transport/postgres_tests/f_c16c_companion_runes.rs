@@ -45,6 +45,9 @@ const CASTER: MovementLocalPosition = MovementLocalPosition {
     y: 100,
     floor: 7,
 };
+#[path = "client_e2e/c16c.rs"]
+mod c16c;
+
 const VICTIM: MovementLocalPosition = MovementLocalPosition {
     x: 101,
     y: 100,
@@ -175,13 +178,17 @@ fn animate_rejoins_after_lost_reply_and_retires_corpse_once() -> TestResult {
 }
 
 fn scenario(case: Case, name: &'static str) -> TestResult {
+    scenario_with_client(case, name, false)
+}
+
+fn scenario_with_client(case: Case, name: &'static str, client: bool) -> TestResult {
     if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async move |admin| run_case(admin, case).await).map_err(|e| e.to_string())
+            run(async move |admin| run_case(admin, case, client).await).map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| format!("{name} panicked"))??;
@@ -189,12 +196,12 @@ fn scenario(case: Case, name: &'static str) -> TestResult {
     Ok(())
 }
 
-async fn run_case(admin: String, case: Case) -> TestResult {
+async fn run_case(admin: String, case: Case, client: bool) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case, client).await).await
 }
 
-async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
+async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult {
     let animate = matches!(
         case,
         Case::Animate
@@ -630,6 +637,20 @@ async fn run_fixture(harness: &Harness, case: Case) -> TestResult {
         Case::ExactMana | Case::Cap => assert_eq!(before.mana, RAT_MANA),
         Case::CapLowMana | Case::LowMana | Case::Pz => assert_eq!(before.mana, RAT_MANA - 1),
         _ => (),
+    }
+    if client {
+        c16c::exercise(&owner, admitted, victim, committed).await?;
+        let actual: (i64, i64) = sqlx::query_as(
+            "SELECT quantity, (SELECT count(*) FROM game_spell_direct_companion_acquisition_receipts WHERE master_game_session_id=encode($2,'hex')::uuid AND actor_local_id=$3 AND creature_key='oteryn:creature.rat')
+             FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(71).as_slice())
+        .bind(session.as_bytes().as_slice())
+        .bind(i64::from(target_actor.actor_local_id()))
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(actual, if committed { (2, 1) } else { (3, 0) });
+        return Ok(());
     }
     let cue = if committed && !replay {
         let runtime = owner.runtime.lock().await;

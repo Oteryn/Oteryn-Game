@@ -16,6 +16,9 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::AdmittedSession;
 use std::num::NonZeroU32;
 
+#[path = "client_e2e/c17c.rs"]
+mod c17c;
+
 fn creature_illusion_case(
     name: &'static str,
     with_recovery: bool,
