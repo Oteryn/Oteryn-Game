@@ -120,76 +120,76 @@ fn run_case(
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         super::reset();
         let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
-        prepare_current_session(&h).await?;
-        let world = super::fence(1)?.runtime_scope.world_id();
-        let (controller, activated) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                world,
-                "content-1",
+        h.run_case(async |h| {
+            prepare_current_session(h).await?;
+            let world = super::fence(1)?.runtime_scope.world_id();
+            let (controller, activated) =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    world,
+                    "content-1",
+                )?;
+            let room = activated.qualified_room().clone();
+            let active = controller.active().ok_or("active native content")?;
+            let deps = Dependencies::with_content(
+                activated.into_channel_pin(),
+                room,
+                active
+                    .native_gameplay()
+                    .ok_or("native gameplay")?
+                    .spell_book()
+                    .clone(),
             )?;
-        let room = activated.qualified_room().clone();
-        let active = controller.active().ok_or("active native content")?;
-        let deps = Dependencies::with_content(
-            activated.into_channel_pin(),
-            room,
-            active
-                .native_gameplay()
-                .ok_or("native gameplay")?
-                .spell_book()
-                .clone(),
-        )?;
-        let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let mut owner = deps.owner(&h, &authority);
-        owner.active_generation = Some(active);
-        owner.evidence = &source.evidence;
-        deps.initialize(&owner).await;
-        let mut admitted = deps.admitted;
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(admitted.game_session_id)
-                .await?
-                .0;
-        {
-            let mut runtime = owner.runtime.lock().await;
-            runtime
-                .initialize_first_entry_position(deps.actor)
+            let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
                 .map_err(debug)?;
-            runtime
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    current.current_character_lease(),
-                )
-                .map_err(debug)?;
-        }
-        admitted.item_fence = item_fence_of(current);
-        admitted.controller = Some(ControllerBinding {
-            transport: current.current_transport().ok_or("current controller")?,
-            account_id: fixture::id(40),
-        });
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[CAPABILITY_TEAM_FINDER_LEADER_V1],
-        )
-        .filter(|selected| selected.contains(CAPABILITY_TEAM_FINDER_LEADER_V1))
-        .ok_or("Team Finder capability")?;
-        owner.admit_progression_session(&mut admitted).await;
-        owner.admit_loop_training(&mut admitted).await;
-        let result = case(&h, &owner, &mut admitted, &deps).await;
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        drop(source);
-        h.cleanup().await?;
-        result
-    })?;
+            let mut owner = deps.owner(h, &authority);
+            owner.active_generation = Some(active);
+            owner.evidence = &source.evidence;
+            deps.initialize(&owner).await;
+            let mut admitted = deps.admitted;
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            let current =
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(admitted.game_session_id)
+                    .await?
+                    .0;
+            {
+                let mut runtime = owner.runtime.lock().await;
+                runtime
+                    .initialize_first_entry_position(deps.actor)
+                    .map_err(debug)?;
+                runtime
+                    .bind_attacker_lease(
+                        deps.actor,
+                        admitted.game_session_id,
+                        current.current_character_lease(),
+                    )
+                    .map_err(debug)?;
+            }
+            admitted.item_fence = item_fence_of(current);
+            admitted.controller = Some(ControllerBinding {
+                transport: current.current_transport().ok_or("current controller")?,
+                account_id: fixture::id(40),
+            });
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[CAPABILITY_TEAM_FINDER_LEADER_V1],
+            )
+            .filter(|selected| selected.contains(CAPABILITY_TEAM_FINDER_LEADER_V1))
+            .ok_or("Team Finder capability")?;
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_loop_training(&mut admitted).await;
+            let result = case(h, &owner, &mut admitted, &deps).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            drop(source);
+            result
+        }).await    })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }

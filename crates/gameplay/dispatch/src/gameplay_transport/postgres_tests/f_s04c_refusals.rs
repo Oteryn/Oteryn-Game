@@ -83,9 +83,13 @@ fn run(name: &'static str, case: Case) -> TestResult {
                 )
                 .await
                 .map_err(debug)?;
-                let result = scenario(&h, case).await.map_err(|error| error.to_string());
-                h.cleanup().await.map_err(debug)?;
-                result
+                super::fixture::run_harness_case(
+                    h,
+                    async |h| scenario(h, case).await,
+                    Harness::cleanup,
+                )
+                .await
+                .map_err(|error| error.to_string())
             })
         })?
         .join()
@@ -289,7 +293,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         outsider.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
         let recipient_owner = make_owner()?;
         let recipient_relay = Arc::new(
-            ChatRelay::new(
+            ChatRelay::new_for_chat_fixture(
                 ring,
                 world,
                 h.root
@@ -309,9 +313,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .ok_or("sender name")?;
         let shutdown = oteryn_foundation::CancellationToken::new();
         let negotiations = async {
-            let mut readiness = tokio::time::interval(Duration::from_millis(50));
             while !recipient_relay.is_ready() {
-                readiness.tick().await;
+                tokio::task::yield_now().await;
             }
             make_ready(h, &relay).await?;
             delivery(
@@ -324,7 +327,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             )
             .await
         };
-        // Relay startup excludes the 30-second authenticated replay window.
         return tokio::time::timeout(Duration::from_secs(60), async {
             tokio::select! {
                 result = negotiations => result,

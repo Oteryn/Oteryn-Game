@@ -519,11 +519,66 @@ impl Harness {
         Ok(DurabilityRoot::connect_test_runtime(&self.database.url)?)
     }
 
+    #[allow(
+        dead_code,
+        reason = "mounted in test targets that use explicit cleanup"
+    )]
+    pub(super) async fn run_case<T>(
+        self,
+        case: impl AsyncFnOnce(&Self) -> TestResult<T>,
+    ) -> TestResult<T> {
+        run_harness_case(self, case, Self::cleanup).await
+    }
+
     pub(super) async fn cleanup(self) -> TestResult {
         self.pool.close().await;
-        self.database.cleanup().await?;
-        std::fs::remove_dir_all(self.retained)?;
+        let database = self.database.cleanup().await;
+        let recovery = std::fs::remove_dir_all(self.retained);
+        database?;
+        recovery?;
         Ok(())
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "mounted in test targets that use explicit cleanup"
+)]
+pub(crate) async fn run_harness_case<H, T>(
+    harness: H,
+    case: impl AsyncFnOnce(&H) -> TestResult<T>,
+    cleanup: impl AsyncFnOnce(H) -> TestResult,
+) -> TestResult<T> {
+    let outcome = {
+        let mut case = std::pin::pin!(case(&harness));
+        std::future::poll_fn(|cx| {
+            use std::future::Future;
+            use std::panic::{AssertUnwindSafe, catch_unwind};
+            use std::task::Poll;
+
+            match catch_unwind(AssertUnwindSafe(|| case.as_mut().poll(cx))) {
+                Ok(Poll::Pending) => Poll::Pending,
+                Ok(Poll::Ready(result)) => Poll::Ready(Ok(result)),
+                Err(panic) => Poll::Ready(Err(panic)),
+            }
+        })
+        .await
+    };
+    let cleanup = cleanup(harness).await;
+    match outcome {
+        Ok(Ok(result)) => cleanup.map(|()| result),
+        Ok(Err(error)) => {
+            if cleanup.is_err() {
+                eprintln!("PostgreSQL case cleanup failed after a scenario error");
+            }
+            Err(error)
+        }
+        Err(panic) => {
+            if cleanup.is_err() {
+                eprintln!("PostgreSQL case cleanup failed after a scenario panic");
+            }
+            std::panic::resume_unwind(panic);
+        }
     }
 }
 

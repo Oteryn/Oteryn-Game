@@ -468,8 +468,10 @@ impl Harness {
     pub(crate) async fn cleanup(self) -> TestResult {
         drop(self.writer);
         self.pool.close().await;
-        self.database.cleanup().await?;
-        std::fs::remove_dir_all(self.retained)?;
+        let database = self.database.cleanup().await;
+        let recovery = std::fs::remove_dir_all(self.retained);
+        database?;
+        recovery?;
         Ok(())
     }
 }

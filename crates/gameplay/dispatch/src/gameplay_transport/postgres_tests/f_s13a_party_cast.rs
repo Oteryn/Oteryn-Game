@@ -44,8 +44,13 @@ fn run(name: &'static str, case: Scenario) -> TestResult {
                 let h = Harness::create(admin, &format!("f_s13a_{}", case as u8), false)
                     .await
                     .map_err(debug)?;
-                let result = scenario(&h, case).await.map_err(|error| error.to_string());
-                h.cleanup().await.map_err(debug)?;
+                let result = super::fixture::run_harness_case(
+                    h,
+                    async |h| scenario(h, case).await,
+                    Harness::cleanup,
+                )
+                .await
+                .map_err(|error| error.to_string());
                 result?;
                 eprintln!("POSTGRES_CASE_COMPLETED {name}");
                 Ok::<_, String>(())
@@ -418,7 +423,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
             Some(h.root.clone()),
         );
     owner.premium_coordinator = Some(&premium);
-    super::party_buffs_fixtures::initialize_party_source_map(&mut owner, &room).await;
+    super::party_buffs_fixtures::initialize_party_source_map(&mut owner, &room, None).await;
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
@@ -621,6 +626,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
         cast
     } else {
         if case == Scenario::ReadFailure {
+            let clock = owner.freeze_owner_clock_for_test();
             assert_eq!(
                 owner
                     .cast_spell_dispatch(actor, session, 19, intent)
@@ -637,6 +643,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
                     .disposition,
                 Disposition::CoolingDown,
             );
+            drop(clock);
             before = snapshot(&owner, &players).await?;
             // PostgreSQL NUMERIC(20,0) can store a revision the strong roster reader
             // cannot represent. It must refuse while the rest of the cast remains valid.
@@ -775,23 +782,51 @@ async fn replay_refusal(
             },
         )?;
         write_frame(&mut peer, &command).await?;
+        let mut refusal_received = false;
         loop {
             let frame =
                 super::party_membership_fixtures::read_live_frame(&mut peer, generation).await?;
             let envelope = protocol::decode_wire_envelope(&frame)?;
             let kind = envelope.message_type();
+            if kind == MessageType::StateDelta {
+                assert_ne!(
+                    protocol::decode_state_delta(envelope.payload())?.domain_id,
+                    actor_spell::STATE_DOMAIN_ACTOR_VITALS,
+                    "a refused cast emitted a vitals delta"
+                );
+            }
             if kind == MessageType::CommandResult {
                 let result = protocol::decode_command_result(envelope.payload())?;
-                assert_eq!(result.command_id, command_id);
+                assert_eq!(
+                    result.command_id,
+                    if refusal_received {
+                        command_id + 1
+                    } else {
+                        command_id
+                    }
+                );
                 assert_eq!(result.status, CommandStatus::Rejected);
                 assert_eq!(
                     actor_spell::decode_spell_cast_result(result.payload),
                     Ok(Disposition::Rejected)
                 );
-            }
-            frames.push(frame);
-            if kind == MessageType::CommandResult {
-                return Ok::<_, Box<dyn std::error::Error>>((frames, command));
+                if refusal_received {
+                    return Ok::<_, Box<dyn std::error::Error>>((frames, command));
+                }
+                frames.push(frame);
+                // The server writes cast effects before it can process the next command.
+                let follow_up = protocol::encode_client_command(
+                    generation,
+                    &protocol::ClientCommandValue {
+                        command_id: command_id + 1,
+                        command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                        payload: &payload,
+                    },
+                )?;
+                write_frame(&mut peer, &follow_up).await?;
+                refusal_received = true;
+            } else if !refusal_received {
+                frames.push(frame);
             }
         }
     };
