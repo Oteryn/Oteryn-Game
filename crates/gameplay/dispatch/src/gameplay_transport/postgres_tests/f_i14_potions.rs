@@ -296,14 +296,10 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     let before = snapshot().await?;
     let (uses, flasks) = match case {
         Case::ClientCondition | Case::ClientFood { .. } => {
-            use crate::gameplay_transport::capabilities::SelectedCapabilities;
             use crate::gameplay_transport::connection::FirstEntryOutcome;
             let mut admitted = deps.admitted;
             admitted.item_fence = Some(fence);
             admitted.first_entry = FirstEntryOutcome::Positioned;
-            admitted.continuity.selected_capabilities =
-                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 15, 276])
-                    .ok_or("food and condition status capabilities")?;
             let full = matches!(case, Case::ClientFood { full: true });
             if matches!(case, Case::ClientCondition) {
                 c08::exercise(&owner, admitted).await?;
