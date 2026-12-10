@@ -323,10 +323,15 @@ pub(super) async fn managed_destination(
     )
     .await
     .map_err(|_| rejected("equipment carried inventory"))?;
-    let entry = search_order(&inventory)
+    let Some(entry) = search_order(&inventory)
         .into_iter()
         .find(|entry| entry.item.item_instance_id == target)
-        .ok_or(rejected("equipment managed container owner"))?;
+    else {
+        if settings.fallback_to_main {
+            return Ok(None);
+        }
+        return Err(rejected("equipment managed container owner"));
+    };
     let policy = content
         .equipment_policy(
             &entry.item.definition.production_key,
