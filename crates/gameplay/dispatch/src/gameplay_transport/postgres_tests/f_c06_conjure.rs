@@ -495,6 +495,10 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         let before = owner.observe_vitals(actor, session).await.ok_or("vitals before protected conjure")?;
         let book = native.spell_book();
         let protected = matches!(case, Case::ProtectedConjure);
+        let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
+        let cast_at = owner.owner_now().get();
+        clock.set(cast_at);
+        assert_eq!(owner.logout_in_fight(actor, session, Some(protected)).await, None);
         let names: &[&str] = if protected {
             &["Blank Rune", "Lightest Magic Missile"]
         } else {
@@ -540,6 +544,11 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             assert_eq!(quantity(h, BLANK).await?, 1);
             assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
             assert_eq!(receipt_count(h).await?, 1);
+            let in_fight_ms = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+                .ok_or("attack constants")?.in_fight_ms;
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, Some(u32::try_from(in_fight_ms)?));
+            clock.set(cast_at + in_fight_ms * 1000);
+            assert_eq!(owner.logout_in_fight(actor, session, Some(false)).await, None);
         }
         return Ok(());
     }
