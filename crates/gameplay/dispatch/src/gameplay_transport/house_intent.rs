@@ -150,7 +150,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(HouseOwnershipError::InvalidInput) => refuse(Reason::InvalidRequest),
                 Err(HouseOwnershipError::Value(
                     oteryn_gameplay_housing::house_auction::AuctionError::Unfunded,
-                )) => Some(wire::encode_house_result(D::InsufficientFunds, 0)),
+                )) if selected.contains(&wire::CAPABILITY_GUILDHALL_V1) => {
+                    Some(wire::encode_house_result(D::InsufficientFunds, 0))
+                }
+                Err(HouseOwnershipError::Value(
+                    oteryn_gameplay_housing::house_auction::AuctionError::Unfunded,
+                )) => refuse(Reason::InsufficientFunds),
                 Err(_) => Some(wire::encode_house_result(D::Rejected, 0)),
             };
         }

@@ -392,13 +392,15 @@ fn scenario(case: Case) -> TestResult {
             assert_eq!(title(&h).await?, (2, None, None));
             let command = admitted.continuity.next_command_id;
             // The 90-gold maximum plus 20 gold of rent exceeds the 100-gold balance.
+            let (status, payload) =
+                exchange(&owner, &mut admitted, command, INTENT, &bid(90)).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (body, reason) = split_command_refusal_detail(&payload).map_err(debug)?;
             assert_eq!(
-                exchange(&owner, &mut admitted, command, INTENT, &bid(90)).await?,
-                (
-                    CommandStatus::Accepted,
-                    wire::encode_house_result(wire::HouseDisposition::InsufficientFunds, 0)
-                )
+                body,
+                wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
             );
+            assert_eq!(reason, Some(RefusalDetail::InsufficientFunds));
             assert_eq!(money(&h).await?, (100, 0, 0));
             assert_eq!(title(&h).await?, (2, None, None));
         }
