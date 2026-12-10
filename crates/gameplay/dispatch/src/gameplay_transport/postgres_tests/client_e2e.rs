@@ -13,6 +13,12 @@ mod hireling;
 mod hotkey_equip;
 #[path = "client_e2e/item_forge.rs"]
 mod item_forge;
+#[path = "client_e2e/m01.rs"]
+mod m01;
+#[path = "client_e2e/m03.rs"]
+mod m03;
+#[path = "client_e2e/m05.rs"]
+mod m05;
 #[path = "client_e2e/p09.rs"]
 mod p09;
 #[path = "client_e2e/p11.rs"]

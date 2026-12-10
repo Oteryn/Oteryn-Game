@@ -10,6 +10,9 @@ needs CI.
 
 | Mechanic | Status | Case and evidence |
 | --- | --- | --- |
+| M01 | Covered | `m01::client_e2e_m01_paced_walk` observes a paced step, rejects a blocked destination, and saves the observed position on logout. |
+| M03 | Covered | `m03::client_e2e_m03_teleport_floor_change` observes a blocked step and a floor-changing teleport, then verifies the durable landing position. |
+| M05 | Covered | `m05::client_e2e_m05_door_opens_passage` observes the closed door blocking a step, the open map appearance and revision after USE, and the durable position reached through it. |
 | P09 | Covered | `p09::client_e2e_p09_remote_daily_reward` refuses a tokenless claim and confirms the claimed wall, token debit, and one claim and reward line. |
 | P11 | Covered | `p11::client_e2e_p11_private_achievement_page` shows the granted achievement with its timestamp and refuses a foreign query. |
 | P12a | Covered | `p12a::client_e2e_p12a_title_selection` selects an earned title and refuses an unearned one, preserving the selected title and revision. |

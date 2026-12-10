@@ -29,6 +29,9 @@ pub(super) enum Case {
     ItemForgeOutOfReach,
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
+    M01,
+    M03,
+    M05,
     P09,
     P11,
     P12a,
@@ -120,32 +123,52 @@ fn body(case: Case, admin: String) -> TestResult {
         let native = generation.native_gameplay().ok_or("native gameplay")?;
         let index = native.item_index().ok_or("item index")?;
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
-        // Reuse E2E-WORLD-1's actual bundle fixture, including the locker at x=6.
+        // E2E-WORLD-1 puts the interactive object on x=6, next to the actor.
+        let fixture_object = match case {
+            Case::M03 => "oteryn:item.tibia.i37001",
+            Case::M05 => super::super::autowalk_fixtures::DOOR,
+            _ => "oteryn:item.tibia.i2854",
+        };
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             (
-                "oteryn:item.tibia.i2854",
-                reference("oteryn:item.tibia.i2854").ok_or("bag")?.get() - 1,
+                fixture_object,
+                reference(fixture_object).ok_or("fixture object")?.get() - 1,
             ),
             (
                 "oteryn:item.tibia.i3031",
                 reference("oteryn:item.tibia.i3031").ok_or("gold")?.get() - 1,
             ),
         );
-        // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-        bundle
-            .sectors
-            .first_mut()
-            .ok_or("bundle sector")?
+        let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
+        let object = sector
             .tiles
             .iter_mut()
             .find(|tile| tile.x == 6)
-            .ok_or("locker tile")?
+            .ok_or("fixture object tile")?
             .items
             .get_mut(1)
-            .ok_or("locker item")?
-            .attrs
-            .depot = Some(0);
+            .ok_or("fixture object item")?;
+        match case {
+            Case::M03 => {
+                object.attrs.teleport = Some((2, 0, (-6_i8).to_ne_bytes()[0]));
+                let landing = sector
+                    .tiles
+                    .iter()
+                    .find(|tile| tile.x == 2)
+                    .ok_or("plain landing tile")?
+                    .clone();
+                bundle.manifest.world.floors.push(-6);
+                bundle.sectors.push(oteryn_world_bundle::writer::Sector {
+                    floor: -6,
+                    sx: 0,
+                    sy: 0,
+                    tiles: vec![landing],
+                });
+            }
+            Case::M05 => {}
+            _ => object.attrs.depot = Some(0),
+        }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -187,7 +210,9 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.world_id,
             deps.admitted.channel_id,
             |key| {
-                if key == FORGE_KEY {
+                if key == FORGE_KEY
+                    || key == fixture_object && matches!(case, Case::M03 | Case::M05)
+                {
                     return crate::map::boot::native_item_definition(Some(native), key);
                 }
                 let policy = native.item_policy(key, "definition-r1")?.record();
@@ -332,6 +357,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeOutOfReach
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
+            Case::M01 => wire::target_move::CAPABILITY_TARGET_MOVE_V1,
+            Case::M03 => wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+            Case::M05 => wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
             Case::P09 => wire::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
             Case::P12a => wire::character_info::CAPABILITY_CHARACTER_INFO_V1,
             Case::P11 | Case::P12b | Case::P12c => {
@@ -343,6 +371,12 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::M01 | Case::M03 | Case::M05) {
+            supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
+        }
+        if matches!(case, Case::M05) {
+            supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
+        }
         if matches!(case, Case::P09) {
             supported.push(1); // Query also attempts the shrine USE.
         }
@@ -416,6 +450,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.active_generation = None;
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
+            Case::M01 => super::m01::exercise(&h, &owner, admitted).await?,
+            Case::M03 => super::m03::exercise(&h, &owner, admitted).await?,
+            Case::M05 => super::m05::exercise(&h, &owner, admitted).await?,
             Case::P09 => super::p09::exercise(&h, &owner, admitted).await?,
             Case::P11 => super::p11::exercise(&h, &owner, admitted).await?,
             Case::P12a => super::p12a::exercise(&h, &owner, admitted).await?,
@@ -591,4 +628,20 @@ pub(super) async fn tracker_add(
 pub(super) async fn tracked_keys(h: &Harness, kind: i16) -> TestResult<Vec<String>> {
     Ok(sqlx::query_scalar("SELECT creature_key FROM game_character_cyclopedia_tracker WHERE character_id=encode($1,'hex')::uuid AND tracker_kind=$2 ORDER BY creature_key")
         .bind(id(41).as_slice()).bind(kind).fetch_all(&h.pool).await?)
+}
+
+pub(super) async fn logout_position(
+    h: &Harness,
+    session: &mut ClientSession,
+    expected: (i32, i32, i16),
+) -> TestResult {
+    assert_eq!(
+        session.logout().await?.result,
+        Some(oteryn_session::LogoutResult::Accepted)
+    );
+    let saved: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(saved, expected);
+    Ok(())
 }
