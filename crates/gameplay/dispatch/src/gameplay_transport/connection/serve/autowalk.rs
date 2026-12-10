@@ -306,6 +306,7 @@ where
                 queue.expected,
             )
             .await
+            && Box::pin(authority.command_controller_current(session.admitted)).await
         {
             WalkOutcome::Arrived
         } else {
