@@ -791,6 +791,14 @@ async fn client_cast(
             send_use(client, first_id, &intent, Expected::Disconnect).await?;
         }
     }
+    if RUNE_SERVING_TIMEOUT
+        .try_with(|(_, reached)| reached.set(true))
+        .is_ok()
+    {
+        // Hold the real peer open after validating its USE reply. The shared
+        // serving deadline must cancel this exchange and clean up its database.
+        std::future::pending::<()>().await;
+    }
     client.shutdown().await?;
     Ok(intent)
 }
@@ -852,6 +860,11 @@ pub(super) fn install_source_rune_rooms<'a>(
     owner.rooms = SeamRooms::new(Some(room), Some(room));
 }
 
+tokio::task_local! {
+    pub(super) static RUNE_SERVING_TIMEOUT:
+        (std::cell::RefCell<Option<String>>, std::cell::Cell<bool>);
+}
+
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     run_case_with_reward_holder(admin, case, false).await
 }
@@ -872,6 +885,14 @@ pub(super) async fn run_case_with_reward_holder(
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
     super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        if RUNE_SERVING_TIMEOUT.try_with(|_| ()).is_ok() {
+            let name = sqlx::query_scalar::<_, String>("SELECT current_database()")
+                .fetch_one(&harness.pool)
+                .await?;
+            RUNE_SERVING_TIMEOUT.with(|(database, _)| {
+                assert!(database.replace(Some(name)).is_none());
+            });
+        }
         run_fixture(harness, case, trained_caster, hold_reward_checkout).await
     })
     .await
@@ -1031,6 +1052,12 @@ async fn run_fixture(
             Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
+    let native_hidden_stack = matches!(
+        case,
+        Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)
+    );
+    let _owner_clock = native_hidden_stack.then(|| owner.freeze_owner_clock_for_test());
+    let hidden_at = native_hidden_stack.then(|| owner.owner_now());
     let stacked_rat = if let Some(at) = stack_at {
         let mut runtime = owner.runtime.lock().await;
         runtime
@@ -1041,11 +1068,8 @@ async fn run_fixture(
             )
             .map_err(debug)?;
         let rat = runtime.visible_entities().creatures[0].actor;
-        if matches!(
-            case,
-            Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)
-        ) {
-            hide_native_creature(&mut runtime, rat, owner.owner_now())?;
+        if let Some(now) = hidden_at {
+            hide_native_creature(&mut runtime, rat, now)?;
         }
         let before = runtime.read_actor_position(rat).map_err(debug)?;
         runtime
@@ -1260,6 +1284,13 @@ async fn run_fixture(
         };
         if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
+        }
+        if let Some(now) = hidden_at {
+            assert_eq!(
+                owner.owner_now(),
+                now,
+                "native invisibility uses frozen owner time"
+            );
         }
         let cast = tokio::time::timeout(
             std::time::Duration::from_secs(30),

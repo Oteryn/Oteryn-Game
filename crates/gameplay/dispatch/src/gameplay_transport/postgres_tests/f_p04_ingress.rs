@@ -24,8 +24,31 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     .open_character_authority(&seal)
                     .await
                     .map_err(debug)?;
-                let deps = Dependencies::new()?;
-                let owner = deps.owner(&harness, &authority);
+                let world = crate::foundation::WorldId::decode(&super::fixture::id(42))
+                    .map_err(debug)?;
+                let (controller, pin) =
+                    super::death_ml_loss_composed_fixtures::production_generation_with_source(
+                        world,
+                        "content-1",
+                        Some(include_bytes!("../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json")),
+                    )?;
+                let generation = controller.active().ok_or("active Task Board generation")?;
+                let room = pin.qualified_room().clone();
+                let deps = Dependencies::with_content(
+                    crate::foundation::ChannelContentPin::from_activation(
+                        world,
+                        pin.activation_sequence(),
+                        pin.identity().server_artifact_digest(),
+                        pin.identity().client_artifact_digest(),
+                        pin.frame_binding().digest(),
+                        room.map_revision_digest(),
+                        (2, 11, -7),
+                    ),
+                    room,
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
+                let mut owner = deps.owner(&harness, &authority);
+                owner.active_generation = Some(generation);
                 let mut admitted = deps.admitted;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                     BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -36,8 +59,10 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     .current_session_at(admitted.game_session_id)
                     .await?
                     .0;
-                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-                assert!(admitted.item_fence.is_some());
+                let fence = crate::gameplay_transport::item_fence_of(current)
+                    .ok_or("Task Board item fence")?;
+                admitted.item_fence = Some(fence);
+                deps.bind_lease(fence).await?;
                 assert!(owner.shared_task_board_catalogue().is_none());
 
                 let reroll = wire::full::encode_request(&wire::full::Request {
@@ -65,6 +90,36 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     )
                 };
                 assert_eq!(durable_counts().fetch_one(&harness.pool).await?, (0, 0));
+                assert!(
+                    matches!(
+                        owner
+                            .task_board_wire(admitted, 1, wire::COMMAND_TYPE_TASK_BOARD, &reroll)
+                            .await,
+                        TaskBoardReply::Rejected,
+                    ),
+                    "missing catalogue"
+                );
+                assert_eq!(durable_counts().fetch_one(&harness.pool).await?, (0, 0));
+
+                let lowered =
+                    oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                        .map_err(debug)?;
+                owner.quest_catalogue = Some(std::sync::Arc::new(
+                    oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue()).map_err(debug)?,
+                ));
+                assert!(
+                    owner.shared_task_board_catalogue().is_some(),
+                    "guard rows require a valid catalogue"
+                );
+                let with_capability = |capability| -> TestResult<_> {
+                    let mut session = admitted;
+                    session.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[1, wire::CAPABILITY_TASK_BOARD_V1, capability],
+                    )
+                    .ok_or("Task Board capability control")?;
+                    Ok(session)
+                };
                 for (index, (label, session, kind, payload)) in [
                     (
                         "unknown action",
@@ -92,7 +147,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     ),
                     (
                         "daily claim on board command",
-                        admitted,
+                        with_capability(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1)?,
                         wire::COMMAND_TYPE_TASK_BOARD,
                         claim.as_slice(),
                     ),
@@ -104,7 +159,7 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                     ),
                     (
                         "reroll on weekly results command",
-                        admitted,
+                        with_capability(wire::full::CAPABILITY_WEEKLY_RESULTS_V1)?,
                         wire::full::COMMAND_WEEKLY_RESULTS,
                         reroll.as_slice(),
                     ),
@@ -120,18 +175,12 @@ fn task_board_rejects_invalid_ingress_without_creating_board_or_receipt() -> Tes
                         wire::COMMAND_TYPE_TASK_BOARD,
                         reroll.as_slice(),
                     ),
-                    (
-                        "missing catalogue",
-                        admitted,
-                        wire::COMMAND_TYPE_TASK_BOARD,
-                        reroll.as_slice(),
-                    ),
                 ]
                 .into_iter()
                 .enumerate()
                 {
                     let reply = owner
-                        .task_board_wire(session, u64::try_from(index)? + 1, kind, payload)
+                        .task_board_wire(session, u64::try_from(index)? + 2, kind, payload)
                         .await;
                     assert!(
                         matches!(reply, TaskBoardReply::Rejected),

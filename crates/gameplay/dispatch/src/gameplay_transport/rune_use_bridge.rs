@@ -312,7 +312,10 @@ fn target(
             y: at.y,
             floor: at.floor,
         });
-        if spell.needs_target && position.is_some() {
+        if spell.needs_target
+            && position.is_some()
+            && !super::actor_spell::native_combat_cast::direct_companion_spell(spell)
+        {
             return Err(UseDisposition::NoTarget);
         }
         SpellTarget::Position(physical_position)

@@ -37,6 +37,7 @@ enum Case {
     BlackSkullProtectedConjure,
     ProtectedConjure,
     AggressiveConjure,
+    FailedSkullRead,
     LostHeal,
     LostMint,
 }
@@ -103,6 +104,7 @@ impl Case {
             | Self::BlackSkullConjure
             | Self::BlackSkullProtectedConjure
             | Self::ProtectedConjure
+            | Self::FailedSkullRead
             | Self::AggressiveConjure
             | Self::LostMint
             | Self::LostHeal => None,
@@ -196,6 +198,14 @@ fn aggressive_conjure_outside_protection_zone_pays_and_mints() -> TestResult {
     run_cases(
         "aggressive_conjure_outside_protection_zone_pays_and_mints",
         &[Case::AggressiveConjure],
+    )
+}
+
+#[test]
+fn conjure_retries_the_same_occurrence_after_a_failed_skull_read() -> TestResult {
+    run_cases(
+        "conjure_retries_the_same_occurrence_after_a_failed_skull_read",
+        &[Case::FailedSkullRead],
     )
 }
 
@@ -487,6 +497,48 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::FailedSkullRead) {
+        let intent = find(3174)?;
+        let before = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("caster vitals")?;
+        // Hide the relation only in this isolated database to abort the skull
+        // statement without racing a timeout or cancelling a different query.
+        sqlx::query("ALTER TABLE game_character_pvp_state RENAME TO unavailable_pvp_state")
+            .execute(&h.pool)
+            .await?;
+        let failed = owner.cast_spell_completion(actor, session, 1, intent).await;
+        sqlx::query("ALTER TABLE unavailable_pvp_state RENAME TO game_character_pvp_state")
+            .execute(&h.pool)
+            .await?;
+        assert!(
+            failed.is_none(),
+            "failed skull read settled the cast: {failed:?}"
+        );
+        assert_eq!(receipt_count(h).await?, 0);
+        assert_eq!(quantity(h, BLANK).await?, 2);
+
+        let completed = AdmissionRetryBudget::for_root(&session, &h.root)
+            .retry_unavailable(async || {
+                owner
+                    .cast_spell_completion(actor, session, 1, intent)
+                    .await
+                    .ok_or(AdmissionRefusal::Unavailable)
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(completed.disposition, SpellCastDisposition::Cast);
+        let after = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("paid caster vitals")?;
+        assert_eq!(after.1.mana, before.1.mana - 5);
+        assert_eq!(quantity(h, BLANK).await?, 1);
+        assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
+        assert_eq!(receipt_count(h).await?, 1);
+        return Ok(());
+    }
     let black_skull = matches!(case, Case::BlackSkullConjure | Case::BlackSkullProtectedConjure);
     if black_skull {
         sqlx::query(
