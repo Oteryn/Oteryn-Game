@@ -1,5 +1,9 @@
-# ADD-0031 bugs
+# Wave 3 coverage fill (w3a)
 
-- `crates/gameplay/dispatch/src/gameplay_transport/resume.rs:1422` — Expected the first new-generation STEP after a lost forcefield reply to carry no tutorial notice. It carried the prior connection’s `Hint(2)`. Fixed in `87d4495072a2688be44ff0d8191a97bd33d948d7`.
+Source lane notes are historical. The regression cases need CI runs on the test-only merge and on the corresponding fix commit. Run dispatch cases once with a configured PostgreSQL route and once with `OTERYN_TEST_POSTGRES_ADMIN_URL` unset.
 
-- `apps/client/src/play/mailbox/operations.rs:90` — Expected the client tutorial history to be empty after disconnect. The composed hole replay left its status hint visible in the ended session. Fixed in `6235da46da9dcdd04c18d1be9ddcfeeea9675b6a`.
+## ADD-0031
+
+- `crates/gameplay/dispatch/src/gameplay_transport/resume.rs:1422` — Expected the first new-generation STEP after a lost forcefield reply to carry no tutorial notice. It carried the prior connection’s `Hint(2)`. Source fix `87d4495072a2688be44ff0d8191a97bd33d948d7`, integrated at `155972e9d`. Regression: `lost_forcefield_step_ack_resumes_without_replaying_progress_kit_or_hint`.
+
+- `apps/client/src/play/mailbox/operations.rs:90` — Expected the client tutorial history to be empty after disconnect. The composed hole replay left its status hint visible in the ended session. Source fix `6235da46da9dcdd04c18d1be9ddcfeeea9675b6a`, integrated at `703e0de62`. Regression: `recorded_newhaven_hole_hint_follows_step_and_clears_on_disconnect`.
