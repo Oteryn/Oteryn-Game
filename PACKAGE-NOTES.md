@@ -38,3 +38,9 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`.
 - Kept `crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs` and `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs`. Publish the existing magic-blue cue at the appropriate position after a committed Animate Dead or Convince Creature cast. `animate_corpse_tile_creates_owned_skeleton_and_retires_body` and `convince_exact_entity_at_species_mana_and_last_summon_slot` timed out waiting for the cue before the fix and passed its exact effect and position assertions afterward.
 - Reverted the low-mana refusal fix in `crates/gameplay/spell/src/spell/companion_lifecycle.rs` and `crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs` and removed `convince_one_mana_short_preserves_creature_and_charge`. The fix added a variant to the public `CompanionExecutionError` enum. The open refusal discrepancy is in [BUGS.md](BUGS.md).
 - All-targets check passed for client, dispatch, and spell. All 11 retained PostgreSQL cases, 2 client replays, 9 existing dispatch tests, and 15 existing companion lifecycle tests passed. The existing dispatch tests ran in a narrow local partition after the primary partition exceeded the Cloud memory limit. The temporary test-module configuration was removed before the PostgreSQL run and commit.
+
+## Package verification
+
+- Ran `cargo fmt --all` and verified `cargo fmt --all --check`.
+- Clippy passed with `-D warnings` for client, client runtime, session, dispatch, entities, and spell.
+- Rechecked the C04 crates with `cargo check --all-targets` and `CARGO_BUILD_JOBS=2` on the final integrated tree. Dispatch checks and PostgreSQL builds used local partitions to stay within the Cloud memory limit.
