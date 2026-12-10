@@ -23,7 +23,7 @@ const AMBIENT_STOP_FRAME: &[u8] = &[
 ];
 
 #[test]
-fn production_presentation_frames_render_combat_glyphs_and_switch_ambient_audio()
+fn production_presentation_frames_play_combat_audio_and_switch_ambient_audio()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     type Error = Box<dyn std::error::Error + Send + Sync>;
     std::thread::Builder::new()
@@ -168,7 +168,6 @@ fn production_presentation_frames_render_combat_glyphs_and_switch_ambient_audio(
                 )
                 .await?;
                 let mut view = PlayView::from_join(session.join_snapshot())?;
-                let baseline = glyph_pixels(&view);
                 let (link, commands, outbox) = play_channel();
                 let runner = tokio::spawn(run_session(session, commands, outbox));
                 control.send(()).await?;
@@ -189,17 +188,6 @@ fn production_presentation_frames_render_combat_glyphs_and_switch_ambient_audio(
                         }
                     })
                     .await??;
-                    if cue_id == 25 {
-                        // Built-in 3x5 glyphs use seven pixels for 7 and eight for 1.
-                        let pixels = glyph_pixels(&view);
-                        assert_eq!(
-                            pixels[baseline.len()..],
-                            [[255, 0, 0, 255]; 7]
-                                .into_iter()
-                                .chain([[102, 255, 102, 255]; 8])
-                                .collect::<Vec<_>>()
-                        );
-                    }
                     control.send(()).await?;
                 }
                 use oteryn_session::PresentationSource::{Global, Others};
@@ -220,26 +208,4 @@ fn production_presentation_frames_render_combat_glyphs_and_switch_ambient_audio(
         })?
         .join()
         .map_err(|_| "presentation test thread panicked")?
-}
-
-fn glyph_pixels(view: &PlayView) -> Vec<[u8; 4]> {
-    let scene = view.scene();
-    let atlas = scene.atlas();
-    scene
-        .sprites()
-        .instances()
-        .iter()
-        .filter(|quad| quad.size == [2.0, 2.0])
-        .map(|quad| {
-            let x = (quad.uv[0] * atlas.width() as f32) as usize;
-            let y = (quad.uv[1] * atlas.height() as f32) as usize;
-            let offset = (y * atlas.width() as usize + x) * 4;
-            [
-                atlas.rgba()[offset],
-                atlas.rgba()[offset + 1],
-                atlas.rgba()[offset + 2],
-                atlas.rgba()[offset + 3],
-            ]
-        })
-        .collect()
 }

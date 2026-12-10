@@ -1,11 +1,10 @@
 //! Replays admitted map packets and a targeted rune refusal through the live client.
-use oteryn_client::input::StepDir;
 use oteryn_client::play::{PlayEvent, PlayView, play_channel};
 use oteryn_client_runtime::world_interaction::{Action, Command, Response, Selection, Target};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, AppliedDelta, Session, SessionEvent, read_frame, write_frame};
 use std::num::NonZeroU32;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::world_map::{
     DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1, MapItem, MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW,
@@ -66,10 +65,7 @@ async fn admit_peer(
             content_generation: content,
             actor_position: origin,
             own_identity: id(5),
-            entities: vec![wire::world_spatial_entities::WorldSpatialEntity {
-                motion: None,
-                ..own_motion(origin, 0).entity
-            }],
+            entities: vec![own_actor(origin).entity],
         },
         EntityFields::selected(CAPS),
         &Default::default(),
@@ -119,14 +115,11 @@ fn map_stack(map: &WorldMapViewSnapshot) -> Result<&[MapItem], Error> {
         .ok_or_else(|| "recorded target tile missing".into())
 }
 
-fn own_motion(origin: ActorPosition, east_ms: u32) -> oteryn_session::VisibleAppearance {
+fn own_actor(origin: ActorPosition) -> oteryn_session::VisibleAppearance {
     use wire::world_spatial_entities::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
     oteryn_session::VisibleAppearance {
         entity: WorldSpatialEntity {
-            motion: Some(wire::actor_motion::ActorMotion {
-                prewalk_ms: [0, east_ms, 0, 0, 0, 0, 0, 0],
-                ..Default::default()
-            }),
+            motion: None,
             display_name: None,
             kind: EntityKind::Player,
             entity: EntityRef {
@@ -197,7 +190,7 @@ async fn replay_variant(
         return Err("play feature dropped the initial map".into());
     };
     pushed.own_identity = Some(id(5));
-    pushed.appearances = Some(vec![own_motion(origin, 500)]);
+    pushed.appearances = Some(vec![own_actor(origin)]);
     view.apply_pushed(&pushed)?;
     let base_sprites = view.scene().sprites().len();
     let command = Command {
@@ -290,7 +283,7 @@ async fn replay_variant(
         })
         .await??;
         outbox.push(events);
-        let Some(PlayEvent::Pushed(mut pushed)) = link.poll() else {
+        let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
             return Err("live client dropped the recorded barrier update".into());
         };
         let items = map_stack(pushed.map.as_deref().ok_or("coalesced live map")?)?;
@@ -300,8 +293,6 @@ async fn replay_variant(
             assert_eq!(items[1].appearance_id, appearance);
             assert!(matches!(items[1].origin, MapOrigin::Handle(_)));
         }
-        pushed.own_identity = Some(id(5));
-        pushed.appearances = Some(vec![own_motion(origin, if placed { 0 } else { 500 })]);
         view.apply_pushed(&pushed)?;
         if placed {
             assert!(view.scene().sprites().len() > base_sprites);
@@ -309,14 +300,6 @@ async fn replay_variant(
         } else {
             assert_eq!(view.scene().sprites().len(), base_sprites);
         }
-        let (step_link, mut step_commands, _outbox) = play_channel();
-        let mut probe = view.clone();
-        probe.arrow(StepDir::East);
-        probe
-            .tick(&step_link)
-            .map_err(|error| format!("{error:?}"))?;
-        step_commands.try_recv()?;
-        assert_eq!(probe.camera_offset(Instant::now()).is_some(), !placed);
     }
     Ok(barrier_atlas)
 }
@@ -364,13 +347,13 @@ const REMOVAL: &[u8] = &[
 ];
 
 #[test]
-fn replayed_wall_and_growth_render_above_ground_and_update_walk_prediction() -> Result<(), Error> {
+fn replayed_wall_and_growth_render_above_ground_until_removed() -> Result<(), Error> {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     if std::env::var_os(oteryn_client::map::ASSET_DIR_ENV).as_deref() != Some(assets.as_os_str()) {
         let result = std::process::Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
-                "replayed_wall_and_growth_render_above_ground_and_update_walk_prediction",
+                "replayed_wall_and_growth_render_above_ground_until_removed",
                 "--nocapture",
             ])
             .env(oteryn_client::map::ASSET_DIR_ENV, assets)

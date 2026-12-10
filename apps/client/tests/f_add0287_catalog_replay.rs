@@ -1,6 +1,7 @@
 use oteryn_client::play::{play_channel, run_session};
+use oteryn_client_ui::spell_action_bar::{ActionBarPanel, slot_labels};
 use oteryn_protocol_oteryn as wire;
-use oteryn_session::{Admission, Session, read_frame, write_frame};
+use oteryn_session::{Admission, Session, SessionEvent, read_frame, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::actor_spell_catalog::{
@@ -131,6 +132,15 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                 .build()?
                 .block_on(async {
                     let (session, mut peer) = admit_replay(1, BEFORE_GRANT).await?;
+                    let (mut sampled, mut sampled_peer) = admit_replay(1, BEFORE_GRANT).await?;
+                    let snapshot = sampled
+                        .actor_cooldown_snapshot()
+                        .ok_or("initial cooldowns")?;
+                    let now = snapshot.received_at;
+                    let mut timers = ActionBarPanel::default();
+                    timers.apply_cooldowns(snapshot);
+                    let spell_id = 19.try_into()?;
+                    assert!(timers.bar.bind(2, Some(spell_id)));
                     let (link, commands, outbox) = play_channel();
                     let runner = tokio::spawn(run_session(session, commands, outbox));
                     wait_for(|| link.spell_catalog_panel().selected).await?;
@@ -149,6 +159,14 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                         (5, STATE_DOMAIN_ACTOR_COOLDOWNS, 2, COOLDOWN_CLEARED_FRAME),
                     ] {
                         write_frame(&mut peer, payload).await?;
+                        write_frame(&mut sampled_peer, payload).await?;
+                        let events = tokio::time::timeout(DEADLINE, async {
+                            while sampled.last_server_sequence() < sequence {
+                                sampled.service_liveness(Duration::from_millis(1)).await?;
+                            }
+                            Ok::<_, Error>(sampled.take_events())
+                        })
+                        .await??;
                         if domain == STATE_DOMAIN_ACTOR_SPELL_CATALOG {
                             wait_for(|| {
                                 link.spell_catalog_panel().catalog.revision() == Some(base + 1)
@@ -162,11 +180,25 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                                 (19, true, sequence == 2)
                             );
                             assert!(link.spell_slot_labels()[2].starts_with("3: Light Healing\n"));
-                        } else if sequence == 3 {
-                            wait_for(|| link.spell_slot_labels()[2].ends_with(" ms")).await?;
                         } else {
-                            wait_for(|| link.spell_slot_labels()[2] == "3: Light Healing\nReady")
-                                .await?;
+                            let [SessionEvent::ActorCooldowns(delta)] = events.as_slice() else {
+                                return Err("expected exactly one cooldown publication".into());
+                            };
+                            let mut update = delta.value.clone();
+                            update.received_at = now;
+                            timers.apply_cooldowns(&update);
+                            if sequence == 3 {
+                                assert_eq!(timers.remaining_ms_at(spell_id, &[2], now), 10_000);
+                            } else {
+                                // Keep the same clock sample, so the prior timer would
+                                // still have 10 seconds without the replacement.
+                                assert_eq!(timers.remaining_ms_at(spell_id, &[2], now), 0);
+                                let catalog = link.spell_catalog_panel().catalog;
+                                assert_eq!(
+                                    slot_labels(&timers, &catalog)[2],
+                                    "3: Light Healing\nReady"
+                                );
+                            }
                         }
                     }
                     drop(link);

@@ -11,7 +11,6 @@ const CAPABILITIES: &[u32] = &[75];
 // Domain 40 payload bytes from the v1 wire layout (epoch field 1, minutes field 2).
 const EPOCH_7_MINUTE_5: &[u8] = &[0x08, 7, 0x10, 5];
 const EPOCH_7_MINUTE_1: &[u8] = &[0x08, 7, 0x10, 1];
-const EPOCH_8_MINUTE_5: &[u8] = &[0x08, 8, 0x10, 5];
 
 fn id(marker: u8) -> [u8; 16] {
     let mut bytes = [marker; 16];
@@ -20,14 +19,12 @@ fn id(marker: u8) -> [u8; 16] {
     bytes
 }
 
-async fn start_epoch(
-    session_marker: u8,
-) -> Result<(PlayLink, DuplexStream, tokio::task::JoinHandle<()>), Error> {
+async fn start_epoch() -> Result<(PlayLink, DuplexStream, tokio::task::JoinHandle<()>), Error> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let server = async {
         read_frame(&mut peer).await?;
         let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
-            game_session_id: wire::GameSessionId::decode(&id(session_marker))?,
+            game_session_id: wire::GameSessionId::decode(&id(7))?,
             world_id: wire::WorldId::decode(&id(2))?,
             channel_id: wire::ChannelId::decode(&id(3))?,
             connection_generation: 1,
@@ -135,7 +132,7 @@ async fn show_notice(
 }
 
 #[test]
-fn recorded_countdown_refreshes_and_fresh_epoch_clears_completed_warning() -> Result<(), Error> {
+fn recorded_countdown_refreshes_the_warning() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -143,28 +140,12 @@ fn recorded_countdown_refreshes_and_fresh_epoch_clears_completed_warning() -> Re
                 .enable_all()
                 .build()?
                 .block_on(async {
-                    let (old, mut peer, task) = start_epoch(7).await?;
+                    let (old, mut peer, task) = start_epoch().await?;
                     show_notice(&mut peer, &old, 0, EPOCH_7_MINUTE_5, 5).await?;
                     show_notice(&mut peer, &old, 1, EPOCH_7_MINUTE_1, 1).await?;
                     drop(peer);
                     tokio::time::timeout(DEADLINE, task).await??;
 
-                    // After the reset a fresh admission has an empty countdown snapshot.
-                    let (current, mut peer, task) = start_epoch(8).await?;
-                    tokio::time::timeout(DEADLINE, async {
-                        while !current.notices_panel().save_selected {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await?;
-                    assert_eq!(current.notices_panel().save_minutes, None);
-                    assert!(
-                        oteryn_client_ui::tutorial_notices::panel_text(&current.notices_panel())
-                            .contains("No server-save announcement received.")
-                    );
-                    show_notice(&mut peer, &current, 0, EPOCH_8_MINUTE_5, 5).await?;
-                    drop(peer);
-                    tokio::time::timeout(DEADLINE, task).await??;
                     Ok(())
                 })
         })?

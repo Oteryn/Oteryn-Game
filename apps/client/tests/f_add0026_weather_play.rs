@@ -147,6 +147,27 @@ async fn present_weather(
     .await?
 }
 
+fn expected_tint(
+    source: &oteryn_renderer::AtlasImage,
+    color: [u8; 3],
+    weight: i32,
+) -> TestResult<oteryn_renderer::AtlasImage> {
+    let mut rgba = source.rgba().to_vec();
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for (sample, target) in pixel.iter_mut().zip(color) {
+            let original = i32::from(*sample);
+            *sample =
+                u8::try_from(original + ((i32::from(target) - original) * weight).div_euclid(255))?;
+        }
+    }
+    Ok(oteryn_renderer::AtlasImage::new(
+        source.cell_px(),
+        source.width() / source.cell_px(),
+        source.height() / source.cell_px(),
+        rgba,
+    )?)
+}
+
 #[test]
 fn recorded_weather_snapshot_and_replacements_update_the_overlay() -> TestResult {
     use wire::world_weather::WorldWeather;
@@ -177,7 +198,7 @@ fn recorded_weather_snapshot_and_replacements_update_the_overlay() -> TestResult
                         },
                     )
                     .await?;
-                    let rain = oteryn_renderer::weather_atlas(&neutral, [65, 105, 155], 48);
+                    let rain = expected_tint(&neutral, [65, 105, 155], 48)?;
                     assert_eq!(view.scene().atlas(), &rain);
                     view.apply_pushed(&Pushed {
                         own: Some(ActorPosition {
@@ -210,7 +231,7 @@ fn recorded_weather_snapshot_and_replacements_update_the_overlay() -> TestResult
                     .await?;
                     assert_eq!(
                         view.scene().atlas(),
-                        &oteryn_renderer::weather_atlas(&neutral, [235, 175, 100], 72),
+                        &expected_tint(&neutral, [235, 175, 100], 72)?,
                     );
                     write_frame(
                         &mut peer,
