@@ -33,3 +33,12 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` (staging).
 - Reverted fixes and tests — none.
 - Open product items — none recorded for P04.
 - Validation — 9 new PostgreSQL cases, 1 client replay, and 66 existing dispatch tests passed. The all-targets check passed for dispatch and client. The binding regression returned `Accepted` before the fix and `Rejected` with an empty payload after it. PostgreSQL tests used a focused local mount.
+
+## f-p10
+
+- `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs` and `resting_area.rs` check the current owner before granting resting credits. On PostgreSQL, `f_p10_fenced_actor_cannot_receive_due_soul_or_stamina` and `f_p10_stale_transport_tick_cannot_credit_the_reconnected_actor` reproduced a rise from 99 to 100 soul on second 120 before the fix.
+- `resting_area.rs` records the most recent consumed second for the retained actor. `f_p10_reconnect_preserves_partial_cadence_and_duplicate_tick_credits_once` reproduced an early rise to 100 soul on the repeated second 119.
+- Reverted the additional generation argument and check in `spell_periodic.rs` and its caller in `vitals.rs`. The new regressions do not isolate the native spell-periodic guard. The resting tests remain.
+- Open product items — none recorded for P10.
+- Supplemental validation — 8 field-rune cases passed and 23 failed in their shared map-appearance probe. The representative `field_runes_postgres_real_dispatch_casts_fields_walls_and_bombs` case reproduced `FIELD-RUNES caster rune=3188 scenario=Ordinary: map appearance` with both P10 fixes removed. The failing probe occurs before the field periodic assertions.
+- Validation — all 6 new PostgreSQL cases, 13 existing resting and spell-periodic tests, and 1 client HUD test passed. The all-targets check passed for dispatch and client.
