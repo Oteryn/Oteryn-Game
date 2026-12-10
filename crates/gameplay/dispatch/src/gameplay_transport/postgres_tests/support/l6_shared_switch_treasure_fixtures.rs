@@ -51,8 +51,10 @@ pub(super) async fn exercise(
     }
     if name.contains("-background-") {
         let foreground = owner.root.foreground_demand()?;
-        let waiter = owner.root.holder_waiter().ok_or("foreground waiter")?;
         tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW).await;
+        // Register the waiter after the preference window so its own ticket
+        // is still live when the scheduler tries to take the holder.
+        let waiter = owner.root.holder_waiter().ok_or("foreground waiter")?;
         owner.root.await_ready().await?;
         let ((), acquired) = crate::durability::DurabilityRoot::with_background_holder(
             owner.root.with_background_operation_progress(
