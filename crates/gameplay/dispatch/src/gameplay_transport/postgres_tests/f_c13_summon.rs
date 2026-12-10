@@ -34,6 +34,13 @@ fn native_summon_reports_insufficient_creature_mana() -> TestResult {
 }
 
 #[test]
+fn native_summon_protection_zone_refuses_before_creature_mana() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, Case::OrdinaryLowManaPz).await
+    })
+}
+
+#[test]
 fn native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         scenario(admin, Case::Ordinary).await
@@ -109,6 +116,7 @@ enum Finish {
 enum Case {
     Ordinary,
     OrdinaryLowMana,
+    OrdinaryLowManaPz,
     Familiar(Finish),
     LowLevel,
     ExpiredPremium,
@@ -119,6 +127,12 @@ enum Case {
 async fn scenario(admin: String, case: Case) -> TestResult {
     let (database, name, level, max_mana) = match case {
         Case::OrdinaryLowMana => ("f_c13_low_mana", "native_summon_reports_insufficient_creature_mana", 25, 199),
+        Case::OrdinaryLowManaPz => (
+            "f_c13_pz_low_mana",
+            "native_summon_protection_zone_refuses_before_creature_mana",
+            25,
+            199,
+        ),
         Case::Ordinary => (
             "f_c13_summon",
             "native_summon_charges_once_and_refuses_cap_illegal_species_and_no_room",
@@ -214,7 +228,7 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (2, 11, -7),
+        if matches!(case, Case::OrdinaryLowManaPz) { (12, 14, -7) } else { (2, 11, -7) },
     );
     let mut deps = Dependencies::with_content_and_capacity(
         channel,
@@ -228,7 +242,7 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         let (coordinator, expire) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
         expire_premium = Some(expire);
         Some(coordinator)
-    } else if !matches!(case, Case::Ordinary | Case::OrdinaryLowMana) {
+    } else if !matches!(case, Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz) {
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
@@ -378,8 +392,8 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
         super::track(&owner, &deps)?;
     }
     match case {
-        Case::Ordinary | Case::OrdinaryLowMana =>
-            exercise_summon(h, &owner, admitted, origin, matches!(case, Case::OrdinaryLowMana)).await?,
+        Case::Ordinary | Case::OrdinaryLowMana | Case::OrdinaryLowManaPz =>
+            exercise_summon(h, &owner, admitted, origin, case).await?,
         Case::Familiar(finish) => exercise_familiar(h, &owner, admitted, finish).await?,
         Case::Reconnect => exercise_reconnect(h, &owner, admitted).await?,
         Case::ExistingSummon => {
@@ -427,7 +441,7 @@ async fn exercise_summon(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     origin: MovementLocalPosition,
-    low_mana: bool,
+    case: Case,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("summoner")?;
     let session = admitted.game_session_id;
@@ -456,12 +470,30 @@ async fn exercise_summon(
         .1;
     // TibiaWiki, Summon Creature: https://tibia.fandom.com/wiki/Summon_Creature
     // Druids and sorcerers can control at most two normal summons.
-    if low_mana {
+    let offered = crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered, &[4, 6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
+    ).ok_or("summon presentation capabilities")?;
+    if matches!(case, Case::OrdinaryLowMana | Case::OrdinaryLowManaPz) {
         assert_eq!(before.mana, 199);
-        let (outcome, _) = owner
-            .complete_parameter_spell(actor, session, admitted.continuity.next_command_id, request("Rat"))
-            .await.ok_or("terminal mana refusal")?;
-        assert_eq!(outcome.disposition, SpellCastDisposition::NotEnoughMana);
+        let rat = (
+            wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2,
+            wire::encode_parameter_spell_cast_intent(&request("Rat")).map_err(debug)?,
+        );
+        let (results, _) = super::parameter_spell_fixtures::exchange(
+            owner, &mut admitted, &[rat], false, false,
+        ).await?;
+        let [(status, payload)] = results.as_slice() else {
+            return Err("expected one named summon reply".into());
+        };
+        let expected = if matches!(case, Case::OrdinaryLowManaPz) {
+            (CommandStatus::Rejected, SpellCastDisposition::Rejected)
+        } else {
+            (CommandStatus::Accepted, SpellCastDisposition::NotEnoughMana)
+        };
+        let reply = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
+        assert_eq!((*status, reply.disposition), expected);
         assert_eq!(owner.observe_vitals(actor, session).await.ok_or("refused vitals")?.1, before);
         assert!(owner.runtime.lock().await.owned_companions(actor, session).map_err(debug)?.is_empty());
         let receipts: i64 = sqlx::query_scalar(
@@ -470,11 +502,6 @@ async fn exercise_summon(
         assert_eq!(receipts, 0);
         return Ok(());
     }
-    let offered = crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        &offered, &[4, 6, wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
-            oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1],
-    ).ok_or("summon presentation capabilities")?;
     let second = {
         let mut runtime = owner.runtime.lock().await;
         let at = MovementLocalPosition {
