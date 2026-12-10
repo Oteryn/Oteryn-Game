@@ -666,7 +666,7 @@ async fn refuse_live_instance_scope(
         drop(server);
         ended
     };
-    let driving = async {
+    let driving = async move {
         loop {
             let frame = read_frame(&mut client).await?;
             if decode_wire_envelope(&frame).map_err(debug)?.message_type()
@@ -679,6 +679,7 @@ async fn refuse_live_instance_scope(
             .bind(fixture::id(89).as_slice()).bind(admitted.game_session_id.as_bytes().as_slice())
             .execute(pool).await?;
         assert_eq!(updated.rows_affected(), 1);
+        maintain_ready(owner).await?;
         let sent = write_frame(
             &mut client,
             &encode_client_command(

@@ -999,7 +999,7 @@ fn scenario(canonical: bool) -> TestResult {
             ),
             "T187: the seventh real STEP queues the completion banner"
         );
-        atlas::verify(&owner, &mut admitted).await?;
+        atlas::verify(&owner, &mut admitted, pool(&epoch_three)).await?;
         // A stale socket reserves its command before the Bank prelude refuses it, so its
         // unresolved original ends this GameSession's command stream (SESSION-INGRESS-1):
         // exercise it last.

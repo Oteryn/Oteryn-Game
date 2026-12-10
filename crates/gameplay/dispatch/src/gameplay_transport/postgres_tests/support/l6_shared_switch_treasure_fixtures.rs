@@ -50,21 +50,32 @@ pub(super) async fn exercise(
         owner.root.maintain_ready_once().await?;
     }
     if name.contains("-background-") {
-        let _foreground = owner.root.foreground_demand()?;
-        let _waiter = owner.root.holder_waiter().ok_or("foreground waiter")?;
+        let foreground = owner.root.foreground_demand()?;
         tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW).await;
-        // The fixture has no node maintenance loop. Restore the holder
-        // between scheduler turns if a nonblocking pass retired it.
-        for _ in 0..2 {
-            owner.root.await_ready().await?;
-            crate::durability::DurabilityRoot::with_background_holder(
+        // Register the waiter after the preference window so its own ticket
+        // is still live when the scheduler tries to take the holder.
+        let waiter = owner.root.holder_waiter().ok_or("foreground waiter")?;
+        owner.root.await_ready().await?;
+        let ((), acquired) = crate::durability::DurabilityRoot::with_background_holder(
+            owner.root.with_background_operation_progress(
                 owner.drain_quest_timers(actor, admitted.game_session_id),
-            )
-            .await;
-            if !owner.root.has_ready_demand() {
-                break;
-            }
-        }
+            ),
+        )
+        .await;
+        assert!(acquired, "the expired timer must get a turn ahead of the queued foreground");
+
+        // A bounded background turn can lose its grant between discovery and commit.
+        // Serve the queued foreground owner before the next scheduler turn.
+        owner.root.await_ready().await?;
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await?;
+        drop((waiter, foreground));
+        owner.root.await_ready().await?;
+        crate::durability::DurabilityRoot::with_background_holder(
+            owner.drain_quest_timers(actor, admitted.game_session_id),
+        )
+        .await;
         eprintln!("POSTGRES_CASE_EXECUTED background_expired_quest_timer");
     } else {
         owner.tick_timed_items().await;

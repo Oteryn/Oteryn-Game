@@ -85,6 +85,9 @@ fn field_runes_all_profiles_use_the_existing_caster() -> TestResult {
 
 #[test]
 fn nbroute_field_step_busy_holder_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             field_scenario(
@@ -340,6 +343,9 @@ fn field_runes_postgres_destroy_field_removes_listed_field_and_refuses_without_p
 
 #[test]
 fn field_runes_postgres_destroy_field_visible_screen_and_los() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -464,6 +470,9 @@ fn equipped_hit(scenario: Scenario, output: u32, ordinal: u32) -> u32 {
 
 #[test]
 fn field_runes_postgres_equipped_step_tick_charges_and_mantra() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -1510,10 +1519,18 @@ async fn field_scenario_inner(
             let mut first_command = admitted.continuity.next_command_id + 1;
             let probes = if scenario == Scenario::DestroyField {
                 vec![
-                    (2, start.floor, false),
-                    (6, start.floor, false),
-                    (1, start.floor + 1, false),
-                    (1, start.floor, eligible),
+                    (2, start.floor, UseDisposition::TargetIllegal),
+                    (6, start.floor, UseDisposition::TargetIllegal),
+                    (1, start.floor + 1, UseDisposition::TargetIllegal),
+                    (
+                        1,
+                        start.floor,
+                        if eligible {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::TargetIllegal
+                        },
+                    ),
                 ]
             } else {
                 // Walk around the static wall; the field remains at x=101.
@@ -1529,10 +1546,17 @@ async fn field_scenario_inner(
                 }
                 move_field_caster(&mut client, first_command, StepDirection::South).await?;
                 first_command += 1;
-                vec![(1, start.floor, scenario == Scenario::DestroyFar)]
+                let expected = match scenario {
+                    Scenario::DestroyFar => UseDisposition::Committed,
+                    Scenario::DestroyOffScreen => UseDisposition::TooFar,
+                    _ => UseDisposition::TargetIllegal,
+                };
+                vec![(1, start.floor, expected)]
             };
-            let removed = probes.iter().any(|(_, _, accepted)| *accepted);
-            for (offset, (dx, floor, accepted)) in probes.into_iter().enumerate() {
+            let removed = probes
+                .iter()
+                .any(|(_, _, expected)| *expected == UseDisposition::Committed);
+            for (offset, (dx, floor, expected)) in probes.into_iter().enumerate() {
                 let command_id = first_command + u64::try_from(offset)?;
                 let wire_target = wire_frame.project(MovementLocalPosition {
                     x: start.x + dx,
@@ -1564,11 +1588,7 @@ async fn field_scenario_inner(
                         assert_eq!(result.command_id, command_id);
                         assert_eq!(
                             decode_use_result(result.payload).map_err(debug)?,
-                            if accepted {
-                                UseDisposition::Committed
-                            } else {
-                                UseDisposition::TargetIllegal
-                            },
+                            expected,
                             "Destroy Field dx={dx} floor={floor} output={output}"
                         );
                         break;
@@ -1577,7 +1597,11 @@ async fn field_scenario_inner(
                 let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3148'").fetch_one(&harness.pool).await?;
                 assert_eq!(
                     quantity,
-                    if accepted { 2 } else { 3 },
+                    if expected == UseDisposition::Committed {
+                        2
+                    } else {
+                        3
+                    },
                     "only a successful removal consumes one charge"
                 );
             }
@@ -3160,7 +3184,6 @@ async fn drive_player_field(
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
-        let mut permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
         let origin = owner
             .runtime
             .lock()
@@ -3168,8 +3191,8 @@ async fn drive_player_field(
             .read_actor_position(target)
             .map_err(debug)?;
         // Retain checkout for the entire command budget. No SQL transaction is
-        // open while waiting and neither Channel guard is held.
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        // open while waiting and neither Channel guard nor the spell lane is held.
+        let held = owner.root.issue_ready_semantic_pass().await?;
         let started = Instant::now();
         let unavailable = owner.acquire_field_step_pass().await;
         assert!(
@@ -3185,7 +3208,7 @@ async fn drive_player_field(
         );
         {
             let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
-                permit,
+                permit: owner.spell_lane.try_acquire_unparked().ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
@@ -3210,10 +3233,9 @@ async fn drive_player_field(
                 Err(crate::movement::MovementError::NotQualified)
             ));
             assert_eq!(turn.as_ref().ok_or("rejected step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
-            permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let held = owner.root.issue_ready_semantic_pass().await?;
         // Poll checkout once while occupied, then release on that observation.
         // This condition-driven handshake makes the regression red without relying
         // on a guessed sleep, and proves both Channel locks remain available.
@@ -3234,7 +3256,7 @@ async fn drive_player_field(
         let now = owner.owner_now().get();
         {
             let mut turn = Some(FieldStepTurn {
-                permit,
+                permit: owner.spell_lane.try_acquire_unparked().ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
@@ -3332,6 +3354,31 @@ async fn drive_player_field(
         assert!(!owner.states.step_publications.contains(target, session));
         return Ok(());
     }
+    if scenario == Scenario::EquippedRollback {
+        // Reserve the holder before taking the lane, and finish this probe before
+        // starting the victim's serve cadence. Waiting for SQL under a lane permit
+        // is forbidden, even when the fixture only wants to simulate contention.
+        let pass = owner.root.issue_ready_semantic_pass().await?;
+        let permit = owner
+            .spell_lane
+            .try_acquire_unparked()
+            .ok_or("contended field lane")?;
+        {
+            let step =
+                owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+            tokio::pin!(step);
+            let polled = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
+            })
+            .await;
+            assert!(
+                polled.is_pending(),
+                "STEP must await the occupied field lane, got {polled:?}"
+            );
+        }
+        drop(permit);
+        pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    }
     let original = player_health(owner, target, session).await?;
     let initial_damage = if matches!(scenario, Scenario::Aged | Scenario::DepartedCaster) {
         20
@@ -3362,36 +3409,6 @@ async fn drive_player_field(
         eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=ready");
         if scenario == Scenario::Aged {
             wait_field_client(&mut client, std::time::Duration::from_secs(6)).await?;
-        }
-        if scenario == Scenario::EquippedRollback {
-            // A concurrent field owner retains the lane and its sole ready SQL
-            // holder. STEP must wait for that turn before any preflight read.
-            let permit = owner
-                .optional_spell_lane_permit()
-                .await
-                .ok_or("contended field lane")?;
-            let pass = owner
-                .root
-                .issue_ready_semantic_pass()
-                .await
-                .map_err(debug)?;
-            {
-                let step =
-                    owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
-                tokio::pin!(step);
-                let polled = std::future::poll_fn(|cx| {
-                    std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
-                })
-                .await;
-                assert!(
-                    polled.is_pending(),
-                    "STEP must await the occupied field lane, got {polled:?}"
-                );
-            }
-            pass.run(|_, _| Box::pin(async { Ok(()) }))
-                .await
-                .map_err(debug)?;
-            drop(permit);
         }
         if scenario == Scenario::Death {
             eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=death");

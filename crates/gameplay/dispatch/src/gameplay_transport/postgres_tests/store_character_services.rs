@@ -427,7 +427,10 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
                 let actor = {
                     let mut runtime = owner.runtime.lock().await;
                     runtime
-                        .remove_terminal_session(old.game_session_id, deps.actor)
+                        .remove_terminal_session(
+                            old.game_session_id,
+                            old.runtime_actor.ok_or("previous actor")?,
+                        )
                         .map_err(debug)?;
                     let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
                     let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;

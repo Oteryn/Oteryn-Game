@@ -475,9 +475,13 @@ async fn check_pending_featherweight(
         });
     drop(permit);
     barrier.1.notify_one();
-    assert!(matches!(pickup.await, Err(CorpsePickupError::Transfer(
-        ItemTransferError::Refused(ItemTransferRefusal::Overweight)
-    ))));
+    let picked = pickup.await;
+    assert!(
+        matches!(picked, Err(CorpsePickupError::Transfer(
+            ItemTransferError::Refused(ItemTransferRefusal::Overweight)
+        ))),
+        "expired featherweight must make the pickup overweight: {picked:?}"
+    );
 
     owner.states.timed_items.imbuement_clocks().remove(&session);
     let mut tx = h.pool.begin().await?;

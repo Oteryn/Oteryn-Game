@@ -10,8 +10,7 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static PAUSE_ITEM_WALK_AFTER_STEP:
         (
             std::cell::Cell<u8>,
-            std::sync::Arc<tokio::sync::Notify>,
-            crate::gameplay_transport::session_ingress::SessionCommands,
+            std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
         );
 }
 
@@ -287,13 +286,14 @@ where
         effects::step(stream, authority, session, outcome).await?;
         #[cfg(test)]
         if moved
-            && let Ok(Some(release)) = PAUSE_ITEM_WALK_AFTER_STEP.try_with(|(steps, release, _)| {
+            && let Ok(Some(barrier)) = PAUSE_ITEM_WALK_AFTER_STEP.try_with(|(steps, barrier)| {
                 let remaining = steps.get();
                 steps.set(remaining.saturating_sub(1));
-                (remaining == 1).then(|| std::sync::Arc::clone(release))
+                (remaining == 1).then(|| std::sync::Arc::clone(barrier))
             })
         {
-            release.notified().await;
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         let Some(current) = current.filter(|_| moved) else {
             return Ok(if disposition == StepDisposition::Blocked {

@@ -468,7 +468,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             | Case::Pz
             | Case::Outburst(_)
     ) {
-        let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+        let mut purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+        if plan.vocation == "monk" {
+            purchase.npc_key = "oteryn:npc.enpa_rudra".into();
+            purchase.service = crate::durability::npc_purchase::PurchaseService::Promotion(
+                "oteryn:service.promotion.enpa_rudra".into(),
+            );
+        }
         let fence = current_fence(&owner, session).await?;
         let promoted = owner
             .revision_sequencer
@@ -480,7 +486,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         assert!(matches!(
             promoted,
             crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
-        ));
+        ), "promotion outcome: {promoted:?}");
         let mut points = [0; 36];
         for (i, slot) in data.wheel()["topology"]
             .as_array()

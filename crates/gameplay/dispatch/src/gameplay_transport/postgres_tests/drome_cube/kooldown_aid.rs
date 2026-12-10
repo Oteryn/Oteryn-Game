@@ -186,7 +186,16 @@ pub(super) async fn recover_on_successor(
     }
     let after = snapshot(owner, actor, session).await?;
     assert!(after.spells.values().all(|due| *due <= owner.owner_now()));
-    let replayed = wire::exchange_commands(owner, resumed, [(2, &used), (3, &open)], true).await?;
+    // The new inventory snapshot allocates the main backpack first and its
+    // nested bag second, after every handle issued on the previous transport.
+    let successor_bag = resumed.continuity.item_view.handle_counter
+        .checked_add(2)
+        .and_then(NonZeroU64::new)
+        .ok_or("successor bag handle")?;
+    let open_successor_bag = encode_use_item_intent(successor_bag);
+    let replayed = wire::exchange_commands(
+        owner, resumed, [(2, &used), (3, &open_successor_bag)], true,
+    ).await?;
     assert_eq!(replayed.results, [UseDisposition::Committed, UseDisposition::Committed]);
     assert_eq!(replayed.statuses, [
         crate::foundation::CommandStatus::DuplicateReplay,

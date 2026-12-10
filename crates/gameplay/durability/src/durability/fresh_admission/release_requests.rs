@@ -11,22 +11,44 @@ impl FreshAdmissionStore {
         session: GameSessionId,
         account_id: &str,
     ) -> Result<ExpiredLossReleaseV1> {
+        self.release_expired_loss_inner(session, account_id, false)
+            .await?
+            .ok_or(DurabilityError::InvalidStoredState)
+    }
+
+    /// Release a living actor's expired loss only while its durable combat
+    /// deadlines are clear. `None` means the deciding transaction found it held.
+    pub async fn release_expired_loss_if_out_of_combat(
+        &self,
+        session: GameSessionId,
+        account_id: &str,
+    ) -> Result<Option<ExpiredLossReleaseV1>> {
+        self.release_expired_loss_inner(session, account_id, true).await
+    }
+
+    async fn release_expired_loss_inner(
+        &self,
+        session: GameSessionId,
+        account_id: &str,
+        require_pvp_clear: bool,
+    ) -> Result<Option<ExpiredLossReleaseV1>> {
         let (current, now) = self.current_session_at(session).await?;
         if current.session_state() == GameSessionState::Terminal {
-            return Ok(ExpiredLossReleaseV1::Terminal);
+            return Ok(Some(ExpiredLossReleaseV1::Terminal));
         }
         let Some(deadline) = current.current_original_grace_deadline() else {
-            return Ok(ExpiredLossReleaseV1::NotApplicable);
+            return Ok(Some(ExpiredLossReleaseV1::NotApplicable));
         };
         if current.session_state() != GameSessionState::Reconnectable
             || current.current_control_loss_epoch().is_none()
         {
-            return Ok(ExpiredLossReleaseV1::NotApplicable);
+            return Ok(Some(ExpiredLossReleaseV1::NotApplicable));
         }
         if now < deadline {
-            return Ok(ExpiredLossReleaseV1::NotExpired { deadline, now });
+            return Ok(Some(ExpiredLossReleaseV1::NotExpired { deadline, now }));
         }
-        self.release_current_claims(current, now, account_id).await
+        self.try_release_current_claims(current, now, account_id, require_pvp_clear)
+            .await
     }
 
     /// Terminal release of a resumed session whose recovered connection ended again when

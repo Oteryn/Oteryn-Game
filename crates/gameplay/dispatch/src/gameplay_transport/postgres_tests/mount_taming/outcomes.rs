@@ -340,7 +340,7 @@ async fn rollback(
     .map_err(debug)?;
     crate::gameplay_transport::mount_taming::test_draw::set(0);
     let (results, _) = wire::exchange(owner, retained, &[payload]).await?;
-    assert!(results.is_empty());
+    assert!(results.is_empty(), "uncertain taming commit replied: {results:?}");
     let quantity: i64 = sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )
