@@ -10,6 +10,9 @@ use oteryn_client_ui::imbue as ui;
 
 #[test]
 fn client_e2e_p21_imbuement_scroll_and_occupied_slot() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P21)
 }
 
@@ -26,7 +29,7 @@ pub(super) async fn exercise(
         ],
     )
     .await?;
-    support::with_step_peer(owner, admitted, async |mut session| {
+    support::play_selected(owner, admitted, async |mut session| {
         let sword = support::carried_handle_by_appearance(&session, 3264)?;
         let scroll = support::carried_handle_by_appearance(&session, 53769)?;
         let command = world_interaction::Command {

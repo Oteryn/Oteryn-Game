@@ -780,7 +780,7 @@ fn body(case: Case, admin: String) -> TestResult {
             supported.extend([4, 6, 18]);
         }
         if matches!(case, Case::P21) {
-            supported.extend([11, 15, 470]);
+            supported.extend([11, 15, 470, wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1]);
         }
         if matches!(case, Case::P09) {
             supported.push(1); // Query also attempts the shrine USE.
