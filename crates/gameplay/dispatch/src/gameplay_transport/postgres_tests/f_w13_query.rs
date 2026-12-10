@@ -14,11 +14,15 @@ use oteryn_protocol_oteryn::daily_boost as wire;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
+#[path = "client_e2e/w13.rs"]
+mod client_e2e;
+
 use std::{io::ErrorKind, time::Duration};
 use tokio::io::AsyncWriteExt;
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     NoPools,
     ResetReadFailure,
     ReplacedConnection,
@@ -153,6 +157,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         &[wire::CAPABILITY_DAILY_BOOST_V1],
     )
     .ok_or("daily boost capability")?;
+    if matches!(case, Case::Client) {
+        return client_e2e::exercise(h, owner, admitted).await;
+    }
     let kind = wire::COMMAND_TYPE_DAILY_BOOST_QUERY;
     let (status, payload) = support::exchange(&owner, &mut admitted, 1, kind, &[]).await?;
     assert_eq!(status, CommandStatus::Accepted);
@@ -175,6 +182,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     assert_eq!(first.reset_epoch, 0);
 
     match case {
+        Case::Client => return Err("client peer handled above".into()),
         Case::NoPools => {
             owner.active_generation = None;
             assert_eq!(owner.daily_boost_pools(), (vec![], vec![]));

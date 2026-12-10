@@ -78,13 +78,20 @@ fn animus_mastery_completion_replay_reload_and_fence_postgres() -> TestResult {
     })
 }
 
+#[path = "client_e2e/w08.rs"]
+mod client_e2e;
+
 #[test]
 fn animus_mastery_postgres_real_dispatch_pages_replay_and_current_fence() -> TestResult {
+    dispatch_pages(false)
+}
+
+fn dispatch_pages(client: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!("ANIMUS_QUERY POSTGRES_CASE_NOT_RUN: no configured PostgreSQL route");
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("animus-query", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("animus-query", move || {
         run(async |admin| {
             super::reset();
             let h = Harness::create_with_admission_seed(admin, "animus_query", true, false).await?;
@@ -111,6 +118,14 @@ fn animus_mastery_postgres_real_dispatch_pages_replay_and_current_fence() -> Tes
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence = Some(fence.item_fence());
+            if client {
+                let result = client_e2e::exercise(&h, &authority, &owner, admitted, fence).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                return result;
+            }
             let page = [0, 0, 0, 2];
 
             // The real connection rejects an unnegotiated command before reading private rows.

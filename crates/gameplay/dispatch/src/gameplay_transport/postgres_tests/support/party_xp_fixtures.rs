@@ -30,6 +30,7 @@ const REAL_SWING_PASSES: u32 = 256;
 #[derive(Clone, Copy)]
 pub(super) enum Case {
     Stamina,
+    ClientStamina,
     Offence,
     Shared,
     Modifiers,
@@ -601,8 +602,10 @@ async fn scenario(
     if matches!(case, Case::SoulWarTerminal) {
         return super::soul_war_fixtures::terminal_expiry_case(&owner, &h.pool, &players).await;
     }
-    if matches!(case, Case::Stamina) {
-        return super::hunting_stamina_fixtures::qualify(&mut owner, h, &players).await;
+    if matches!(case, Case::Stamina | Case::ClientStamina) {
+        return super::hunting_stamina_fixtures::qualify(
+            &mut owner, h, &players, matches!(case, Case::ClientStamina),
+        ).await;
     }
     if matches!(case, Case::CharmSecondary) {
         return super::all_charms_secondary_fixtures::qualify(&mut owner, h, &players).await;

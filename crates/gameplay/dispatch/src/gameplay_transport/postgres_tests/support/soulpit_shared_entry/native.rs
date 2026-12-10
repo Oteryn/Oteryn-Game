@@ -15,13 +15,26 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 
-pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None) }
+pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None, None) }
 
 pub(in super::super) fn soulseal_scenario(mode:super::super::soulseal_fights_fixtures::Mode)->TestResult {
-    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode))
+    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode), None)
 }
 
-fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>) -> TestResult {
+pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'b, 'c, 'd>,
+    &'a Harness,
+    crate::gameplay_transport::connection::AdmittedSession,
+    oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    std::num::NonZeroU32,
+    bool,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+pub(in super::super) fn client_entry(capacity: usize, client: ClientEntry) -> TestResult {
+    scenario_inner(false, capacity, None, Some(client))
+}
+
+fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>, client: Option<ClientEntry>) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -219,6 +232,13 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
             }
             let target =
                 super::super::autowalk_fixtures::object(map.base().digest(), tile(32375, 31157), 0)?;
+            if let Some(drive) = client {
+                drive(&owner, &h, admitted, target, reference(&core)?, capacity >= 12).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let intent = UseIntent {
                 target: UseTarget::ItemByDefinition(reference(&core)?),
                 use_with: None,

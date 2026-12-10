@@ -73,6 +73,14 @@ use {
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+type ClientExercise<H = Harness> = for<'a, 'f, 's, 'r> fn(
+    &'a H,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'f, 's, 'r>,
+    crate::gameplay_transport::connection::AdmittedSession,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = TestResult> + 'a>,
+>;
+
 async fn maintain_ready(root: &crate::durability::DurabilityRoot) -> TestResult {
     // Direct test owners have no node maintenance loop to replace a retired holder.
     if root.has_ready_demand() {

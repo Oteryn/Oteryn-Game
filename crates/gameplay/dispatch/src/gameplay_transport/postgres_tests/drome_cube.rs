@@ -29,9 +29,12 @@ mod fixture;
 mod kooldown_aid;
 #[path = "drome_cube/wire.rs"]
 mod wire;
+#[path = "client_e2e/w09.rs"]
+mod client_e2e;
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     FullRetry,
     HandleReplay,
     ExistingStack,

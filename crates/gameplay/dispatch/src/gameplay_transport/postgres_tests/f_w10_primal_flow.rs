@@ -30,21 +30,24 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command_for_session,
 };
 
+#[path = "client_e2e/w10.rs"]
+mod client_e2e;
+
 #[test]
 fn f_w10_primal_client_lever_selection_and_return_match_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        scenario(admin, false).await
+        scenario(admin, false, false).await
     })
 }
 
 #[test]
 fn f_w10_primal_lost_lever_ack_recovers_the_same_run_and_fences_stale_selection() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        scenario(admin, true).await
+        scenario(admin, true, false).await
     })
 }
 
-async fn scenario(admin: String, lose_ack: bool) -> TestResult {
+async fn scenario(admin: String, lose_ack: bool, client: bool) -> TestResult {
     reset();
     let (scene, activation_pin) = SourceScene::new_with_activation(
         PinnedActivitySourceRoom::Primal,
@@ -125,6 +128,14 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
             .ok_or("actual source-qualified native boss/cue negotiation")?;
     prepare_player(&h, &owner, &mut admitted, 1999).await?;
     super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+    if client {
+        let result = client_e2e::exercise(&h, &owner, admitted).await;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        return result;
+    }
     let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 209).await?;
     super::srx3_primal_prewarm::assert_empty_ready_instance(&h, &mut owner, instance).await?;
 

@@ -24,6 +24,8 @@ use oteryn_protocol_oteryn::zones_nologout::{
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+#[path = "client_e2e/w06.rs"]
+mod client_e2e;
 mod echo_warden_current;
 mod echo_warden_expiry;
 #[path = "../zones_nologout_raid_tests.rs"]
@@ -289,6 +291,7 @@ enum PostgresScenario {
     AllRewards,
     Qualification,
     DustReplay,
+    ClientPortal,
 }
 
 #[test]
@@ -772,7 +775,7 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
     .await?;
     echo_warden_expiry::verify(&owner, players[0], h).await?;
     spend_echo_major_points(&owner, native, [players[0].1, players[1].1]).await?;
-    echo_warden_current::verify(&owner, players[0], h).await?;
+    echo_warden_current::verify(&owner, players[0], h, matches!(kind, PostgresScenario::ClientPortal)).await?;
     assert!(
         sqlx::query("DELETE FROM game_character_echo_warden_rewards")
             .execute(&h.pool)
