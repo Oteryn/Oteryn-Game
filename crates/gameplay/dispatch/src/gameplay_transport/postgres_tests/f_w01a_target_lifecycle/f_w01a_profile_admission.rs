@@ -128,6 +128,19 @@ fn f_w01a_hunter_acquires_nearest_and_retargets_only_on_donor_intervals() -> Tes
         let mut previous = None;
         let mut thinks = 0_u32;
         for second in 10..522 {
+            if thinks > 0 {
+                // Both players stay in attack range. Make the other player strictly
+                // nearer at every retarget attempt, independent of the Hunter's walk.
+                let mut runtime = deps.runtime.lock().await;
+                crate::movement::relocate::relocate_creature(
+                    &mut runtime,
+                    hunter,
+                    deps.room.movement_cells(),
+                    &std::collections::BTreeSet::new(),
+                    crate::foundation::MovementLocalPosition { y: 11, ..cell(4) },
+                )
+                .map_err(debug)?;
+            }
             owner
                 .drain_monster_melee_at(SemanticTimeMicros::from_micros(second * 1_000_000))
                 .await;
@@ -152,6 +165,10 @@ fn f_w01a_hunter_acquires_nearest_and_retargets_only_on_donor_intervals() -> Tes
             }
             if report.target_changed {
                 assert_eq!(
+                    target, other,
+                    "the accepted draw must replace the initial target"
+                );
+                assert_eq!(
                     thinks % 4,
                     0,
                     "1,000 ms thinks must respect a 4,000 ms interval"
@@ -161,6 +178,10 @@ fn f_w01a_hunter_acquires_nearest_and_retargets_only_on_donor_intervals() -> Tes
                 );
                 return Ok(());
             }
+            assert_eq!(
+                target, deps.actor,
+                "the initial target stays until a retarget succeeds"
+            );
         }
         Err("the Hunter never reached an accepted source retarget draw".into())
     })

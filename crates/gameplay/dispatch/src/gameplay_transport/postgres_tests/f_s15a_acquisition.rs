@@ -144,25 +144,24 @@ async fn acquisition(harness: &Harness, time: u64, candidate: Candidate) -> Test
 
 #[test]
 fn s15a_wire_login_keeps_client_health_until_the_rat_can_attack() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "s15a_wire_login", true, false).await?;
-        let result = wire_login(&harness).await;
-        let cleanup = harness.cleanup().await;
-        result?;
-        cleanup?;
-        eprintln!(
-            "POSTGRES_CASE_COMPLETED s15a_wire_login_keeps_client_health_until_the_rat_can_attack"
-        );
-        Ok(())
+    super::kill_reward_e2e_fixtures::scenario_thread::run("s15a_wire_login", || {
+        super::nx4_npc_presence_fixtures::with_harness("s15a_wire_login", true, async |harness| {
+            wire_login(harness).await?;
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED s15a_wire_login_keeps_client_health_until_the_rat_can_attack"
+            );
+            Ok(())
+        })
     })
 }
 
 async fn wire_login(harness: &Harness) -> TestResult {
+    use crate::gameplay_transport::actor_spell::observe_vitals;
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use crate::gameplay_transport::tcp_tls::read_frame;
     use oteryn_session::{Admission, Session};
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Duration;
 
     let evidence = RecoverySource::start(harness).await?;
     publish_runtime(harness).await?;
@@ -194,17 +193,18 @@ async fn wire_login(harness: &Harness) -> TestResult {
         .training
         .config = None;
 
+    let clock = &owner.states.test_owner_time;
+    clock.store(1_000_001, Relaxed);
     let grant = RecoverySource::fresh_token(91)?;
     let (server, client) = tokio::io::duplex(1 << 20);
     let (accepted, login) = tokio::sync::oneshot::channel();
     let serving = async {
         let mut server = server;
         let bootstrap = read_frame(&mut server).await?;
-        let before = Instant::now();
+        let before = owner.owner_now().get();
         let admitted = admit_frame(&mut server, &bootstrap, &owner, &WireIdentifiers(91))
             .await
             .map_err(debug)?;
-        let after = Instant::now();
         let actor = admitted
             .runtime_actor
             .ok_or("wire admission omitted the player")?;
@@ -234,7 +234,7 @@ async fn wire_login(harness: &Harness) -> TestResult {
         drop(runtime);
 
         accepted
-            .send((actor, before, after))
+            .send((actor, before, admitted.game_session_id))
             .map_err(|_| "client left during admission")?;
         serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -254,23 +254,28 @@ async fn wire_login(harness: &Harness) -> TestResult {
             },
         )
         .await?;
-        let (actor, before, after) = login.await?;
+        let (actor, before, session) = login.await?;
         let full_health = client.actor_vitals().ok_or("join vitals")?.max_health;
-        let deadline = before + Duration::from_secs(10);
+        let deadline = before + 10_000_000;
         assert!(
-            Instant::now() + Duration::from_secs(1) < deadline,
+            owner.owner_now().get() + 1_000_000 < deadline,
             "join must leave time for a protected AI pass"
         );
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            // The composition normally schedules this owner turn separately from the socket.
+        for now in ((before + 1_000_000)..=deadline).step_by(1_000_000) {
+            clock.store(now + 1, Relaxed);
             owner.drain_monster_melee().await;
-            client
-                .service_liveness(remaining.min(Duration::from_millis(100)))
-                .await?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let think = states
+                .monster_melee
+                .creature_ai
+                .state(rat)
+                .ok_or("protected rat think")?;
+            assert_eq!(think.target(), None);
+            assert_eq!(
+                observe_vitals(&runtime, &states, actor, session).map(|(_, vitals)| vitals.health),
+                Some(full_health)
+            );
             assert_eq!(
                 client.actor_vitals().map(|vitals| vitals.health),
                 Some(full_health)
@@ -282,55 +287,50 @@ async fn wire_login(harness: &Harness) -> TestResult {
                     .filter_map(oteryn_session::SessionEvent::actor_vitals)
                     .all(|delta| delta.value.health == full_health)
             );
-            if Instant::now() < deadline {
-                let states = owner.states.spell_states.lock().await;
-                assert_eq!(
-                    states
-                        .monster_melee
-                        .creature_ai
-                        .state(rat)
-                        .and_then(|think| think.target()),
-                    None
-                );
-            }
         }
-        assert!(
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .monster_melee
-                .creature_ai
-                .state(rat)
-                .is_some()
-        );
-        let timeout = after + Duration::from_secs(25);
-        while Instant::now() < timeout {
+        for now in ((deadline + 1_000_000)..=(deadline + 25_000_000)).step_by(1_000_000) {
+            clock.store(now + 1, Relaxed);
             owner.drain_monster_melee().await;
-            client.service_liveness(Duration::from_millis(50)).await?;
-            let events = client.take_events();
-            if let Some(hit) = events
-                .iter()
-                .filter_map(oteryn_session::SessionEvent::actor_vitals)
-                .find(|delta| delta.value.health < full_health)
-            {
-                assert!((1..=8).contains(&(full_health - hit.value.health)));
-                assert_eq!(
-                    client.actor_vitals().map(|vitals| vitals.health),
-                    Some(hit.value.health)
-                );
-                let states = owner.states.spell_states.lock().await;
-                assert_eq!(
-                    states
-                        .monster_melee
-                        .creature_ai
-                        .state(rat)
-                        .and_then(|think| think.target()),
-                    Some(actor)
-                );
-                return Ok::<_, Box<dyn std::error::Error>>(());
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let (_, vitals) =
+                observe_vitals(&runtime, &states, actor, session).ok_or("live actor vitals")?;
+            let health = vitals.health;
+            if health == full_health {
+                continue;
             }
+            assert_eq!(
+                states
+                    .monster_melee
+                    .creature_ai
+                    .state(rat)
+                    .and_then(|think| think.target()),
+                Some(actor)
+            );
+            drop(states);
+            drop(runtime);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let events = client.wait_for_events(Duration::from_secs(10)).await?;
+                    for hit in events
+                        .iter()
+                        .filter_map(oteryn_session::SessionEvent::actor_vitals)
+                    {
+                        if hit.value.health < full_health {
+                            assert!((1..=8).contains(&(full_health - hit.value.health)));
+                            assert_eq!(hit.value.health, health);
+                            assert_eq!(
+                                client.actor_vitals().map(|vitals| vitals.health),
+                                Some(health)
+                            );
+                            return Ok::<_, Box<dyn std::error::Error>>(());
+                        }
+                        assert_eq!(hit.value.health, full_health);
+                    }
+                }
+            })
+            .await??;
+            return Ok(());
         }
         Err("client never applied a rat damage delta after the login window".into())
     };
@@ -374,17 +374,14 @@ impl crate::gameplay_transport::connection::ConnectionIdentifiers for WireIdenti
 
 #[test]
 fn s15a_resume_and_stale_admission_retry_preserve_the_original_login_deadline() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "s15a_resume", true, false).await?;
-        let result = resume_after_lost_acceptance(&harness).await;
-        let cleanup = harness.cleanup().await;
-        result?;
-        cleanup?;
-        eprintln!(
-            "POSTGRES_CASE_COMPLETED s15a_resume_and_stale_admission_retry_preserve_the_original_login_deadline"
-        );
-        Ok(())
+    super::kill_reward_e2e_fixtures::scenario_thread::run("s15a_resume", || {
+        super::nx4_npc_presence_fixtures::with_harness("s15a_resume", true, async |harness| {
+            resume_after_lost_acceptance(harness).await?;
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED s15a_resume_and_stale_admission_retry_preserve_the_original_login_deadline"
+            );
+            Ok(())
+        })
     })
 }
 
@@ -394,6 +391,7 @@ async fn resume_after_lost_acceptance(harness: &Harness) -> TestResult {
         ConnectionEnd, ControlLossResult, FreshAdmissionAuthority,
     };
     use oteryn_protocol_oteryn::{ClientBootstrapValue, encode_client_bootstrap};
+    use std::sync::atomic::Ordering::Relaxed;
     use std::time::Duration;
 
     let evidence = RecoverySource::start(harness).await?;
@@ -423,6 +421,8 @@ async fn resume_after_lost_acceptance(harness: &Harness) -> TestResult {
     .map_err(debug)?;
 
     let (mut server, unread) = tokio::io::duplex(1024 * 1024);
+    let clock = &owner.states.test_owner_time;
+    clock.store(1_000_001, Relaxed);
     let before = owner.owner_now().get();
     let first = admit_frame(&mut server, &bootstrap, &owner, &WireIdentifiers(91))
         .await
@@ -444,6 +444,7 @@ async fn resume_after_lost_acceptance(harness: &Harness) -> TestResult {
             "control loss must retain the original login deadline"
         );
     }
+    clock.store(before + 2_000_001, Relaxed);
     let token = RecoverySource::token(92)?;
     let resumed = resume_same_session(&owner, session, &token, 92, &[]).await?;
     let resumed_at = owner.owner_now().get();
@@ -460,6 +461,7 @@ async fn resume_after_lost_acceptance(harness: &Harness) -> TestResult {
     assert!(!owner.command_controller_current(first).await);
     assert!(owner.command_controller_current(resumed).await);
 
+    clock.store(before + 3_000_001, Relaxed);
     let (mut stale, _unread) = tokio::io::duplex(1024 * 1024);
     assert!(owner.owner_now().get() < before + 10_000_000);
     assert!(

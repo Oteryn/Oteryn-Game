@@ -394,6 +394,25 @@ fn f_w02_lost_boss_entry_reply_and_reconnect_keep_one_group_handoff() -> TestRes
 
 #[test]
 fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestResult {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("w02-terminal", || {
+        for defeat_first in [true, false] {
+            super::super::nx4_npc_presence_fixtures::with_harness(
+                "f_w02_terminal_race",
+                true,
+                async |h| {
+                    terminal_order(h, defeat_first).await?;
+                    eprintln!(
+                        "POSTGRES_CASE_COMPLETED f_w02_terminal_order defeat_first={defeat_first}"
+                    );
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    })
+}
+
+async fn terminal_order(h: &Harness, defeat_first: bool) -> TestResult {
     use super::super::activity_runtime_fixtures::{session, transport};
     use crate::durability::activity_handoff::{
         ActivityReturnOutcome, ActivityReturnReason, ActivityReturnRequest,
@@ -402,139 +421,140 @@ fn f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect() -> TestR
     use crate::durability::fresh_admission::FreshAdmissionStore;
     use crate::gameplay_transport::item_fence_of;
 
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let h =
-            Harness::create_with_admission_seed(admin, "f_w02_terminal_race", true, false).await?;
-        let (_evidence, mut request) = prepare_activity_fixture(&h).await?;
-        install_boss_room(&h, &mut request).await?;
-        sqlx::query("UPDATE game_boss_room_catalogue SET minimum_players=1 WHERE boss_key=$1")
-            .bind(BOSS)
-            .execute(&h.pool)
+    let (_evidence, mut request) = prepare_activity_fixture(h).await?;
+    install_boss_room(h, &mut request).await?;
+    sqlx::query("UPDATE game_boss_room_catalogue SET minimum_players=1 WHERE boss_key=$1")
+        .bind(BOSS)
+        .execute(&h.pool)
+        .await?;
+    let clock: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
             .await?;
-        let clock: i64 =
-            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                .fetch_one(&h.pool)
-                .await?;
-        h.root.set_test_quest_clock(clock)?;
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let owner = ActivityHandoffOwner::new(h.root.clone());
-        super::super::maintain_ready(&h.root).await?;
-        let ActivityEnterOutcome::Entered(entry) = owner
-            .enter_boss_room(&authority, &h.node, request.clone())
+    h.root.set_test_quest_clock(clock)?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let owner = ActivityHandoffOwner::new(h.root.clone());
+    super::super::maintain_ready(&h.root).await?;
+    let ActivityEnterOutcome::Entered(entry) = owner
+        .enter_boss_room(&authority, &h.node, request.clone())
+        .await?
+    else {
+        return Err("terminal race failed to open its boss room".into());
+    };
+    let participant = &request.participants[0];
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let source = item_fence_of(
+        store
+            .current_session_at(participant.destination_game_session_id)
             .await?
-        else {
-            return Err("terminal race failed to open its boss room".into());
-        };
-        let participant = &request.participants[0];
-        let store = FreshAdmissionStore::from_root(h.root.clone());
-        let source = item_fence_of(
-            store
-                .current_session_at(participant.destination_game_session_id)
-                .await?
-                .0,
+            .0,
+    )
+    .ok_or("Instance source fence")?;
+    let origin = owner
+        .read_return_placement(&authority, &h.node, source)
+        .await?
+        .ok_or("terminal race return position")?;
+    let timeout = ActivityReturnRequest {
+        return_id: id(96),
+        handoff_id: entry.handoff_id,
+        command_id: Some(1),
+        source,
+        destination_game_session_id: session(97)?,
+        destination_transport: Some(transport(97)?),
+        destination_generation: origin.destination_generation,
+        reason: ActivityReturnReason::Timeout,
+        current_vitals: participant.source_position.vitals,
+        current_rest: participant.source_position.rest,
+    };
+    let death = id(98);
+    // The defeat occurred in time, and both return paths are due at this clock value.
+    let minted = clock * 1_000;
+    let deadline = (entry.deadline_unix_ms + 999) / 1_000;
+    assert_eq!(h.root.advance_test_quest_clock(deadline - clock)?, deadline);
+    let defeat_root = h.independent_root()?;
+    assert!(defeat_root.maintain_ready_once().await?);
+    let defeat_authority = defeat_root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let defeat_owner = ActivityHandoffOwner::new(defeat_root.clone());
+    super::super::maintain_ready(&h.root).await?;
+    let record_defeat = || {
+        defeat_owner.record_boss_defeat(
+            &defeat_authority,
+            &h.node,
+            request.destination_scope,
+            request.destination_generation,
+            BossDefeatOccurrence {
+                boss_key: "fixture:w02_boss",
+                death,
+                minted_unix_ms: minted,
+            },
         )
-        .ok_or("Instance source fence")?;
-        let origin = owner
-            .read_return_placement(&authority, &h.node, source)
-            .await?
-            .ok_or("terminal race return position")?;
-        let timeout = ActivityReturnRequest {
-            return_id: id(96),
-            handoff_id: entry.handoff_id,
-            command_id: Some(1),
-            source,
-            destination_game_session_id: session(97)?,
-            destination_transport: Some(transport(97)?),
-            destination_generation: origin.destination_generation,
-            reason: ActivityReturnReason::Timeout,
-            current_vitals: participant.source_position.vitals,
-            current_rest: participant.source_position.rest,
-        };
-        let death = id(98);
-        let minted = clock * 1000;
-        let deadline = (entry.deadline_unix_ms + 999) / 1000;
-        assert_eq!(h.root.advance_test_quest_clock(deadline - clock)?, deadline);
-        // Independent holders let PostgreSQL arbitrate both intents at the deadline.
-        let defeat_root = h.independent_root()?;
-        assert!(defeat_root.maintain_ready_once().await?);
-        let defeat_authority = defeat_root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let defeat_owner = ActivityHandoffOwner::new(defeat_root.clone());
-        super::super::maintain_ready(&h.root).await?;
-        let (timed_out, defeated) = tokio::try_join!(
-            owner.return_participant(&authority, &h.node, timeout.clone()),
-            defeat_owner.record_boss_defeat(
-                &defeat_authority,
-                &h.node,
-                request.destination_scope,
-                request.destination_generation,
-                BossDefeatOccurrence {
-                    boss_key: "fixture:w02_boss",
-                    death,
-                    minted_unix_ms: minted,
-                },
-            ),
-        )?;
-        drop(defeat_owner);
-        drop(defeat_authority);
-        drop(defeat_root);
-        let returned = if defeated {
-            assert_eq!(
-                timed_out,
-                ActivityReturnOutcome::Refused(ActivityRefusal::NotDue)
-            );
-            let mut won = timeout;
-            won.reason = ActivityReturnReason::Defeated;
-            let ActivityReturnOutcome::Returned(returned) =
-                owner.return_participant(&authority, &h.node, won).await?
-            else {
-                return Err("committed defeat did not open the return".into());
-            };
-            returned
-        } else {
-            let ActivityReturnOutcome::Returned(returned) = timed_out else {
-                return Err("timeout did not commit the only return".into());
-            };
-            returned
-        };
-        assert_eq!(returned.exit_cell, participant.exit_position.cell);
-        assert_eq!(
-            returned.destination_lease_generation,
-            participant.source.character_lease_generation + 2
-        );
-        for from in [source.game_session_id, returned.destination_game_session_id] {
-            let recovered = owner
-                .transfer_recovery(from)
-                .await?
-                .ok_or("retained return for reconnect")?;
-            assert_eq!(
-                recovered.current_session,
-                returned.destination_game_session_id
-            );
-            assert_eq!(recovered.return_id, Some(returned.return_id));
-        }
-        let terminal: (i16, Option<Vec<u8>>, i64) = sqlx::query_as(
+    };
+    let read_terminal = || async {
+        sqlx::query_as::<_, (i16, Option<Vec<u8>>, i64)>(
             "SELECT state, uuid_send(defeat_id), (SELECT count(*) FROM game_activity_runtime_returns)
              FROM game_boss_room_activities WHERE admission=encode($1,'hex')::uuid",
-        ).bind(entry.handoff_id.as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(terminal, (4, defeated.then(|| death.to_vec()), 1));
-        assert_eq!(room_rows(&h).await?.4.len(), 1);
-        drop(authority);
-        drop(seal);
-        h.cleanup().await
-    })?;
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED f_w02_timeout_and_defeat_share_one_terminal_return_after_reconnect"
+        )
+        .bind(entry.handoff_id.as_slice())
+        .fetch_one(&h.pool)
+        .await
+    };
+    let returned = if defeat_first {
+        assert!(record_defeat().await?);
+        assert_eq!(read_terminal().await?, (2, Some(death.to_vec()), 0));
+        assert_eq!(
+            owner
+                .return_participant(&authority, &h.node, timeout.clone())
+                .await?,
+            ActivityReturnOutcome::Refused(ActivityRefusal::NotDue)
+        );
+        let mut won = timeout;
+        won.reason = ActivityReturnReason::Defeated;
+        let ActivityReturnOutcome::Returned(returned) =
+            owner.return_participant(&authority, &h.node, won).await?
+        else {
+            return Err("committed defeat did not open the return".into());
+        };
+        returned
+    } else {
+        let ActivityReturnOutcome::Returned(returned) = owner
+            .return_participant(&authority, &h.node, timeout)
+            .await?
+        else {
+            return Err("timeout did not commit the only return".into());
+        };
+        assert_eq!(read_terminal().await?, (4, None, 1));
+        // The compatibility result also handles unrelated or late events.
+        record_defeat().await?;
+        returned
+    };
+    assert_eq!(returned.exit_cell, participant.exit_position.cell);
+    assert_eq!(
+        returned.destination_lease_generation,
+        participant.source.character_lease_generation + 2
     );
+    for from in [source.game_session_id, returned.destination_game_session_id] {
+        let recovered = owner
+            .transfer_recovery(from)
+            .await?
+            .ok_or("retained return for reconnect")?;
+        assert_eq!(
+            recovered.current_session,
+            returned.destination_game_session_id
+        );
+        assert_eq!(recovered.return_id, Some(returned.return_id));
+    }
+    assert_eq!(
+        read_terminal().await?,
+        (4, defeat_first.then(|| death.to_vec()), 1)
+    );
+    assert_eq!(room_rows(h).await?.4.len(), 1);
     Ok(())
 }

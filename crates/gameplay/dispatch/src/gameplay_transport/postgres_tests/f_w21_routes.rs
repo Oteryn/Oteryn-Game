@@ -1,5 +1,6 @@
 use super::boss_difficulty_fixtures::exchange;
-use super::fixture::{Harness, debug, run};
+use super::fixture::{Harness, debug};
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -66,10 +67,9 @@ fn check(name: &'static str, case: RouteCase) -> TestResult {
 }
 
 fn scenario(case: RouteCase) -> TestResult {
-    run(async |admin| {
-        reset();
-        let h = Harness::create_with_admission_seed(admin, "w21_routes", true, false).await?;
-        prepare_current_session(&h).await?;
+    reset();
+    with_harness("w21_routes", true, async |h| {
+        prepare_current_session(h).await?;
         let deps = Dependencies::new()?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -93,7 +93,7 @@ fn scenario(case: RouteCase) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let owner = deps.owner(&h, &authority);
+        let owner = deps.owner(h, &authority);
         deps.initialize(&owner).await;
         owner
             .runtime
@@ -103,9 +103,9 @@ fn scenario(case: RouteCase) -> TestResult {
             .map_err(debug)?;
 
         if matches!(case, RouteCase::ReferenceCaps) {
-            return reference_caps(&h, &owner, &mut admitted).await;
+            return reference_caps(h, &owner, &mut admitted).await;
         }
-        seed_catalogue(&h, BOSS).await?;
+        seed_catalogue(h, BOSS).await?;
         let open = wire::encode_request(&Request::OpenWithProgress {
             boss_key: BOSS.into(),
         })
