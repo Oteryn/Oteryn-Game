@@ -231,6 +231,7 @@ impl FreshAdmissionAuthority for RescuedCastAuthority {
         };
         self.receipt.rescue((3, vitals))?;
         Some(SpellCastOutcome {
+            refusal_detail: None,
             disposition: oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast,
             vitals: Some((2, SERENE_VITALS)),
         })

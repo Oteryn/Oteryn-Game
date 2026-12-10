@@ -90,8 +90,14 @@ impl PlayLink {
         }
     }
     pub fn open_quest_tracker(&self) {
-        self.quest_request(&oteryn_client_ui::quest_log::QuestLogQuery::ListOnly);
-        lock(&self.mailbox).quest.tracker_open = true;
+        lock(&self.mailbox).open_panel_read(
+            crate::play::activity_scope::PanelRead::QuestTracker,
+            &self.commands,
+            |mailbox, commands| {
+                Self::enqueue_quest_request(commands, mailbox,
+                    &oteryn_client_ui::quest_log::QuestLogQuery::ListOnly, std::time::Instant::now());
+            },
+        );
     }
 }
 

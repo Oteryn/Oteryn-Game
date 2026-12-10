@@ -115,6 +115,9 @@ impl ExchangeProjection for ModalAttempt {
         let logged_out = state.panel.logged_out;
         let feedback = state.panel.feedback.filter(|_| state.panel.active.is_none());
         if let Some(feedback) = feedback {
+            if accepted && matches!(self, Self::Answer { .. }) {
+                mailbox.connection.notices.confirm(ExchangeSlot::Modal, feedback);
+            }
             mailbox.chat.feedback = Some(feedback.into());
             #[cfg(bevy_shell)]
             mailbox.window_notice(

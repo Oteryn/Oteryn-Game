@@ -128,6 +128,7 @@ pub(in crate::play) struct PendingRequest<P = QueuedRequest> {
 pub(super) struct RequestContext {
     pub(super) kind: Kind,
     target: Option<[u8; 16]>,
+    panel_order: Option<u64>,
     pub(super) opening: Option<Opening>,
     #[cfg(bevy_shell)]
     pub(super) feedback_tab: Option<FeedbackTab>,
@@ -327,10 +328,11 @@ fn enqueue_request(
     prepared: QueuedRequest,
 ) -> bool {
     let panel = &mailbox.cyclopedia_character;
-    let entry = PendingRequest {
+    let mut entry = PendingRequest {
         context: RequestContext {
             kind,
             target: panel.target,
+            panel_order: None,
             opening,
             #[cfg(bevy_shell)]
             feedback_tab: opening
@@ -385,6 +387,11 @@ fn enqueue_request(
                     .is_some_and(|prepared| prepared.command() == active.entry.prepared.command())
         }) {
             return true;
+        }
+        if entry.context.opening.is_some()
+            && (mailbox.scope_initialize || mailbox.scope_pending)
+        {
+            entry.context.panel_order = Some(mailbox.queue_cyclopedia_panel_read());
         }
         mailbox.cyclopedia_requests.push_back(entry);
         true
@@ -508,6 +515,11 @@ pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     crate::play::resource_hud::replay_stamina(mailbox, &commands);
     let mut follow_up_checked = false;
     while mailbox.cyclopedia_active.is_none() {
+        if mailbox.cyclopedia_requests.front().is_some_and(|entry| {
+            entry.context.panel_order.is_some_and(|id| mailbox.cyclopedia_panel_read_pending(id))
+        }) {
+            break;
+        }
         if let Some(entry) = mailbox.cyclopedia_requests.pop_front() {
             dispatch(mailbox, &commands, entry);
             continue;

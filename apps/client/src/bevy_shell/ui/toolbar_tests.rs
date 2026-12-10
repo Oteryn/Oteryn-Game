@@ -308,3 +308,24 @@ fn entry_screen_has_no_status_prose_and_options_use_global_size()
     assert_eq!((window.width, window.height), (px(685.), px(534.)));
     Ok(())
 }
+
+#[test]
+fn s6fu1_quest_and_vip_buttons_defer_first_reads_until_admitted()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    let mut owner = HostOwner::new(None)?;
+    owner.settings.preferences.visible_panels.clear();
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.begin_exchange_admission();
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    assert!(open_toolbar(&mut owner, Control::Quests));
+    assert!(open_toolbar(&mut owner, Control::Panel("vip")));
+    assert!(commands.try_recv().is_err());
+    outbox.finish_test_panel_admission();
+    assert!(matches!(commands.try_recv()?, PlayCommand::QuestLog(_)));
+    assert!(matches!(commands.try_recv()?, PlayCommand::Vip(_)));
+    Ok(())
+}

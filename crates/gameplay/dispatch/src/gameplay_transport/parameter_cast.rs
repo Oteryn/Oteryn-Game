@@ -1280,6 +1280,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 return match replay {
                     Some(result) => ParameterCastDispatch {
                         cast: NativeCastDispatch::Outcome(SpellCastOutcome {
+                            refusal_detail: None,
                             disposition: result.disposition,
                             vitals: super::observe_vitals(&runtime, &states, actor, session),
                         }),
@@ -1490,7 +1491,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if let Some(history)=history{
                         if !history.historical() || history.cost_transaction().is_some(){return Err(DurabilityError::Unavailable)}
                         let result=history.result().map_err(|_|DurabilityError::InvalidStoredState)?;
-                        return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:result.disposition,vitals:None}),result:Some(result)})
+                        return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:result.disposition,vitals:None}),result:Some(result)})
                     }
                     let locked_objects;
                     let objects=if let Some(objects)=fiend_objects {
@@ -1502,7 +1503,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     let now = fiend_now.unwrap_or_else(|| owner.owner_now());
                     let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,objects,content,owned.clone(),
                         spell,intent.clone(),fence,command,now,bestiary).await{
-                        Ok(p)=>p,Err(disposition)=>return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None}),result:None}),
+                        Ok(p)=>p,Err(disposition)=>return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition,vitals:None}),result:None}),
                     };
                     *pending=Some(prepared);
                 }
@@ -1565,7 +1566,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 } else {drop(tx);}
                 // A result-only cast installs nothing on the Channel.
                 let _=window.install();
-                return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:private_result.disposition,vitals:None}),result:Some(private_result)})
+                return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:private_result.disposition,vitals:None}),result:Some(private_result)})
             };
             let outcome=match items::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&installation.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await{
                 Ok(outcome)=>outcome,
@@ -1580,6 +1581,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     *pending=None;
                     return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{
+                        refusal_detail: None,
                         disposition:SpellCastDisposition::Rejected,
                         vitals:super::observe_vitals(&runtime,&states,actor,session)}),result:None});
                 }
@@ -1655,7 +1657,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 // NPC-TALK-2: a caster the spell relocated out of talk range ends its conversation.
                 owner.states.chat.close_out_of_range(&runtime,session);
             }
-            Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:private_result.disposition, vitals:super::observe_vitals(&runtime,&states,actor,session)}),result:Some(private_result)})
+            Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:private_result.disposition, vitals:super::observe_vitals(&runtime,&states,actor,session)}),result:Some(private_result)})
         })).await;
         let (_, _, writer, guards) = context;
         drop(guards);

@@ -185,6 +185,9 @@ impl ProficiencyExchange {
             ..Default::default()
         };
         let decoded = apply_result(&mut historical, reply);
+        if let Some(outcome) = &historical.result {
+            mailbox.connection.notices.confirm(ExchangeSlot::Proficiency, outcome);
+        }
         if current {
             mailbox.apply_weapon_proficiency_result(reply);
         }

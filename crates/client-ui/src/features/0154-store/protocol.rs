@@ -309,6 +309,9 @@ pub fn apply_result_with_modal_input(
                 "The claim result is unavailable. Check your inventory and refresh the Store Inbox before trying again.",
             )
         }
+        (_, Some(RefusalDetail::Unavailable)) => Some(tr!(
+            "The Store is temporarily unavailable. Try again shortly."
+        )),
         (_, Some(RefusalDetail::InvalidRequest)) => Some("The Store request was invalid"),
         (_, Some(RefusalDetail::AuthorityChanged)) => {
             Some("You no longer have control for this Store action")

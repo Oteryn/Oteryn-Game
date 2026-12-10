@@ -11,12 +11,9 @@ impl PlayLink {
     /// Opens the private-channel window of the shared frontend and refreshes its list.
     pub fn chat_private_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.chat_private_open = true;
-        super::input::enqueue(
-            &mut mailbox,
-            &self.commands,
-            oteryn_client_ui::chat_private_channel::Intent::List,
-        );
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::ChatPrivate, &self.commands, |mailbox, commands| {
+            super::input::enqueue(mailbox, commands, oteryn_client_ui::chat_private_channel::Intent::List);
+        });
     }
 }
 

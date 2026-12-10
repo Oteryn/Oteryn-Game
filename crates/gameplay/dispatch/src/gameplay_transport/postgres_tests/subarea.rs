@@ -88,6 +88,7 @@ fn scenario() -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         let offers = crate::gameplay_transport::subarea::offered(
             owner.offered_capabilities(),
             owner.subarea_available(),

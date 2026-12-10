@@ -2,7 +2,7 @@ use super::state::SpellFeedback;
 use crate::combat::CombatReport;
 use oteryn_session::{
     AimedTarget, CAPABILITY_SPELL_AIM_MODE_V1, CastOutcome, Session, SessionError, SessionStream,
-    SpellCastDisposition, SpellTarget,
+    SpellCastDisposition, SpellCastRefusalDetail, SpellTarget,
 };
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -27,6 +27,18 @@ pub const fn feedback_text(disposition: SpellCastDisposition) -> &'static str {
     }
 }
 
+pub(crate) const fn indexed_feedback_text(
+    disposition: SpellCastDisposition,
+    detail: Option<SpellCastRefusalDetail>,
+) -> &'static str {
+    match detail {
+        Some(SpellCastRefusalDetail::ProtectionZone) => {
+            "This action is not permitted in a protection zone."
+        }
+        _ => feedback_text(disposition),
+    }
+}
+
 /// Casts `spell` at the attack target (`aimed`) or without one, and records the disposition.
 /// Vitals after a `Cast` are read from `Session::actor_vitals`.
 pub async fn cast_selected<S: SessionStream>(
@@ -41,7 +53,7 @@ pub async fn cast_selected<S: SessionStream>(
         (SpellTarget::None, false)
     };
     let outcome = session.cast_spell(spell, intent, aim).await?;
-    feedback.record(outcome.disposition);
+    feedback.record_outcome(&outcome);
     Ok(outcome)
 }
 
@@ -58,7 +70,7 @@ pub async fn cast_aimed<S: SessionStream>(
         return Ok(None);
     }
     let outcome = session.cast_spell_aimed(spell, aim).await?;
-    feedback.record(outcome.disposition);
+    feedback.record_outcome(&outcome);
     Ok(Some(outcome))
 }
 
@@ -78,7 +90,7 @@ pub(crate) async fn run_cast<S: SessionStream>(
         .combat_state()
         .is_some_and(|state| state.target.is_some());
     let outcome = cast_selected(session, feedback, spell, aimed).await?;
-    Ok(CombatReport::Cast(outcome.disposition))
+    Ok(CombatReport::from_cast(&outcome))
 }
 
 #[cfg(test)]

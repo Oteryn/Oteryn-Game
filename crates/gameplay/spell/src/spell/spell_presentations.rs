@@ -798,6 +798,10 @@ struct CueRecord {
     reason = "post-validation commit invariant; a fallible exit here would leave a partial owner write"
 )]
 pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
+    // Named summons use CONST_ME_TELEPORT from content/presentations/bindings/client-ids.json.
+    if alias == "appearance:effect/teleport" {
+        return Some(Cue::Effect(11));
+    }
     static REGISTRY: OnceLock<Vec<CueRecord>> = OnceLock::new();
     let records = REGISTRY.get_or_init(|| {
         serde_json::from_slice::<CueDocument>(include_bytes!(

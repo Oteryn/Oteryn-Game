@@ -134,7 +134,7 @@ mod bridge_tests;
 #[path = "protocol/bridge.rs"]
 mod bridge;
 pub use bridge::ServerModalPanel;
-pub(in crate::play) use bridge::SharedModal;
+pub(in crate::play) use bridge::{BedAnswerReceipt, SharedModal};
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) use bridge::BevyServerModalFixture;

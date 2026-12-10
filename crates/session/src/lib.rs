@@ -124,7 +124,6 @@ pub use oteryn_protocol_oteryn::presentation::{
 mod recovery;
 mod replay_capture;
 use join::JoinAcceptance;
-pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
     CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, DepotAction,
@@ -143,6 +142,7 @@ pub use oteryn_protocol_oteryn::market_details;
 pub use oteryn_protocol_oteryn::party;
 pub use oteryn_protocol_oteryn::quest_log;
 pub use oteryn_protocol_oteryn::world_clock;
+pub use oteryn_protocol_oteryn::{coin_market, command_receipt};
 #[path = "features/0019-world-light/protocol.rs"]
 mod world_light;
 pub use oteryn_protocol_oteryn::world_weather;
@@ -159,7 +159,7 @@ pub use oteryn_protocol_oteryn::{atelier, prey, wheel};
 pub use oteryn_protocol_oteryn::{creature_push, target_move};
 /// Player-trade wire values for the selected native-client feature.
 pub use oteryn_protocol_oteryn::{player_trade, player_typing};
-pub use recovery::{Recovery, RecoveryState, check_resume_selection};
+pub use recovery::{Recovery, RecoveryState, ResumeReceipt, check_resume_selection};
 pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta};
 mod chat_extended;
 mod guild_chat;
@@ -176,7 +176,8 @@ use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMo
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
     ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, CAPABILITY_SPELL_SELF_ORIGIN_V1,
-    SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
+    SpellCastDisposition, SpellCastIntent, SpellCastRefusalDetail, SpellTarget,
+    SpellTargetPosition,
 };
 pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
@@ -389,6 +390,8 @@ pub struct GatedDelta {
 /// Dropping the session closes the connection.
 #[derive(Debug)]
 pub struct Session<S> {
+    reconnect_material: Option<recovery::ReconnectProof>,
+    receipt_reconnect: Option<recovery::ReceiptReconnect<S>>,
     bulletin: Option<String>,
     admission_connection_trace: Option<[u8; 16]>,
     admission_channel_id: Option<[u8; 16]>,

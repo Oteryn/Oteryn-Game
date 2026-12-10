@@ -18,8 +18,10 @@ impl PlayLink {
         request_locked(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn open_guild(&self) {
-        self.guild_request(Intent::RefreshOwn);
-        lock(&self.mailbox).guild.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Guild, &self.commands, |mailbox, commands| {
+            request_locked(mailbox, commands, Intent::RefreshOwn);
+        });
     }
 }
 

@@ -489,7 +489,7 @@ pub(super) fn project(
     mut revision: Local<Option<u64>>,
     mut shown: Local<bool>,
 ) {
-    let visible = owner.login.visible
+    let visible = owner.login_dialog_visible()
         && owner.selection.pending().is_none()
         && owner.selection.topology_pending().is_none();
     if *shown && !visible && focus.get().is_some_and(|entity| fields.get(entity).is_ok()) {

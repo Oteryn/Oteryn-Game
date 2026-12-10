@@ -49,6 +49,7 @@ fn scenario() -> TestResult {
         deps.initialize(&owner).await;
         owner.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
         super::super::super::track(&owner, &deps)?;
+        deps.bind_current_lease(&owner).await?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &[21])

@@ -12,6 +12,7 @@
 
 use super::snapshot::{MAX_SNAPSHOT_BYTES, canonical_uuid, rfc3339_utc_micros};
 use oteryn_gameplay_node_files::secure_file::{FileClass, effective_uid, read_checked};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -144,6 +145,7 @@ impl PullFailure {
 
 #[derive(Debug, Clone)]
 pub struct PremiumSnapshotClient {
+    client_leaf: CertificateDer<'static>,
     http: reqwest::Client,
     endpoint: reqwest::Url,
 }
@@ -234,7 +236,17 @@ impl PremiumSnapshotClient {
         let endpoint = origin
             .join(SNAPSHOT_PATH)
             .map_err(|_| ClientConfigError::Invalid(URL_VAR))?;
-        Ok(Self { http, endpoint })
+        let client_leaf = CertificateDer::from_pem_slice(&config.identity_pem)
+            .map_err(|_| ClientConfigError::Invalid(IDENTITY_VAR))?;
+        Ok(Self {
+            http,
+            endpoint,
+            client_leaf,
+        })
+    }
+
+    pub fn client_leaf(&self) -> &CertificateDer<'static> {
+        &self.client_leaf
     }
 
     /// Pull the snapshot of `account_id` with `nonce`; the body is not yet validated.

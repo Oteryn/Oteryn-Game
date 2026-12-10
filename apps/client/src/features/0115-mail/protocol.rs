@@ -88,10 +88,8 @@ impl Outbox {
             selected: session.feature_selected(97),
             ..Default::default()
         };
-        shared.properties.raid_schedule = oteryn_client_ui::raid_schedule::Panel {
-            selected: session.feature_selected(149),
-            ..Default::default()
-        };
+        shared.properties.raid_schedule =
+            crate::play::feature_0149_raid_schedule::protocol::initialize(session, shared.properties.raid_schedule.announcements);
         shared.properties.container_sort = oteryn_client_ui::container_sort::Panel {
             selected: session.feature_selected(146),
             ..Default::default()
@@ -309,11 +307,16 @@ impl Outbox {
                 command,
                 result,
             ),
-            207 => super::super::feature_0207_house_furniture_wrap::protocol::apply(
-                &mut shared.properties.house_furniture_wrap,
-                command,
-                result,
-            ),
+            207 => {
+                let panel = &mut shared.properties.house_furniture_wrap;
+                if super::super::feature_0207_house_furniture_wrap::protocol::apply(panel, command, result) {
+                    let feedback = panel.feedback.clone();
+                    shared.connection.notices.confirm(
+                        crate::play::mailbox::logout::ExchangeSlot::HouseFurnitureWrap,
+                        feedback,
+                    );
+                }
+            }
             115 | 511 | 596 => {
                 let properties = &mut shared.properties;
                 if command.capability == 115 {

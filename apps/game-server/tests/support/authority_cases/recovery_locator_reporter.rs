@@ -45,6 +45,163 @@ fn recovery_locator_retired_ack_cannot_deliver_replacement_send() -> TestResult 
     run("locator_stale_ack", async |h| same_epoch(h, true, true).await)
 }
 
+#[test]
+fn g1loc_pg_revoked_registration_cannot_bind() -> TestResult {
+    run("locator_revoked_bind", async |h| {
+        let assignment = channel_assignment(h).await?;
+        h.root
+            .revoke_node_registration(h.node.fact())
+            .await
+            .map_err(debug)?;
+        let result = DurabilityRoot::bind_recovery_locator_assignment(
+            &h.pool,
+            &assignment,
+            h.node.fact(),
+            EPOCH,
+            SOURCE,
+        )
+        .await;
+        assert!(
+            matches!(result, Err(crate::durability::DurabilityError::Unavailable)),
+            "{result:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn g1loc_pg_revoked_reporter_cannot_poll_offline_logout() -> TestResult {
+    run("locator_revoked_poll", async |h| {
+        use super::recovery_locator_postgres::offline_logout;
+
+        bind_assignment(h).await?;
+        super::engnpc2_live_transport::fresh(h).await?;
+        let peer = Peer::new().await?;
+        let _reporter = reporter::start(
+            &h.root,
+            channel_assignment(h).await?,
+            h.node.fact(),
+            EPOCH,
+            SOURCE.into(),
+            peer.descriptor()?,
+            CancellationToken::new(),
+        )
+        .ok_or("reporter")?;
+        let (body, mut response) = peer.receive().await?;
+        assert_eq!(body["present"], true);
+        offline_logout(h, true).await?;
+        Peer::respond(&mut response, 409).await?;
+        drop(response);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), peer.listener.accept())
+                .await
+                .is_err(),
+            "revoked reporter opened a connection for the offline tombstone",
+        );
+        assert_eq!(row(h).await?["delivered_revision"], 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn g1loc_pg_epoch_replacement_fences_ack_before_new_poll() -> TestResult {
+    run("locator_ack_before_poll", async |h| {
+        bind_assignment(h).await?;
+        super::engnpc2_live_transport::fresh(h).await?;
+        let assignment = channel_assignment(h).await?;
+        let peer = Peer::new().await?;
+        let old = reporter::start(
+            &h.root,
+            assignment.clone(),
+            h.node.fact(),
+            EPOCH,
+            SOURCE.into(),
+            peer.descriptor()?,
+            CancellationToken::new(),
+        )
+        .ok_or("reporter")?;
+        let (first, mut ack) = peer.receive().await?;
+        assert_eq!(first["assignment_epoch"], EPOCH);
+
+        // Change only the Platform binding, keeping the same live registration
+        // and scope generation. The replacement has yet to poll the outbox.
+        DurabilityRoot::bind_recovery_locator_assignment(
+            &h.pool,
+            &assignment,
+            h.node.fact(),
+            EPOCH + 1,
+            SOURCE,
+        )
+        .await?;
+        Peer::respond(&mut ack, 200).await?;
+        drop(ack);
+        let acknowledged = ACKNOWLEDGED.with(std::sync::Arc::clone);
+        tokio::time::timeout(Duration::from_secs(2), acknowledged.notified()).await?;
+        drop(old);
+        assert_eq!(
+            row(h).await?["delivered_revision"],
+            0,
+            "old epoch delivered the pending row"
+        );
+
+        let _new = reporter::start(
+            &h.root,
+            assignment,
+            h.node.fact(),
+            EPOCH + 1,
+            SOURCE.into(),
+            peer.descriptor()?,
+            CancellationToken::new(),
+        )
+        .ok_or("replacement reporter")?;
+        let second = peer.exchange(200).await?;
+        assert_eq!(second["assignment_epoch"], EPOCH + 1);
+        let revision = first["locator_revision"]
+            .as_i64()
+            .ok_or("initial revision")?
+            + 1;
+        assert_eq!(second["locator_revision"], revision);
+        assert_delivered(h, revision).await
+    })
+}
+
+async fn channel_assignment(h: &Harness) -> TestResult<RuntimeScopeAssignment> {
+    h.root
+        .read_runtime_scope_assignment(fixture::scope()?)
+        .await
+        .map_err(debug)?
+        .ok_or_else(|| "Channel assignment".into())
+}
+
+pub(super) async fn assert_upgrade_tombstone(h: &Harness) -> TestResult {
+    h.root
+        .revoke_node_registration(h.node.fact())
+        .await
+        .map_err(debug)?;
+    let (assignment, node) = replace_owner(h).await?;
+    let generation = assignment.ownership_generation;
+    let peer = Peer::new().await?;
+    let _reporter = reporter::start(
+        &h.root,
+        assignment,
+        node.fact(),
+        EPOCH,
+        SOURCE.into(),
+        peer.descriptor()?,
+        CancellationToken::new(),
+    )
+    .ok_or("replacement reporter")?;
+    let body = peer.exchange(200).await?;
+    assert_eq!(body["assignment_epoch"], EPOCH);
+    assert_eq!(body["scope_ownership_generation"], generation);
+    assert_eq!(
+        body["present"], false,
+        "upgrade republished a terminal session as present"
+    );
+    assert_eq!(body["locator_revision"], 3);
+    assert_delivered(h, 3).await
+}
+
 async fn same_epoch(h: &Harness, present: bool, stale_ack: bool) -> TestResult {
     bind_assignment(h).await?;
     super::engnpc2_live_transport::fresh(h).await?;

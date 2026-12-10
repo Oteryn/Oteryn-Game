@@ -7,6 +7,24 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
+pub(super) const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
+pub(super) const SUMMON_SPAWN_EFFECT: &str = "appearance:effect/teleport";
+
+pub(super) fn publish_success_effect(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    caster: crate::foundation::ExactActorRef,
+    position: MovementLocalPosition,
+    binding: &str,
+) {
+    use crate::gameplay_transport::spell_presentations::{Cue, resolve_source_cue};
+    if let Some(Cue::Effect(effect)) = resolve_source_cue(binding) {
+        states
+            .sounds
+            .record_item_effect(runtime, caster, position, effect, false);
+    }
+}
+
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution,Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"]=="acquire_summon" && profile.spell()["execution"]["native_behavior"]["parameters"]["source"]=="corpse_tile")
 }
@@ -99,7 +117,7 @@ pub(super) async fn prepare_direct(
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     use crate::spell::combat_batch::{OwnerCombatChange, OwnerCombatEffect};
     use crate::spell::companion_lifecycle::{
-        AcquisitionSource, prepare_direct_acquisition_excluding,
+        AcquisitionSource, DirectAcquisitionError, reserve_direct_acquisition,
     };
     if !direct_applicable(spell)
         || book.indexed(intent.spell) != Some(spell)
@@ -145,6 +163,11 @@ pub(super) async fn prepare_direct(
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let origin = tile(position.position());
+    let origin_flags = read_tile(tx, authority, room, runtime, objects, origin).await?;
+    if origin_flags.present && origin_flags.protection {
+        crate::spell::cast::admit_cast_in_protection_zone(&before, spell, now)
+            .map_err(|refusal| refusal.disposition)?;
+    }
     let roster = runtime
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -258,10 +281,7 @@ pub(super) async fn prepare_direct(
         (AcquisitionSource::Target(selected_actor), Some((p, target)))
     };
     let mut tiles = BTreeMap::new();
-    tiles.insert(
-        origin,
-        read_tile(tx, authority, room, runtime, objects, origin).await?,
-    );
+    tiles.insert(origin, origin_flags);
     let mut sight = true;
     if let Some((p, _)) = &target {
         for (cell, exempt) in sight_steps(origin, *p)? {
@@ -325,7 +345,7 @@ pub(super) async fn prepare_direct(
             }
         }
     }
-    let reservation = prepare_direct_acquisition_excluding(
+    let reservation = reserve_direct_acquisition(
         runtime,
         room.movement_cells(),
         b.actor,
@@ -337,7 +357,10 @@ pub(super) async fn prepare_direct(
         &restrictions,
         &excluded,
     )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    .map_err(|error| match error {
+        DirectAcquisitionError::InsufficientMana(_) => SpellCastDisposition::NotEnoughMana,
+        DirectAcquisitionError::Other(_) => SpellCastDisposition::TargetIllegal,
+    })?;
     if reservation.consume_rune_charge() == named {
         return reject();
     }
@@ -420,7 +443,7 @@ pub(super) async fn prepare_direct(
         });
     }
     cues.push(LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: CueTarget::Actor(b.actor),
     });
     if named {
@@ -437,7 +460,7 @@ pub(super) async fn prepare_direct(
         let cue = QualifiedCueTile::from_current_tile(room, runtime, &fact)
             .map_err(|_| SpellCastDisposition::NotAvailable)?;
         cues.push(LocatedCueRequest {
-            binding: "appearance:effect/teleport".into(),
+            binding: SUMMON_SPAWN_EFFECT.into(),
             target: CueTarget::Tile(cue),
         });
     }
@@ -684,7 +707,7 @@ pub(super) async fn prepare_with_current_restrictions(
         );
     }
     cues.push(crate::gameplay_transport::spell_presentations::LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(
             crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(room,runtime,&target_fact)
                 .map_err(|_|SpellCastDisposition::NotAvailable)?,

@@ -105,6 +105,38 @@ pub(super) fn debug(error: impl std::fmt::Debug) -> Box<dyn std::error::Error> {
     format!("{error:?}").into()
 }
 
+// Poll inside the unwind boundary. Dropping the failed future releases
+// borrowed fixture resources before asynchronous teardown runs.
+async fn catch_fixture<T>(body: impl Future<Output = T>) -> std::thread::Result<T> {
+    let mut body = std::pin::pin!(body);
+    std::future::poll_fn(|cx| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body.as_mut().poll(cx))) {
+            Ok(poll) => poll.map(Ok),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    })
+    .await
+}
+
+fn fixture_result<T>(
+    body: std::thread::Result<TestResult<T>>,
+    cleanup: TestResult,
+) -> TestResult<T> {
+    match body {
+        Ok(Ok(value)) => cleanup.map(|()| value),
+        Ok(Err(error)) => match cleanup {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!("{error}; fixture teardown failed: {cleanup}").into()),
+        },
+        Err(panic) => {
+            if let Err(error) = cleanup {
+                eprintln!("fixture teardown failed during unwinding: {error}");
+            }
+            std::panic::resume_unwind(panic)
+        }
+    }
+}
+
 struct Database {
     admin_url: String,
     name: String,
@@ -152,42 +184,50 @@ impl Database {
             None => Self::migrated_template(&mut admin, &admin_url).await?,
         };
         Self::clone_database(&mut admin, &name, &template).await?;
-        // Clones share the template's random decision roots; tests must not depend on them differing between databases.
-        // CREATE DATABASE copies schema ACLs, but not the database's own
-        // ACL. Preserve migration 0006's cross-database isolation boundary.
-        admin
-            .execute(sqlx::query(sqlx::AssertSqlSafe(format!(
-                "REVOKE CONNECT ON DATABASE {name} FROM PUBLIC"
-            ))))
-            .await?;
-        admin.close().await?;
-        let prefix = admin_url
-            .strip_suffix("/postgres")
-            .ok_or("invalid admin URL")?;
-        let url = format!("{prefix}/{name}");
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
-        // The clone already has every migration; retain checksum/ledger validation.
-        oteryn_gameplay_durability::GAME_MIGRATOR
-            .run(&mut connection)
-            .await?;
-        Self::refresh_migration_seeds(&mut connection).await?;
-        let public_connect: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pg_database d, \
-             LATERAL aclexplode(COALESCE(d.datacl,acldefault('d',d.datdba))) a \
-             WHERE d.datname=current_database() AND a.grantee=0 AND a.privilege_type='CONNECT')",
-        )
-        .fetch_one(&mut connection)
-        .await?;
-        assert!(
-            !public_connect,
-            "fixture databases deny cross-database PUBLIC access"
-        );
-        connection.close().await?;
-        Ok(Self {
+        let database = Self {
+            url: format!("{}/{name}", admin_url.trim_end_matches("/postgres")),
             admin_url,
             name,
-            url,
+        };
+        let setup = catch_fixture(async {
+            let name = &database.name;
+            // Clones share the template's random decision roots; tests must not depend on them differing between databases.
+            // CREATE DATABASE copies schema ACLs, but not the database's own
+            // ACL. Preserve migration 0006's cross-database isolation boundary.
+            admin
+                .execute(sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "REVOKE CONNECT ON DATABASE {name} FROM PUBLIC"
+                ))))
+                .await?;
+            admin.close().await?;
+            let mut connection = sqlx::PgConnection::connect(&database.url).await?;
+            // The clone already has every migration; retain checksum/ledger validation.
+            oteryn_gameplay_durability::GAME_MIGRATOR
+                .run(&mut connection)
+                .await?;
+            Self::refresh_migration_seeds(&mut connection).await?;
+            let public_connect: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_database d, \
+             LATERAL aclexplode(COALESCE(d.datacl,acldefault('d',d.datdba))) a \
+             WHERE d.datname=current_database() AND a.grantee=0 AND a.privilege_type='CONNECT')",
+            )
+            .fetch_one(&mut connection)
+            .await?;
+            assert!(
+                !public_connect,
+                "fixture databases deny cross-database PUBLIC access"
+            );
+            connection.close().await?;
+            Ok(())
         })
+        .await;
+        match setup {
+            Ok(Ok(())) => Ok(database),
+            failure => {
+                fixture_result(failure, database.cleanup().await)?;
+                Err("fixture setup failed".into())
+            }
+        }
     }
 
     async fn refresh_migration_seeds(connection: &mut PgConnection) -> TestResult {
@@ -321,15 +361,29 @@ impl Database {
     }
 }
 
+fn fence_path(tag: &str) -> std::path::PathBuf {
+    std::env::temp_dir()
+        .join(format!(
+            "oteryn-revision-sequencer-parent-{}",
+            std::process::id()
+        ))
+        .join(tag)
+}
+
+fn remove_fence(retained: &std::path::Path) -> TestResult {
+    match std::fs::remove_dir_all(retained) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn fence_parent(tag: &str) -> TestResult<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    let parent = std::env::temp_dir().join(format!(
-        "oteryn-revision-sequencer-parent-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&parent)?;
-    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))?;
-    let retained = parent.join(tag);
+    let retained = fence_path(tag);
+    let parent = retained.parent().ok_or("fixture recovery parent")?;
+    std::fs::create_dir_all(parent)?;
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
     let _ = std::fs::remove_dir_all(&retained);
     std::fs::create_dir(&retained)?;
     std::fs::set_permissions(&retained, std::fs::Permissions::from_mode(0o700))?;
@@ -476,38 +530,59 @@ impl Harness {
         creation: CreationFixture,
         starter: &str,
     ) -> TestResult<Self> {
-        let root = DurabilityRoot::connect_test_runtime(&database.url)?;
-        assert!(root.maintain_ready_once().await?);
-        let pool = sqlx::PgPool::connect(&database.url).await?;
-        // Scenarios may share a tag, but each database owns its recovery fence.
-        let retained = fence_parent(&database.name)?;
-        let recovery = CharacterRecoveryStore::open(&retained, "character-primary", "game-ops")
-            .map_err(debug)?;
-        {
-            let fresh = recovery.authorize_fresh_store(id(10), 100).map_err(debug)?;
-            root.admit_fresh_character_recovery(&fresh)
-                .await
+        let retained = fence_path(&database.name);
+        let setup = catch_fixture(async {
+            let root = DurabilityRoot::connect_test_runtime(&database.url)?;
+            assert!(root.maintain_ready_once().await?);
+            let pool = sqlx::PgPool::connect(&database.url).await?;
+            fence_parent(&database.name)?;
+            let recovery = CharacterRecoveryStore::open(&retained, "character-primary", "game-ops")
                 .map_err(debug)?;
-        }
-        let node = registered_node(&root, 1).await?;
-        seed_character(
-            &pool,
-            &root,
-            &node,
-            initialized,
-            seed_session,
-            creation,
-            starter,
-        )
-        .await?;
-        Ok(Self {
-            database,
-            root,
-            pool,
-            recovery,
-            retained,
-            node,
+            {
+                let fresh = recovery.authorize_fresh_store(id(10), 100).map_err(debug)?;
+                root.admit_fresh_character_recovery(&fresh)
+                    .await
+                    .map_err(debug)?;
+            }
+            let node = registered_node(&root, 1).await?;
+            seed_character(
+                &pool,
+                &root,
+                &node,
+                initialized,
+                seed_session,
+                creation,
+                starter,
+            )
+            .await?;
+            Ok((root, pool, recovery, node))
         })
+        .await;
+        match setup {
+            Ok(Ok((root, pool, recovery, node))) => Ok(Self {
+                database,
+                root,
+                pool,
+                recovery,
+                retained,
+                node,
+            }),
+            failure => {
+                let cleanup = database.cleanup().await;
+                let files = remove_fence(&retained);
+                fixture_result(failure, cleanup.and(files))?;
+                Err("harness setup failed".into())
+            }
+        }
+    }
+
+    #[allow(dead_code, reason = "used by the coverage-fill dispatch cases")]
+    pub(super) async fn run_clean(
+        self,
+        scenario: impl AsyncFnOnce(&Self) -> TestResult,
+    ) -> TestResult {
+        let outcome = catch_fixture(scenario(&self)).await;
+        fixture_result(outcome, self.cleanup().await)
     }
 
     /// An independent DB-only owner for cross-root concurrency scenarios.
@@ -533,10 +608,7 @@ impl Harness {
     pub(super) async fn cleanup(self) -> TestResult {
         self.pool.close().await;
         let database = self.database.cleanup().await;
-        let recovery = std::fs::remove_dir_all(self.retained);
-        database?;
-        recovery?;
-        Ok(())
+        database.and(remove_fence(&self.retained))
     }
 }
 

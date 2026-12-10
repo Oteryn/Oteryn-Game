@@ -84,7 +84,7 @@ fn held_target_profile(spell: &SpellDefinition) -> bool {
 }
 
 /// Resolve the exact visible target for cast preparation and USE refusal diagnosis.
-pub(super) fn resolve_attack_target(
+pub(in crate::gameplay_transport) fn resolve_attack_target(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     spell: &SpellDefinition,
@@ -94,6 +94,7 @@ pub(super) fn resolve_attack_target(
     now: SemanticTimeMicros,
 ) -> Option<(ExactActorRef, TilePosition)> {
     let allow_player = held_target_profile(spell)
+        || (spell.aggressive && spell.target_or_direction)
         || player_support_rune(spell)
         || selects_player_for_damage(spell)
         || matches!(
@@ -109,7 +110,14 @@ pub(super) fn resolve_attack_target(
             visible
                 .players
                 .iter()
-                .filter(|_| allow_player)
+                .filter(|player| {
+                    allow_player
+                        || (player.actor == actor
+                            && matches!(
+                                spell.carrier,
+                                crate::spell::Carrier::Rune { item: 3152, .. }
+                            ))
+                })
                 .map(|p| (p.actor, p.generation)),
         )
         .find_map(|(actor, generation)| {
@@ -348,6 +356,7 @@ pub(super) async fn prepare(
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     protection: &mut SpellProtection,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     prepare_inner(
@@ -374,6 +383,7 @@ pub(super) async fn prepare(
         attack_target,
         pvp_modes,
         protection,
+        refusal_detail,
         draw,
     )
     .await
@@ -459,6 +469,7 @@ pub(super) async fn prepare_named(
         None,
         oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
         protection,
+        &mut None,
         draw,
     )
     .await

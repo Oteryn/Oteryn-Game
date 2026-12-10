@@ -295,10 +295,7 @@ fn control(
             state.collapsed = !state.collapsed;
         }
         Destination::Weekly => play.link.open_task_board_tab(true),
-        Destination::Prey => {
-            play.link.prey_request(prey::Intent::Refresh);
-            play.link.prey_set_open(true);
-        }
+        Destination::Prey => play.link.open_prey(),
     }
 }
 fn open_board(

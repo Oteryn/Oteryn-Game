@@ -141,6 +141,7 @@ fn scenario() -> TestResult {
         .ok_or("fence")?;
         let mut admitted = deps.admitted;
         admitted.item_fence = Some(fence.item_fence());
+        deps.bind_lease(fence.item_fence()).await?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[117])

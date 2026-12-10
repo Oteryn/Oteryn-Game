@@ -353,7 +353,7 @@ pub mod fresh {
         }
 
         /// Extra peers use distinct verified grants without changing existing fixture tokens.
-        pub(crate) fn request_with_nonce(
+        pub fn request_with_nonce(
             &self,
             session: GameSessionId,
             transport: AuthenticatedTransportRefV1,

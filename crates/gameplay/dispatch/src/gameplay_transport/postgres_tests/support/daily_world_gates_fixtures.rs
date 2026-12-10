@@ -237,7 +237,7 @@ pub(super) fn scenario_at_level(
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "daily_world_gates", eligible, false)
             .await?;
-        prepare_current_session(&h).await?;
+        let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -294,38 +294,36 @@ pub(super) fn scenario_at_level(
             world.map_revision_digest(),
             (100, 100, 7),
         );
-        if eligible {
-            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
-                .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,NULL,$4,$5,$6)")
-                .bind(id(42).as_slice()).bind(id(43).as_slice())
-                .bind(activated.activation_sequence().to_string())
-                .bind(pin.server_artifact_digest().as_slice())
-                .bind(pin.client_artifact_digest().as_slice())
-                .bind(frame.as_slice()).execute(&h.pool).await?;
-            let stored: (Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(
-                "SELECT server_artifact_digest,client_artifact_digest,frame_binding_digest \
-                 FROM game_content_activations \
-                 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
-                 ORDER BY activation_sequence DESC LIMIT 1",
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,NULL,$4,$5,$6)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(activated.activation_sequence().to_string())
+            .bind(pin.server_artifact_digest().as_slice())
+            .bind(pin.client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
+        let stored: (Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(
+            "SELECT server_artifact_digest,client_artifact_digest,frame_binding_digest \
+             FROM game_content_activations \
+             WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
+             ORDER BY activation_sequence DESC LIMIT 1",
+        )
+        .bind(id(42).as_slice())
+        .bind(id(43).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            (
+                stored.0.as_slice(),
+                stored.1.as_slice(),
+                stored.2.as_slice()
+            ),
+            (
+                pin.server_artifact_digest().as_slice(),
+                pin.client_artifact_digest().as_slice(),
+                frame.as_slice(),
             )
-            .bind(id(42).as_slice())
-            .bind(id(43).as_slice())
-            .fetch_one(&h.pool)
-            .await?;
-            assert_eq!(
-                (
-                    stored.0.as_slice(),
-                    stored.1.as_slice(),
-                    stored.2.as_slice()
-                ),
-                (
-                    pin.server_artifact_digest().as_slice(),
-                    pin.client_artifact_digest().as_slice(),
-                    frame.as_slice(),
-                )
-            );
-        }
+        );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
             deps.admitted.channel_id,
@@ -377,22 +375,24 @@ pub(super) fn scenario_at_level(
                 crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
             ));
             super::tutorial_vitals_fixture::native_asset_revisions(&h, generation).await?;
-            let fence = owner
-                .current_quest_fence(session)
-                .await
-                .map_err(|()| "equipment fence")?
-                .ok_or("equipment fence")?;
-            let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
-            h.root
-                .initialize_admission_equipment(
-                    &authority,
-                    &h.node,
-                    &fence.item_fence(),
-                    generation.identity().server_artifact_digest(),
-                    fresh.operation(),
-                )
-                .await
-                .map_err(debug)?;
+        }
+        // Movement reads the equipped-item owner even when the gate grants no travel.
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(|()| "equipment fence")?
+            .ok_or("equipment fence")?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                generation.identity().server_artifact_digest(),
+                request.operation(),
+            )
+            .await
+            .map_err(debug)?;
+        if let Some(level) = premium_promoted_level {
             let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
                 crate::gameplay_transport::load_character_cast_facts(
                     &h.root,
@@ -437,6 +437,7 @@ pub(super) fn scenario_at_level(
         } else {
             deps.initialize(&owner).await;
         }
+        deps.bind_lease(fence.item_fence()).await?;
         let (outcome, duration) = owner
             .ordinary_paced_step(
                 deps.actor,

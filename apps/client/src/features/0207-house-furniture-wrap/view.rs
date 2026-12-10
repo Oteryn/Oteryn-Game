@@ -1,7 +1,11 @@
 use crate::play::{PlayLink, mailbox::lock};
 impl PlayLink {
     pub fn house_furniture_panel(&self) -> oteryn_client_ui::house_furniture_wrap::Panel {
-        lock(&self.mailbox).properties.house_furniture_wrap.clone()
+        use crate::play::activity_scope::PanelRead;
+        let mailbox = lock(&self.mailbox);
+        let mut panel = mailbox.properties.house_furniture_wrap.clone();
+        panel.pending |= mailbox.panel_read_pending(PanelRead::HouseFurniture);
+        panel
     }
 }
 
@@ -20,7 +24,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
             let panel = &mailbox.properties.house_furniture_wrap;
             (
                 panel.open,
-                panel.pending,
+                panel.pending || mailbox.panel_read_pending(crate::play::activity_scope::PanelRead::HouseFurniture),
                 if panel.clicked.is_some() {
                     Vec::new()
                 } else {

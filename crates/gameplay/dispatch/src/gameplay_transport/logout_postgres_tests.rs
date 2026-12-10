@@ -55,6 +55,7 @@ async fn enter(
     dependencies: &Dependencies,
 ) -> TestResult {
     dependencies.initialize(owner).await;
+    dependencies.bind_current_lease(owner).await?;
     owner
         .runtime
         .lock()
@@ -774,6 +775,32 @@ fn logout_in_fight_is_refused_and_changes_nothing() -> TestResult {
 
 #[test]
 fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult {
+    async fn replace_transport(
+        harness: &Harness,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        dependencies: &Dependencies,
+        transport: [u8; 16],
+    ) -> TestResult {
+        let session = dependencies.admitted.game_session_id;
+        let generation: String = sqlx::query_scalar(
+            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
+             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid \
+             RETURNING current_generation::text",
+        )
+        .bind(transport.as_slice())
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        // Resume advances the live transport generation along with the durable predecessor.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_cooldown_transport(dependencies.actor, session, generation.parse()?);
+        Ok(())
+    }
+
     run(async |admin| {
         reset();
         let harness =
@@ -790,14 +817,7 @@ fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult
         enter(&owner, &dependencies).await?;
         // A newer controller generation holds the session on another transport: the logout's
         // stale generation releases nothing.
-        sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
-             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid",
-        )
-        .bind([0x0b_u8; 16].as_slice())
-        .bind(id(50).as_slice())
-        .execute(&harness.pool)
-        .await?;
+        replace_transport(&harness, &owner, &dependencies, [0x0b_u8; 16]).await?;
         assert_eq!(
             owner.logout_session(dependencies.admitted).await,
             LogoutReply::Result(LogoutResult::Busy)
@@ -826,14 +846,7 @@ fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult
 
         // The BUSY lifted the fence: once the session is this controller's again, a retry
         // fences and commits.
-        sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
-             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid",
-        )
-        .bind([9_u8; 16].as_slice())
-        .bind(id(50).as_slice())
-        .execute(&harness.pool)
-        .await?;
+        replace_transport(&harness, &owner, &dependencies, [9_u8; 16]).await?;
         assert_eq!(
             owner.logout_session(dependencies.admitted).await,
             LogoutReply::Result(LogoutResult::Accepted)

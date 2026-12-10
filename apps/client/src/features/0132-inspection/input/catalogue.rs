@@ -196,8 +196,11 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
     pub fn item_catalogue_open(&self) {
-        self.item_catalogue_request(0);
-        self.item_catalogue_set_open(true);
+        let mut mailbox = lock(&self.mailbox);
+        set_catalogue_open(&mut mailbox, true);
+        mailbox.request_panel_read(crate::play::activity_scope::PanelRead::ItemCatalogue, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, 0);
+        });
     }
     pub fn item_catalogue_input(
         &self,
@@ -206,8 +209,11 @@ impl PlayLink {
         if !oteryn_client_ui::inspection::open_key(events) {
             return false;
         }
-        if !lock(&self.mailbox).discovery.inspection.selected {
-            return false;
+        {
+            let mailbox = lock(&self.mailbox);
+            if !mailbox.discovery.inspection.selected && !mailbox.scope_initialize {
+                return false;
+            }
         }
         self.item_catalogue_open();
         true
