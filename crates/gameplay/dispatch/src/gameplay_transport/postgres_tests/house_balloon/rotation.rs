@@ -228,6 +228,7 @@ async fn instance_receipts(
     assert_eq!(status, CommandStatus::DuplicateReplay);
     assert_eq!(reply, rotation::Reply::Applied(UseDisposition::Committed));
 
+    owner.root.await_ready().await?;
     let wire = item_rotate::encode(&world_object::UseTarget::Item(std::num::NonZeroU64::MIN))
         .map_err(debug)?;
     let (stream, reference) = reserve(owner, &admitted, &wire)?;
