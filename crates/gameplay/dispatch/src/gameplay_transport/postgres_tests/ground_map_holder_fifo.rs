@@ -100,7 +100,7 @@ async fn observe_during_holder_checkout(
 
     // No SQL work runs on this holder. Keep the connection itself checked out
     // so the contention can outlast a semantic pass without retiring it.
-    let holder = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
+    let mut holder = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
         owner.root.await_ready().await?;
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
     })
