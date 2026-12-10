@@ -296,7 +296,7 @@ jobs:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
           CARGO_INCREMENTAL: "0"
           OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
-          OTERYN_DISPATCH_PG_SHARD: "1/3"
+          OTERYN_DISPATCH_PG_SHARD: "1/4"
         run: |
           cargo +1.100.1 test --locked --workspace --features oteryn-gameplay-dispatch/test-support \
             --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 --test oteryn-gameplay-dispatch \

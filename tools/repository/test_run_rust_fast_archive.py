@@ -74,15 +74,17 @@ sys.exit(code)
         result = self.invoke("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_fourth_heavy_role_is_runnable(self):
-        self.env["ARCHIVE"] = "lib-4"
-        self.plan()
-        result = self.invoke("run")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.manifest()["role"], "lib-4")
-        args = json.loads((self.root / "calls").read_text())
-        self.assertEqual(args[args.index("-E") + 1],
-                         "(package(=crate-a)) & test(gameplay_transport::monk_save::postgres_tests::)")
+    def test_secondary_dispatch_roles_run_only_mounted_postgres_tests(self):
+        for role in ("lib-4", "lib-5", "dispatch-4"):
+            with self.subTest(role=role):
+                self.env["ARCHIVE"] = role
+                self.plan()
+                result = self.invoke("run")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.manifest()["role"], role)
+                args = json.loads((self.root / "calls").read_text())
+                self.assertEqual(args[args.index("-E") + 1],
+                                 "(package(=crate-a)) & test(gameplay_transport::monk_save::postgres_tests::)")
 
     def test_planned_selection_is_reused_only_on_both_planned_runner_identities(self):
         for changed in ({}, {"ImageVersion": "image-b"}, {"BUILD_IMAGE": "image-b"},
