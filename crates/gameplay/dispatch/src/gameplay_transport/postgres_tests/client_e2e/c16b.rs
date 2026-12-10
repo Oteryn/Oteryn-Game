@@ -25,9 +25,7 @@ pub(super) async fn exercise(
     victim: EntityRef,
     decided_at: i64,
 ) -> TestResult {
-    use super::{
-        FreshAdmissionAuthority, assert_durable, debug, login_protection_clock, paralysis,
-    };
+    use super::{assert_durable, debug, login_protection_clock, paralysis};
     let actor = admitted.runtime_actor.ok_or("caster")?;
     let session = admitted.game_session_id;
     let target = owner

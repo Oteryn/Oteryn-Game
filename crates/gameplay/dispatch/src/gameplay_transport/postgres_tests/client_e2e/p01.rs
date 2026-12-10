@@ -80,5 +80,5 @@ async fn send(session: &mut Client, action: Action) -> TestResult<wire::CharmPro
     };
     let result = support::runtime::raw_feature::send(session, &command).await?;
     assert_eq!(result.status, support::runtime::CommandStatus::Accepted);
-    Ok(wire::decode_charm_progression_reply(&result.payload).map_err(debug)?)
+    wire::decode_charm_progression_reply(&result.payload).map_err(debug)
 }
