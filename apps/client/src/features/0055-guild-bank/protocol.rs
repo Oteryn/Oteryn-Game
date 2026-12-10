@@ -84,10 +84,13 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    // Never retain another guild's balances or cursors after a refusal.
-    panel.summary.clear();
-    panel.next = None;
-    panel.next_claim = None;
+    // Keep the last confirmed view when the transport refuses a request.
+    // Changing the selected guild invalidates that view in the editor.
+    if result.status != CommandStatus::Rejected {
+        panel.summary.clear();
+        panel.next = None;
+        panel.next_claim = None;
+    }
     if !accepted(result) {
         panel.feedback = if result.status == CommandStatus::DuplicateOutcomeExpired {
             tr!("The server no longer has the result of this guild bank request. Refresh to check its outcome.")
