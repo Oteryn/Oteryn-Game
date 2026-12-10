@@ -6,14 +6,14 @@ Base commit `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` on `staging`.
 
 ### C16d Chameleon and Disintegrate runes
 
-- Kept the Chameleon guard in `crates/gameplay/spell-rules/src/native_items.rs` so a unique map item cannot consume a rune or replace the caster's appearance. The PostgreSQL test `chameleon_refuses_a_unique_map_item_without_spending_or_changing_appearance` received `Committed` before the fix and passed with `TargetIllegal` after it.
+- Chameleon copies a movable unique map item and spends one rune charge. Review round 1 replaced the package’s earlier unique-item refusal with Crystal’s type-movability rule.
 - Reverted fixes and tests. None.
 - Validation. All-targets check passed. 12 PostgreSQL cases, 2 client recordings, and 10 existing spell-rules tests passed.
-- Open findings. Direct owner replay rejects a committed utility rune after transport reopening. Oversized imported tiles fail before Disintegrate can visit the first 500 stacks. The client scene still draws the generic actor marker for a recorded Chameleon item look. See [defect ledger](#c16d-rune-findings).
+- Open findings. Oversized imported tiles fail before Disintegrate can visit the first 500 stacks. The client scene still draws the generic actor marker for a recorded Chameleon item look. See [defect ledger](#c16d-rune-findings).
 
 ### C17c Creature Illusion
 
-- Kept finite outfit replacement in `crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs` so Creature Illusion can install its own outfit and expiry over a longer Chameleon effect. The PostgreSQL test `creature_illusion_prefers_first_registered_rat_and_replaces_chameleon_until_expiry_postgres` saw the Chameleon item look before the fix and the Rat outfit after it.
+- Creature Illusion keeps the original deadline of a longer active Chameleon outfit. Review round 1 restored the shared outfit-slot duration rule.
 - Reverted fixes and tests. None.
 - Validation. All-targets check passed. Five new PostgreSQL cases, one existing PostgreSQL case, and four existing dispatch unit tests passed.
 - Open finding. The privileged illusion override needs durable authority and schema support for a privileged group. See [defect ledger](#c17c-creature-illusion-findings).
@@ -60,8 +60,8 @@ Both layouts passed the partition checker with zero duplicates. The table shows 
 
 ### C16d rune findings
 
-- `crates/gameplay/spell-rules/src/native_items.rs:147` — Chameleon targeting a unique map item returned `Committed` with a rune debit. The expected result is `TargetIllegal` with the original charge and appearance. Fix commit `74744c01214c33dfffcd3635c4ba2d7afd3b6911`.
-- `crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge/replay.rs:60` — Direct owner replay after the transport reopened returned `Rejected` for an original committed utility rune command. The expected retained result was `Committed` with one debit. A trial change to retain the original USE binding did not resolve the rejection. NOT FIXED pending diagnosis. The tests exercise duplicate wire replay and the retained control-loss reconciliation path.
+- Review round 1 superseded `74744c01214c33dfffcd3635c4ba2d7afd3b6911`. The guard incorrectly applied unique map ownership to Chameleon’s type-movability check.
+- Review round 1 fixed lost-ack replay through authenticated reconnect. `native_combat_cast.rs:3254` completes the exact original ingress reservation after validating the durable commit. Before the fix, resume returned `Rejected`. Both rune cases now observe `DuplicateReplay / Committed` and the same durable debit and world state.
 - `crates/gameplay/dispatch/src/gameplay_transport/native_world_item_cast.rs:314` — An oversized imported test tile with 501 stacks was refused as `Rejected`. The Crystal reference visits the first 500 stacks and removes only eligible items. NOT FIXED. The normal ground owner caps tiles at 64 roots in `crates/gameplay/durability/src/durability/ground_cell_limit.rs:30`. The dispatch test checks exact deletions and protected survivors on a full supported tile.
 - `apps/client/src/features/0006-world-spatial-entities/cache.rs:148` — The recorded Chameleon item look resolved correctly in the session, but the scene rendered the same pixels as its generic actor marker. The expected rendering was the item sprite, followed by restoration of the original outfit. NOT FIXED because the renderer is owned by the separate 0006 spatial-entities mechanic. The failing pixel comparison is preserved in the branch history at `431924c45`.
 
@@ -69,7 +69,7 @@ Both layouts passed the partition checker with zero duplicates. The table shows 
 
 - **NOT FIXED — privileged illusion override.** Crystal 201189f8 `data/scripts/spells/support/creature_illusion.lua:6` allows a caster with `CanIllusionAll` to use an otherwise forbidden monster outfit. Oteryn's dispatch checks the flag in `crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:514`, but `crates/gameplay/durability/src/durability/spell_familiar_group.rs:97` accepts only the canonical ordinary group, whose enabled flag set is empty. `apps/game-server/migrations/0043_spell_familiar_group.sql:8` and `:19` constrain both durable records to group 1. A positive override requires a privileged group authority and a schema change, so the allowed-override case cannot be reached from the current dispatch fixture.
 
-- **Fixed in `ef1aa8d8f846755a37a77afd46a8d90788781b0e` — Creature Illusion lost to a longer finite outfit.** The cast called the generic outfit application at `crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:575`. Its duration comparison at `crates/gameplay/foundation/src/foundation/condition.rs:1444` left the 200-second Chameleon appearance active. The PostgreSQL case received `Cast` and observed `Item { definition_ref: 10160 }` where it expected `Outfit { look_type: 21, colours: [0, 0, 0, 0], addons: 0 }`. Creature Illusion now clears the finite outfit before applying the new 180-second condition.
+- Review round 1 superseded `ef1aa8d8f846755a37a77afd46a8d90788781b0e`. Crystal uses the same condition slot for both temporary outfits and keeps the one with the longer time remaining.
 
 ### C18a defects
 
@@ -79,3 +79,28 @@ Both layouts passed the partition checker with zero duplicates. The table shows 
 ### C19b defects found during coverage
 
 - `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs:232` at `cb75fecacb0fce140a1d111804f3f0ad32fe6ff5`. Expected `RefusedStaleAuthority` when no compatible starter interpretation exists. Equipment setup returned `RefusedUnavailable` before first entry could classify the stale interpretation. Fixed in `234758ecbd0276374038897fdb4a50ad15cb6fdd`.
+
+## PR 3938 review round 1
+
+- Chameleon. The ground operand passes the unique tag from the exact map receipt in `native_world_item_cast.rs:313` to `native_items.rs:147`. Crystal resolves the live registered UID and checks `isPushable()`. The unique-item regression failed with `TargetIllegal` before reinstating the type-movability rule and committed with the exact one-charge debit afterwards. [Crystal UID lookup](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/src/lua/scripts/script_environment.cpp#L101-L112) · [Crystal movability check](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/src/lua/functions/core/game/global_functions.cpp#L163-L168)
+- Creature Illusion. The cast cleared the existing outfit immediately before applying the new one in `parameter_cast.rs:575`. Crystal accepts the cast while the shared condition slot retains the longer active outfit and its deadline. The old case showed Rat after the cast. The corrected case keeps the Chameleon appearance until its original expiry, then proves a subsequent Rat cast installs and expires normally. [Crystal duration rule](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/src/creatures/combat/condition.cpp#L436-L453)
+- Disintegrate corpse coverage. The original fabricated receipt omitted the proof used by `spell_item_transaction.rs:1686`. A claimant-based exemption is absent from the Crystal rune. Its exclusions are specific corpse item IDs, unique and action tags, and type movability. The test mints both a protected human corpse and an eligible monster corpse, marks the same other claimant on both, and adds an eligible item stack. The audited corpse triggered `RequirementNotMet` before the source-tag read accepted its proven origin. The corrected cast removes the ordinary corpse and the loose stack, preserves the human corpse, and debits once. [Crystal Disintegrate](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/scripts/runes/desintegrate_rune.lua#L3-L21)
+- Held-target coverage. The prior protected tile also had a floor change, which `ordinary_combat/prepare.rs:742` excludes independently. The new protected tile is clear and adjacent. Bypassing that guard changed the reply from `TargetIllegal` to `Cast`. The previous visibility target also exceeded Scorch’s reach, so the updated test checks the held-target resolver before asserting the wire refusal and unchanged mana.
+- Lost acknowledgement. The earlier test checked already committed rows while the new stream was refused by `connection/serve/setup.rs:456`. The strengthened test requires settlement of the exact pending ingress command and replay through authenticated resume. Both PostgreSQL cases passed through a new generation and replayed the original committed result.
+- Timing. The old Creature Illusion cooldown used the live clock from `monk_save.rs:41`, and training used live rates from `mana_training.rs:51`. These cases now use fixed owner or event clocks. The PvP fixtures use the existing frozen PostgreSQL clock beyond both admission deadlines. The historical timestamps stay consistent with the evidence restored in `fresh_admission/commit.rs`.
+- Teardown. Assertion panics and ordinary scenario errors could skip the explicit cleanup in `character_revision_sequencer_postgres_cases.rs:522`. The harness drops the assertion-bearing future before teardown and preserves the original error or panic.
+- P2 backlog. The review reported no P2 findings.
+
+The shard limits are measured against the reviewed package at `0b8cfad80`. Both layouts account for 4,336 tests without duplicates.
+
+| Layout | Shard | Reviewed package (MB) | Review round 1 (MB) |
+| --- | ---: | ---: | ---: |
+| 3 shards | 1 | 4.967 | 4.969 |
+| 3 shards | 2 | 5.051 | 5.057 |
+| 3 shards | 3 | 5.052 | 5.057 |
+| 4 shards with separate units | 1 | 0.289 | 0.292 |
+| 4 shards with separate units | 2 | 4.955 | 4.959 |
+| 4 shards with separate units | 3 | 4.955 | 4.960 |
+| 4 shards with separate units | 4 | 4.955 | 4.959 |
+
+The focused dispatch lib run passed 34 PostgreSQL cases across the four mechanics and both bundle gates. It used a temporary test mount with the four affected modules and the unchanged bundle-gate tests to fit the workspace memory limit. The named PostgreSQL completion records confirmed the live database route. The before-and-after fixture inventory showed no new databases or recovery directories left by the run. Earlier intentional red runs with the revised teardown also left no new fixture databases.
