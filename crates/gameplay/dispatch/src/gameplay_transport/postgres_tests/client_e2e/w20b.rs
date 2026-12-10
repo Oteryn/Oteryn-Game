@@ -1,10 +1,14 @@
-use super::super::{client_e2e_runtime as support, death_ml_loss_composed_fixtures::current_fence};
+use super::super::{
+    client_e2e_runtime as support, death_ml_loss_composed_fixtures::current_fence,
+    srx3_native_source_cast_fixtures::NativeOwnerClock,
+};
 use super::{
     AdmittedSession, Case, ComposedFreshAdmission, FreshAdmissionAuthority, Harness, NonZeroU32,
     TestResult, actor_spell::SpellCastDisposition, id, run_case,
 };
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities, last_position::AdmissionPosition,
+    world_spatial::LIGHT_UPDATE_INTERVAL_MS,
 };
 use oteryn_dev_client::client_runtime::spell::{SpellFeedback, cast_selected};
 use oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1;
@@ -29,6 +33,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("light caster")?;
     let session = admitted.game_session_id;
+    let clock = NativeOwnerClock::new(owner);
     let fence = current_fence(owner, session).await?;
     assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
     assert_eq!(owner.write_due_last_positions(true).await, 0);
@@ -66,6 +71,9 @@ pub(super) async fn exercise(
             SpellCastDisposition::Cast
         );
         assert_eq!(feedback.text(), Some("Spell cast"));
+        // The unlit join view starts a light publication interval on the frozen owner clock.
+        // Advance one interval, which is shorter than Light's cooldown.
+        clock.set(owner.owner_now().get() + LIGHT_UPDATE_INTERVAL_MS * 1_000);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         while own_light(&peer) != Some(Some((8, 215))) {
             let remaining = deadline
