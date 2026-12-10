@@ -460,7 +460,9 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
-        if !matches!(case, Case::P01) {
+        if matches!(case, Case::E01) {
+            super::e01::seed_coins(&h).await?;
+        } else if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
         if matches!(case, Case::P03 | Case::P09 | Case::P10) {
@@ -738,6 +740,9 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
+        }
+        if matches!(case, Case::E10) {
+            supported.push(wire::store::CAPABILITY_STORE_PURCHASE_HISTORY_V1);
         }
         if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);

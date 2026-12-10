@@ -1,6 +1,8 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
-use super::support::{self, Case, Client, item_ref, runtime, wait_inventory, with_step_peer};
+use super::super::client_e2e_runtime::play;
+use super::support::{self, Case, Client, item_ref, runtime};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_ui::item_inscription::{self as ui, Inscription, WriteCheck};
 use oteryn_protocol_oteryn::mail::{self, MailIntent, MailOutcome};
@@ -10,6 +12,9 @@ const TEXT: &str = "One entry, sealed.";
 
 #[test]
 fn client_e2e_i04_write_once_displays_text_and_blocks_overwrite() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::I04)
 }
 
@@ -23,7 +28,7 @@ pub(super) async fn exercise(
     super::super::item_forge_fixtures::support::seed_items(h, &[(90, source, 1, 0)]).await?;
     let initial = item_ref(owner, source)?;
     let written = item_ref(owner, sealed)?;
-    with_step_peer(owner, admitted, async |mut client| {
+    play(owner, admitted, async |mut client| {
         let mut panel = Inscription {
             selected: client.is_selected(ui::CAPABILITY_ITEM_INSCRIPTION_READ_V1),
             ..Default::default()
@@ -35,7 +40,11 @@ pub(super) async fn exercise(
         assert_eq!(ui::write_check(&panel, handle, TEXT), WriteCheck::Allowed);
         write(&mut client, handle, TEXT, MailOutcome::TextWritten).await?;
 
-        wait_inventory(&mut client, |inventory| inventory.entries.iter().any(|entry| entry.item_definition_ref == written)).await?;
+        client_wait::for_client_state(&mut client, "sealed inscription inventory", |client| {
+            client.inventory().is_some_and(|inventory| {
+                inventory.entries.iter().any(|entry| entry.item_definition_ref == written)
+            })
+        }).await?;
         let handle = visible(&client, written)?;
         // An already submitted edit can arrive after the preceding write sealed the item.
         write(&mut client, handle, "unwanted replacement", MailOutcome::NotWritable).await?;

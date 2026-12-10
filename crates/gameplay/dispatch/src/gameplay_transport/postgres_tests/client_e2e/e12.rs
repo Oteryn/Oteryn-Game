@@ -9,6 +9,9 @@ use std::{future::Future, pin::Pin};
 
 #[test]
 fn client_e2e_e12_hireling_summon_updates_panel_and_refuses_wrong_tile() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_case(Case::LegacyClientWithExercise(drive))
 }
 
@@ -23,6 +26,7 @@ fn drive<'a>(
             return Err("fixture summon position".into());
         };
         with_step_peer(owner, admitted, async |mut client| {
+            assert!(client.world_object_overlay().is_empty());
             let mut panel = HirelingPanel { selected: true, open: true, ..Default::default() };
             assert!(action(&mut client, &mut panel, Intent::Refresh).await?);
             assert_eq!(panel.active, Some(false));

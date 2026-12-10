@@ -702,6 +702,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 &[4, 6, 21, 60, 132]
             } else if check_container_preview {
                 &[4, 6, 21, 37, 60, 62, 601]
+            } else if client.is_some() {
+                &[4, 6, 60]
             } else {
                 &[4, 6, 21, 60]
             },

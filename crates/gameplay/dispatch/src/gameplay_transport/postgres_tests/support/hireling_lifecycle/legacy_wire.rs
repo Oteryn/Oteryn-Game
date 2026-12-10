@@ -94,6 +94,7 @@ pub(super) async fn client_scenario(
     let first = admitted.continuity.next_command_id;
     let binding = crate::durability::house_hireling::legacy_query_binding();
     super::super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
+        assert!(peer.world_object_overlay().is_empty());
         let mut panel = HirelingPanel {
             selected: peer.is_selected(wire::CAPABILITY_HIRELING_V1),
             target: Some((x, y, floor)),
