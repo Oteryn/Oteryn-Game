@@ -431,6 +431,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     let selected: &[u32] = if matches!(case, Case::MissingCapability) {
         &[4, 6, 49, 86]
+    } else if matches!(case, Case::Client) {
+        &[6, 49, 86, wire::CAPABILITY_HOUSE_PODIUM_V1]
     } else if full_renown {
         &[4, 6, 49, 86, 150, 489, 631]
     } else {
