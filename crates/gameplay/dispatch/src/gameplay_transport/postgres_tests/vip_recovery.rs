@@ -5,9 +5,10 @@ use super::{
     initialize_positioned_actor_with_lease,
 };
 use crate::durability::{fresh_admission::FreshAdmissionStore, with_commit_transport_loss};
+use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::{
-    capabilities::SelectedCapabilities,
-    connection::{ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority},
+    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    connection::{ControlLossResult, FirstEntryOutcome},
 };
 use oteryn_protocol_oteryn::vip as wire;
 use std::{
@@ -60,9 +61,9 @@ async fn scenario(h: &Harness) -> TestResult {
     admitted.item_fence = Some(fence);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[wire::CAPABILITY_VIP_V1])
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[wire::CAPABILITY_VIP_V1])
             .ok_or("VIP capability")?;
-    let (kind, payload) = wire::encode_request(&wire::Request {
+    let command = wire::encode_request(&wire::Request {
         operation: wire::Operation::FriendDisclosure,
         number: 1,
         text: String::new(),
@@ -71,15 +72,18 @@ async fn scenario(h: &Harness) -> TestResult {
         groups: vec![1],
     })
     .map_err(debug)?;
-    let (stream, reference) = super::item_mutation_receipt::reserve(&owner, &admitted, &payload)?;
+    assert!(admitted.continuity.selected_capabilities.command_selected(command.0));
+    let commands = [command];
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
     let ingress = &owner.states.command_ingress;
     let serving = async {
-        let mut operation = std::pin::pin!(crate::gameplay_transport::vip::execute(
+        let mut operation = std::pin::pin!(super::store_fixtures::serve(
             &owner,
-            admitted,
-            reference.command_id().get(),
-            kind,
-            &payload,
+            &mut admitted,
+            &commands
         ));
         let before_write = poll_fn(|cx| match operation.as_mut().poll(cx) {
             Poll::Ready(result) => Poll::Ready(Some(result)),
@@ -97,16 +101,15 @@ async fn scenario(h: &Harness) -> TestResult {
         if let Some(result) = before_write {
             return Err(format!("VIP completed before binding the ordinal: {result:?}").into());
         }
-        let (reply, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
         assert!(
             stalled,
             "the real VIP writer must commit before losing its reply"
         );
-        assert!(reply.is_none());
+        assert!(replies?.is_empty());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), serving).await??;
-    drop(stream);
     assert!(ingress.pending_reconciliation(reference));
     owner.root.await_ready().await?;
     assert_eq!(
