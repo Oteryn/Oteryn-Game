@@ -15,6 +15,7 @@ pub(super) enum Case {
     DailyBoost,
     DepotDetail,
     DepotSearch,
+    E03,
     E07,
     E08,
     E10,
@@ -22,6 +23,8 @@ pub(super) enum Case {
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
+    I08,
+    I13,
     ItemForge,
     ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
     ItemForgeTypedRefusal,
@@ -267,6 +270,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
             Case::DepotDetail | Case::DepotSearch | Case::E08 => wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+            Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+            Case::I08 | Case::I13 => wire::world_object::CAPABILITY_ITEM_USE_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
             Case::E10 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
@@ -287,6 +292,12 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::E03 | Case::I08 | Case::I13) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::E03) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -324,6 +335,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
             Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
             Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
             Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
@@ -335,6 +347,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
+            Case::I08 => super::i08::exercise(&h, &owner, admitted).await?,
+            Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
             Case::ItemForge | Case::ItemForgeCommitFault(..) => {
                 super::item_forge::exercise(
                     &h,
@@ -562,4 +576,87 @@ pub(super) async fn send_command(
     command: &runtime::server_mechanic::ServerMechanicCommand,
 ) -> TestResult<runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client.gated_command(command.capability, command.command_type, &command.payload).await?)
+}
+
+pub(super) fn item_ref(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<std::num::NonZeroU32> {
+    owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
+        .ok_or_else(|| format!("No definition ref for {key}").into())
+}
+
+pub(super) async fn use_carried(client: &mut Client, handle: runtime::inventory::ItemHandle) -> TestResult<String> {
+    use runtime::world_interaction::{Action, Command, Target, send};
+    Ok(send(client, &Command { target: Target::Item(handle), action: Action::Use, selection: None }).await?)
+}
+
+pub(super) async fn wait_inventory(
+    client: &mut Client,
+    ready: impl Fn(&runtime::inventory::CharacterInventory) -> bool,
+) -> TestResult {
+    loop {
+        if client.inventory().is_some_and(&ready) {
+            return Ok(());
+        }
+        client.wait_for_events(std::time::Duration::from_secs(5)).await?;
+    }
+}
+
+pub(super) async fn reward_bag_case(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    bag: &'static str,
+) -> TestResult {
+    use oteryn_gameplay_items::reward_bag::{reward_bag_conversion, reward_bag_draw};
+    use super::super::item_forge_fixtures::support::seed_items;
+
+    seed_items(h, &[(90, bag, 1, 0), (91, bag, 1, 0)]).await?;
+    let reference = item_ref(owner, bag)?;
+    let native = owner.active_generation.and_then(|generation| generation.native_gameplay()).ok_or("native content")?;
+    let index = native.item_index().ok_or("native item index")?;
+    let definition = crate::gameplay_transport::item_look::typed_definition(index, reference).ok_or("reward bag definition")?;
+    let draw = reward_bag_draw(*admitted.game_session_id.as_bytes(), admitted.continuity.next_command_id, id(90));
+    let reward = reward_bag_conversion(native, &definition, draw).ok_or("reachable bag reward")?;
+    let expected: Vec<_> = reward.outputs.iter().map(|(definition, quantity)| {
+        Ok((item_ref(owner, &definition.production_key)?, *quantity))
+    }).collect::<TestResult<_>>()?;
+
+    with_client(owner, admitted, async |mut client| {
+        let inventory = client.inventory().ok_or("initial backpack")?;
+        let mut handles = inventory.entries.iter().filter(|entry| entry.item_definition_ref == reference).map(|entry| entry.handle);
+        let first = handles.next().ok_or("first bag")?;
+        let second = handles.next().ok_or("second bag")?;
+        assert!(handles.next().is_none());
+        assert_eq!(use_carried(&mut client, first).await?, "Use: completed");
+        wait_inventory(&mut client, |inventory| inventory.entries.iter().all(|entry| entry.handle != first)).await?;
+        let inventory = client.inventory().ok_or("updated backpack")?;
+        for (definition, quantity) in &expected {
+            assert_eq!(inventory.entries.iter().filter(|entry| entry.item_definition_ref == *definition).map(|entry| entry.count.get()).sum::<u32>(), *quantity);
+        }
+        let outputs: serde_json::Value = sqlx::query_scalar("SELECT outputs FROM game_item_craft_records")
+            .fetch_one(&h.pool).await?;
+        let outputs = outputs.as_array().ok_or("durable reward outputs")?;
+        assert_eq!(outputs.len(), reward.outputs.len());
+        for (output, (definition, quantity)) in outputs.iter().zip(&reward.outputs) {
+            assert_eq!(output["key"], definition.production_key);
+            assert_eq!(output["count"], *quantity);
+        }
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND quantity=0 AND lifecycle=2", 90).await?, 1);
+
+        // Reuse the capacity refusal from the server reward-bag fixture. The
+        // second bag's current client handle remains visible while capacity falls.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        assert_eq!(sqlx::query("UPDATE game_character_progression_state SET level=1 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
+        tx.commit().await?;
+        let ballast: Vec<_> = (100..107).map(|seed| (seed, "oteryn:item.tibia.i43872", 1, 0)).collect();
+        seed_items(h, &ballast).await?;
+        assert_eq!(use_carried(&mut client, second).await?, "Use: not possible");
+        assert!(client.inventory().ok_or("backpack after refusal")?.entries.iter().any(|entry| entry.handle == second && entry.item_definition_ref == reference));
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid", 91).await?, 1);
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_craft_records").await?, 1);
+        Ok(())
+    }).await
 }
