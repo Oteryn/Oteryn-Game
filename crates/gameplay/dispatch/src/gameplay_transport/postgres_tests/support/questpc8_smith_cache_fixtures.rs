@@ -128,7 +128,7 @@ pub(super) async fn exercise(
     let gold_before = quantity(h, "oteryn:item.tibia.i3031").await?;
     for (index, x) in [32778, 32776, 32774].into_iter().enumerate() {
         let approach = x.clamp(32775, 32777);
-        super::questpc7_ferumbras_fixtures::walk(owner, admitted, Position { x: approach, y: 32254, floor: -8 }).await?;
+        walk_reward_row(owner, admitted, approach).await?;
         let site = Position { x, y: 32253, floor: -8 };
         assert_eq!(use_at(owner, admitted, site, 2472).await?, UseDisposition::Rejected);
         assert_eq!(progress(h, "stage").await?, 1);
@@ -148,7 +148,7 @@ pub(super) async fn exercise(
     );
     let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(entries, 20);
-    super::questpc7_ferumbras_fixtures::walk(owner, admitted, Position { x: 32776, y: 32254, floor: -8 }).await?;
+    walk_reward_row(owner, admitted, 32776).await?;
     assert_ne!(use_at(owner, admitted, position, 2472).await?, UseDisposition::Committed);
     assert_eq!(quantity(h, "oteryn:item.tibia.i3208").await?, 1);
     assert_eq!(
@@ -157,6 +157,48 @@ pub(super) async fn exercise(
     );
     let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.giant_smithhammer_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(completed);
+    Ok(())
+}
+
+pub(super) async fn walk_reward_row(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    target_x: u16,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let target = quest_world_callbacks::local(Position {
+        x: target_x,
+        y: 32254,
+        floor: -8,
+    });
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!((position.y, position.floor), (target.y, target.floor));
+    let direction = if position.x < target.x {
+        StepDirection::East
+    } else {
+        StepDirection::West
+    };
+    // The authored STEP driver advances the owner clock beyond each movement deadline.
+    for _ in 0..position.x.abs_diff(target.x) {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+    }
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        target
+    );
     Ok(())
 }
 

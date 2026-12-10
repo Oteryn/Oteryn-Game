@@ -187,9 +187,11 @@ async fn journey(admin: String) -> TestResult {
             .ok_or("isolated command state")?
             .command_ingress,
     );
+    let clock_origin = owner.clock_origin;
     drop(owner);
 
     let mut restarted = deps.owner(&h, &authority);
+    restarted.clock_origin = clock_origin;
     restarted.active_generation = Some(generation);
     restarted.movement_cells = (&cells).into();
     restarted.quest_catalogue = Some(catalogue);
@@ -221,12 +223,12 @@ async fn journey(admin: String) -> TestResult {
         .selector
         .appearance
         .ok_or("smith cache appearance")?;
-    let approach = world_callbacks::Position {
-        x: reward.x + 1,
-        y: trigger.y,
-        ..reward
-    };
-    super::questpc7_ferumbras_fixtures::walk(&restarted, &mut admitted, approach).await?;
+    super::questpc8_smith_cache_fixtures::walk_reward_row(
+        &mut restarted,
+        &mut admitted,
+        reward.x + 1,
+    )
+    .await?;
     assert_ne!(
         super::questpc7_ferumbras_fixtures::use_at(&restarted, &mut admitted, reward, appearance)
             .await?,

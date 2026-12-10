@@ -1367,14 +1367,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // resumed command cannot reconcile retained NPC work and disconnects after its
         // snapshot. Retry only the read, never the already committed reconnect.
         let current = AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                store
-                    .current_session_at(session_id)
-                    .await
-                    .map_err(|error| match error {
-                        error if error.is_holder_unavailable() => Unavailable,
-                        _ => Rejected,
-                    })
+            .retry_durability("resume_item_fence", async || {
+                store.current_session_at(session_id).await
             })
             .await;
         self.states.npc_conversations.acknowledge_replies(
