@@ -48,14 +48,18 @@ NEXTEST_SUMMARY = re.compile(
     r'^(?:\S+Z\s+)?\s*Summary \[\s*[0-9.]+s\] \d+ tests? run: \d+ passed', re.MULTILINE)
 
 
-def nextest_passes(logs, module, names):
+CHECKOUT = re.compile(r'^(?:\S+Z\s+)?\S*git checkout --progress --force (?P<sha>[0-9a-f]{40})\s*$', re.MULTILINE)
+
+
+def nextest_passes(logs, module, names, run_sha):
     """One exact PASS record per owned case from CI nextest PostgreSQL harness logs.
 
     nextest prints a status record with the case duration instead of the case's
     stdout marker. Every record of an owned case counts: its status field must be
     exactly PASS (not TIMEOUT-PASS, TRY n PASS, FLAKY, XFAIL, LEAK or a failure),
     it must be the case's only record, and the log that holds it must show the
-    PostgreSQL admin URL configured for the run and nextest's completion summary.
+    PostgreSQL admin URL configured for the run, nextest's completion summary and
+    a single checkout of run_sha, the commit the job executed.
     """
     suffix = '::postgres_tests::' + module + '::'
     records = {}
@@ -75,6 +79,8 @@ def nextest_passes(logs, module, names):
         text = logs[found[0][2]]
         if PG_ENV.search(text) is None or NEXTEST_SUMMARY.search(text) is None:
             raise ValueError('PostgreSQL case is not from a completed PostgreSQL harness run: ' + name)
+        if {match['sha'] for match in CHECKOUT.finditer(text)} != {run_sha}:
+            raise ValueError(f'PostgreSQL case log was not checked out at the run commit {run_sha}: ' + name)
         passed[name] = found[0][1]
     return passed
 
@@ -96,11 +102,11 @@ def import_log(root, packet, log, batch=None, nextest=False, run_sha=None):
     count = len(packet['cases'])
     passed = None
     if nextest:
-        if not run_sha:
-            raise ValueError('CI nextest evidence requires the run commit')
+        if not run_sha or re.fullmatch(r'[0-9a-f]{40}', run_sha) is None:
+            raise ValueError('CI nextest evidence requires the full 40-hex run commit')
         assert_run_source(root, packet['test_file'], run_sha)
         logs = [log] if isinstance(log, str) else list(log)
-        passed = nextest_passes(logs, source.stem, {case['test'] for case in packet['cases']})
+        passed = nextest_passes(logs, source.stem, {case['test'] for case in packet['cases']}, run_sha)
     else:
         text = log if isinstance(log, str) else log.read_text()
         if not re.search(rf'test result: ok\. {count} passed; 0 failed;', text):

@@ -11,6 +11,9 @@ import quest_reward_use_proofs as proofs
 ROOT = Path(__file__).resolve().parents[3]
 PACKET = ROOT / 'tools/content-schema/quest-authoring/samples/completion-matrix/qready2-cases.json'
 PG_ENV = '2026-12-10T11:55:01Z   OTERYN_TEST_POSTGRES_ADMIN_URL: ***'
+RUN_SHA = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                         check=True).stdout.strip()
+CHECKOUT = '2026-12-10T11:52:35Z [command]/usr/bin/git checkout --progress --force {}'
 SUMMARY = '2026-12-10T12:15:02Z      Summary [ 592.081s] 116 tests run: 113 passed (2 slow), 3 failed, 1788 skipped'
 
 
@@ -24,16 +27,16 @@ class Qready2NextestImportTest(unittest.TestCase):
         self.lines.append(line.format('FAIL', 'unrelated_case').replace('qready2_claims', 'prey_store'))
 
     def log(self, lines):
-        return '\n'.join([PG_ENV, *lines, SUMMARY])
+        return '\n'.join([CHECKOUT.format(RUN_SHA), PG_ENV, *lines, SUMMARY])
 
-    def run_import(self, logs, batch=1, run_sha='HEAD'):
+    def run_import(self, logs, batch=1, run_sha=RUN_SHA):
         return proofs.import_log(ROOT, self.packet, logs, batch, nextest=True, run_sha=run_sha)
 
     def test_ci_nextest_logs_qualify_each_batch(self):
         for batch in (1, 2, 3):
             proof = self.run_import([self.log(reversed(self.lines))], batch)
             self.assertTrue(proof['cases'])
-            self.assertEqual(proof['run_sha'], 'HEAD')
+            self.assertEqual(proof['run_sha'], RUN_SHA)
             self.assertEqual({case['duration_seconds'] for case in proof['cases']}, {31.119})
         with self.assertRaises(ValueError):
             proofs.import_log(ROOT, self.packet, self.log(self.lines), 1)
@@ -64,10 +67,14 @@ class Qready2NextestImportTest(unittest.TestCase):
         bad_runs = (
             ([self.log(self.lines)], None),
             ([self.log(self.lines)], '0' * 40),
-            ([self.log(self.lines)], 'HEAD~100000'),
-            ([full + '\n' + SUMMARY], 'HEAD'),
-            ([PG_ENV + '\n' + full], 'HEAD'),
-            ([PG_ENV + '\n' + SUMMARY, full], 'HEAD'),
+            ([self.log(self.lines)], 'HEAD'),
+            ([self.log(self.lines)], RUN_SHA[:8]),
+            ([self.log(self.lines).replace(CHECKOUT.format(RUN_SHA), CHECKOUT.format('1' * 40))], RUN_SHA),
+            ([self.log(self.lines).replace(CHECKOUT.format(RUN_SHA), '')], RUN_SHA),
+            ([self.log(self.lines) + '\n' + CHECKOUT.format('1' * 40)], RUN_SHA),
+            ([full + '\n' + SUMMARY], RUN_SHA),
+            ([PG_ENV + '\n' + full], RUN_SHA),
+            ([PG_ENV + '\n' + SUMMARY, full], RUN_SHA),
         )
         for logs, run_sha in bad_runs:
             with self.subTest(run_sha=run_sha, logs=len(logs)), self.assertRaises(ValueError):

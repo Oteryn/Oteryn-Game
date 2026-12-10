@@ -19,8 +19,8 @@ BINDINGS = (
 def generate(root, text, *, selected=None, previous=None, nextest=False, run_sha=None):
     """Import one libtest PG log (text), or CI nextest partition logs (a list) with run_sha."""
     if nextest:
-        if not run_sha:
-            raise ValueError("CI nextest evidence requires the run commit")
+        if not run_sha or re.fullmatch(r"[0-9a-f]{40}", run_sha) is None:
+            raise ValueError("CI nextest evidence requires the full 40-hex run commit")
         assert_run_source(root, TEST, run_sha)
         logs, text = ([text] if isinstance(text, str) else list(text)), ""
     source = (root / TEST).read_text()
@@ -41,7 +41,7 @@ def generate(root, text, *, selected=None, previous=None, nextest=False, run_sha
                 or previous.get('test_sha256') != hashlib.sha256((root / TEST).read_bytes()).hexdigest()):
             raise ValueError("Retained test evidence changed; rerun all qready1 cases")
         functions = [(name, body) for name, body in functions if name in selected]
-    passed = nextest_passes(logs, Path(TEST).stem, {name for name, _ in functions}) if nextest else None
+    passed = nextest_passes(logs, Path(TEST).stem, {name for name, _ in functions}, run_sha) if nextest else None
     if passed is None and summaries != [("ok", str(len(functions)), "0")]:
         # A mixed libtest run has one aggregate summary. Require its test
         # headers to account for every passing case, including the full selection.

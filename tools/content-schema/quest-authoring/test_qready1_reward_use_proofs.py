@@ -3,6 +3,7 @@
 import json
 import re
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,9 @@ import quest_reward_use_proofs as proofs
 from quest_completion_matrix import load_reward_claims
 
 ROOT = Path(__file__).resolve().parents[3]
+RUN_SHA = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+NEXTEST_CHECKOUT = "2026-12-10T11:52:35Z [command]/usr/bin/git checkout --progress --force {}"
 NEXTEST_PG_ENV = "2026-12-10T11:55:01Z   OTERYN_TEST_POSTGRES_ADMIN_URL: ***"
 NEXTEST_SUMMARY = ("2026-12-10T12:15:02Z      Summary [ 592.081s] 116 tests run: "
                    "113 passed (2 slow), 3 failed, 1788 skipped")
@@ -117,13 +121,13 @@ class Qready1RewardUseProofTest(unittest.TestCase):
 
     @staticmethod
     def pg_log(lines):
-        return "\n".join([NEXTEST_PG_ENV, *lines, NEXTEST_SUMMARY])
+        return "\n".join([NEXTEST_CHECKOUT.format(RUN_SHA), NEXTEST_PG_ENV, *lines, NEXTEST_SUMMARY])
 
     def test_ci_nextest_partition_logs_qualify_every_owned_claim(self):
         lines = self.nextest_log()
         proof = lane.generate(ROOT, [self.pg_log(lines[8:]), self.pg_log(lines[:8])],
-                              nextest=True, run_sha="HEAD")
-        self.assertEqual(proof["run_sha"], "HEAD")
+                              nextest=True, run_sha=RUN_SHA)
+        self.assertEqual(proof["run_sha"], RUN_SHA)
         expected = lane.generate(ROOT, self.log)
         self.assertEqual([{k: v for k, v in case.items() if k != "duration_seconds"} for case in proof["cases"]],
                          [{k: v for k, v in case.items() if k != "duration_seconds"} for case in expected["cases"]])
@@ -146,10 +150,12 @@ class Qready1RewardUseProofTest(unittest.TestCase):
         )
         for bad in bad_logs:
             with self.subTest(first=bad[0][-60:]), self.assertRaises(ValueError):
-                lane.generate(ROOT, [self.pg_log(bad)], nextest=True, run_sha="HEAD")
+                lane.generate(ROOT, [self.pg_log(bad)], nextest=True, run_sha=RUN_SHA)
+        other_run = self.pg_log(lines).replace(NEXTEST_CHECKOUT.format(RUN_SHA), NEXTEST_CHECKOUT.format("1" * 40))
         for logs, run_sha in (([self.pg_log(lines)], None), ([self.pg_log(lines)], "0" * 40),
-                              (["\n".join(lines + [NEXTEST_SUMMARY])], "HEAD"),
-                              (["\n".join([NEXTEST_PG_ENV] + lines)], "HEAD")):
+                              ([self.pg_log(lines)], "HEAD"), ([other_run], RUN_SHA),
+                              (["\n".join([NEXTEST_CHECKOUT.format(RUN_SHA)] + lines + [NEXTEST_SUMMARY])], RUN_SHA),
+                              (["\n".join([NEXTEST_CHECKOUT.format(RUN_SHA), NEXTEST_PG_ENV] + lines)], RUN_SHA)):
             with self.subTest(run_sha=run_sha), self.assertRaises(ValueError):
                 lane.generate(ROOT, logs, nextest=True, run_sha=run_sha)
 
