@@ -2893,7 +2893,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let intent = *intent;
         // SPELL-TARGET-1: the held attack target (ATTACK-0 §4), read last in the lock order.
-        let (attack_target, pvp_modes) = {
+        let (held_target, pvp_modes) = {
             let mut attack = self.states.attack.lock().await;
             // Best-effort allocation before SQL/installation; failure grants no activity.
             attack.prepare_shared_experience_record(&runtime, actor, session);
@@ -2901,11 +2901,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             attack.settle_pacified_target(&runtime, &states, actor, session);
             attack.settle_invisible_target(&runtime, &states, actor, session, self.owner_now());
             let state = attack.combat_state(actor, session, self.owner_now());
-            (
-                legacy.as_ref().and_then(|r| r.creature).or(state.target),
-                attack.expert_modes(actor, session),
-            )
+            (state.target, attack.expert_modes(actor, session))
         };
+        let attack_target = legacy.as_ref().and_then(|r| r.creature).or(held_target);
         // The attempt lives in the external context before any committing await. Deadline
         // cancellation cannot discard the original normalized occurrence: before the commit
         // window it stays in the context, after it the window parks it in the lane.
@@ -2941,7 +2939,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let mut owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                     command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
                 owner.install_cast_proficiency(spell, &mut owned);
+                let skull_allows=native_companion_item_cast::applicable(spell)
+                    || super::super::pvp_live::skull_allows_spell(
+                        &mut tx,&authority,spell,held_target.is_some()).await;
                 if pending.is_none(){
+                    if !skull_allows {
+                        Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+                        return Ok(if legacy.is_some() {
+                            NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected)
+                        } else {
+                            NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
+                        });
+                    }
                     let promoted=crate::durability::character_promotion::read_durable_promotion(&mut tx,fence.character_id).await?;
                     if states.apply_current_premium(runtime,actor,session,&owned,owner.owner_now().get(),promoted)
                         .map_err(|_|DurabilityError::Unavailable)? {
@@ -3131,7 +3140,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         if definition.field_class!=crate::durability::spell_items_abi::SpellFieldClass::NotField)), &attempt.pvp_protection).await;
                 let drome_items_current=attempt.request.operations.is_empty()
                     || owner.drome_item_changes_allowed(runtime,actor,attempt.prepared.tile_facts.keys().copied());
-                let verdict=(if drome_items_current && charge_writes.is_ok() && original_tiles_current && original_party_current && carried_target_current && field_policy_current && companion_current && direct_current && rune_current {
+                let verdict=(if skull_allows && drome_items_current && charge_writes.is_ok() && original_tiles_current && original_party_current && carried_target_current && field_policy_current && companion_current && direct_current && rune_current {
                     attempt.prepared.validate_new_write(runtime,states,&owned,&attempt.owned,spell,
                         owner.owner_now().get(),reconnect.as_ref())
                 } else { Err(Error::SnapshotChanged) }).map_err(|_|item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED));
