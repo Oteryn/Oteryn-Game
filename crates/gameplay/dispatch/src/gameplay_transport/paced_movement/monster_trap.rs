@@ -1,6 +1,8 @@
 //! Crystal `data/scripts/movements/trap.lua:23-44,59-69` (201189f8) for monsters.
 
-use super::special_movement::{TileEntries, Trap, tile_entries, tile_position, transform, trap};
+use super::special_movement::{
+    TileEntries, Trap, tile_entries, tile_position, transform, transform_trap, trap,
+};
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::owner_timer::SemanticTimeMicros;
@@ -33,7 +35,14 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
         {
             for (key, entry) in entries {
                 if matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530) {
-                    transform(map, key, entry.appearance_id - 1);
+                    transform_trap(
+                        map,
+                        key,
+                        entry,
+                        entry.appearance_id - 1,
+                        now,
+                        &states.owner_wake,
+                    );
                 }
             }
         }
@@ -88,7 +97,7 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
             else {
                 continue;
             };
-            if transform(map, *key, rule.closed) {
+            if transform_trap(map, *key, *entry, rule.closed, now, &states.owner_wake) {
                 spike_trap_hit(runtime, states, step.actor, *key, rule, now);
             }
         }

@@ -247,7 +247,7 @@ pub(super) fn transform(map: &BundleMap, key: u64, appearance: u16) -> bool {
 }
 
 // Crystal items.xml:4473-4491 and 77102-77110 give both states the same duration.
-fn transform_trap(
+pub(super) fn transform_trap(
     map: &BundleMap,
     key: u64,
     before: EntryFacts,
