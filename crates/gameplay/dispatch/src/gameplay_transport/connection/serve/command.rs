@@ -82,13 +82,12 @@ impl BufferedStep {
             return;
         };
         use oteryn_protocol_oteryn::{
-            imbuement::COMMAND_TYPE_IMBUEMENT, mail::COMMAND_TYPE_MAIL,
-            world_object::COMMAND_TYPE_USE_INTENT,
+            imbuement::COMMAND_TYPE_IMBUEMENT, world_object::COMMAND_TYPE_USE_INTENT,
         };
-        let typed_prewrite_command = matches!(
-            command.command_type,
-            COMMAND_TYPE_IMBUEMENT | COMMAND_TYPE_USE_INTENT
-        ) || command.command_type == u32::from(COMMAND_TYPE_MAIL);
+        const COMMAND_TYPE_MAIL: u32 = oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL as u32;
+        let typed_prewrite_command = command.command_type == COMMAND_TYPE_IMBUEMENT
+            || command.command_type == COMMAND_TYPE_USE_INTENT
+            || command.command_type == COMMAND_TYPE_MAIL;
         if !typed_prewrite_command || commands.requires_receipt(command.command_id) {
             return;
         }
