@@ -1,14 +1,14 @@
 pub(super) use super::super::client_e2e_runtime::{join_selected, play_selected};
 use super::super::fixture::{Harness, debug, id, run};
+pub(super) use super::super::source_boss_handoff_fixtures::with_step_peer;
 pub(super) use super::super::weather_wire_fixtures::fixture_access::with_client;
 use super::super::{Dependencies, prepare_current_session, reset};
 use super::TestResult;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome,
-};
+use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+pub(super) use oteryn_dev_client::client_runtime as runtime;
 use oteryn_protocol_oteryn as wire;
 
 #[derive(Clone, Copy, Debug)]
@@ -21,10 +21,37 @@ pub(super) enum Case {
     DailyBoost,
     DepotDetail,
     DepotSearch,
+    E01,
+    E02,
+    E03,
+    E05,
+    E06,
+    E07,
+    E08,
+    E09,
+    E10,
+    E11,
     Hireling,
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
+    I01,
+    I04,
+    I05,
+    I07,
+    I08,
+    I09,
+    I10,
+    I11,
+    I12,
+    I13,
+    I14,
+    I15,
+    I17a,
+    I17b,
+    I17c,
+    I17d,
+    I19,
     ItemForge,
     ItemForgeCommitFault(
         crate::durability::character_forge_dust::ForgeCommitPhase,
@@ -137,6 +164,11 @@ fn body(case: Case, admin: String) -> TestResult {
         let native = generation.native_gameplay().ok_or("native gameplay")?;
         let index = native.item_index().ok_or("item index")?;
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let floor_item = if matches!(case, Case::E09) {
+            super::e09::MAILBOX
+        } else {
+            "oteryn:item.tibia.i3031"
+        };
         // Reuse E2E-WORLD-1's actual bundle fixture, including the locker at x=6.
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             (
@@ -144,8 +176,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 reference("oteryn:item.tibia.i2854").ok_or("bag")?.get() - 1,
             ),
             (
-                "oteryn:item.tibia.i3031",
-                reference("oteryn:item.tibia.i3031").ok_or("gold")?.get() - 1,
+                floor_item,
+                reference(floor_item).ok_or("fixture tile item")?.get() - 1,
             ),
         );
         // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
@@ -173,6 +205,18 @@ fn body(case: Case, admin: String) -> TestResult {
                 .find(|tile| tile.x == 7 && tile.y == 0)
                 .ok_or("start tile")?;
             start.flags |= 8; // OTBM NOLOGOUT.
+        }
+        if matches!(case, Case::E09) {
+            let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
+            let start = sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == 7)
+                .ok_or("start tile")?;
+            let mut mailbox = start.clone();
+            start.items.truncate(1);
+            mailbox.x = 8;
+            sector.tiles.push(mailbox);
         }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
@@ -304,8 +348,44 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
+        let market_premium = matches!(case, Case::E05 | Case::E06);
+        let coordinator = if market_premium {
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+            Some(SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            ))
+        } else {
+            None
+        };
+        if let Some(coordinator) = coordinator.as_ref() {
+            owner.premium_coordinator = Some(coordinator);
+        }
         if !matches!(case, Case::Hireling) {
             deps.initialize(&owner).await;
+        }
+        if market_premium {
+            owner.admit_premium(id(40), deps.admitted.game_session_id);
+            owner
+                .admit_promotion(deps.admitted.game_session_id)
+                .await
+                .map_err(debug)?;
+            assert!(
+                owner
+                    .session_premium_gate(deps.admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
         }
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -326,6 +406,14 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::S08
                 | Case::S09
                 | Case::S14a
+                | Case::E05
+                | Case::E06
+                | Case::I17c
+                | Case::I14
+                | Case::I15
+                | Case::I17a
+                | Case::I17b
+                | Case::I17d
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
             deps.runtime
@@ -345,10 +433,13 @@ fn body(case: Case, admin: String) -> TestResult {
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
             .await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-        if matches!(case, Case::Store) {
+        if matches!(case, Case::E10 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(
                 admitted.world_id.as_bytes(),
             ));
+        }
+        if matches!(case, Case::E11) {
+            owner.store = Some(super::e11::platform(&h).await?);
         }
         if matches!(case, Case::S14a) {
             owner.admit_progression_session(&mut admitted).await;
@@ -368,7 +459,27 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0146 => 146,
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
-            Case::DepotDetail | Case::DepotSearch => 153,
+            Case::DepotDetail | Case::DepotSearch | Case::E08 => {
+                wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1
+            }
+            Case::E01 | Case::E02 => wire::npc_service::CAPABILITY_NPC_SERVICE_V1,
+            Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+            Case::I01 => wire::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+            Case::I05 => wire::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            Case::I07 => wire::quick_loot::CAPABILITY_QUICK_LOOT_V1,
+            Case::I15 => wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+            Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+            Case::I08 | Case::I10 | Case::I11 | Case::I12 | Case::I13 | Case::I14 | Case::I19 => {
+                wire::world_object::CAPABILITY_ITEM_USE_V1
+            }
+            Case::I17a | Case::I17b | Case::I17c | Case::I17d => {
+                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1
+            }
+            Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
+            Case::E07 => wire::stash::CAPABILITY_STASH_V1,
+            Case::E09 => u32::from(wire::mail::CAPABILITY_MAIL_V1),
+            Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -408,6 +519,34 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(case, Case::Add0066) {
             supported.push(12);
+        }
+        if matches!(case, Case::E01 | Case::E02) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
+        }
+        if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
+            supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+        }
+        if matches!(case, Case::E09) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
+        }
+        if matches!(case, Case::I17c) {
+            supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
+        }
+        if matches!(
+            case,
+            Case::E03
+                | Case::I08
+                | Case::I10
+                | Case::I11
+                | Case::I12
+                | Case::I13
+                | Case::I14
+                | Case::I19
+        ) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::E03) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
         }
         if matches!(
             case,
@@ -450,6 +589,16 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
+            Case::E02 => super::e02::exercise(&h, &owner, admitted).await?,
+            Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
+            Case::E05 => super::e05::exercise(&h, &owner, admitted).await?,
+            Case::E06 => super::e06::exercise(&h, &owner, admitted).await?,
+            Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
+            Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
+            Case::E09 => super::e09::exercise(&h, &owner, admitted).await?,
+            Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
+            Case::E11 => super::e11::exercise(&h, &owner, admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquipLeatherHelmet => {
@@ -458,6 +607,23 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
+            Case::I05 => super::i05::exercise(&h, &owner, admitted).await?,
+            Case::I07 => super::i07::exercise(&h, &owner, admitted).await?,
+            Case::I15 => super::i15::exercise(&h, &owner, admitted).await?,
+            Case::I10 => super::i10::exercise(&h, &owner, admitted).await?,
+            Case::I14 => super::i14::exercise(&h, &owner, admitted).await?,
+            Case::I01 => super::i01::exercise(&h, &owner, admitted).await?,
+            Case::I04 => super::i04::exercise(&h, &owner, admitted).await?,
+            Case::I09 => super::i09::exercise(&h, &owner, admitted).await?,
+            Case::I08 => super::i08::exercise(&h, &owner, admitted).await?,
+            Case::I11 => super::i11::exercise(&h, &owner, admitted).await?,
+            Case::I12 => super::i12::exercise(&h, &owner, admitted).await?,
+            Case::I19 => super::i19::exercise(&h, &owner, admitted).await?,
+            Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
+            Case::I17a => super::i17a::exercise(&h, &owner, admitted).await?,
+            Case::I17b => super::i17b::exercise(&h, &owner, admitted).await?,
+            Case::I17c => super::i17c::exercise(&h, &owner, admitted).await?,
+            Case::I17d => super::i17d::exercise(&h, &owner, admitted).await?,
             Case::ItemForge | Case::ItemForgeCommitFault(..) => {
                 super::item_forge::exercise(
                     &h,
@@ -648,7 +814,10 @@ pub(super) async fn open_pvp(h: &Harness) -> TestResult {
 pub(super) type Client = oteryn_session::Session<tokio::io::DuplexStream>;
 pub(super) const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-pub(super) async fn wait_for_session_events(session: &mut Client, ready: impl Fn(&Client) -> bool) -> TestResult {
+pub(super) async fn wait_for_session_events(
+    session: &mut Client,
+    ready: impl Fn(&Client) -> bool,
+) -> TestResult {
     tokio::time::timeout(WAIT, async {
         while !ready(session) {
             session.wait_for_events(WAIT).await?;
@@ -657,4 +826,431 @@ pub(super) async fn wait_for_session_events(session: &mut Client, ready: impl Fn
     })
     .await??;
     Ok(())
+}
+
+pub(super) async fn browse_open(
+    client: &mut Client,
+    position: runtime::inventory::WorldTilePosition,
+) -> TestResult<oteryn_client_ui::browse_field::BrowseFieldPanel> {
+    use oteryn_client_ui::browse_field::{BrowseFieldPanel, apply_result, open};
+
+    let mut panel = BrowseFieldPanel {
+        selected: client.is_selected(wire::browse_field::CAPABILITY_BROWSE_FIELD_V1),
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+        ..Default::default()
+    };
+    let command = open(&mut panel).ok_or("client browse command")?;
+    let reply = send_command(client, &command).await?;
+    apply_result(&mut panel, &reply);
+    Ok(panel)
+}
+
+pub(super) async fn wait_views(
+    client: &mut Client,
+    ready: impl Fn(&runtime::container_tree::ContainerViews) -> bool,
+) -> TestResult<runtime::container_tree::ContainerViews> {
+    loop {
+        if let Some(views) = client.container_views()
+            && ready(views)
+        {
+            return Ok(views.clone());
+        }
+        client
+            .wait_for_events(std::time::Duration::from_secs(5))
+            .await?;
+    }
+}
+
+pub(super) async fn move_for_player(
+    client: &mut Client,
+    source: runtime::inventory::ItemHandle,
+    destination: runtime::inventory::ItemMoveDestination,
+) -> TestResult<&'static str> {
+    use runtime::inventory::{self, MoveRequest};
+    Ok(inventory::feedback(
+        inventory::send(
+            client,
+            MoveRequest {
+                source,
+                destination,
+                count: None,
+            },
+        )
+        .await?,
+    ))
+}
+
+pub(super) async fn count_for_item(h: &Harness, sql: &'static str, seed: u8) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(sql)
+        .bind(id(seed).as_slice())
+        .fetch_one(&h.pool)
+        .await?)
+}
+
+pub(super) async fn send_command(
+    client: &mut Client,
+    command: &runtime::server_mechanic::ServerMechanicCommand,
+) -> TestResult<runtime::server_mechanic::ServerMechanicResponse> {
+    Ok(client
+        .gated_command(command.capability, command.command_type, &command.payload)
+        .await?)
+}
+
+pub(super) fn item_ref(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+) -> TestResult<std::num::NonZeroU32> {
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
+        .ok_or_else(|| format!("No definition ref for {key}").into())
+}
+
+pub(super) async fn use_carried(
+    client: &mut Client,
+    handle: runtime::inventory::ItemHandle,
+) -> TestResult<String> {
+    use runtime::world_interaction::{Action, Command, Target, send};
+    Ok(send(
+        client,
+        &Command {
+            target: Target::Item(handle),
+            action: Action::Use,
+            selection: None,
+        },
+    )
+    .await?)
+}
+
+pub(super) async fn wait_inventory(
+    client: &mut Client,
+    ready: impl Fn(&runtime::inventory::CharacterInventory) -> bool,
+) -> TestResult {
+    loop {
+        if client.inventory().is_some_and(&ready) {
+            return Ok(());
+        }
+        client
+            .wait_for_events(std::time::Duration::from_secs(5))
+            .await?;
+    }
+}
+
+pub(super) async fn reward_bag_case(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    bag: &'static str,
+) -> TestResult {
+    use super::super::item_forge_fixtures::support::seed_items;
+    use oteryn_gameplay_items::reward_bag::{reward_bag_conversion, reward_bag_draw};
+
+    seed_items(h, &[(90, bag, 1, 0), (91, bag, 1, 0)]).await?;
+    let reference = item_ref(owner, bag)?;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native content")?;
+    let index = native.item_index().ok_or("native item index")?;
+    let definition = crate::gameplay_transport::item_look::typed_definition(index, reference)
+        .ok_or("reward bag definition")?;
+    let draw = reward_bag_draw(
+        *admitted.game_session_id.as_bytes(),
+        admitted.continuity.next_command_id,
+        id(90),
+    );
+    let reward = reward_bag_conversion(native, &definition, draw).ok_or("reachable bag reward")?;
+    let expected: Vec<_> = reward
+        .outputs
+        .iter()
+        .map(|(definition, quantity)| Ok((item_ref(owner, &definition.production_key)?, *quantity)))
+        .collect::<TestResult<_>>()?;
+
+    with_step_peer(owner, admitted, async |mut client| {
+        let inventory = client.inventory().ok_or("initial backpack")?;
+        // Backpack rows are newest-first, while the draw fixture uses the older seed.
+        let mut handles = inventory.entries.iter().rev().filter(|entry| entry.item_definition_ref == reference).map(|entry| entry.handle);
+        let first = handles.next().ok_or("first bag")?;
+        let second = handles.next().ok_or("second bag")?;
+        assert!(handles.next().is_none());
+        assert_eq!(use_carried(&mut client, first).await?, "Use: completed");
+        wait_inventory(&mut client, |inventory| inventory.entries.iter().all(|entry| entry.handle != first)).await?;
+        let inventory = client.inventory().ok_or("updated backpack")?;
+        for (definition, quantity) in &expected {
+            assert_eq!(inventory.entries.iter().filter(|entry| entry.item_definition_ref == *definition).map(|entry| entry.count.get()).sum::<u32>(), *quantity);
+        }
+        let outputs: serde_json::Value = sqlx::query_scalar("SELECT outputs FROM game_item_craft_records")
+            .fetch_one(&h.pool).await?;
+        let outputs = outputs.as_array().ok_or("durable reward outputs")?;
+        assert_eq!(outputs.len(), reward.outputs.len());
+        for (output, (definition, quantity)) in outputs.iter().zip(&reward.outputs) {
+            assert_eq!(output["key"], definition.production_key);
+            assert_eq!(output["count"], *quantity);
+        }
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND quantity=0 AND lifecycle=2", 90).await?, 1);
+
+        // Reuse the capacity refusal from the server reward-bag fixture. The
+        // second bag's current client handle remains visible while capacity falls.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        assert_eq!(sqlx::query("UPDATE game_character_progression_state SET level=1 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
+        tx.commit().await?;
+        let ballast: Vec<_> = (100..107).map(|seed| (seed, "oteryn:item.tibia.i43872", 1, 0)).collect();
+        seed_items(h, &ballast).await?;
+        assert_eq!(use_carried(&mut client, second).await?, "Use: not possible");
+        assert!(client.inventory().ok_or("backpack after refusal")?.entries.iter().any(|entry| entry.handle == second && entry.item_definition_ref == reference));
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid", 91).await?, 1);
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_craft_records").await?, 1);
+        Ok(())
+    }).await
+}
+
+pub(super) async fn equip_for_player(
+    client: &mut Client,
+    definition: std::num::NonZeroU32,
+) -> TestResult<&'static str> {
+    use oteryn_client_ui::hotkey_equip::{
+        HotkeyEquipPanel, apply_result, control_request, outcome_label,
+    };
+
+    let mut panel = HotkeyEquipPanel {
+        selected: client.is_selected(wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1),
+        item_definition: definition.get(),
+        ..Default::default()
+    };
+    let command = control_request(&mut panel).ok_or("client hotkey command")?;
+    let reply = send_command(client, &command).await?;
+    if let Some(notice) = apply_result(&mut panel, &reply) {
+        return Ok(notice);
+    }
+    Ok(outcome_label(panel.outcome.ok_or("hotkey outcome")?))
+}
+
+pub(super) async fn sell_offer(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expired: bool,
+) -> TestResult {
+    use oteryn_client_ui::market::{
+        Intent, MarketPanel, MarketView, apply_result, request, row_text,
+    };
+    use runtime::market::{market::CAPABILITY_MARKET_V1, send};
+
+    let coin = "oteryn:item.tibia.i3031";
+    let definition = item_ref(owner, coin)?;
+    super::super::item_forge_fixtures::support::seed_items(h, &[(90, coin, 1, 0)]).await?;
+    let offer = id(190);
+    let life = crate::durability::market::LIFETIME_US;
+    let created = if expired {
+        1
+    } else {
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_micros(),
+        )?
+    };
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_market_books VALUES (encode($1,'hex')::uuid,$2)")
+        .bind(id(42).as_slice())
+        .bind(coin)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+        SELECT encode($1,'hex')::uuid,world_id,$2,'definition-r1',2,account_id,character_id,1,1,1,$3,$4,1,0,0,1 FROM game_character_roots WHERE character_id=encode($5,'hex')::uuid")
+        .bind(offer.as_slice()).bind(coin).bind(created).bind(created+life).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_inbox_counters(character_id,market_reserved) VALUES(encode($1,'hex')::uuid,1)
+        ON CONFLICT (character_id) DO UPDATE SET market_reserved=1")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(90).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_item_market_escrow_locations VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
+        .bind(id(90).as_slice()).bind(id(42).as_slice()).bind(offer.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    with_step_peer(owner, admitted, async |mut client| {
+        let mut panel = MarketPanel { selected: client.is_selected(CAPABILITY_MARKET_V1), ..Default::default() };
+        if !expired {
+            let own = request(&mut panel, Intent::OwnOffers).ok_or("own offers command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &own).await?));
+            assert_eq!(panel.view, MarketView::Own);
+            assert_eq!(panel.rows.len(), 1);
+            assert_eq!(panel.rows[0].offer, offer);
+            panel.selected_offer = Some(offer);
+            let cancel = request(&mut panel, Intent::CancelOffer).ok_or("cancel command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &cancel).await?));
+            assert_eq!(panel.feedback, Some("The server confirmed the market request"));
+        }
+        let history = request(&mut panel, Intent::History).ok_or("history command")?;
+        assert!(apply_result(&mut panel, &send(&mut client, &history).await?));
+        assert_eq!(panel.view, MarketView::History);
+        assert_eq!(panel.rows.len(), 1);
+        let row = &panel.rows[0];
+        assert_eq!((row.offer, row.state), (offer, 2));
+        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1"));
+
+        panel.selected_offer = Some(offer);
+        let cancel = request(&mut panel, Intent::CancelOffer).ok_or("closed offer cancellation")?;
+        assert!(!apply_result(&mut panel, &send(&mut client, &cancel).await?));
+        assert_eq!(panel.feedback, Some("Market refused: offer is no longer available"));
+        assert_eq!(panel.rows.len(), 1);
+        let state: i16 = sqlx::query_scalar("SELECT state FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid")
+            .bind(offer.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(state, if expired { 4 } else { 3 });
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_market_escrow_locations").await?, 0);
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_character_inbox_locations WHERE item_instance_id=encode($1,'hex')::uuid", 90).await?, 1);
+        Ok(())
+    }).await
+}
+
+pub(super) async fn banker(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<runtime::npc_shop::EntityRef> {
+    use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+    use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
+    use crate::gameplay_transport::npc_talk::NpcTalkBook;
+
+    let catalogue = NpcDataCatalogue::load(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+        std::ffi::OsStr::new("world"),
+        npc_catalogue_preproduction_limits(),
+    )
+    .map_err(debug)?;
+    let model = catalogue.service_model_for_project().map_err(debug)?;
+    owner
+        .states
+        .chat
+        .install_npc_talk(std::sync::Arc::new(NpcTalkBook::from_model(&model)));
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, "Fixture Hero", owner.owner_now());
+    owner.states.chat.set_npc_service(admitted.game_session_id);
+
+    let mut world = owner.runtime.lock().await;
+    let position = world
+        .read_actor_position(admitted.runtime_actor.ok_or("bank customer")?)
+        .map_err(debug)?
+        .position();
+    world
+        .place_npcs(
+            &NpcPlacementTable {
+                npcs: vec![NpcPlacements {
+                    key: "oteryn:npc.paulie".into(),
+                    placements: vec![NpcPlacement {
+                        floor: -i8::try_from(position.floor)?,
+                        x: u16::try_from(position.x + 1)?,
+                        y: u16::try_from(position.y)?,
+                        direction: MovementFacing::South,
+                    }],
+                }],
+            },
+            |_| true,
+            true,
+        )
+        .map_err(debug)?;
+    let npc = world
+        .visible_entities()
+        .npcs
+        .first()
+        .copied()
+        .ok_or("placed banker")?;
+    Ok(runtime::npc_shop::EntityRef {
+        identity: npc.actor.placement_identity(),
+        generation: npc.generation,
+    })
+}
+
+pub(super) async fn npc_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    client: &mut Client,
+    panel: &mut oteryn_client_ui::npc_dialogue::DialoguePanel,
+    npc: runtime::npc_shop::EntityRef,
+    input: &str,
+) -> TestResult {
+    // One semantic second per message stays clear of the server's sliding talk window.
+    owner.states.test_owner_time.store(
+        owner.owner_now().get() + oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS + 1,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let intent = panel.request(npc, input).ok_or("NPC input")?;
+    let result = runtime::npc_dialogue::send_talk(client, &intent).await?;
+    panel.result(result);
+    assert_eq!(
+        result,
+        runtime::npc_shop::NpcIntentDisposition::Ok,
+        "{input}"
+    );
+    loop {
+        for event in client
+            .wait_for_events(std::time::Duration::from_secs(5))
+            .await?
+        {
+            if let oteryn_session::SessionEvent::NpcConversation(update) = event {
+                panel.apply(update.value);
+                return Ok(());
+            }
+        }
+    }
+}
+
+pub(super) fn carried_handle(
+    client: &Client,
+    definition: std::num::NonZeroU32,
+) -> TestResult<runtime::inventory::ItemHandle> {
+    client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == definition)
+        })
+        .map(|entry| entry.handle)
+        .ok_or_else(|| format!("No carried item for definition {definition}").into())
+}
+
+pub(super) async fn use_on_carried(
+    client: &mut Client,
+    source: runtime::inventory::ItemHandle,
+    target: runtime::inventory::ItemHandle,
+) -> TestResult<String> {
+    use runtime::world_interaction::{Action, Command, Target, send};
+    Ok(send(
+        client,
+        &Command {
+            target: Target::Item(target),
+            action: Action::UseOn(source),
+            selection: None,
+        },
+    )
+    .await?)
+}
+
+pub(super) async fn wait_vitals(
+    client: &mut Client,
+    ready: impl Fn(&oteryn_session::ActorVitals) -> bool,
+) -> TestResult {
+    loop {
+        if client.actor_vitals().is_some_and(&ready) {
+            return Ok(());
+        }
+        client
+            .wait_for_events(std::time::Duration::from_secs(5))
+            .await?;
+    }
 }

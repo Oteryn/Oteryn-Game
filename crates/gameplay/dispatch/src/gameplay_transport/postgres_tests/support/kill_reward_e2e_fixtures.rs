@@ -161,10 +161,25 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
     )
 }
 
+type CorpseClientDriver = for<'a> fn(
+    &'a Harness,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    AdmittedSession,
+    i64,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::Client(drive)), false, None, false, false, false,
+        (None, None, None), false, None,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
     RatTransform { drag: bool, successor: bool },
     Retirement(bool),
+    Client(CorpseClientDriver),
 }
 
 pub(super) fn scenario_with_rat_transform() -> TestResult {
@@ -1175,7 +1190,7 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::Client(_) | CorpseDecayCheck::RatTransform { successor: true, .. })) {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
         if analyser {
@@ -1735,6 +1750,21 @@ fn scenario_with_creature_observed(
                     if drag { Some(open_player) } else { None },
                     successor,
                 ).await
+            }
+            Some(CorpseDecayCheck::Client(drive)) => {
+                use crate::gameplay_transport::capabilities::SelectedCapabilities;
+                use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+
+                let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    harness.root.clone(),
+                ).current_session_at(session).await?.0;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    owner.offered_capabilities(), &[4, 6],
+                ).ok_or("corpse client capabilities")?;
+                assert!(admitted.continuity.selected_capabilities.contains(4));
+                drive(&harness, &owner, admitted, children).await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)

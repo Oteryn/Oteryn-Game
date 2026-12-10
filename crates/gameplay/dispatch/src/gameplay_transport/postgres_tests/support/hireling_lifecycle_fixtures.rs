@@ -85,6 +85,13 @@ mod wire;
 
 const OTHER_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_2";
 
+type LegacyHirelingClient = for<'a> fn(
+    &'a Harness,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    crate::gameplay_transport::connection::AdmittedSession,
+    oteryn_protocol_oteryn::hireling::Request,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
 #[derive(Clone, Copy)]
 pub(super) enum Case {
     EssenceUse,
@@ -104,6 +111,7 @@ pub(super) enum Case {
     Wire,
     OutfitAckLost,
     LegacyWire,
+    LegacyClient(LegacyHirelingClient),
     Trader,
     MaximumSellAll,
     ShopReceipt,
@@ -847,6 +855,10 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
             &[],crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id,deps.admitted.channel_id),1,"policy-1",OFFERS,
         ).map_err(debug)?;
         return wire::replay(h, &restarted, replay).await;
+    }
+    if let Case::LegacyClient(drive) = case {
+        let summon = legacy_wire::seed_lamp(h, &authority, &owner, admitted, deps.actor).await?;
+        return drive(h, &owner, admitted, summon).await;
     }
     if matches!(case, Case::LegacyWire) {
         let replay = legacy_wire::scenario(h, &authority, &owner, admitted, deps.actor).await?;
