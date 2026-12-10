@@ -201,11 +201,12 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
         .fixture_quest_topic(session)?;
     assert_ne!(armed, 0);
     let quote = talk(&mut owner, &deps.admitted, captain, 3, &thais.keyword).await?;
+    let quoted_destination = thais.display_name();
     let quoted_fare = format!("{} gold", thais.route.price);
     assert!(
         quote
             .iter()
-            .any(|line| line.contains(&thais.keyword) && line.contains(&quoted_fare)),
+            .any(|line| line.contains(&quoted_destination) && line.contains(&quoted_fare)),
         "{quote:?}"
     );
     let topic_after_quote = owner
