@@ -2,7 +2,13 @@ use super::prey_fixtures::exchange;
 use super::*;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-use oteryn_protocol_oteryn::{CommandStatus, prey as wire};
+use oteryn_protocol_oteryn::{
+    CommandStatus, prey as wire,
+    refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+        append_command_refusal_detail,
+    },
+};
 
 use crate::gameplay_transport::guild_intent::GuildReply;
 use std::sync::atomic::Ordering;
@@ -155,9 +161,15 @@ fn scenario(fault: Fault) -> TestResult {
             crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
             true,
         );
+        let mut supported = vec![1, 6, wire::CAPABILITY_PREY_V1];
+        if matches!(fault, Fault::TimerCheckpoint) {
+            supported.extend([
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ]);
+        }
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &[1, 6, wire::CAPABILITY_PREY_V1])
-                .ok_or("Prey capability")?;
+            SelectedCapabilities::select(&offered, &supported).ok_or("Prey capability")?;
         sqlx::query("UPDATE game_prey_decision_root SET secret=$1")
             .bind([0xA9_u8; 32].as_slice())
             .execute(&h.pool)
@@ -254,25 +266,47 @@ fn scenario(fault: Fault) -> TestResult {
                 .await?;
                 assert!(matches!(outcome, GuildReply::Rejected), "{outcome:?}");
             }
-            Fault::TimerCheckpoint | Fault::PreyStore => {
-                let checkpoint = matches!(fault, Fault::TimerCheckpoint);
-                let payload = if checkpoint {
-                    wire::encode_request(&wire::Request::ListReroll { slot: 1 }).map_err(debug)?
-                } else {
-                    select
-                };
+            Fault::TimerCheckpoint => {
+                // Leave receipt reads available. The accrued minute now names a stale
+                // selection, so only the checkpoint's identity check can refuse it.
+                let mut creature = String::from("oteryn:creature.stale_prey_fixture");
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .swap_prey_selection_for_test(admitted.game_session_id, 1, &mut creature)
+                    .ok_or("live Prey selection")?;
+                let payload =
+                    wire::encode_request(&wire::Request::ListReroll { slot: 1 }).map_err(debug)?;
+                let next = admitted.continuity.next_command_id;
+                let refused = exchange(&owner, &mut admitted, &[(next, &payload)]).await?;
+
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .swap_prey_selection_for_test(admitted.game_session_id, 1, &mut creature)
+                    .ok_or("restore the live Prey selection")?;
+                let mut expected = Vec::new();
+                append_command_refusal_detail(
+                    &mut expected,
+                    admitted.continuity.selected_capabilities.as_slice(),
+                    RefusalDetail::ReplayConflict,
+                );
+                assert!(!expected.is_empty(), "negotiated refusal detail");
+                assert_eq!(refused, [(CommandStatus::Rejected, expected)]);
+            }
+            Fault::PreyStore => {
                 sqlx::query("ALTER TABLE game_character_prey_receipts RENAME TO p03_unavailable")
                     .execute(&h.pool)
                     .await?;
-                let outcome = owner.prey_command(admitted, 3, &payload).await;
+                let outcome = owner.prey_command(admitted, 3, &select).await;
                 sqlx::query("ALTER TABLE p03_unavailable RENAME TO game_character_prey_receipts")
                     .execute(&h.pool)
                     .await?;
-                if checkpoint {
-                    assert!(matches!(outcome, GuildReply::Rejected), "{outcome:?}");
-                } else {
-                    assert!(matches!(outcome, GuildReply::Unavailable), "{outcome:?}");
-                }
+                assert!(matches!(outcome, GuildReply::Unavailable), "{outcome:?}");
             }
         }
         let persisted: Vec<sqlx::types::JsonValue> =
