@@ -18,10 +18,23 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
     spell: NonZeroU32,
 ) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("Focus Serenity caster")?;
+    let session = admitted.game_session_id;
     support::play_selected(owner, admitted, async move |mut client| {
         let mut feedback = SpellFeedback::default();
         let before = *client.actor_vitals().ok_or("initial Harmony display")?;
-        assert_eq!((before.harmony, before.serene), (0, false));
+        // Solo Monks are naturally Serene. The cast must start a forced period.
+        assert_eq!((before.harmony, before.serene), (0, true));
+        let starting_save_values = {
+            let runtime = owner.runtime.lock().await;
+            owner.states.spell_states.lock().await.monk_save_values(
+                &runtime,
+                actor,
+                session,
+                owner.owner_now(),
+            )
+        };
+        assert_eq!(starting_save_values, Some((0, 0)));
         cast_selected(&mut client, &mut feedback, spell, false).await?;
         assert_eq!(feedback.text(), Some("Spell cast"));
         let after = *client.actor_vitals().ok_or("paid Harmony display")?;
