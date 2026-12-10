@@ -463,7 +463,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
-        if matches!(case, Case::P03 | Case::P09 | Case::P10) {
+        if matches!(case, Case::P09 | Case::P10) {
             super::super::daily_reward_fixtures::epoch(&h, 2).await?;
         }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
