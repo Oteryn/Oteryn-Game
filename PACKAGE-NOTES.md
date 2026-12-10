@@ -26,3 +26,10 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` (staging).
 ### Open product items
 
 - Levitate onto an occupied tile should return `Cast`. The current server returns `Rejected`. Dropped the failing occupied-landing test from the package and left the relocation behavior in place. See the M11a entry in `BUGS.md`.
+
+## f-p04
+
+- `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/receipt.rs` attaches the original wire request for live Task Board receipt binding. `task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner` exercises the missing reservation during the fee read.
+- Reverted fixes and tests — none.
+- Open product items — none recorded for P04.
+- Validation — 9 new PostgreSQL cases, 1 client replay, and 66 existing dispatch tests passed. The all-targets check passed for dispatch and client. The binding regression returned `Accepted` before the fix and `Rejected` with an empty payload after it. PostgreSQL tests used a focused local mount.
