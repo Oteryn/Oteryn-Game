@@ -2369,13 +2369,13 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     let barrier = Arc::new(SavedHouseJoinBarrier {
         stage,
         reached: Notify::new(),
-        release: Notify::new(),
+        expired: Notify::new(),
     });
     let release_holder = Notify::new();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+    let deadline = tokio::time::Instant::now() + budget;
     let admit = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
-        let deadline = tokio::time::Instant::now() + budget;
         let end = SAVED_HOUSE_JOIN_BARRIER
             .scope(
                 Arc::clone(&barrier),
@@ -2417,9 +2417,12 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     });
     let block = async {
         barrier.reached.notified().await;
+        h.root.await_ready().await?;
         let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
-        // Cancel the owner at the precise stage without delivering the commit
-        // acknowledgement to its in-memory actor installation.
+        // The join deadline only bounds holder waits. Inject expiry at the
+        // selected stage while the holder is still unavailable to the join.
+        tokio::time::sleep_until(deadline).await;
+        barrier.expired.notify_one();
         release_holder.notified().await;
         assert_eq!(
             held.return_to_pool_observed_until(Instant::now() + budget)

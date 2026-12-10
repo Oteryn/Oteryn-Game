@@ -3,6 +3,7 @@ use crate::foundation::ControlLossOperationV1;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static CONTROL_LOSS_TEST_GRACE_SECONDS: i64;
     pub(super) static LOSS_PUBLICATION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static LOSS_RECONCILIATION_PROBE: std::sync::Arc<LossReconciliationProbe>;
@@ -354,8 +355,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             ControlLossHistoryV1::Resumed { budget, .. } => budget.epoch().get().checked_add(1),
         };
-        let (Some(grace_deadline), Some(next_epoch)) =
-            (now.checked_add(SAME_SESSION_GRACE_SECONDS), next_epoch)
+        let grace_seconds = SAME_SESSION_GRACE_SECONDS;
+        #[cfg(test)]
+        let grace_seconds = CONTROL_LOSS_TEST_GRACE_SECONDS
+            .try_with(|seconds| *seconds)
+            .unwrap_or(grace_seconds);
+        let (Some(grace_deadline), Some(next_epoch)) = (now.checked_add(grace_seconds), next_epoch)
         else {
             return ControlLossResult::Unknown;
         };
