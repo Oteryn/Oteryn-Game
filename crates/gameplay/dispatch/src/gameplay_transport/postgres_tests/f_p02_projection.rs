@@ -1,4 +1,5 @@
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id};
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::bosstiary::BosstiaryBoss;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -141,18 +142,16 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
-        run(async |admin| {
-            let h =
-                Harness::create_with_admission_seed(admin, "f_p02_projection", true, false).await?;
+        with_harness("f_p02_projection", true, async |h| {
             let recovery = if matches!(case, Case::LostAck) {
-                let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-                super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+                let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+                super::house_transfer_fixtures::prepare_owned_session(h).await?;
                 Some(source)
             } else {
-                prepare_current_session(&h).await?;
+                prepare_current_session(h).await?;
                 None
             };
-            super::charm_progression_fixtures::seed(&h, &[]).await?;
+            super::charm_progression_fixtures::seed(h, &[]).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
@@ -172,7 +171,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 room,
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
             )?;
-            let mut owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(h, &authority);
             owner.active_generation = generation.active();
             if let Some(source) = &recovery {
                 owner.evidence = &source.evidence;
@@ -201,17 +200,16 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 .ok_or("canonical bosses")?;
 
             match case {
-                Case::LostAck => lost_paid_removal_ack(&h, &owner, &mut admitted).await?,
-                Case::Daily => daily_equipment(&h, &owner, &mut admitted, fence, bosses).await?,
-                Case::Projection => reference_projection(&h, &owner, &mut admitted, bosses).await?,
-                Case::Refusals => refusal_cases(&h, &owner, &mut admitted, bosses).await?,
-                Case::Thresholds => category_thresholds(&h, &owner, fence, bosses).await?,
-                Case::DeathRace => death_race(&h, &owner, &mut admitted, fence, bosses).await?,
+                Case::LostAck => lost_paid_removal_ack(h, &owner, &mut admitted).await?,
+                Case::Daily => daily_equipment(h, &owner, &mut admitted, fence, bosses).await?,
+                Case::Projection => reference_projection(h, &owner, &mut admitted, bosses).await?,
+                Case::Refusals => refusal_cases(h, &owner, &mut admitted, bosses).await?,
+                Case::Thresholds => category_thresholds(h, &owner, fence, bosses).await?,
+                Case::DeathRace => death_race(h, &owner, &mut admitted, fence, bosses).await?,
             }
             drop(owner);
             drop(authority);
             drop(seal);
-            h.cleanup().await?;
             eprintln!("POSTGRES_CASE_COMPLETED {name}");
             Ok(())
         })
@@ -501,6 +499,9 @@ async fn death_race(
     sqlx::query("LOCK TABLE game_character_boss_slot_operations IN SHARE MODE")
         .execute(&mut *lock)
         .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
     let equip = exchange(
         owner,
         admitted,
@@ -510,7 +511,19 @@ async fn death_race(
         },
     );
     let death = async {
-        while !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM pg_locks WHERE relation='game_character_boss_slot_operations'::regclass AND mode='RowExclusiveLock' AND NOT granted)").fetch_one(&mut *lock).await? {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT FROM pg_locks
+                WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND relation = 'game_character_boss_slot_operations'::regclass
+                  AND mode = 'RowExclusiveLock' AND NOT granted
+                  AND $1 = ANY(pg_blocking_pids(pid))
+            )",
+        )
+        .bind(blocker)
+        .fetch_one(&mut *lock)
+        .await?
+        {
             tokio::task::yield_now().await;
         }
         let died_at: i64 =
