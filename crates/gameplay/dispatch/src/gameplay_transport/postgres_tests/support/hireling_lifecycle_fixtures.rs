@@ -939,7 +939,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(inbox_count(h).await?, 1);
     seed_identity(h, hireling, lamp).await?;
     if matches!(case, Case::LampPending | Case::LampCommitRollback) {
-        return lamp_pending::scenario(h, &owner, admitted, deps.actor, hireling, case == Case::LampCommitRollback).await;
+        return lamp_pending::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::LampCommitRollback)).await;
     }
 
     let state = owner

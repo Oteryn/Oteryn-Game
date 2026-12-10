@@ -698,7 +698,8 @@ pub(super) async fn item_shop_and_talisman_cases(
         rollback_cases::start_fault_witness(harness).await?;
         let sqlstate = if fault == RollbackFault::TalismanTimeout { "25P04" } else { "23514" };
         let trigger = format!("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='{sqlstate}'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();");
-        sqlx::raw_sql(&trigger)
+        // The only interpolation is one of the two fixed fixture SQLSTATE values above.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
             .execute(&harness.pool).await?;
         let command = admitted.continuity.next_command_id;
         let failed = serve_attempt(owner, admitted, command, &[full_request(17, 0, "")]).await;

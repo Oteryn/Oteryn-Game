@@ -50,7 +50,10 @@ fn recovery_case(rollback: bool) -> TestResult {
             let result = scenario(&h, rollback).await;
             h.cleanup().await?;
             result?;
-            eprintln!("PG_MARKER house-sale rollback={rollback} elapsed={:?}", started.elapsed());
+            eprintln!(
+                "PG_MARKER house-sale rollback={rollback} elapsed={:?}",
+                started.elapsed()
+            );
             Ok(())
         })
     })
@@ -59,7 +62,11 @@ fn recovery_case(rollback: bool) -> TestResult {
 async fn scenario(h: &Harness, rollback: bool) -> TestResult {
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
     let deps = Dependencies::new()?;
     let owner = deps.owner(h, &authority);
     initialize_positioned_actor_with_lease(&owner, &deps).await?;
@@ -121,7 +128,12 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
             "the transaction must reach the deferred COMMIT fault"
         );
         assert_eq!(replies, vec![(CommandStatus::Rejected, Vec::new())]);
-        assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+        assert!(
+            !owner
+                .states
+                .command_ingress
+                .pending_reconciliation(reference)
+        );
         assert_eq!(sale_receipts(h).await?, 0);
         return Ok(());
     }
@@ -142,21 +154,36 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
             Poll::Pending => Poll::Pending,
         })
         .await;
-        assert!(before_commit.is_none(), "the real command must reach its writer");
+        assert!(
+            before_commit.is_none(),
+            "the real command must reach its writer"
+        );
         let (result, stalled) = crate::durability::with_stalled_commit_response(serving).await;
-        assert!(stalled, "PostgreSQL must commit before the writer loses its reply");
+        assert!(
+            stalled,
+            "PostgreSQL must commit before the writer loses its reply"
+        );
         result?
     };
     assert_eq!(sale_receipts(h).await?, 1, "the sale must reach COMMIT");
     assert!(replies.is_empty(), "{replies:?}");
-    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
     maintain_ready(owner.root).await?;
     assert_eq!(
-        owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await,
+        owner
+            .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
+            .await,
         ControlLossResult::Recorded,
     );
     let (current, _) = store.current_session_at(admitted.game_session_id).await?;
-    let epoch = current.current_control_loss_epoch().ok_or("sale loss epoch")?;
+    let epoch = current
+        .current_control_loss_epoch()
+        .ok_or("sale loss epoch")?;
     let armed = Arc::new(AtomicBool::new(true));
     assert_eq!(
         with_commit_transport_loss(
@@ -166,14 +193,27 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
         .await,
         None
     );
-    assert!(!armed.load(Ordering::Acquire), "the retained receipt read must reach its COMMIT");
-    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    assert!(
+        !armed.load(Ordering::Acquire),
+        "the retained receipt read must reach its COMMIT"
+    );
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
     maintain_ready(owner.root).await?;
-    owner.recover_pending_use_receipt_at_loss(&admitted, Some(epoch)).await.ok_or("settle lost sale")?;
+    owner
+        .recover_pending_use_receipt_at_loss(&admitted, Some(epoch))
+        .await
+        .ok_or("settle lost sale")?;
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
     let ingress = &owner.states.command_ingress;
     assert!(!ingress.pending_reconciliation(reference));
-    ingress.recover_trade_continuity(&mut admitted).ok_or("sale continuity")?;
+    ingress
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("sale continuity")?;
     assert!(ingress.resumable(&admitted));
     let mut stream = SessionCommandStream::open(Some(ingress), &admitted).ok_or("sale stream")?;
     let Ok(CommandAction::Replay(frame, _)) = stream.begin(
@@ -185,7 +225,8 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
         return Err("House Sale must replay the original result".into());
     };
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
-    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+    let result =
+        oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
     assert_eq!(result.status, CommandStatus::DuplicateReplay);
     let reply = wire::decode_reply(result.payload).map_err(debug)?;
     assert_eq!(reply.rows[0].move_out_state, 1);
@@ -194,7 +235,9 @@ async fn scenario(h: &Harness, rollback: bool) -> TestResult {
 }
 
 async fn sale_receipts(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM game_house_sale_commands")
-        .fetch_one(&h.pool)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_house_sale_commands")
+            .fetch_one(&h.pool)
+            .await?,
+    )
 }

@@ -372,13 +372,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             (fence, request, state.sex, content)
         };
-        if !current_runtime(
-            &self.runtime.lock().await,
-            actor,
-            command.game_session_id,
-            &fence,
-            &content,
-        ) {
+        let current = {
+            let runtime = self.runtime.lock().await;
+            current_runtime(&runtime, actor, command.game_session_id, &fence, &content)
+        };
+        if !current {
             self.states.appearance_commands.settle(command.game_session_id, command.command_id);
             return Some(wire::ChangeResult::Rejected);
         }
