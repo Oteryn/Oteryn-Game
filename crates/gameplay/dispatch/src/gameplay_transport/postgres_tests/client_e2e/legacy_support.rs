@@ -612,7 +612,7 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
             .await?;
-        if matches!(case, Case::M01 | Case::M02) {
+        if matches!(case, Case::M01 | Case::M02 | Case::M03) {
             // These cases pre-position a fresh actor, bypassing the first-entry tracker.
             let fence = crate::gameplay_transport::AdmissionRetryBudget::for_root(
                 &admitted.game_session_id,
