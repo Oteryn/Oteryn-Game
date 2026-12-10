@@ -234,17 +234,10 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                 None
             };
             if client {
-                use crate::gameplay_transport::{
-                    capabilities::SelectedCapabilities,
-                    connection::FirstEntryOutcome,
-                };
-                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(session).await?;
+                use crate::gameplay_transport::connection::FirstEntryOutcome;
                 let mut admitted = deps.admitted;
                 admitted.first_entry = FirstEntryOutcome::Positioned;
-                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-                admitted.continuity.selected_capabilities =
-                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 276])
-                        .ok_or("condition status capability")?;
+                admitted.item_fence = Some(current_fence(&owner, session).await?.item_fence());
                 let paid = c17b::exercise(&owner, admitted, spell).await?;
                 let costs: Vec<(i64, i64)> = sqlx::query_as(
                     "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint,
