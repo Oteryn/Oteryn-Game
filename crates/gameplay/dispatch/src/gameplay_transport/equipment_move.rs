@@ -749,18 +749,18 @@ async fn move_equipment_inner(
     let lane = if changes_extra {
         admission.task_board_lane_after_kills().await
     } else {
-        admission.try_spell_lane_permit().await.checkout_outcome()
+        match admission.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => {
+                super::CheckoutOutcome::Acquired(Some(permit))
+            }
+            super::CheckoutOutcome::Busy(busy) => super::CheckoutOutcome::Busy(busy),
+            super::CheckoutOutcome::Failed(error) => super::CheckoutOutcome::Failed(error),
+        }
     };
     let _permit = match lane {
-        super::CheckoutOutcome::Acquired(permit) => permit,
+        super::CheckoutOutcome::Acquired(Some(permit)) => permit,
+        super::CheckoutOutcome::Acquired(None) => return EquipmentMoveResult::Deferred,
         super::CheckoutOutcome::Busy(busy) => return EquipmentMoveResult::Busy(busy),
-        super::CheckoutOutcome::Failed(crate::durability::DurabilityError::Unavailable)
-            if changes_extra =>
-        {
-            // An earlier death still owns its reward qualification. The same equipment
-            // request can retry after the reward drains.
-            return EquipmentMoveResult::Unknown;
-        }
         super::CheckoutOutcome::Failed(error) => {
             super::report_checkout_failure(&error);
             return refused(RejectionStage::EquipmentAvailability);
