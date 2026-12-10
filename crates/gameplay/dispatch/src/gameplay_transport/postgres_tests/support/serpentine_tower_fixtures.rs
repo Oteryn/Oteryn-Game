@@ -173,7 +173,7 @@ pub(super) async fn exercise(
                 &admitted.game_session_id,
                 owner.root,
             )
-            .retry_command_guard(async {
+            .retry_command_guard(async || {
                 owner.root.read_item_loop_ground_for_scope(fence.runtime_scope).await
             })
             .await
