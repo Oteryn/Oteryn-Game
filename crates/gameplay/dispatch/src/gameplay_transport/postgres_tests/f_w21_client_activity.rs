@@ -1,8 +1,9 @@
 use super::activity_runtime_fixtures::allocate_ready_instance;
 use super::boss_activity_fixtures::{exchange_command, issue_content_and_reset};
 use super::boss_difficulty_fixtures::exchange;
-use super::fixture::{self, Harness, debug, run};
+use super::fixture::{self, Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{Dependencies, TestResult, reset};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
@@ -55,12 +56,10 @@ fn check(name: &'static str, lose_ack: bool) -> TestResult {
 }
 
 fn scenario(lose_ack: bool) -> TestResult {
-    run(async |admin| {
-        reset();
-        let h =
-            Harness::create_with_admission_seed(admin, "w21_client_activity", true, false).await?;
-        let evidence = RecoverySource::start(&h).await?;
-        prepare_owned_session(&h).await?;
+    reset();
+    with_harness("w21_client_activity", true, async |h| {
+        let evidence = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
         let world = fixture::fence(1)?.runtime_scope.world_id();
         let (controller, source) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
@@ -80,7 +79,7 @@ fn scenario(lose_ack: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let mut owner = deps.owner(&h, &authority);
+        let mut owner = deps.owner(h, &authority);
         owner.evidence = &evidence.evidence;
         owner.active_generation = controller.active();
         owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
@@ -162,9 +161,9 @@ fn scenario(lose_ack: bool) -> TestResult {
             .activity_runtimes
             .remember(admitted)
             .map_err(|_| "remember origin")?;
-        issue_content_and_reset(&h, &pin).await?;
+        issue_content_and_reset(h, &pin).await?;
         let instance = register_room(
-            &h,
+            h,
             &owner,
             source_cell,
             &instance_room,
@@ -207,7 +206,7 @@ fn scenario(lose_ack: bool) -> TestResult {
         assert_eq!(scope, instance_id);
         assert_eq!(difficulty, 1);
 
-        let cooldown = cooldown_receipt(&h, &handoff).await?;
+        let cooldown = cooldown_receipt(h, &handoff).await?;
         if lose_ack {
             // The client receives no Start result. Reconnect using the pre-switch session.
             assert!(panel.pending);
@@ -251,7 +250,7 @@ fn scenario(lose_ack: bool) -> TestResult {
                     .await?,
                 1
             );
-            assert_eq!(cooldown_receipt(&h, &handoff).await?, cooldown);
+            assert_eq!(cooldown_receipt(h, &handoff).await?, cooldown);
             for action in [
                 Request::Start {
                     context,
@@ -288,7 +287,7 @@ fn scenario(lose_ack: bool) -> TestResult {
                 .await
                 .map_err(|_| "resolve recovered room")?
                 .ok_or("recovered room owner")?;
-            defeat_and_replay_reward(&h, &destination, admitted, instance_id).await?;
+            defeat_and_replay_reward(h, &destination, admitted, instance_id).await?;
             boss_encounter::COMMAND_TYPE_BOSS_DEFEATED
         } else {
             boss_encounter::COMMAND_TYPE_BOSS_TIMEOUT

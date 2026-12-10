@@ -1,7 +1,8 @@
 use super::antidup::totals;
 use super::cyclopedia_fixtures::support;
-use super::fixture::{Harness, debug, run};
+use super::fixture::{Harness, debug};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition, NodeId};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -84,16 +85,14 @@ async fn pool(h: &Harness) -> TestResult<i64> {
 }
 
 fn scenario(case: Case) -> TestResult {
-    run(async move |admin| {
-        reset();
-        let h = Harness::create_with_admission_seed(admin, "f_w12_donation_refusals", true, false)
-            .await?;
+    reset();
+    with_harness("f_w12_donation_refusals", true, async |h| {
         let recovery = if matches!(case, Case::LostAck) {
-            let source = RecoverySource::start(&h).await?;
-            prepare_owned_session(&h).await?;
+            let source = RecoverySource::start(h).await?;
+            prepare_owned_session(h).await?;
             Some(source)
         } else {
-            prepare_current_session(&h).await?;
+            prepare_current_session(h).await?;
             None
         };
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -113,7 +112,7 @@ fn scenario(case: Case) -> TestResult {
         let cells = world
             .movement_cells(activation_pin.qualified_room().movement_cells())
             .map_err(debug)?;
-        support::seed(&h, world.base().digest()).await?;
+        support::seed(h, world.base().digest()).await?;
         // Map-only seed digests are replaced by the actual runtime's artifacts for STEP.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
@@ -170,7 +169,7 @@ fn scenario(case: Case) -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let mut owner = deps.owner(&h, &authority);
+        let mut owner = deps.owner(h, &authority);
         owner.movement_cells = (&cells).into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
         owner.active_generation = Some(generation);
@@ -218,10 +217,10 @@ fn scenario(case: Case) -> TestResult {
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
         match case {
-            Case::Refusals => verify_refusals(&h, &owner, &deps, admitted).await?,
-            Case::LostAck => replay_after_lost_ack(&h, &owner, admitted).await?,
+            Case::Refusals => verify_refusals(h, &owner, &deps, admitted).await?,
+            Case::LostAck => replay_after_lost_ack(h, &owner, admitted).await?,
             Case::SelectionRace => {
-                selection_and_donation_preserve_winning_epoch(&h, &mut owner, admitted).await?
+                selection_and_donation_preserve_winning_epoch(h, &mut owner, admitted).await?
             }
             Case::Speed => {
                 sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
@@ -244,7 +243,7 @@ fn scenario(case: Case) -> TestResult {
                     )
                     .await
                     .map_err(debug)?;
-                verify_speed_and_record_frames(&h, &mut owner, &deps, admitted).await?;
+                verify_speed_and_record_frames(h, &mut owner, &deps, admitted).await?;
             }
         }
         eprintln!("POSTGRES_CASE_COMPLETED {}", case.name());
