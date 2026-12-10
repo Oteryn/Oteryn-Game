@@ -1080,3 +1080,128 @@ pub(super) fn varint_field(out: &mut Vec<u8>, tag: u8, mut value: u64) {
     }
     out.push(value as u8);
 }
+
+pub(super) fn wheel_scenario(
+    drive: impl for<'h> AsyncFnOnce(
+        &'h Harness,
+        ClientSession,
+        oteryn_client_ui::wheel_allocation::WheelPanel,
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
+    use super::super::atelier_fixtures::fixture as atelier;
+    use super::super::tutorial_vitals_fixture as vitals;
+    use crate::durability::character_wheel::WheelRuleset;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::durability::npc_purchase::PurchaseOutcome;
+    use crate::gameplay_transport::{
+        item_fence_of,
+        spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
+    };
+    use oteryn_client_ui::wheel_allocation::{Intent, WheelPanel};
+    use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
+    use std::sync::Arc;
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("client-e2e-wheel".into())
+        .stack_size(256 << 20)
+        .spawn(move || {
+            run(async move |admin| {
+                let h = Harness::create_with_admission_seed(admin, "client_e2e_wheel", true, false).await?;
+                let request = prepare_current_session(&h).await?;
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+                let (generation, pin) =
+                    super::super::death_ml_loss_composed_fixtures::production_generation_with_source(
+                        world,
+                        "content-1",
+                        Some(include_bytes!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                        ))),
+                    )?;
+                vitals::publish_native_activation(&h, &pin).await?;
+                let room = pin.qualified_room().clone();
+                let deps = Dependencies::with_content(
+                    pin.into_channel_parts().0,
+                    room,
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
+                let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+                h.root.latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                ).await.map_err(debug)?;
+                let gate = SpellPremiumCoordinator::new(
+                    consumer, Some(clock), Some(activation), Some(h.root.clone()),
+                );
+                let data = WheelGemData::embedded().map_err(debug)?;
+                let mut owner = deps.owner(&h, &authority);
+                owner.active_generation = generation.active();
+                owner.wheel_ruleset = Some(Arc::new(
+                    WheelRuleset::from_catalogue(data.revision(), data.wheel()).map_err(debug)?,
+                ));
+                owner.premium_coordinator = Some(&gate);
+                owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(
+                    Some(&deps.room), Some(&deps.room),
+                );
+                let session = deps.admitted.game_session_id;
+                owner.admit_premium(id(40), session);
+                atelier::eligible_at_level(&h.pool, 51).await?;
+                let purchase = atelier::prepare(&h).await?;
+                let fence = owner.current_quest_fence(session).await.map_err(debug)?.ok_or("promotion fence")?;
+                let purchase = owner.revision_sequencer.acquire(fence.character_id).await
+                    .commit_npc_purchase(&h.root, &authority, &h.node, fence, purchase, &gate)
+                    .await.map_err(debug)?;
+                assert!(matches!(purchase, PurchaseOutcome::Committed(_)));
+                vitals::native_asset_revisions(&h, generation.active().ok_or("native Wheel generation")?).await?;
+                vitals::admit(&owner, &deps, &request).await?;
+                assert!(owner.refresh_and_apply_spell_access(deps.actor, session).await.premium_gate().premium_current());
+                owner.admit_wheel_session(session).await;
+                let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(session).await?;
+                deps.runtime.lock().await
+                    .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+                    .map_err(debug)?;
+                let mut admitted = deps.admitted;
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = item_fence_of(current);
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    owner.offered_capabilities(), &[wire::wheel::CAPABILITY_WHEEL_ALLOCATION_V1],
+                ).ok_or("Wheel capability selection")?;
+                assert!(admitted.continuity.selected_capabilities.contains(wire::wheel::CAPABILITY_WHEEL_ALLOCATION_V1));
+                with_client(&owner, admitted, async |mut peer| {
+                    let mut panel = WheelPanel { selected: true, ..Default::default() };
+                    assert_eq!(wheel_action(&mut peer, &mut panel, Intent::Refresh, 159).await?, client::CommandStatus::Accepted);
+                    drive(&h, peer, panel).await
+                }).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "client Wheel scenario panicked")?
+        .map_err(Into::into)
+}
+
+pub(super) async fn wheel_action(
+    session: &mut ClientSession,
+    panel: &mut oteryn_client_ui::wheel_allocation::WheelPanel,
+    intent: oteryn_client_ui::wheel_allocation::Intent,
+    occurrence: u8,
+) -> TestResult<client::CommandStatus> {
+    use oteryn_client_ui::wheel_allocation as ui;
+    let command = ui::request(panel, intent, id(occurrence)).ok_or("Wheel panel command")?;
+    let response = client::wheel_allocation::send(session, &command).await?;
+    assert!(ui::apply_result(panel, &response), "wheel and atelier view");
+    assert!(panel.synchronized);
+    Ok(response.status)
+}
