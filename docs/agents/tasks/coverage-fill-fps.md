@@ -9,21 +9,19 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 - `crates/gameplay/durability/src/durability/private_channel.rs` keeps the room projection accessible after a same-session reconnect. `lost_create_invite_and_tell_acknowledgements_replay_once_after_reconnect` failed with a missing resumed owner projection when the old predicate was restored.
 - `crates/gameplay/durability/src/durability/character_chat_recipient.rs` keeps a player with an active replacement transport reachable by tell. The same test returned `NotOnline` for the resumed player when the old recipient predicate was restored.
 - `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/dequeue.rs` and `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs` fence tell dequeue to the current transport and the classified queue entry. `superseded_connection_cannot_take_the_reconnected_recipients_tell` failed because the predecessor consumed the tell when these changes were restored to staging.
-- Reverted the invitation target predicate change in `crates/gameplay/durability/src/durability/private_channel/mutations.rs`. The reconnect test stays green with the old predicate because it invites a fresh target.
-- Open in the [gameplay defects](#gameplay-defects) are cross-node ghost visibility for tells and invitation eligibility for resumed targets.
+- The initial package reverted the unproved invitation target predicate change. The [review follow-up](#pr-3937-review-follow-up) covers resumed Invite and Exclude targets and ghost tell delivery.
 - The existing guild-chat custody test also failed on the pre-merge production code with `Unavailable(RootNotReady)`. Its fixture now gives the exclusion writer a separate ready database holder while preserving the original concurrency assertions.
 - Validation passed in dispatch and durability with all targets checked and 35 distinct tests passed (4 new, 31 existing). The corrected guild-chat case was rerun individually.
 
 ### S04c Public chat
 
 - `crates/gameplay/durability/src/durability/chat_public.rs` keeps public room access available to a resumed session with an active transport and a historical loss epoch. `public_chat_replays_committed_help_mute_after_lost_ack_without_extending_it` failed because Help disappeared after replay when the old predicate was restored.
-- Reverted the Help-target lookup change in the same file. The test resumes the moderator and uses the original mute target throughout. It does not exercise a resumed target.
-- Open in the [gameplay defects](#gameplay-defects) is Help target eligibility after reconnect.
+- The initial package reverted the unproved Help target lookup change. The [review follow-up](#pr-3937-review-follow-up) now exercises a resumed target for both moderation actions.
 - Validation passed with all touched crates checked for all targets and 7 tests passed (5 new, 2 existing).
 
 ### S05 Housing auctions and rent
 
-- `crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs` reports an unfunded personal house bid using the existing `InsufficientFunds` disposition. `f_s05_refused_house_intents_leave_title_and_escrow_unchanged` received generic rejection with the old mapping and checked that title and escrow did not change.
+- `crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs` reports an unfunded personal house bid. The [review follow-up](#pr-3937-review-follow-up) tests the generic rejection and negotiated `InsufficientFunds` detail for a house-only client.
 - All production changes from this member are retained.
 - Open in the [gameplay defects](#gameplay-defects) are a distinct expired-auction reply (a wire contract change) and the seven-day rent warning schedule (a migration).
 - Validation passed with all touched crates checked for all targets and 17 tests passed (7 new, 10 existing).
@@ -59,17 +57,16 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 
 - `crates/gameplay/durability/src/durability/private_channel.rs:166` and `crates/gameplay/durability/src/durability/character_chat_recipient.rs:43`. Expected a resumed owner to retain the room projection and an active resumed player to remain eligible to receive tells. The database showed an active replacement transport at generation 2 with loss epoch 1. The old predicate rejected the room projection and returned zero tell recipients. Fixed in `5ab86fb5f16860f6393fe30cd99b911c1fdfb6a9`.
 - `crates/gameplay/dispatch/src/gameplay_transport/guild_chat/dequeue.rs:54` and `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:668`. Expected the predecessor to receive `None` and leave the new tell queued for the replacement. The predecessor instead took `Some(Private { speaker_name: "World Receiver", text: "only the replacement can read this" })`. Fixed in `57f3a5ef1f10d2c397dfa6403e0df246ec855b02`.
-- **NOT FIXED** `crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1556` and `crates/gameplay/durability/src/durability/character_chat_recipient.rs:42`. Crystal `201189f8` `src/game/game.cpp:6874-6883` delivers the tell to a ghost recipient and replies `NotOnline` to an ordinary sender. The live cross-node case delivered the exact line and replied `Ok`. A fix needs the staff mechanic to expose authorized cross-node ghost visibility and sender access. The failing parity test is preserved in draft commit `64206c2310c0fe4f36fe94ba0ac47840e6644733`.
-- **OPEN** `crates/gameplay/durability/src/durability/private_channel/mutations.rs:83` still filters room invitation targets by an empty loss epoch. The reconnect fixture invites a fresh target and passes with this predicate restored. Coverage for inviting a resumed target is pending.
+- The [review follow-up](#pr-3937-review-follow-up) fixed cross-node ghost tell visibility and room Invite and Exclude for resumed targets.
 
 ### S04c production defects
 
 - `crates/gameplay/durability/src/durability/chat_public.rs:59` required an empty loss epoch for public-chat access. Expected a resumed session with a current transport to remain eligible. Actual result after a real Help mute and reconnect was a successful receipt replay followed by a missing Help room. Reconnect intentionally retains the historical epoch at `crates/gameplay/durability/src/durability/admission_journal.rs:481`. Fix `4f2ca0bc31b8472f3a0599610a6cf1514958ef64`.
-- **OPEN** `crates/gameplay/durability/src/durability/chat_public.rs:425` still filters Help targets by an empty loss epoch. The lost-ack case resumes the moderator and retains the original mute target. Coverage for a resumed target is pending.
+- The [review follow-up](#pr-3937-review-follow-up) fixed Help Mute and Unmute for resumed targets.
 
 ### S05 defects
 
-- Fixed in `775d0c24096d07056fd9a62b6762213e30d17e3b`. `crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:157` returned the generic house rejection (disposition 2) for a 90-gold bid plus 20 gold in rent against a 100-gold balance. The expected reply was InsufficientFunds (disposition 8), using the existing house disposition.
+- A 90-gold bid plus 20 gold in rent against a 100-gold balance exercises the unfunded path. The [review follow-up](#pr-3937-review-follow-up) applies the reply negotiated by the peer.
 - NOT FIXED. `crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:160` returns the generic house rejection for an expired personal auction. HOUSE-OWN-0 §11 specifies AuctionClosed. The durable owner exposes AuctionClosed, but a distinct client reply requires extending the wire contract.
 - NOT FIXED. `apps/game-server/migrations/3611_house_rent_warning_text.sql:160` schedules the next warning one monthly billing period after warning 1. The PostgreSQL reproduction expected overdue warning 2 in the seven-day grace window and the worker returned false. Matching Crystal 201189f8 `src/map/house/house.cpp:1000-1035` and Tibia Wiki's seven-day grace requires a migration. The reproduction is in the branch history at `af5b151c7`.
 
@@ -87,3 +84,34 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` from `origin/staging`. PostgreSQ
 
 - `crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:126` — After the author disconnected and resumed, an eligible observer that had already received start should receive stop. The baseline returned `None` and left the observer showing start. Fixed in `f098cf83f724a0b637597a7de2c955c8d5ea7613`.
 - `crates/client-ui/src/features/0233-player-typing/state.rs:24` — A resumed session should clear the previous indicator for a speaker still in its spatial snapshot. The baseline preserved the indicator through session initialization. Fixed in `c6e89c00503e1da50412c0744ae89bf771b063b5`.
+
+## PR #3937 review follow-up
+
+### Production P1
+
+- `house_intent.rs` preserves disposition 2 for `HOUSE_V1` peers lacking `GUILDHALL_V1`, and sends typed `InsufficientFunds` detail to peers that negotiated refusal details. `f_s05_refused_house_intents_leave_title_and_escrow_unchanged` received `[8, 8, 16, 0]` before the fix and `[8, 2, 16, 0]` afterward. It also checks the detail, title, and escrow.
+- `private_channel/mutations.rs` and `chat_public.rs` resolve targets from their active transport. A same-session resume retains the loss epoch written by `admission_journal.rs`. The private room reconnect test received `NotOnline` on Invite before the fix and afterward verifies Invite, Join, Exclude, and membership removal. The Help lost-ack test received `NotOnline` on Mute before the fix and afterward verifies Mute and Unmute both apply to the resumed target. Crystal `201189f8` resolves the live named player for these actions in `src/game/game.cpp:3862` and `data/chatchannels/scripts/help.lua:20`.
+- `character_chat_recipient.rs` and `chat_intent.rs` deliver tells to ghosts and conceal the recipient's presence from ordinary senders, matching Crystal `201189f8` `src/game/game.cpp:6861`. `superseded_connection_cannot_take_the_reconnected_recipients_tell` received `Ok` for the ghost tell before the fix and afterward verifies `NotOnline` together with the exact line queued for the recipient.
+
+### Tests P1
+
+- The S04b, S04c, S05, S13a, S14a, and S19 PostgreSQL fixture runners release both database and recovery directory after a scenario returns an error or unwinds. When cleanup also fails, the scenario's original error or panic is preserved.
+- The five chat relay cases seed a ready replay window while using the real PostgreSQL listener and relay path. Public delivery waits for the relay without a 50 ms poll delay.
+- The S13a party read-failure case freezes its owner clock for the cast and cooldown assertions before injecting the roster revision fault.
+- The S13a refusal replay case records through a second ordered cast result and checks for vitals across the refusal interval, including frames emitted after the original result.
+- The S13a bundle fixture installs the party room in the combat slot. The qualified slot stays empty, as in `apps/game-server/src/node/serve.rs`.
+
+### Review validation
+
+Local PostgreSQL verification passed 36 cases across the updated mechanics and their existing chat and party coverage. The same dispatch test run passed `a_bundle_world_seam_has_no_qualified_room` and `every_gate_call_is_inventoried`. It used a smaller local test partition to fit the Cloud memory limit. The failing pre-fix Help assertion also completed cleanup without adding a database or recovery directory to the local cluster fixtures.
+
+Both shard layouts cover all 4,331 named tests exactly once. The largest per-shard increase from `9788a09f` is 7,743 bytes, within the 20,000-byte allowance.
+
+`cargo fmt --all --check` and `cargo clippy --locked` with `-D warnings` passed for the review changes. Clippy checked dispatch, durability, and game-server individually.
+
+### P2 backlog
+
+- Control the rent worker timestamp to test the exact 30-day comparison.
+- Lose the first reply in the party-spell replay test and exercise the original socket in the superseded-generation test.
+- Change the tell queue head between classification and dequeue to exercise the queue-head guard independently of the generation fence.
+- Classify guild custody frame prefixes before releasing the exclusion writer. Acknowledge liveness probes in the private-chat, public-chat, and Team Finder fixture readers.
