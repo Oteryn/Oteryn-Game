@@ -489,8 +489,8 @@ fn scenario(
         tx.commit().await?;
 
         if bag_key == "oteryn:item.tibia.i6506" {
-            // A fixture has no node driver to replenish retired ready holders.
-            // Without maintenance this unknown USE outcome disconnects the wire.
+            // A refused prewrite checkout parks the command. Poll the owner
+            // under the same park detector as the wire route.
             let mut holders = Vec::new();
             while let Ok(holder) = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()) {
                 holders.push(holder);
@@ -500,13 +500,13 @@ fn scenario(
             }
             assert!(owner.root.has_ready_demand());
             assert!(!owner.root.is_ready());
-            assert!(matches!(
-                owner
-                    .use_reward_bag(deps.actor, command(fence), ItemKey::Instance(source))
-                    .await,
-                Some(None)
-            ));
+            let attempt = crate::gameplay_transport::detect_parked_command(
+                owner.use_reward_bag(deps.actor, command(fence), ItemKey::Instance(source)),
+            )
+            .await;
+            assert!(attempt.is_err(), "empty holder must park before the craft write");
             assert_eq!(craft_count().await?, 0);
+            owner.root.await_ready().await?;
         }
         admitted.continuity.next_command_id = if nested { command_id - 1 } else { command_id };
         let (next, result, payload) = if nested {
@@ -523,7 +523,6 @@ fn scenario(
             use super::event_object_uncertainty::exchange_item_uncertain;
             use crate::durability::item_craft::lose_item_craft_ack;
 
-            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
             let mut disconnected = lose_item_craft_ack(exchange_item_uncertain(
                 &owner,
                 admitted,

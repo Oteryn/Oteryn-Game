@@ -305,7 +305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         request: ItemUseRequest,
         wire: &[u8],
-        permit: SpellLanePermit,
+        mut permit: SpellLanePermit,
     ) -> Result<UseOutcome, ()> {
         let fence = command.item_fence.ok_or(())?;
         let command_ref = CommandRef::new(
@@ -360,10 +360,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "the competing cast got the lane before the reset"
                     );
                 }
+                // The COMMIT may have retired the holder. Keep the logical lane
+                // reserved while releasing its no-holder-wait permit for the read.
+                use crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit;
+                let lane = permit.detach_receipt((), |()| {
+                    Box::new(UnresolvedSpellCommit::KooldownAidReadCancelled)
+                });
                 let retry = AdmissionRetryBudget::for_command(self.root);
                 let receipt = self
                     .current_kooldown_aid_receipt(&retry, fence, command_ref, wire)
                     .await;
+                drop(retry);
+                (permit, ()) = lane.resume().await.ok_or(())?;
                 #[cfg(test)]
                 let receipt = super::super::super::fail_consumable_lookup(receipt);
                 match ConsumableSettlement::from(receipt) {
@@ -409,6 +417,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             if !ours {
                 return Ok(());
+            }
+            let fence = command.item_fence.ok_or(())?;
+            if !states.current_cooldown_transport(
+                actor,
+                command.game_session_id,
+                fence.connection_generation.get(),
+            ) {
+                return Err(());
             }
         }
         if disposition != UseDisposition::Committed {
