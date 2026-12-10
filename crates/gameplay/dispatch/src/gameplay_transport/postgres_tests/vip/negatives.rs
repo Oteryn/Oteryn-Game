@@ -1,6 +1,10 @@
 use super::*;
+use crate::durability::DurabilityError;
 use crate::foundation::{ConnectionGeneration, ScopeOwnershipGeneration};
-use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmissionRefusal,
+};
+use oteryn_protocol_oteryn::vip as wire;
 
 pub(super) async fn fences(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -55,12 +59,28 @@ pub(super) async fn fences(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    assert!(
-        owner
-            .vip_command(admitted, add_command, 48, &named(1, "Alice"))
-            .await
-            .is_none()
-    );
+    let fence = admitted.item_fence.ok_or("VIP replay fence")?;
+    let payload = named(1, "Alice");
+    let kind = wire::COMMAND_TYPE_VIP_LIST;
+    let request = wire::decode_request(kind, &payload).map_err(debug)?;
+    let durable = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+        .retry_command_guard(async || {
+            owner.root.prepare_vip(
+                owner.character, owner.holder, fence, add_command, request.clone(),
+            ).await
+        })
+        .await;
+    let response = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+        .retry_unavailable(async || {
+            let response = owner.vip_command(admitted, add_command, kind, &payload).await;
+            if response.as_deref().is_some_and(|bytes| {
+                wire::decode_result(bytes).is_ok_and(|result| result.code == 9)
+            }) {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            Ok(response)
+        })
+        .await;
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -70,6 +90,12 @@ pub(super) async fn fences(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    assert!(
+        matches!(durable, Err(DurabilityError::Unavailable)),
+        "a stale issuer must fail the durable pre-replay check"
+    );
+    let response = response.map_err(debug)?.ok_or("typed stale issuer refusal")?;
+    assert_eq!(response, wire::encode_result(10, 0, 0, 0, "").map_err(debug)?);
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_vip_command_receipts")
         .fetch_one(pool)
         .await?;

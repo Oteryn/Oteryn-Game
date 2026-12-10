@@ -1602,19 +1602,34 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         assert_eq!(before_contention.1.phase, 1);
         // Exercise the background refresh at the exact point where the fixture
         // takes a holder to qualify its unavailable-observation path.
-        let (refreshed, held) = join_two(owner.staff_refresh(admitted[0]), async {
-            let _lane = owner
-                .spell_lane
-                .acquire()
-                .await
-                .map_err(|_| "fixture lane unresolved")?;
-            crate::gameplay_transport::player_trade::preflight::read_retry(&h.root, async || {
-                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
-                    .map_err(crate::gameplay_transport::player_trade::CheckError::from)
-            })
+        let checkout = DurabilityRoot::with_holder_owner(async {
+            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_root(
+                &admitted[0].game_session_id,
+                &h.root,
+            )?;
+            let held = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                budget.retry_command_guard(async || {
+                    // Try checkout under the lane, then release it before waiting
+                    // for the holder. A retry must also yield its FIFO reservation
+                    // while the current lane owner finishes.
+                    let _lane = h
+                        .root
+                        .without_holder_reservation(owner.spell_lane.acquire())
+                        .await
+                        .map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                }),
+            )
             .await
-            .map_err(debug)
-        })
+            .map_err(|_| "trade contention probe did not acquire the lane and holder")?
+            .map_err(|error| format!("trade contention probe holder checkout: {error:?}"))?;
+            Ok::<_, Box<dyn std::error::Error>>(held)
+        });
+        let (refreshed, held) = join_two(
+            DurabilityRoot::with_holder_owner(owner.staff_refresh(admitted[0])),
+            checkout,
+        )
         .await;
         assert!(refreshed);
         let held = held?;

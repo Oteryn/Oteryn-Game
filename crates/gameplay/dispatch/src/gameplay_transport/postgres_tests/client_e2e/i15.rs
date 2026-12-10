@@ -1,11 +1,16 @@
-use super::super::fixture::Harness;
+use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{
     self, Case, carried_handle, count_for_item, item_ref, move_for_player, play_selected, runtime,
 };
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::durability::{CheckoutOutcome, DurabilityError};
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
+    timed_item_clock::ClockCheckpointError,
+};
 use runtime::equipment::EquipmentSlot::{Head, Ring};
 use runtime::inventory::ItemMoveDestination::Equipment;
+use std::time::Duration;
 
 use super::super::client_e2e_combat_wait as combat_wait;
 
@@ -64,7 +69,28 @@ pub(super) async fn exercise(
         }).await?;
         let visible = client.actor_vitals().ok_or("HUD vitals with shield")?;
         assert_eq!((visible.health, visible.mana), (initial.health, initial.mana - 10));
-        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.item_instance_id=encode($1,'hex')::uuid AND s.slot=8 AND i.definition_production_key='oteryn:item.tibia.i3088'", 90).await?, 1);
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.item_instance_id=encode($1,'hex')::uuid AND s.slot=8 AND i.definition_production_key='oteryn:item.tibia.i3051'", 90).await?, 1);
+
+        // The equipped view projects the active form. The timed row first appears on a
+        // checkpoint that debits a nonzero interval from the base item's owner clock.
+        let equipped_at = owner.states.timed_items.sessions.lock().await
+            .get(&session)
+            .and_then(|clock| clock.items.get(&id(90)))
+            .ok_or("worn Energy Ring clock")?
+            .at_ms;
+        let first_debit = owner.clock_origin + Duration::from_millis(equipped_at + 1);
+        tokio::time::sleep_until(tokio::time::Instant::from_std(first_debit)).await;
+        AdmissionRetryBudget::for_root(&session, owner.root)
+            .retry_command_guard(async || {
+                let _lane = owner.spell_lane_permit().await?;
+                match ClockCheckpointError::classify(owner.checkpoint_equipment_clock(actor, session, true).await) {
+                    CheckoutOutcome::Acquired(()) => Ok(Ok(())),
+                    CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+                    CheckoutOutcome::Failed(error) => Ok(Err(error)),
+                }
+            })
+            .await?
+            .map_err(debug)?;
         assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid AND remaining_ms>0", 90).await?, 1);
         Ok(())
     }).await

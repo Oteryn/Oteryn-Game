@@ -1746,7 +1746,7 @@ pub(super) fn vertical_scenario(
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "native-client-vertical",
-        if matches!(case, 3) {
+        if matches!(case, 0 | 3) {
             super::super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES
         } else {
             super::super::kill_reward_e2e_fixtures::scenario_thread::DEFAULT_STACK_BYTES
@@ -1761,10 +1761,11 @@ pub(super) fn vertical_scenario(
                             owner, admitted.game_session_id,
                         ).await?;
                         admitted.item_fence = Some(fence.item_fence());
-                        if matches!(case, 3) {
+                        if matches!(case, 0 | 3) {
+                            // Pre-positioned Levitate and Magic Rope actors skip first-entry tracking.
                             assert!(owner.track_restored(
                                 admitted.game_session_id,
-                                admitted.runtime_actor.ok_or("magic rope caster")?,
+                                admitted.runtime_actor.ok_or("vertical spell caster")?,
                                 &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
                                 fence,
                             ));

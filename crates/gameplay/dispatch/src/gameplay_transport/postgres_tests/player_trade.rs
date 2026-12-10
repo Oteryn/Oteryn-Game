@@ -9,6 +9,9 @@ use super::TestResult;
 
 #[test]
 fn player_trade_postgres_two_real_sessions_atomic_replay_and_cancellation() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_scenario(false)
 }
 #[test]
