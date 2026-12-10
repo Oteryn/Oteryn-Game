@@ -186,6 +186,20 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
         let (mut services, mut item_domains) =
             house_hireling::State::prepare(authority, actor, &mut staged).await?;
+        if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
+            // The House has no legacy Channel door overlay. The join still needs
+            // a complete empty domain unless the negotiated map replaces it.
+            item_domains.push(
+                crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
+                    domain_id: STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    revision: 0,
+                    snapshot_type: SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    payload: encode_world_object_overlay_snapshot(&[])
+                        .map_err(|_| ServeEnd::Disconnected)?,
+                },
+            );
+            staged.continuity.overlay_revision = 0;
+        }
         super::cooldowns::snapshot(
             authority,
             &staged,
@@ -846,6 +860,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if recovering && replayed.is_none() && replay.is_none() {
                 drop(permit.take());
             }
+            // An original that entered its route keeps the recovery binding (the
+            // unissued Move receipt below) instead of a discardable guard.
+            let mut dispatch_entered = false;
             let mut effects = None;
             let mut replayed_stash = None;
             let mut second_logout = false;
@@ -861,6 +878,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     return Err(ServeEnd::Disconnected);
                 }
                 commands.mark_dispatch_entered(command.command_id);
+                dispatch_entered = true;
             }
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let dispatch = super::wake_exit::finish(
@@ -1077,6 +1095,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     match approach {
                         Ok(Approach::Ready) => {
                             commands.mark_dispatch_entered(command.command_id);
+                            dispatch_entered = true;
                             match crate::gameplay_transport::within_operation(
                                 deadline,
                                 Box::pin(services.route(authority, &mut admitted, command)),
@@ -1172,7 +1191,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
                 };
                 if let Dispatch::Retry(busy) = dispatch {
-                    let guard_buffered = is_item_move && write.is_not_issued()
+                    let guard_buffered = is_item_move && write.is_not_issued() && !dispatch_entered
                         && commands.buffer_guard(command);
                     if is_item_move && write.is_not_issued()
                         && let Some(ledger) = authority.session_commands()

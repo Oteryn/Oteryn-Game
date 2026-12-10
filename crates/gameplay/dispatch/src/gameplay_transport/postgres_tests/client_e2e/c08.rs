@@ -1,11 +1,20 @@
 use super::super::{TestResult, client_e2e_runtime as support};
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::{condition_status, raw_feature};
 use oteryn_client_ui::condition_status::{ConditionStatusPanel, panel_text, request};
+use oteryn_protocol_oteryn::{
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1, world_object::CAPABILITY_ITEM_USE_V1,
+};
 use oteryn_session::CommandStatus;
 
 #[test]
 fn client_e2e_c08_food_condition_is_presented_and_invalid_refresh_is_refused() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::potion_case(
         super::Case::ClientCondition,
         stringify!(client_e2e_c08_food_condition_is_presented_and_invalid_refresh_is_refused),
@@ -14,9 +23,22 @@ fn client_e2e_c08_food_condition_is_presented_and_invalid_refresh_is_refused() -
 
 pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+    mut admitted: AdmittedSession,
 ) -> TestResult {
-    support::play(owner, admitted, async |mut client| {
+    let supported = &[
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_ITEM_USE_V1,
+        condition_status::CAPABILITY_CONDITION_STATUS_V1,
+    ];
+    // This qualified-room fixture serves the item-use and condition owners without a bundle map.
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+            .ok_or("food and condition status capabilities")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        supported
+    );
+    support::play_selected(owner, admitted, async |mut client| {
         let mut panel = ConditionStatusPanel {
             selected: true,
             ..ConditionStatusPanel::default()

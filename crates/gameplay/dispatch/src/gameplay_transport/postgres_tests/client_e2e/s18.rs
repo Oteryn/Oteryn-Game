@@ -5,9 +5,13 @@ use super::support::{self, Case};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::chat::{ChatIntent, ChatLine, ChatSpeechMode};
 use oteryn_session::ChatDisposition;
+use std::time::Duration;
 
 #[test]
 fn local_say_reaches_chat_log_and_low_level_yell_is_refused_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::S18)
 }
 
@@ -25,19 +29,26 @@ pub(super) async fn exercise(
                 mode,
                 text: text.into(),
             };
-            let spoken = client
-                .chat(&intent(ChatSpeechMode::Say, "Hello there"))
-                .await?;
-            assert_eq!(spoken.disposition, ChatDisposition::Ok);
             let refused = client
                 .chat(&intent(ChatSpeechMode::Yell, "Yell test"))
                 .await?;
             assert_eq!(refused.disposition, ChatDisposition::LevelTooLow);
-            client
-                .service_liveness(std::time::Duration::from_millis(200))
+            // The Say drains behind anything the previous attempt queued.
+            let spoken = client
+                .chat(&intent(ChatSpeechMode::Say, "Hello there"))
                 .await?;
+            assert_eq!(spoken.disposition, ChatDisposition::Ok);
+            let hello = |line: &ChatLine| {
+                matches!(line, ChatLine::Local { mode: ChatSpeechMode::Say, text, .. } if text == "Hello there")
+            };
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !client.chat_log().ok_or("chat log")?.lines().any(hello) {
+                    client.service_liveness_discarding_events(Duration::from_millis(25)).await?;
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }).await??;
             let log = client.chat_log().ok_or("chat log")?;
-            assert!(log.lines().any(|line| matches!(line, ChatLine::Local { mode: ChatSpeechMode::Say, text, .. } if text == "Hello there")));
+            assert!(log.lines().any(hello));
             assert!(
                 !log.lines()
                     .any(|line| matches!(line, ChatLine::Local { mode: ChatSpeechMode::Yell, text, .. } if text.eq_ignore_ascii_case("Yell test")))

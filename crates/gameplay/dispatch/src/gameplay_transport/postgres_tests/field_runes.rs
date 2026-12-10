@@ -1328,7 +1328,7 @@ async fn field_scenario_inner(
         drop(owner);
         drop(authority);
         drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {

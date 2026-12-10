@@ -1,4 +1,5 @@
-//! Earn the chosen hunting campaign in one character with no seeded hunt counts.
+//! Earn the chosen hunting campaign in one character: real first-round and
+//! Hydra deaths, seeded repeat-hunt counters (their deaths are part evidence).
 use super::{
     TestResult,
     grizzly_npc_fixtures::questpc8_campaign::{self, Part},

@@ -8,6 +8,9 @@ use oteryn_client_runtime::{
 
 #[test]
 fn client_e2e_add0066_out_of_reach_feedback_and_legal_retry() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::Add0066)
 }
 

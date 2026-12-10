@@ -6,6 +6,9 @@ use oteryn_session::{ActorPosition, StepDirection, StepDisposition};
 
 #[test]
 fn client_e2e_m05_door_opens_passage() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::M05)
 }
 
@@ -32,10 +35,8 @@ pub(super) async fn exercise(
             interaction::send(&mut session, &command).await?,
             "Use: completed"
         );
-        session
-            .service_liveness(std::time::Duration::from_millis(50))
-            .await?;
-        let (_, opened, revision) = support::object_pose(&session, door)?;
+        let (opened, revision) =
+            super::m02::wait_for_object_change(&mut session, door, revision).await?;
         assert_eq!((opened, revision), (1630, 1));
 
         assert_eq!(

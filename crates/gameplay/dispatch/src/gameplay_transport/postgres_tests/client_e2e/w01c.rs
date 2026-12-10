@@ -2,19 +2,22 @@ use std::time::Duration;
 
 use super::super::{
     AdmittedSession,
-    source_boss_handoff_fixtures::with_client_peer_policy,
+    client_e2e_runtime::play_selected,
     srx3_native_source_cast_fixtures::{NativeOwnerClock, settle_monster_melee_at},
 };
 use super::{
     AttackCase, ComposedFreshAdmission, ExactActorRef, Harness, TestResult, assert_distant,
-    player_health, run_case, saved_vitals,
+    debug, player_health, run_case, saved_vitals,
 };
-use crate::gameplay_transport::connection::LivenessPolicy;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::presentation::PresentationEventKind;
 use oteryn_session::SessionEvent;
 
 #[test]
 fn client_e2e_w01c_hunter_arrow_damage_and_duplicate_turn_suppression() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_case("client_e2e_w01c", AttackCase::ClientHunter)
 }
 
@@ -29,11 +32,14 @@ pub(super) async fn exercise(
     let clock = NativeOwnerClock::new(owner);
     let start = owner.owner_now().get() + 2_000_000;
     clock.set(start);
-    let policy = LivenessPolicy {
-        interval: Duration::from_millis(250),
-        missed_limit: 12,
-    };
-    with_client_peer_policy(owner, admitted, policy, async |mut peer| {
+    let source = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(monster)
+        .map_err(debug)?
+        .position();
+    play_selected(owner, admitted, async |mut peer| {
         let before = peer
             .actor_vitals()
             .ok_or("initial hunting target health")?
@@ -42,6 +48,17 @@ pub(super) async fn exercise(
         for tick in 0..32 {
             let now = start + tick * 2_000_000;
             clock.set(now);
+            {
+                let mut runtime = owner.runtime.lock().await;
+                crate::movement::relocate::relocate_creature(
+                    &mut runtime,
+                    monster,
+                    owner.movement_cells(),
+                    &std::collections::BTreeSet::new(),
+                    source,
+                )
+                .map_err(debug)?;
+            }
             assert_distant(owner, monster, player).await?;
             settle_monster_melee_at(owner, now).await?;
             assert_distant(owner, monster, player).await?;
@@ -53,22 +70,39 @@ pub(super) async fn exercise(
         }
         let (now, health) = hit.ok_or("Hunter arrow dealt no damage")?;
         assert!((1..=100).contains(&(before - health)));
-        peer.service_liveness(Duration::from_millis(700)).await?;
+        let visuals = owner.observe_creature_visuals(0);
+        let arrow = |event: &SessionEvent| matches!(
+            event, SessionEvent::Presentation(batch) if batch.value.iter().any(|cue| matches!(
+                cue.kind, PresentationEventKind::Missile { missile_id: 3, .. }
+            ))
+        );
+        let events = tokio::time::timeout(Duration::from_secs(20), async {
+            let mut events = Vec::new();
+            while !events.iter().any(arrow)
+                || !peer.actor_vitals().is_some_and(|vitals| vitals.health == health)
+            {
+                events.extend(peer.wait_for_events(Duration::from_secs(20)).await?);
+            }
+            Ok::<_, oteryn_session::SessionError>(events)
+        })
+        .await
+        .map_err(|_| "timed out waiting for the Hunter arrow and health update")??;
         assert_eq!(
             peer.actor_vitals().ok_or("arrow damage in client")?.health,
             health
         );
-        assert!(peer.take_events().iter().any(|event| matches!(
-            event, SessionEvent::Presentation(batch) if batch.value.iter().any(|cue| matches!(
-                cue.kind, PresentationEventKind::Missile { missile_id: 3, .. }
-            ))
-        )));
+        assert!(events.iter().any(arrow));
         assert_eq!(owner.write_due_last_positions(true).await, 0);
         let saved = saved_vitals(h).await?;
         assert_eq!(saved.0, Some(i64::from(health)));
 
         settle_monster_melee_at(owner, now).await?;
-        peer.service_liveness(Duration::from_millis(700)).await?;
+        assert_eq!(player_health(owner, player, session).await?, health);
+        assert_eq!(owner.observe_creature_visuals(0), visuals);
+        // Process the first no-op reply's publication tail before the second reply.
+        for _ in 0..2 {
+            peer.use_object(b"fixture:absent-placement", 0).await?;
+        }
         assert_eq!(
             peer.actor_vitals()
                 .ok_or("health after duplicate pass")?

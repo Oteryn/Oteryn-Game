@@ -86,7 +86,6 @@ struct PendingDelivery {
     committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
     buffered_guard: Option<BufferedGuard>,
-    entered_dispatch: bool,
     chat: bool,
     binding: RetainedCommand,
     write: WriteState,
@@ -1091,7 +1090,6 @@ impl SessionCommandStream {
                     committed_receipt: None,
                     buffered_step: false,
                     buffered_guard: None,
-                    entered_dispatch: false,
                     chat: false,
                     binding: binding(),
                     write: WriteState::NotIssued,
@@ -1117,15 +1115,11 @@ impl SessionCommandStream {
             && let Some(pending) = state.pending_delivery.as_mut()
             && pending.command == command_id
         {
-            pending.entered_dispatch = true;
             pending.buffered_guard = None;
         }
     }
 
-    /// Record a parked original that has not entered command dispatch and whose
-    /// owner has issued no write. An original that entered dispatch keeps its
-    /// recovery binding (for example an unissued Move receipt) instead of a
-    /// discardable guard.
+    /// Record a parked original whose owner has issued no write.
     pub(super) fn buffer_guard(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -1140,7 +1134,6 @@ impl SessionCommandStream {
             return false;
         };
         if pending.command != command.command_id
-            || pending.entered_dispatch
             || pending.write != WriteState::NotIssued
             || pending.proven_native.is_some()
         {

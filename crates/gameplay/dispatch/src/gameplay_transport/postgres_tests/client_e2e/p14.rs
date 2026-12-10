@@ -1,12 +1,18 @@
-use super::super::fixture::Harness;
+use super::super::fixture::{Harness, debug};
 use super::TestResult;
 use super::support::{self, runtime as client};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission,
+    connection::{AdmittedSession, FirstEntryOutcome},
+};
 use client::raw_feature::loop_training as wire;
 use oteryn_client_ui::training::{self as ui, Panel};
 
 #[test]
 fn client_e2e_p14_offline_training_statue() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P14)
 }
 
@@ -15,7 +21,11 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    support::with_step_peer(owner, admitted, async |mut session| {
+    assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+    let fence = admitted.item_fence.ok_or("offline training fence")?;
+    let character = oteryn_protocol_oteryn::CharacterId::decode(fence.character_id.as_bytes())
+        .map_err(debug)?;
+    support::with_client(owner, admitted, character, async |mut session| {
         let mut panel = Panel { selected: true, ..Default::default() };
         let mut command = client::raw_feature::FeatureCommand {
             capability: wire::CAPABILITY_TRAINING_V1,

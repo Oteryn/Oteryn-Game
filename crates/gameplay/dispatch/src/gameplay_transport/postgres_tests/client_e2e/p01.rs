@@ -12,6 +12,9 @@ const RAT: &str = "oteryn:creature.rat";
 
 #[test]
 fn client_e2e_p01_bestiary_completion_and_locked_charm() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P01)
 }
 

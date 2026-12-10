@@ -340,6 +340,11 @@ pub(super) fn encode(
             if command.command_type == oteryn_protocol_oteryn::market::COMMAND_TYPE_MARKET
                 || command.command_type
                     == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+                // Post-result inventory publication also reads the successful text-write byte.
+                || (command.command_type
+                    == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
+                    && payload.as_slice()
+                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
                 || routing::store::is_committed_claim(command.command_type, *status, payload)
                 || routing::store::committed_character_service(command, *status, payload)
                     .is_some()
