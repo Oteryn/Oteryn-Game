@@ -395,6 +395,19 @@ fn body(case: Case, admin: String) -> TestResult {
                         door: false,
                     });
                 }
+                if matches!(case, Case::M10)
+                    && (key == fixture_object || alternate_states.contains(&key))
+                {
+                    // Both spike states are walkable fixtures with pinned Item references.
+                    // Their native profiles leave the physical field unknown.
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: reference(key)?,
+                        solid: Some(false),
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: false,
+                    });
+                }
                 let policy = native.item_policy(key, "definition-r1")?.record();
                 let crate::content::ReferenceItemField::Known(physical) =
                     &policy.semantics.physical
@@ -614,7 +627,7 @@ fn body(case: Case, admin: String) -> TestResult {
             .await?;
         if matches!(
             case,
-            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06 | Case::M10
         ) {
             // These cases pre-position a fresh actor, bypassing the first-entry tracker.
             let fence = crate::gameplay_transport::AdmissionRetryBudget::for_root(
@@ -791,13 +804,13 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(case, Case::M05 | Case::M06) {
+        if matches!(case, Case::M05 | Case::M06 | Case::M10) {
             supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
         }
         if matches!(case, Case::M06) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
-        if matches!(case, Case::M09 | Case::M10) {
+        if matches!(case, Case::M09) {
             supported.extend([11, 13, 15]);
         }
         if matches!(case, Case::M02) {
