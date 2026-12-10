@@ -749,33 +749,38 @@ pub fn prepare_direct_acquisition_owner_cast_with_caster(
     qualified_caster: &CasterState,
     reservation: &crate::spell::companion_lifecycle::DirectCompanionReservation,
 ) -> Result<PaidNativeCallbackCast, SpellCastDisposition> {
-    admit_condition_gates(state, spell, now)?;
-    let crate::spell::Execution::NativeProfile(profile) = &spell.execution else {
-        return Err(SpellCastDisposition::Rejected);
-    };
-    if !reservation.qualifies_payment(profile, state.mana)
-        || crate::spell::mana_cost(spell, qualified_caster) != 0
-    {
-        return Err(SpellCastDisposition::Rejected);
-    }
-    let mut paid = prepare_native_callback_owner_cast_with_caster(
+    prepare_native_callback_owner_cast_with_caster(
         state,
         spell,
         operational,
         now,
         qualified_caster,
-    )?;
-    if paid.anchor.paid_mana != 0 {
-        return Err(SpellCastDisposition::Rejected);
+    )?
+    .pay_direct_acquisition(spell, reservation)
+}
+
+impl PaidNativeCallbackCast {
+    /// Apply the source's dynamic creature cost to an admitted callback.
+    pub fn pay_direct_acquisition(
+        mut self,
+        spell: &SpellDefinition,
+        reservation: &crate::spell::companion_lifecycle::DirectCompanionReservation,
+    ) -> Result<Self, SpellCastDisposition> {
+        let crate::spell::Execution::NativeProfile(profile) = &spell.execution else {
+            return Err(SpellCastDisposition::Rejected);
+        };
+        if self.anchor.paid_mana != 0 || !reservation.qualifies_payment(profile, self.next.mana) {
+            return Err(SpellCastDisposition::Rejected);
+        }
+        let cost = reservation.mana_to_deduct();
+        self.next.mana = self
+            .next
+            .mana
+            .checked_sub(cost)
+            .ok_or(SpellCastDisposition::NotEnoughMana)?;
+        self.anchor.paid_mana = cost;
+        Ok(self)
     }
-    let cost = reservation.mana_to_deduct();
-    paid.next.mana = paid
-        .next
-        .mana
-        .checked_sub(cost)
-        .ok_or(SpellCastDisposition::NotEnoughMana)?;
-    paid.anchor.paid_mana = cost;
-    Ok(paid)
 }
 pub fn prepare_native_callback_owner_cast_with_carried_item(
     state: &PlayerSpellState,

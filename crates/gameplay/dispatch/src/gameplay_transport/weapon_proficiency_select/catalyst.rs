@@ -216,9 +216,20 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
         Ok(ProficiencyCommitOutcome::Refused(_))
         | Err(
             CharacterProgressionError::CharacterRevisionMismatch
-            | CharacterProgressionError::ConflictingOccurrence,
+            | CharacterProgressionError::ConflictingOccurrence
+            | CharacterProgressionError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ),
         ) => return disposition(UseDisposition::Rejected),
-        // An unknown outcome is reconciled by the occurrence; still unknown disconnects.
+        Err(CharacterProgressionError::Unavailable(
+            crate::durability::DurabilityError::CommitOutcomeUnknown
+            | crate::durability::DurabilityError::RootPassDeadlineExceeded
+            | crate::durability::DurabilityError::RootTaskFailed,
+        )) => {
+            super::super::command_write::record_unresolved();
+            return Some(Err(()));
+        }
         Err(_) => match owner
             .root
             .reconcile_character_proficiency_with_definitions(

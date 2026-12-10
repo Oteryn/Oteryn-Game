@@ -339,27 +339,44 @@ impl Dependencies {
         );
     }
     async fn loss(&self, harness: &Harness, horizon: i64) -> TestResult<i64> {
-        let now: i64 =
-            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                .fetch_one(&harness.pool)
-                .await?;
-        let deadline = now + horizon;
-        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
-            .bind(deadline).bind(id(50).as_slice()).execute(&harness.pool).await?;
-        self.runtime
-            .lock()
-            .await
-            .record_control_loss(
-                self.actor,
-                self.admitted.game_session_id,
-                crate::foundation::ControlLossMark {
-                    epoch: 1,
-                    grace_deadline: deadline,
-                },
-            )
-            .map_err(debug)?;
-        Ok(now)
+        seed_control_loss(
+            &harness.pool,
+            &self.runtime,
+            self.actor,
+            self.admitted.game_session_id,
+            horizon,
+        )
+        .await
     }
+}
+
+async fn seed_control_loss(
+    pool: &sqlx::PgPool,
+    runtime: &Mutex<ChannelRuntimeV1>,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    horizon: i64,
+) -> TestResult<i64> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let deadline = now + horizon;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
+        .bind(deadline).bind(session.as_bytes().as_slice()).execute(pool).await?;
+    runtime
+        .lock()
+        .await
+        .record_control_loss(
+            actor,
+            session,
+            crate::foundation::ControlLossMark {
+                epoch: 1,
+                grace_deadline: deadline,
+            },
+        )
+        .map_err(debug)?;
+    Ok(now)
 }
 async fn lock_character_root(
     pool: &sqlx::PgPool,

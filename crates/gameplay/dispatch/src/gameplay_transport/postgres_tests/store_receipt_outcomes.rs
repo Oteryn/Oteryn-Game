@@ -282,6 +282,8 @@ enum PurchaseFault {
     RecoveryAnswer,
     ForegroundAnswer,
     RetainedIntent,
+    FirstReservationRollback,
+    RetryLinkRollback,
 }
 
 #[test]
@@ -302,6 +304,16 @@ fn store_purchase_answer_commit_lost_ack_resumes_item_delivery_once_postgres() -
 #[test]
 fn store_purchase_retained_acceptance_intent_read_failure_keeps_owner_postgres() -> TestResult {
     purchase_fault_case(PurchaseFault::RetainedIntent)
+}
+
+#[test]
+fn store_purchase_never_debits_after_first_reservation_rolled_back_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::FirstReservationRollback)
+}
+
+#[test]
+fn store_purchase_never_debits_after_retry_link_rolled_back_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::RetryLinkRollback)
 }
 
 /// Drop a response only after the real Platform double has debited and saved its idempotent answer.
@@ -361,6 +373,7 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             false,
         )
         .await?;
+        eprintln!("Store purchase recovery fixture database created");
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -437,7 +450,59 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        let response = if matches!(
+        let retry_rollback = matches!(fault, PurchaseFault::RetryLinkRollback);
+        if retry_rollback {
+            use crate::durability::store::{PurchaseRequest, PurchaseRequestState};
+            use oteryn_gameplay_economy::store as rules;
+
+            let request = wire::decode_purchase_request(&commands[0].1).map_err(debug)?;
+            let character_id = admitted.item_fence.ok_or("Store fence")?.character_id;
+            let purchase_request_id = super::fixture::id(80);
+            let binding = rules::PurchaseStoreOffer {
+                purchase_request_id: rules::PurchaseRequestId::from_bytes(purchase_request_id).map_err(debug)?,
+                account_id: crate::domain::AccountId::from_bytes(*account.as_bytes()).map_err(debug)?,
+                character_id,
+                offer_key: request.offer_key,
+                catalog_revision: request.catalog_revision,
+                price: request.price,
+                currency: rules::CurrencyKind::TibiaCoin,
+            };
+            let previous = PurchaseRequest {
+                purchase_request_id, account_id: *account.as_bytes(), character_id: *character_id.as_bytes(),
+                binding: binding.binding_digest().into(),
+            };
+            assert_eq!(owner.root.record_purchase_request(previous).await.map_err(debug)?, PurchaseRequestState::Sent);
+        }
+        let reservation_rollback = retry_rollback || matches!(fault, PurchaseFault::FirstReservationRollback);
+        let response = if reservation_rollback {
+            let (enter, entered) = tokio::sync::oneshot::channel();
+            let (release, released) = tokio::sync::oneshot::channel();
+            let terminate = async {
+                let pid = entered.await?;
+                let relation = if retry_rollback {
+                    "game_store_purchase_retries"
+                } else {
+                    "game_store_item_reservations"
+                };
+                let writer_holds_relation = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid=$1 AND relation=to_regclass($2)
+                                    AND mode='RowExclusiveLock' AND granted)",
+                ).bind(pid).bind(relation).fetch_one(&h.pool).await?;
+                assert!(writer_holds_relation, "the paused writer must have staged its reservation or retry link");
+                assert!(sqlx::query_scalar::<_, bool>("SELECT pg_terminate_backend($1, 1000)")
+                    .bind(pid).fetch_one(&h.pool).await?);
+                release.send(()).map_err(|_| "Store writer left the COMMIT barrier")?;
+                eprintln!("STORE_PG reservation writer reached its COMMIT barrier");
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let write = crate::durability::with_store_write_commit_barrier(
+                enter, released, serve(&owner, &mut admitted, &commands),
+            );
+            let (response, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::try_join!(write, terminate)
+            }).await??;
+            response
+        } else if matches!(
             fault,
             PurchaseFault::ForegroundAnswer | PurchaseFault::RetainedIntent
         ) {
@@ -460,6 +525,26 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             0,
             "foreground stopped before delivery"
         );
+        if reservation_rollback {
+            super::maintain_authority_ready(&owner).await;
+            assert!(ledger.lock().map_err(debug)?.debits.is_empty());
+            let previous_requests = i64::from(retry_rollback);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, previous_requests);
+            sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests").execute(&h.pool).await?;
+            let failed = owner.recover_pending_use_receipt_at_loss(&admitted, None).await;
+            sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests").execute(&h.pool).await?;
+            assert_eq!(failed, None);
+            assert!(ingress.pending_reconciliation(command));
+            assert_eq!(owner.recover_pending_use_receipt_at_loss(&admitted, None).await, Some(()));
+            assert!(!ingress.pending_reconciliation(command));
+            assert!(ledger.lock().map_err(debug)?.debits.is_empty(), "receipt absence must not submit a first debit");
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_purchase_requests").fetch_one(&h.pool).await?, previous_requests);
+            assert_eq!(store_item_count(&h).await?, 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
         if matches!(
             fault,
@@ -892,6 +977,15 @@ async fn store_house_serve(
 
 #[test]
 fn store_token_recovery_transaction_timeout_completes_original_postgres() -> TestResult {
+    store_token_noncommit_case(true)
+}
+
+#[test]
+fn store_token_recovery_refuses_a_rolled_back_purchase_postgres() -> TestResult {
+    store_token_noncommit_case(false)
+}
+
+fn store_token_noncommit_case(timeout: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -900,6 +994,7 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
         let lose_intent = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let h = Harness::create_with_admission_seed(admin, "store_token_noncommit", true, false)
             .await?;
+        eprintln!("Store token recovery fixture database created");
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -994,11 +1089,55 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             admitted.game_session_id,
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
-        // Arm only the atomic token writer. The existing transport-loss hook
-        // takes the real COMMIT error conversion and rolls its transaction back.
-        let replies = crate::gameplay_transport::store::purchase_recovery::LOSE_TOKEN_COMMIT
-            .scope((), serve(&owner, &mut admitted, &commands))
-            .await?;
+        let replies = if timeout {
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(842001)")
+                .execute(&mut *blocker).await?;
+            // The deferred trigger runs after staging the token debit and answer.
+            // Arm PostgreSQL's own transaction timer and wait on the held lock.
+            sqlx::raw_sql("
+                CREATE SEQUENCE store_token_timeout_entered;
+                CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.state=2 THEN
+                        PERFORM nextval('store_token_timeout_entered');
+                        PERFORM set_config('transaction_timeout','0',true);
+                        PERFORM set_config('transaction_timeout','1ms',true);
+                        PERFORM pg_advisory_xact_lock(842001);
+                    END IF;
+                    RETURN NEW;
+                END $$;
+                CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE
+                    ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    EXECUTE FUNCTION store_token_commit_timeout();")
+                .execute(&h.pool).await?;
+            use crate::gameplay_transport::store::purchase_recovery::NONCOMMIT_PROBE_BARRIER;
+            let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let probe = async {
+                barrier.0.notified().await;
+                sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests")
+                    .execute(&h.pool).await?;
+                barrier.1.notify_one();
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let serving = NONCOMMIT_PROBE_BARRIER.scope(
+                Arc::clone(&barrier), serve(&owner, &mut admitted, &commands),
+            );
+            let (replies, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::try_join!(serving, probe)
+            }).await??;
+            sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests")
+                .execute(&h.pool).await?;
+            blocker.rollback().await?;
+            assert!(sqlx::query_scalar::<_, bool>("SELECT is_called FROM store_token_timeout_entered")
+                .fetch_one(&h.pool).await?, "the original token write must reach the deferred COMMIT timeout");
+            eprintln!("STORE_PG token writer reached the deferred COMMIT timeout");
+            replies
+        } else {
+            crate::gameplay_transport::store::purchase_recovery::LOSE_TOKEN_COMMIT
+                .scope((), serve(&owner, &mut admitted, &commands))
+                .await?
+        };
         assert!(replies.is_empty());
         assert_purchase_owner(
             &owner.states.command_ingress,
@@ -1007,12 +1146,14 @@ fn store_token_recovery_transaction_timeout_completes_original_postgres() -> Tes
             commands[0].0,
             &commands[0].1,
         )?;
-        // Fire at COMMIT, after staging the debit and answer. A positive
-        // transaction_timeout change does not rearm PostgreSQL's already active
-        // native pass timer: disable it first, then arm the shorter real timer.
-        // PostgreSQL itself raises 25P04; no classified error is injected.
-        sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','0',true); PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
-            .execute(&h.pool).await?;
+        super::maintain_authority_ready(&owner).await;
+        if !timeout {
+            sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests").execute(&h.pool).await?;
+            let failed = owner.recover_pending_use_receipt_at_loss(&admitted, None).await;
+            sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests").execute(&h.pool).await?;
+            assert_eq!(failed, None);
+            assert!(owner.states.command_ingress.pending_reconciliation(command));
+        }
         let completed = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root)
             .retry_until(async || {
                 owner

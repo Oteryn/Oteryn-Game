@@ -1,6 +1,11 @@
-use oteryn_client::play::{play_channel, run_session};
+use oteryn_client::combat_input::{CombatCommand, CombatReport};
+use oteryn_client::play::{Stepper, play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
-use oteryn_session::{Admission, Session, read_frame, write_frame};
+use oteryn_session::{
+    ActorCooldownUpdate, Admission, LogoutResult, Session, SessionError, SessionEvent, StepOutcome,
+    read_frame, write_frame,
+};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::actor_spell_catalog::{
@@ -120,6 +125,54 @@ async fn wait_for(mut condition: impl FnMut() -> bool) -> Result<(), Error> {
     Ok(())
 }
 
+// Observe each wire update at the handoff to the live mailbox.
+struct ObserveCooldowns {
+    session: Session<DuplexStream>,
+    sequences: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Stepper for ObserveCooldowns {
+    async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        Stepper::step(&mut self.session, direction).await
+    }
+
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.session.serve(duration).await
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        let events = self.session.drain();
+        self.sequences
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(events.iter().filter_map(|event| match event {
+                SessionEvent::ActorCooldowns(delta) => Some(delta.server_sequence),
+                _ => None,
+            }));
+        events
+    }
+
+    async fn combat(&mut self, command: CombatCommand) -> Result<CombatReport, SessionError> {
+        self.session.combat(command).await
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Stepper::logout(&mut self.session).await
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        self.session.feature_selected(capability)
+    }
+
+    fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
+        self.session.feature_snapshot(domain)
+    }
+
+    fn actor_cooldown_snapshot(&self) -> Option<ActorCooldownUpdate> {
+        Stepper::actor_cooldown_snapshot(&self.session)
+    }
+}
+
 #[test]
 fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_availability()
 -> Result<(), Error> {
@@ -136,7 +189,12 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                         .ok_or("initial cooldowns")?
                         .received_at;
                     let (link, commands, outbox) = play_channel();
-                    let runner = tokio::spawn(run_session(session, commands, outbox));
+                    let sequences = Arc::new(Mutex::new(Vec::new()));
+                    let observed = ObserveCooldowns {
+                        session,
+                        sequences: Arc::clone(&sequences),
+                    };
+                    let runner = tokio::spawn(run_session(observed, commands, outbox));
                     wait_for(|| link.spell_catalog_panel().selected).await?;
                     let initial = link.spell_catalog_panel();
                     let spell = initial.catalog.entries().first().ok_or("initial spell")?;
@@ -181,6 +239,11 @@ fn replayed_grant_and_cooldown_replacements_keep_the_bound_spell_and_update_avai
                     assert_eq!(label(), ready);
                     drop(link);
                     tokio::time::timeout(DEADLINE, runner).await??;
+                    assert_eq!(
+                        *sequences.lock().map_err(|_| "cooldown observer poisoned")?,
+                        [3, 5],
+                        "one cooldown publication per wire frame before mailbox coalescing"
+                    );
                     Ok(())
                 })
         })?
