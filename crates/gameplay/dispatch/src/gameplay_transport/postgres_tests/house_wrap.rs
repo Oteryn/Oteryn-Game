@@ -1129,7 +1129,7 @@ async fn resume_lost_wrap(
     if committed {
         edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
     }
-    if matches!(fault, WrapFault::CommitAckLost) {
+    if committed || matches!(fault, WrapFault::CommitAckLost) {
         let armed = Arc::new(AtomicBool::new(true));
         assert_eq!(
             crate::durability::with_commit_transport_loss(
