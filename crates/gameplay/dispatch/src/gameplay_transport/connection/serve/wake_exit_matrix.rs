@@ -81,6 +81,7 @@ struct Authority {
     unavailable_calls: std::cell::Cell<u32>,
     podium_approach_ready: bool,
     busy_guard: Option<tokio::sync::Notify>,
+    busy_sale_owner: Option<tokio::sync::Notify>,
     busy_guard_once: std::cell::Cell<bool>,
     busy_item_receipt: Option<tokio::sync::Notify>,
     issued_move: Option<IssuedMove>,
@@ -635,6 +636,10 @@ impl FreshAdmissionAuthority for Authority {
         _: &[u8],
     ) -> crate::gameplay_transport::house_sale::HouseSaleReply {
         self.observe_opaque_exit();
+        if let Some(entered) = &self.busy_sale_owner {
+            entered.notify_one();
+            crate::gameplay_transport::park_command(crate::durability::HolderBusy::for_test());
+        }
         crate::gameplay_transport::house_sale::HouseSaleReply::Unavailable
     }
 
@@ -2240,15 +2245,27 @@ fn house_stash_loot_list_lost_ack_withholds_result_until_receipt() -> TestResult
 
 #[test]
 fn guard_park_eof_settles_the_original_in_both_serve_loops() -> TestResult {
-    guard_park_eof(false)
+    guard_park_eof(GuardPark::Input)
 }
 
 #[test]
 fn guard_park_eof_survives_item_receipt_repark_in_both_serve_loops() -> TestResult {
-    guard_park_eof(true)
+    guard_park_eof(GuardPark::Receipt)
 }
 
-fn guard_park_eof(receipt_repark: bool) -> TestResult {
+#[test]
+fn owner_route_park_eof_settles_the_original_in_both_serve_loops() -> TestResult {
+    guard_park_eof(GuardPark::SaleOwner)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GuardPark {
+    Input,
+    Receipt,
+    SaleOwner,
+}
+
+fn guard_park_eof(park: GuardPark) -> TestResult {
     oteryn_task_supervisor::spawn_thread_supervised("guard-eof", 64 << 20, move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -2259,10 +2276,12 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 session_ingress::{CommandAction, SessionCommandStream},
             };
             use oteryn_protocol_oteryn::{
-                hotkey_equip, house, house_podium, house_rotation, house_transfer, house_wrap,
+                hotkey_equip, house, house_podium, house_rotation, house_sale, house_transfer, house_wrap,
                 item_rotate, item_view, npc_service, world_object,
             };
             for (house_loop, capability, command_type) in [
+                (false, house_sale::CAPABILITY, house_sale::COMMAND),
+                (true, house_sale::CAPABILITY, house_sale::COMMAND),
                 (
                     false,
                     npc_service::CAPABILITY_NPC_SERVICE_V1,
@@ -2330,7 +2349,7 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                     capability,
                     6,
                 ];
-                if receipt_repark {
+                if park == GuardPark::Receipt {
                     // House item replay needs an active item view to reach the receipt probe.
                     ids.push(oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1);
                 }
@@ -2349,11 +2368,20 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                         | hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
                 );
-                if busy_probe != receipt_repark {
+                let sale_owner = command_type == house_sale::COMMAND;
+                let expected_park = if sale_owner {
+                    GuardPark::SaleOwner
+                } else if busy_probe {
+                    GuardPark::Receipt
+                } else {
+                    GuardPark::Input
+                };
+                if park != expected_park {
                     continue;
                 }
                 let authority = Authority {
-                    busy_guard: (!busy_probe).then(tokio::sync::Notify::new),
+                    busy_guard: (park == GuardPark::Input).then(tokio::sync::Notify::new),
+                    busy_sale_owner: sale_owner.then(tokio::sync::Notify::new),
                     busy_guard_once: std::cell::Cell::new(busy_probe),
                     busy_item_receipt: busy_probe.then(tokio::sync::Notify::new),
                     ..Authority::default()
@@ -2374,7 +2402,8 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                         .busy_guard
                         .as_ref()
                         .or(authority.busy_item_receipt.as_ref())
-                        .ok_or("missing guard")?
+                        .or(authority.busy_sale_owner.as_ref())
+                        .ok_or("missing parked command")?
                         .notified()
                         .await;
                     tokio::io::AsyncWriteExt::shutdown(&mut peer).await?;
@@ -2393,7 +2422,7 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end? else {
                     return Err("guard EOF did not disconnect the admitted stream".into());
                 };
-                assert_eq!(authority.unavailable_calls.get(), 0);
+                assert_eq!(authority.unavailable_calls.get(), u32::from(sale_owner));
                 authority
                     .commands
                     .recover_trade_continuity(&mut lost)

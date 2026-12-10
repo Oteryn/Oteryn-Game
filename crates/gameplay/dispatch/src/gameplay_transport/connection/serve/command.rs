@@ -133,7 +133,8 @@ pub(super) fn park_retry(
     }
     let eof_recovery = buffered_step
         || (write.is_not_issued()
-            && commands.has_buffered_guard(command.command_id, command.command_type));
+            && (commands.has_buffered_guard(command.command_id, command.command_type)
+                || commands.buffer_guard(command)));
     Ok(BufferedStep {
         frame,
         due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
