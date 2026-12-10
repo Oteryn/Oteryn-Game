@@ -10,6 +10,7 @@ use super::paralyze_rune_fixtures::{assert_paralyzed, initialize_player, prepare
 use super::rune_use_bridge_fixtures::{Case, VICTIM};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
+use crate::durability::pvp_live::login_protection_clock;
 
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
@@ -122,7 +123,10 @@ fn run_case(name: &'static str, case: Scenario) -> TestResult {
 
 async fn scenario(admin: String, case: Scenario) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "rune_bridge", false, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| run_fixture(harness, case).await).await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        run_fixture(harness, case).await
+    })
+    .await
 }
 
 async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
@@ -372,11 +376,22 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
             publish_open_pvp(harness).await?;
         } else {
             prepare_target_state(&owner, harness, victim, Case::ParalyzePlayer).await?;
-            seed_login_protection(harness, session, false).await?;
         }
     } else if case != Scenario::Immune {
         prepare_target_state(&owner, harness, victim, Case::ParalyzeMonster).await?;
     }
+    let login_decision = if player {
+        Some(login_protection_value(harness, session).await?)
+    } else {
+        None
+    };
+    let _login_clock = login_decision.map(|decided_at| {
+        login_protection_clock::at(if case == Scenario::Player {
+            decided_at
+        } else {
+            decided_at + 10
+        })
+    });
     maintain_ready(&owner).await?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &harness.root)
@@ -390,7 +405,16 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
         disconnected(end, "Paralyze source")
     };
     let driving = async {
-        let result = drive(&mut client, &owner, harness, admitted, victim, case).await;
+        let result = drive(
+            &mut client,
+            &owner,
+            harness,
+            admitted,
+            victim,
+            case,
+            login_decision,
+        )
+        .await;
         drop(client);
         result
     };
@@ -540,6 +564,7 @@ async fn drive(
     admitted: AdmittedSession,
     victim: EntityRef,
     case: Scenario,
+    login_decision: Option<i64>,
 ) -> TestResult<Option<(UseIntent, u64)>> {
     use CommandStatus::{Accepted, DuplicateReplay};
     use UseDisposition::{Committed, TargetIllegal, TooFar};
@@ -607,9 +632,9 @@ async fn drive(
         assert_durable(harness, (2, 1, 1)).await?;
         return Ok(None);
     }
-    seed_login_protection(harness, session, true).await?;
+    let decided_at = login_decision.ok_or("caster admission decision time")?;
     assert!(
-        login_protected(harness, session).await?,
+        login_protected(harness, session, decided_at).await?,
         "the caster is still in the committed login window"
     );
     cast(client, command_id, &intent, 1, Accepted, TargetIllegal).await?;
@@ -619,8 +644,9 @@ async fn drive(
         None
     );
     command_id += 1;
-    seed_login_protection(harness, session, false).await?;
-    assert!(!login_protected(harness, session).await?);
+    let expires_at = decided_at + 10;
+    let _expired = login_protection_clock::at(expires_at);
+    assert!(!login_protected(harness, session, expires_at).await?);
 
     let stale = UseIntent {
         use_with: Some(EntityRef {
@@ -800,41 +826,30 @@ async fn publish_open_pvp(harness: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn seed_login_protection(
-    harness: &Harness,
-    session: GameSessionId,
-    protected: bool,
-) -> TestResult {
-    let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    // Qualify both sides of the database's login window independently of fixture build time.
-    let updated = sqlx::query(
-        "UPDATE game_durability_fresh_admission_receipts r
-         SET authorization_decided_at = CASE WHEN $2
-             THEN floor(extract(epoch FROM clock_timestamp()))::bigint + 3600 ELSE 0 END
-         FROM game_durability_reconnect_sessions s
-         WHERE s.game_session_id=encode($1,'hex')::uuid
-           AND COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key",
-    )
-    .bind(session.as_bytes().as_slice())
-    .bind(protected)
-    .execute(&mut *tx)
-    .await?;
-    assert_eq!(updated.rows_affected(), 1);
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn login_protected(harness: &Harness, session: GameSessionId) -> TestResult<bool> {
+async fn login_protection_value(harness: &Harness, session: GameSessionId) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT r.authorization_decided_at > floor(extract(epoch FROM clock_timestamp()))::bigint-10
+        "SELECT r.authorization_decided_at
          FROM game_durability_fresh_admission_receipts r
          JOIN game_durability_reconnect_sessions s
            ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
          WHERE s.game_session_id=encode($1,'hex')::uuid",
-    ).bind(session.as_bytes().as_slice()).fetch_one(&harness.pool).await?)
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
+}
+
+async fn login_protected(harness: &Harness, session: GameSessionId, now: i64) -> TestResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.authorization_decided_at > $2::bigint - 10
+         FROM game_durability_fresh_admission_receipts r
+         JOIN game_durability_reconnect_sessions s
+           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+         WHERE s.game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
 }
 
 async fn readmit_target(
