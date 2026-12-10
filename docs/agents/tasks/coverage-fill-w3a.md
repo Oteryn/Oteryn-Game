@@ -11,3 +11,7 @@ Source lane notes are historical. The regression cases need CI runs on the test-
 ## ADD-0066
 
 - **Open in source lane** `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:1325`. For a locked door outside reach with every approach blocked, Crystal 201189f8 returns “There is no way.” (`src/game/game.cpp:4219-4243` and `src/utils/tools.cpp:1449-1450`). The live dispatch test receives `08 05 78 02`, which presents “Too far away.” An exact message would require the wire to distinguish an unreachable route from an out-of-range target.
+
+## ADD-0240
+
+- **Open in source lane** — `apps/client/src/features/0007-chat/console.rs:423` adds Party Chat to the channel dialog for a fresh nonmember. Crystal 201189f8 `src/creatures/interactions/chat.cpp:626-635` only lists the channel for a character in a party. The wire-admitted parity case `party_channel_is_unavailable_to_a_character_without_a_party` expected the entry to be absent and observed `["Party Chat", "Loot: closed", "Server Log: closed", "NPC: closed"]`. The change requires editing the shared channel dialog owned by mechanic 0007.
