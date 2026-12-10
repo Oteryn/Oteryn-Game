@@ -1,12 +1,21 @@
 use super::super::fixture::{Harness, debug, fence, id, run};
 use super::super::guild_bank_fixtures::{bank_seed, guild, query, transport::exchange};
-use super::super::{Dependencies, TestResult, guild_wire_fixtures, prepare_current_session, reset};
+use super::super::house_transfer_fixtures::RecoverySource;
+use super::super::{
+    Dependencies, TestResult, guild_wire_fixtures, item_mutation_receipt, prepare_current_session,
+    reset,
+};
 use crate::domain::CharacterId;
-use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as seed};
+use crate::durability::{
+    fresh_admission::FreshAdmissionStore,
+    guild::{GuildCommand, GuildResult},
+    guild_chat_fixture as seed,
+};
+use crate::foundation::GameSessionState;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
-    connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority},
+    connection::{AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority},
     item_fence_of,
     spell_premium_coordinator::SpellPremiumCoordinator,
 };
@@ -26,6 +35,142 @@ fn lost_guild_bank_withdrawal_ack_replays_one_durable_debit() -> TestResult {
         "lost_guild_bank_withdrawal_ack_replays_one_durable_debit",
         lost_withdrawal,
     )
+}
+
+#[test]
+fn lost_guild_bank_disband_ack_replays_on_authenticated_resume() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| lost_disband().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "guild bank disband resume scenario panicked")??;
+    Ok(())
+}
+
+fn lost_disband() -> TestResult {
+    run(async |admin| {
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "s03_disband_ack", true, false).await?;
+        prepare_current_session(&h).await?;
+        let recovery = RecoverySource::start(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let coordinator =
+            SpellPremiumCoordinator::new(Default::default(), None, None, Some(h.root.clone()));
+        let mut owner = deps.owner(&h, &authority);
+        owner.evidence = &recovery.evidence;
+        owner.premium_coordinator = Some(&coordinator);
+        deps.initialize(&owner).await;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let current = store.current_session(deps.admitted.game_session_id).await?;
+        let item_fence = item_fence_of(current).ok_or("guild leader item fence")?;
+        deps.bind_lease(item_fence).await?;
+        let mut leader = deps.admitted;
+        leader.first_entry = FirstEntryOutcome::Positioned;
+        leader.item_fence = Some(item_fence);
+        leader.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                guild_wire::CAPABILITY_GUILD_V1,
+                bank::CAPABILITY_GUILD_BANK_V1,
+            ],
+        )
+        .ok_or("guild bank capabilities")?;
+
+        let name = "Recovery Guild";
+        let g = guild(
+            &owner,
+            &mut leader,
+            guild_wire::GuildIntent::Found { name: name.into() },
+        )
+        .await?
+        .guild;
+        let payload = bank::encode_guild_bank_intent(&bank::GuildBankIntent {
+            guild: g,
+            action: bank::GuildBankAction::Disband(name.into()),
+        })
+        .map_err(debug)?;
+        let kind = bank::COMMAND_TYPE_GUILD_BANK_INTENT;
+        let (lost, reference) = guild_wire_fixtures::commit_without_reply(
+            &owner,
+            leader,
+            kind,
+            &payload,
+            &h.pool,
+            "game_guild_operations",
+        )
+        .await?;
+        let disband_receipts = || {
+            sqlx::query_as::<_, (String, i16)>(
+                "SELECT command_id::text,result FROM game_guild_operations
+                 WHERE guild_id=encode($1,'hex')::uuid AND action=$2
+                 ORDER BY command_id LIMIT 2",
+            )
+            .bind(g.as_slice())
+            .bind(GuildCommand::Disband.code())
+            .fetch_all(&h.pool)
+        };
+        let expected_receipts = [(
+            reference.command_id().get().to_string(),
+            GuildResult::Ok.code(),
+        )];
+        assert_eq!(disband_receipts().await?, expected_receipts);
+        h.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control(lost, std::time::Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded,
+        );
+        assert_eq!(
+            store
+                .current_session(lost.game_session_id)
+                .await?
+                .session_state(),
+            GameSessionState::Reconnectable,
+        );
+        let (_, replay) = item_mutation_receipt::resume_replay_command(
+            &owner,
+            lost,
+            reference,
+            kind,
+            &payload,
+            leader.continuity.server_sequence,
+        )
+        .await?;
+        assert_eq!(
+            bank::decode_guild_bank_reply(&replay).map_err(debug)?,
+            bank::GuildBankReply {
+                code: 1,
+                bank_balance: 0,
+                guild_balance: 0,
+                claim: 0,
+                entries: Vec::new(),
+                next: None,
+                claims: Vec::new(),
+                next_claim: None,
+            },
+        );
+        assert_eq!(disband_receipts().await?, expected_receipts);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
 }
 
 fn threaded(name: &str, case: fn() -> TestResult) -> TestResult {

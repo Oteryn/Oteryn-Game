@@ -1,5 +1,46 @@
 use super::*;
+use crate::durability::db::commit_semantic_read;
+
 impl DurabilityRoot {
+    /// Read the original disband start without rerunning the World payout job.
+    pub async fn read_guild_disband_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        disband: &GuildDisbandRequest,
+    ) -> Result<Option<GuildReceipt>> {
+        let binding = disband_binding(&fence, disband)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        let request = disband.common.clone();
+        self.issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let result = async {
+                        lock_fenced_guild_operation(&mut tx, &recovery, &request).await?;
+                        assert_session_fence(&mut tx, &fence, &node)
+                            .await?
+                            .map_err(|_| GuildError::NotCurrent)?;
+                        Ok(replay(&mut tx, &request, &binding).await?.map(
+                            |outcome| match outcome {
+                                GuildOutcome::Committed(receipt)
+                                | GuildOutcome::Replayed(receipt) => receipt,
+                            },
+                        ))
+                    }
+                    .await;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
+
     /// GUILD0 §3.2 leader-confirmed start. No Premium/Bank/Hall authority is inferred.
     pub async fn commit_guild_disband(
         &self,
@@ -8,11 +49,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         disband: GuildDisbandRequest,
     ) -> Result<GuildOutcome> {
-        let mut digest = Sha256::new();
-        digest.update(b"oteryn:guild-disband-proposal:v1");
-        digest.update(binding(&fence, &disband.common)?);
-        digest.update(disband.confirmation.as_bytes());
-        let binding = digest.finalize().to_vec();
+        let binding = disband_binding(&fence, &disband)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
@@ -48,6 +85,17 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+fn disband_binding(
+    fence: &CurrentCharacterItemFence,
+    disband: &GuildDisbandRequest,
+) -> Result<Vec<u8>> {
+    let mut digest = Sha256::new();
+    digest.update(b"oteryn:guild-disband-proposal:v1");
+    digest.update(binding(fence, &disband.common)?);
+    digest.update(disband.confirmation.as_bytes());
+    Ok(digest.finalize().to_vec())
 }
 
 impl LockedGuild<'_> {
