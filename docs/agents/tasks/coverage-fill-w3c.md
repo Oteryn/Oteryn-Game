@@ -20,3 +20,7 @@
   Fixed by `5b903f27b7a90b9f7e45e9728b5fbc6c7e2241e2`.
 
 The w3c replay asserted `[2, 0]` and failed with `[2, 2]` on the coverage merge before the standalone fix.
+
+## P15 bugs
+
+- apps/client/src/features/0054-training/view.rs:26 — Expected Stop to be unavailable after reconnect reports a settled run with zero charges. The form still offered Stop. Fix commit: `9697a0b692831f694c403cffb9cb382f470ba1aa`.
