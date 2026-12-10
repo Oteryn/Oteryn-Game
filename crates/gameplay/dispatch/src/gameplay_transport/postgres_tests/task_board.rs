@@ -1447,9 +1447,11 @@ fn scenario_with_bootstrap(
         println!(
             "<TASK_BOARD> POSTGRES_CASE_COMPLETED: second_start_preserves_progress_and_accrued_rewards"
         );
-        let mint_fault = fault == Some(RollbackFault::TalismanMint);
+        let mint_fault = fault.filter(|fault| {
+            matches!(fault, RollbackFault::TalismanMint | RollbackFault::TalismanTimeout)
+        });
         item_shop_and_talisman_cases(&owner, &harness, &mut admitted, mint_fault).await?;
-        if mint_fault {
+        if mint_fault.is_some() {
             drop(owner);
             drop(authority);
             drop(seal);

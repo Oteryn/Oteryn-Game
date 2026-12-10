@@ -10,6 +10,7 @@ pub(super) enum RollbackFault {
     StashAuditEvent,
     StashAuditEnvelope,
     TalismanMint,
+    TalismanTimeout,
     CosmeticGrant,
 }
 
@@ -21,6 +22,7 @@ impl RollbackFault {
             Self::StashAuditEvent => "task_board_rb_stash_event",
             Self::StashAuditEnvelope => "task_board_rb_stash_envelope",
             Self::TalismanMint => "task_board_rb_talisman",
+            Self::TalismanTimeout => "task_board_talisman_timeout",
             Self::CosmeticGrant => "task_board_rb_cosmetic",
         }
     }
@@ -109,6 +111,13 @@ fn task_board_real_dispatch_stash_audit_envelope_mismatch_rolls_back_and_disconn
 fn task_board_real_dispatch_talisman_mint_fee_rolls_back_and_disconnects() -> TestResult {
     run_fault("task-board-talisman-rollback", || {
         scenario_with_fault(Some(RollbackFault::TalismanMint))
+    })
+}
+
+#[test]
+fn task_board_real_dispatch_talisman_timeout_rolls_back_and_sequences_refusal() -> TestResult {
+    run_fault("task-board-talisman-timeout", || {
+        scenario_with_fault(Some(RollbackFault::TalismanTimeout))
     })
 }
 
