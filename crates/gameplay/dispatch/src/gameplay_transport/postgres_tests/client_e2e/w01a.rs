@@ -1,5 +1,6 @@
 use super::super::{
     AdmittedSession,
+    client_e2e_combat_wait as combat_wait,
     client_e2e_runtime::play_selected,
     srx3_native_source_cast_fixtures::{NativeOwnerClock, settle_monster_melee_at},
 };
@@ -8,9 +9,6 @@ use super::{
     saved_vitals,
 };
 use oteryn_session::EntityRef;
-
-#[path = "combat_wait.rs"]
-mod combat_wait;
 
 #[test]
 fn client_e2e_w01a_rat_chases_then_flees_and_cannot_bite_at_range() -> TestResult {

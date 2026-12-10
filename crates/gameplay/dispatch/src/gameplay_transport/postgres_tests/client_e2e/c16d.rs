@@ -1,13 +1,10 @@
-use super::super::{TestResult, client_e2e_runtime as support};
+use super::super::{TestResult, client_e2e_combat_wait as combat_wait, client_e2e_runtime as support};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::{
     item_use::use_with_payload,
     world_interaction::{Target, world_object::UseDisposition},
 };
 use oteryn_session::{ActorPosition, CommandStatus};
-
-#[path = "combat_wait.rs"]
-mod combat_wait;
 
 #[test]
 fn client_e2e_c16d_disintegrate_spends_a_rune_only_on_the_reachable_stack() -> TestResult {
