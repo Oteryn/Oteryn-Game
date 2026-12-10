@@ -144,18 +144,24 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
 
 async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "c18a_held_wave", false, false).await?;
+    h.run_clean(async |h| exercise(h, case).await).await?;
+    eprintln!("POSTGRES_CASE_COMPLETED {tag}");
+    Ok(())
+}
+
+async fn exercise(h: &Harness, case: Case) -> TestResult {
     let recovery = if case == Case::Replay {
-        let evidence = RecoverySource::start(&h).await?;
-        prepare_owned_session(&h).await?;
+        let evidence = RecoverySource::start(h).await?;
+        prepare_owned_session(h).await?;
         Some(evidence)
     } else {
-        prepare_current_session(&h).await?;
+        prepare_current_session(h).await?;
         None
     };
     let pvp = matches!(case, Case::Player | Case::InvisiblePlayer);
     if pvp {
         h.seed_pvp_target().await?;
-        observer::admit(&h).await?;
+        observer::admit(h).await?;
     }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -192,6 +198,11 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             )
             .ok_or("native room")?
     };
+    let start = if case == Case::Protected {
+        (4, 9, floor)
+    } else {
+        (2, 11, floor)
+    };
     let cp = ChannelContentPin::from_activation(
         world,
         1,
@@ -199,7 +210,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (2, 11, floor),
+        start,
     );
     let mut deps =
         Dependencies::with_content_and_capacity(cp, room.clone(), native.spell_book().clone(), 8)?;
@@ -219,8 +230,12 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         Some(activation),
         Some(h.root.clone()),
     );
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
+    owner
+        .states
+        .test_owner_time
+        .store(1, std::sync::atomic::Ordering::Relaxed);
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
     }
@@ -461,36 +476,38 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
                 .map_err(debug)?,
             attack::AttackIntentDisposition::Ok,
         );
-        // The two admission decisions carry independent protection deadlines.
-        tokio::time::timeout(Duration::from_secs(15), async {
-            loop {
-                let ready: bool = sqlx::query_scalar(
-                    "SELECT count(*) = 2 AND bool_and(r.authorization_decided_at + 10 <= extract(epoch FROM clock_timestamp()))
-                     FROM game_durability_reconnect_sessions s
-                     JOIN game_durability_fresh_admission_receipts r
-                         ON r.replay_key = COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)
-                     WHERE s.game_session_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)"
-                ).bind(session.as_bytes().as_slice()).bind(victim_session.as_bytes().as_slice())
-                    .fetch_one(&h.pool).await?;
-                if ready {
-                    return Ok::<_, sqlx::Error>(());
-                }
-                tokio::task::yield_now().await;
-            }
-        }).await??;
+        // Advance the PostgreSQL fixture clock past login protection while keeping
+        // the admission decisions consistent with their historical evidence.
+        let (admissions, expired_at): (i64, Option<i64>) = sqlx::query_as(
+            "SELECT count(*), max(r.authorization_decided_at) + 11
+             FROM game_durability_fresh_admission_receipts r
+             JOIN game_durability_reconnect_sessions s
+               ON r.replay_key=COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)
+             WHERE s.game_session_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+        )
+        .bind(session.as_bytes().as_slice())
+        .bind(victim_session.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(admissions, 2);
+        let _clock = super::preadmission_fixtures::FrozenAdmissionClock::install(
+            h,
+            expired_at.ok_or("fixture admission decision")?,
+        )
+        .await?;
         assert_eq!(
             owner
-                .select_attack_target(
+                .select_attack_target_with_refusal(
                     actor,
                     session,
                     admitted.continuity.next_command_id,
                     Some(victim_ref)
                 )
                 .await,
-            attack::AttackIntentDisposition::Ok,
+            Ok(attack::AttackIntentDisposition::Ok),
         );
         assert_player_strikes(
-            &h,
+            h,
             &mut owner,
             admitted,
             (victim, victim_session),
@@ -501,8 +518,6 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        h.cleanup().await?;
-        eprintln!("POSTGRES_CASE_COMPLETED {tag}");
         return Ok(());
     }
     let spell = (1..=deps.spells.source_len())
@@ -527,11 +542,11 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         attack::AttackIntentDisposition::Ok,
     );
     let destination = match case {
-        Case::OutOfView => Some((16, 14, 7)),
+        Case::OutOfView => Some((2, 3, 7)),
         Case::OffFloor => Some((1, 10, -6)),
         // Thalom (3, 10, -7) blocks the sight line to (4, 9, -7).
         Case::Obstructed => Some((4, 9, -7)),
-        Case::Protected => Some((1, 10, -7)),
+        Case::Protected => Some((4, 8, -7)),
         _ => None,
     };
     let refused = destination.is_some() || case == Case::Stale;
@@ -555,6 +570,25 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
                 ),
                 (x, y, floor)
             );
+            if case == Case::OutOfView {
+                // Scorch can also refuse the distant rat on reach. Check the
+                // actual target resolver before the cast checks reach.
+                let states = owner.states.spell_states.lock().await;
+                let caster = runtime
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position();
+                let scorch = deps
+                    .spells
+                    .indexed(spell)
+                    .ok_or("Scorch fixture definition")?;
+                assert_eq!(
+                    crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::resolve_attack_target(
+                        &runtime, &states, scorch, actor, caster, held_ref, owner.owner_now(),
+                    ),
+                    None
+                );
+            }
         } else {
             runtime.remove_encounter_actor(held).map_err(debug)?;
         }
@@ -565,7 +599,7 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
             .await
             .set_test_creature_health(east, 1)
             .map_err(debug)?;
-        Some(reward_state(&h).await?)
+        Some(reward_state(h).await?)
     } else {
         None
     };
@@ -632,10 +666,10 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
         assert_eq!(resumed.continuity.next_command_id, command_id + 1);
         // Reentry starts a four-second owner-clock window that prevents fresh ATTACK intents.
         // Advance the same clock used to qualify the target, then prove the window expired.
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(4))
-            .ok_or("advance reentry protection")?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
         assert!(
             !deps
                 .runtime
@@ -772,8 +806,6 @@ async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
     drop(owner);
     drop(authority);
     drop(seal);
-    h.cleanup().await?;
-    eprintln!("POSTGRES_CASE_COMPLETED {tag}");
     Ok(())
 }
 
@@ -925,10 +957,10 @@ async fn assert_player_strikes(
             i32::try_from(damage)?
         )]
     );
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(Duration::from_secs(3))
-        .ok_or("advance cast cooldown")?;
+    owner
+        .states
+        .test_owner_time
+        .fetch_add(3_000_000, std::sync::atomic::Ordering::Relaxed);
     let facing_payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
         spell,
         target: actor_spell::SpellTarget::None,
