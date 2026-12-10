@@ -340,6 +340,9 @@ fn field_runes_postgres_destroy_field_removes_listed_field_and_refuses_without_p
 
 #[test]
 fn field_runes_postgres_destroy_field_visible_screen_and_los() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -1510,10 +1513,18 @@ async fn field_scenario_inner(
             let mut first_command = admitted.continuity.next_command_id + 1;
             let probes = if scenario == Scenario::DestroyField {
                 vec![
-                    (2, start.floor, false),
-                    (6, start.floor, false),
-                    (1, start.floor + 1, false),
-                    (1, start.floor, eligible),
+                    (2, start.floor, UseDisposition::TargetIllegal),
+                    (6, start.floor, UseDisposition::TargetIllegal),
+                    (1, start.floor + 1, UseDisposition::TargetIllegal),
+                    (
+                        1,
+                        start.floor,
+                        if eligible {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::TargetIllegal
+                        },
+                    ),
                 ]
             } else {
                 // Walk around the static wall; the field remains at x=101.
@@ -1529,10 +1540,17 @@ async fn field_scenario_inner(
                 }
                 move_field_caster(&mut client, first_command, StepDirection::South).await?;
                 first_command += 1;
-                vec![(1, start.floor, scenario == Scenario::DestroyFar)]
+                let expected = match scenario {
+                    Scenario::DestroyFar => UseDisposition::Committed,
+                    Scenario::DestroyOffScreen => UseDisposition::TooFar,
+                    _ => UseDisposition::TargetIllegal,
+                };
+                vec![(1, start.floor, expected)]
             };
-            let removed = probes.iter().any(|(_, _, accepted)| *accepted);
-            for (offset, (dx, floor, accepted)) in probes.into_iter().enumerate() {
+            let removed = probes
+                .iter()
+                .any(|(_, _, expected)| *expected == UseDisposition::Committed);
+            for (offset, (dx, floor, expected)) in probes.into_iter().enumerate() {
                 let command_id = first_command + u64::try_from(offset)?;
                 let wire_target = wire_frame.project(MovementLocalPosition {
                     x: start.x + dx,
@@ -1564,11 +1582,7 @@ async fn field_scenario_inner(
                         assert_eq!(result.command_id, command_id);
                         assert_eq!(
                             decode_use_result(result.payload).map_err(debug)?,
-                            if accepted {
-                                UseDisposition::Committed
-                            } else {
-                                UseDisposition::TargetIllegal
-                            },
+                            expected,
                             "Destroy Field dx={dx} floor={floor} output={output}"
                         );
                         break;
@@ -1577,7 +1591,11 @@ async fn field_scenario_inner(
                 let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3148'").fetch_one(&harness.pool).await?;
                 assert_eq!(
                     quantity,
-                    if accepted { 2 } else { 3 },
+                    if expected == UseDisposition::Committed {
+                        2
+                    } else {
+                        3
+                    },
                     "only a successful removal consumes one charge"
                 );
             }
