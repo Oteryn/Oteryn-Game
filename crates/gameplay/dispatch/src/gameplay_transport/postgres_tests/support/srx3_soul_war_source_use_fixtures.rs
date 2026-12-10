@@ -44,21 +44,24 @@ pub(super) async fn recover_source_use(
     assert_eq!(admitted.continuity.next_command_id, command_id);
     let mut stream = SessionCommandStream::open(Some(commands), admitted)
         .ok_or("original source ingress stream")?;
+    // Emulate ingress for the direct writer calls used to reach the fault hooks.
+    let wire = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(debug)?;
+    let command_view = oteryn_protocol_oteryn::ClientCommandView {
+        command_id,
+        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        payload: &wire,
+    };
     assert!(matches!(
-        stream.begin(command_id, generation, sequence, false),
+        stream.begin_command(command_view, admitted, sequence, false),
         Ok(CommandAction::Execute)
     ));
+    commands.remember_use_wire(reference, &wire).ok_or("bind original source wire")?;
+    owner.root.await_ready().await?;
     if point == RecoveryPoint::BusyUntilExpiry {
         use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, PendingCommand, WriteState,
             detect_parked_command, with_command_identity, with_command_write};
         use std::sync::Arc;
         use tokio::sync::Notify;
-        let wire = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(debug)?;
-        let command_view = oteryn_protocol_oteryn::ClientCommandView {
-            command_id,
-            command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-            payload: &wire,
-        };
         let identity = PendingCommand::from_wire(session, command_view).ok_or("source command identity")?;
         let barrier = Arc::new((Notify::new(), Notify::new()));
         let attempt = owner.with_issued_soul_war_source_for_test(reference, Arc::clone(&barrier),
@@ -74,7 +77,10 @@ pub(super) async fn recover_source_use(
             held.run(|_, _| Box::pin(async { Ok(()) })).await
         };
         let ((result, write), returned) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            tokio::join!(attempt, contention)
+            tokio::join!(
+                attempt,
+                crate::durability::DurabilityRoot::with_holder_owner(contention),
+            )
         }).await?;
         returned?;
         assert!(result.is_err(), "the issued source must encounter the held holder");
@@ -163,7 +169,7 @@ pub(super) async fn recover_source_use(
     let mut resumed = SessionCommandStream::open(Some(commands), admitted)
         .ok_or("reopen after retained source recovery")?;
     let CommandAction::Replay(frame, _) = resumed
-        .begin(command_id, generation, sequence + 1, false)
+        .begin_command(command_view, admitted, sequence + 1, false)
         .map_err(debug)?
     else {
         return Err("the original source command must replay instead of executing again".into());

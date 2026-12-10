@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -40,6 +41,15 @@ class WorldPrebuilt(unittest.TestCase):
         for name, target in prebuilt.TARGETS.items():
             self.assertEqual(prebuilt.executable(name, self.path, self.root),
                              self.output / target["name"])
+
+    def test_materializer_features_match_the_server_self_dev_dependency(self):
+        # Building the example activates dev-dependencies, so Cargo reports the server
+        # features its self dev-dependency enables on the example artifact.
+        manifest = tomllib.loads((prebuilt.ROOT / "apps/game-server/Cargo.toml").read_text())
+        server = manifest["dev-dependencies"]["oteryn-game-server"]
+        self.assertEqual(server["path"], ".")
+        self.assertEqual(prebuilt.TARGETS["materializer"]["features"],
+                         sorted(server["features"]))
 
     def test_wrong_source_profile_features_or_inventory_is_refused(self):
         def different_head(value): value["head"] = "2" * 40

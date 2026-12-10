@@ -3,7 +3,7 @@ use oteryn_world_bundle_compiler::{b3, bundle};
 
 #[test]
 fn vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-vampire-hunter")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-vampire-hunter")
 }
 
 #[test]

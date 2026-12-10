@@ -969,6 +969,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     &mut tx,&authority,spell,has_attacked_creature).await;
                 if pending.is_none(){
                     if !skull_allows {
+                        Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
                         return Ok(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()));
                     }
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(

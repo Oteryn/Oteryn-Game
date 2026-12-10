@@ -154,6 +154,19 @@ impl ChannelSpellStates {
         live.kill_checkpoint(creature, now, premium)
     }
 
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn swap_prey_selection_for_test(
+        &mut self,
+        session: GameSessionId,
+        slot: u8,
+        creature: &mut String,
+    ) -> Option<()> {
+        let prey = self.prey.iter_mut().find(|prey| prey.session == session)?;
+        let selected = prey.reply.slots.iter_mut().find(|entry| entry.slot == slot)?;
+        std::mem::swap(&mut selected.selected, creature);
+        Some(())
+    }
+
     pub(in crate::gameplay_transport) fn prey_percent(
         &self,
         runtime: &ChannelRuntimeV1,

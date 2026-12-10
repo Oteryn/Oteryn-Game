@@ -62,6 +62,9 @@ fn eligible_vocations_pay_twenty_thousand_gold_at_level_twenty() -> TestResult {
 #[test]
 fn promotion_receipt_recovers_after_lost_reply_and_premium_expiry_for_exactly_one_fee() -> TestResult
 {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("p20_promotion_lost_reply", Case::RecoveredPurchase)
 }
 
@@ -185,7 +188,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         ],
     )
     .ok_or("NPC service capability")?;
-    let disconnected = assert_promotion_dialogue(
+    let (disconnected, purchase_frame) = assert_promotion_dialogue(
         h,
         &owner,
         admitted,
@@ -235,7 +238,7 @@ async fn purchase(h: &Harness, case: Case) -> TestResult {
         );
         assert_eq!(purse(h).await?, (1, 1, 1, 3));
         if matches!(case, Case::RecoveredPurchase) {
-            assert_old_generation_is_refused(&owner, disconnected, npc).await?;
+            assert_old_generation_is_refused(&owner, disconnected, &purchase_frame).await?;
             assert_eq!(purse(h).await?, (1, 1, 1, 3));
         }
     } else {

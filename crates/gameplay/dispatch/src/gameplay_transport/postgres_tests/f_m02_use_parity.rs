@@ -130,6 +130,9 @@ fn pending_use_waits_for_the_holder_after_a_paced_step() -> TestResult {
 
 #[test]
 fn new_generation_fences_the_old_pending_door_use() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(
         "new_generation_fences_the_old_pending_door_use",
         Case::SupersededUse { steps: 1 },
@@ -138,6 +141,9 @@ fn new_generation_fences_the_old_pending_door_use() -> TestResult {
 
 #[test]
 fn new_generation_fences_pending_door_use_during_the_retry_cooldown() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(
         "new_generation_fences_pending_door_use_during_the_retry_cooldown",
         Case::SupersededUse { steps: 2 },
@@ -251,7 +257,7 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
             .initialize_pinned_test_position(deps.actor, at(start_x, start_y))
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let recovery = if matches!(case, Case::LostMoveReply) {
+        let recovery = if matches!(case, Case::LostMoveReply | Case::SupersededUse { .. }) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -918,14 +924,34 @@ async fn superseded_use(
     digest: [u8; 32],
     steps_before_replacement: u8,
 ) -> TestResult<(ConnectionEnd, TestResult)> {
+    use super::house_transfer_fixtures::{RecoverySource, resume_same_session};
+    use crate::gameplay_transport::connection::{
+        ControlLossResult, serve::PAUSE_ITEM_WALK_AFTER_STEP,
+    };
+    use crate::gameplay_transport::session_ingress::SessionCommands;
+    use std::{cell::Cell, sync::Arc};
+
+    // Keep the suspended predecessor's command in a separate ingress directory.
+    // Resume uses the real owner's released stream, as it would after disconnect.
+    owner.states.command_ingress.admit(admitted.game_session_id);
+    let release = Arc::new(tokio::sync::Notify::new());
     let (server, mut client) = tokio::io::duplex(1 << 20);
     let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
     let serve = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let end = PAUSE_ITEM_WALK_AFTER_STEP
+            .scope(
+                (
+                    Cell::new(steps_before_replacement),
+                    Arc::clone(&release),
+                    SessionCommands::default(),
+                ),
+                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            )
+            .await;
         drop(server);
         end
     };
-    let drive = async move {
+    let drive = async {
         while decode_wire_envelope(&read(&mut client).await?)?.message_type()
             != MessageType::SnapshotCommit
         {}
@@ -939,21 +965,40 @@ async fn superseded_use(
         for _ in 0..steps_before_replacement {
             wait_for_step(&mut client).await?;
         }
-        let actor = admitted.runtime_actor.ok_or("walking actor")?;
+        assert!(owner.states.command_ingress.resumable(&admitted));
         assert!(owner.command_controller_current(admitted).await);
-        // Publish the successor through the same runtime owner as resume, while
-        // the original transport is still executing its pending command.
-        owner
-            .states
-            .spell_states
-            .lock()
-            .await
-            .replace_cooldown_transport(
-                actor,
-                admitted.game_session_id,
-                admitted.continuity.connection_generation + 1,
-            );
+        assert_eq!(
+            owner
+                .lose_control_for_cause(admitted, Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded,
+        );
+        let successor = resume_same_session(
+            owner,
+            admitted.game_session_id,
+            &RecoverySource::token(82)?,
+            82,
+            admitted.continuity.selected_capabilities.as_slice(),
+        )
+        .await?;
+        assert_eq!(successor.runtime_actor, admitted.runtime_actor);
+        assert_eq!(
+            successor.continuity.connection_generation,
+            admitted.continuity.connection_generation + 1
+        );
+        let durable =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone())
+                .current_session_at(admitted.game_session_id)
+                .await?
+                .0;
+        assert_eq!(
+            crate::gameplay_transport::item_fence_of(durable).ok_or("durable successor fence")?,
+            successor.item_fence.ok_or("runtime successor fence")?,
+        );
+        assert!(owner.command_controller_current(successor).await);
         assert!(!owner.command_controller_current(admitted).await);
+        release.notify_one();
+
         let (payload, steps) = result(&mut client, 1).await?;
         assert_eq!(
             decode_use_result(&payload).map_err(debug)?,

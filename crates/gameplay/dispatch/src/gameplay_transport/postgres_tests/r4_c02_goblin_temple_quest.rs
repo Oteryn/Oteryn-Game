@@ -12,7 +12,7 @@ fn r4_c02_goblin_temple_quest_source_claims_refuse_and_replay() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("goblin_temple_quest", || {
         // Approach offsets select adjacent ground from the retained source regions.
         let sources = [
-            ("oteryn:reward-claim.kv.goblintemple", -1, 0),
+            ("oteryn:reward-claim.kv.goblintemple", 0, 1),
             ("oteryn:reward-claim.kv.goblintemple2", 0, 1),
         ];
         let cases = cases_including(|claim| sources.iter().any(|(key, _, _)| *key == claim))?;

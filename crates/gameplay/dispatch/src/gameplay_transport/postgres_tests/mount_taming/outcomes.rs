@@ -297,13 +297,19 @@ pub(super) async fn run(
     let mut fence = item_fence()?;
     fence.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
     stale.item_fence = Some(fence);
-    let (results, _) = wire::exchange(
-        owner,
+    let (results, end) = wire::exchange_to_end(
+        &WireOwner { owner, ledger: false, lost_ack: false },
         stale,
+        stale.continuity.next_command_id,
         &[encode_item_use_intent(&use_on(entity)).map_err(debug)?],
     )
     .await?;
-    assert_eq!(results, [UseDisposition::Rejected]);
+    assert!(matches!(
+        end,
+        crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenControlLost(_)
+    ));
+    assert!(results.is_empty(), "a stale controller must lose control before dispatch");
+    assert_eq!(h.count("game_mount_taming_attempts").await?, 4);
     assert_eq!(quantity(h).await?, 18);
     rollback(owner, h, actor, retained, index).await?;
     Ok(())

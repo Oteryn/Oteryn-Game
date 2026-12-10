@@ -89,6 +89,7 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
         ],
     },
     Entry {
@@ -1307,6 +1308,9 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/srx3_spite_global.rs", 1),
+    ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
+    ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
 ];
 
 #[test]

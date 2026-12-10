@@ -57,7 +57,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
         }
     }
     let console = &panel.console;
-    use oteryn_client_ui::chat::{ChannelTab, NoticeScope};
+    use oteryn_client_ui::chat::ChannelTab;
     match &console.current {
         Some(ChannelTab::Npc) => {
             for line in &console.npc_lines {
@@ -85,21 +85,13 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
                 rows.push(plain(format!("{text}\n")));
             }
         }
-        tab if console.show_server_messages => {
-            let combined = NoticeScope::Combined {
-                loot_tab_open: console.channels.contains(&ChannelTab::Loot),
-            };
-            let scope = match tab {
-                Some(ChannelTab::Loot) => Some(NoticeScope::LootOnly),
-                Some(ChannelTab::ServerLog) => Some(combined),
-                None if console.tab == ConsoleTab::All && console.show_messages => Some(combined),
-                _ => None,
-            };
-            if let Some(scope) = scope {
+        _ => {
+            if let Some(scope) =
+                crate::play::feature_0007_chat::view::transcript_notice_scope(console)
+            {
                 rows.extend(notice_rows(console, scope).into_iter().map(plain));
             }
         }
-        _ => {}
     }
     if let Some(feedback) = &panel.feedback
         && console.presentation.feedback

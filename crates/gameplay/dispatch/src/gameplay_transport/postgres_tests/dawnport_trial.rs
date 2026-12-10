@@ -4,7 +4,7 @@
 //! step commits a `vocation_trial` build receipt and installs the converted live build; the
 //! current vocation's tile and level 20 refuse without a receipt.
 use super::fixture::{Harness, debug, id, run};
-use super::tutorial_vitals_fixture::admit;
+use super::tutorial_vitals_fixture::{admit, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
@@ -257,6 +257,17 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
             .await
             .map_err(|()| "fence read")?
             .ok_or("fence")?;
+        publish_native_activation(&h, &pin).await?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                pin.identity().server_artifact_digest(),
+                request.operation(),
+            )
+            .await
+            .map_err(debug)?;
         assert!(owner.track_restored(
             session,
             actor,

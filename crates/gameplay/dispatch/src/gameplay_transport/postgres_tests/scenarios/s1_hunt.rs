@@ -26,6 +26,7 @@ fn scenario() -> TestResult {
         use crate::durability::character_build::{
             BuildCause, BuildChangeRequest, BuildOccurrence, convert_vocation,
         };
+        publish_pvp_field_policy(&h, fence.runtime_scope).await?;
         let formula = native.training_formula().ok_or("training formula")?;
         let before = h
             .root

@@ -18,6 +18,8 @@ use oteryn_protocol_oteryn::task_board as wire;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TASK_BOARD_LOST_ACK: ();
+    pub(super) static TASK_BOARD_FEE_READ:
+        (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 }
 
 #[path = "bounty_talisman.rs"]
@@ -280,6 +282,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(backpack) => backpack,
                 Err(_) => return TaskBoardReply::Rejected,
             };
+            #[cfg(test)]
+            if let Ok((read, bind)) =
+                TASK_BOARD_FEE_READ.try_with(|(read, bind)| (Arc::clone(read), Arc::clone(bind)))
+            {
+                read.notify_one();
+                bind.notified().await;
+            }
             let runtime = self.runtime.lock().await;
             super::charm_progression::fee_change(
                 self,

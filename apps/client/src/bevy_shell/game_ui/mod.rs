@@ -5,6 +5,8 @@ mod bestiary;
 mod bosstiary;
 mod bug_report;
 mod chat;
+#[cfg(test)]
+pub(super) use chat::fixture_transcript_text;
 mod clipboard_writer;
 mod coin_market;
 mod cyclopedia;

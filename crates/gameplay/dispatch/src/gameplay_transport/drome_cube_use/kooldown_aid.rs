@@ -72,36 +72,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(wire) => wire,
             None => encode_item_use_intent(intent).map_err(|_| ())?,
         };
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return self.drome_preflight_unavailable(actor, command).await;
-        };
-        let pending = {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            states
-                .item_uses
-                .gate(&runtime, actor, command.game_session_id)
-                .and_then(|gate| gate.cube_pending.clone())
-        };
         let retry = AdmissionRetryBudget::for_command(self.root);
-        let retained = pending.as_ref().is_some_and(|pending| {
-            pending.request.kind == ItemUseKind::Concoction
-                && pending.request.command_id == command.command_id
-                && pending.concoction_wire.as_deref() == Some(wire.as_slice())
-        });
-        let receipt = if retained {
-            self.current_kooldown_aid_receipt(&retry, fence, command_ref, &wire)
-                .await
-        } else {
-            retry_cube_read(&retry, "kooldown_aid_receipt", || {
-                self.root.read_kooldown_aid_receipt(
-                    self.character,
-                    fence,
-                    command_ref,
-                    wire.clone(),
-                )
-            })
-            .await
+        let preflight = retry_cube_read(&retry, "kooldown_aid_receipt", || async {
+            let permit = self.queued_spell_lane().await?;
+            let pending = {
+                let runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                states
+                    .item_uses
+                    .gate(&runtime, actor, command.game_session_id)
+                    .and_then(|gate| gate.cube_pending.clone())
+            };
+            let retained = pending.as_ref().is_some_and(|pending| {
+                pending.request.kind == ItemUseKind::Concoction
+                    && pending.request.command_id == command.command_id
+                    && pending.concoction_wire.as_deref() == Some(wire.as_slice())
+            });
+            let receipt = if retained {
+                self.root
+                    .read_current_kooldown_aid_receipt(
+                        self.character,
+                        self.holder,
+                        fence,
+                        command_ref,
+                        wire.clone(),
+                    )
+                    .await
+            } else {
+                self.root
+                    .read_kooldown_aid_receipt(self.character, fence, command_ref, wire.clone())
+                    .await
+            };
+            match receipt {
+                Err(ItemUseError::Unavailable(error)) => Err(error.into()),
+                receipt => Ok((permit, pending, retained, receipt)),
+            }
+        })
+        .await;
+        let Ok((permit, pending, retained, receipt)) = preflight else {
+            return self.drome_preflight_unavailable(actor, command).await;
         };
         match receipt {
             Ok(true) => {
@@ -110,9 +119,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(false) => {}
-            Err(ItemUseError::Unavailable(_)) => {
-                return self.drome_preflight_unavailable(actor, command).await;
-            }
             Err(_) if retained => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }

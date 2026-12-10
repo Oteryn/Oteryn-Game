@@ -58,7 +58,9 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let world_id = fence(1)?.runtime_scope.world_id();
+        let scope = fence(1)?.runtime_scope;
+        super::full_world_support::publish_pvp_field_policy(&h, scope).await?;
+        let world_id = scope.world_id();
         let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_source(
             world_id,
             "content-1",
@@ -163,7 +165,8 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
         let (outcome, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
-        assert_eq!(outcome.moved_to.ok_or("citizen step")?.actor_position.x, 8);
+        let moved = outcome.moved_to.ok_or_else(|| format!("citizen step: {outcome:?}"))?;
+        assert_eq!(moved.actor_position.x, 8);
         let stored: i32 = sqlx::query_scalar("SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(stored, 6);
         assert_eq!(
