@@ -94,7 +94,7 @@ pub fn source_profiles(
     }
     if has_target
         || aim_at_target
-        || spell.aggressive
+        || (food_profile.is_some() && spell.aggressive)
         || !matches!(spell.carrier, Carrier::Instant { .. })
     {
         return Err(PlanRejected);

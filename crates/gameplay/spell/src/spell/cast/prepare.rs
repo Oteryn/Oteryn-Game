@@ -896,6 +896,18 @@ pub fn prepare_conjure_owner_cast_with_caster(
     now: SemanticTimeMicros,
     qualified_caster: &CasterState,
 ) -> Result<PaidSourceSelfCast, SpellCastDisposition> {
+    prepare_conjure_owner_cast_with_refusal(state, spell, operational, now, qualified_caster)
+        .map_err(|refusal| refusal.disposition)
+}
+
+/// Keep the source-qualified refusal for the indexed world-item dispatcher.
+pub fn prepare_conjure_owner_cast_with_refusal(
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    operational: &crate::spell::OperationalCastFacts,
+    now: SemanticTimeMicros,
+    qualified_caster: &CasterState,
+) -> Result<PaidSourceSelfCast, OwnerCastRefusal> {
     admit_condition_gates(state, spell, now)?;
     let crate::spell::Execution::Conjure {
         reagent,
@@ -903,7 +915,7 @@ pub fn prepare_conjure_owner_cast_with_caster(
         count,
     } = &spell.execution
     else {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     };
     if *result == 0
         || *count == 0
@@ -913,10 +925,10 @@ pub fn prepare_conjure_owner_cast_with_caster(
         || operational.target.is_some()
         || operational.target_position.is_some()
     {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     if state.pending_stance.is_some() || state.training_checkpoint.is_some() {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let multiplier = match &state.monk {
         Some(monk) => {
@@ -942,7 +954,7 @@ pub fn prepare_conjure_owner_cast_with_caster(
         || caster.soul != state.soul
         || caster.harmony_multiplier.without_ascetic() != multiplier
     {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let mut unexpected_draw = false;
     let common = crate::spell::resolve_cast_with_operational_facts(
@@ -955,8 +967,7 @@ pub fn prepare_conjure_owner_cast_with_caster(
             unexpected_draw = true;
             minimum
         },
-    )
-    .map_err(|error| disposition(&error))?;
+    )?;
     if unexpected_draw
         || common.effects
             != vec![crate::spell::ResolvedEffect::Conjure {
@@ -965,7 +976,7 @@ pub fn prepare_conjure_owner_cast_with_caster(
                 count: *count,
             }]
     {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let mut next = state.clone();
     next.prepare_wheel_spell_state(spell, now.get())

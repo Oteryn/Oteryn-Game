@@ -33,6 +33,8 @@ enum Case {
     WireAttack,
     WireHeal,
     WireMint,
+    ProtectedConjure,
+    AggressiveConjure,
     LostHeal,
     LostMint,
 }
@@ -96,6 +98,8 @@ impl Case {
             | Self::WireAttack
             | Self::WireHeal
             | Self::WireMint
+            | Self::ProtectedConjure
+            | Self::AggressiveConjure
             | Self::LostMint
             | Self::LostHeal => None,
             Self::Level => Some((3152, LevelTooLow)),
@@ -175,6 +179,22 @@ fn replacement_transport_replays_lost_healing_and_conjure_replies_without_respen
     )
 }
 
+#[test]
+fn indexed_conjure_reports_negotiated_protection_zone_without_payment() -> TestResult {
+    run_cases(
+        "indexed_conjure_reports_negotiated_protection_zone_without_payment",
+        &[Case::ProtectedConjure],
+    )
+}
+
+#[test]
+fn aggressive_conjure_outside_protection_zone_pays_and_mints() -> TestResult {
+    run_cases(
+        "aggressive_conjure_outside_protection_zone_pays_and_mints",
+        &[Case::AggressiveConjure],
+    )
+}
+
 fn run_cases(name: &'static str, cases: &'static [Case]) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -250,7 +270,7 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         pin.identity().client_artifact_digest(),
         pin.frame_binding().digest(),
         room.map_revision_digest(),
-        (2, 11, -7),
+        if matches!(case, Case::ProtectedConjure) { (12, 14, -7) } else { (2, 11, -7) },
     );
     let deps = Dependencies::with_content_and_capacity(
         channel_pin.clone(),
@@ -455,6 +475,74 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::ProtectedConjure | Case::AggressiveConjure) {
+        use oteryn_protocol_oteryn::{
+            CommandStatus, actor_spell as wire, presentation::CAPABILITY_PRESENTATION_V1,
+        };
+
+        let mut admitted = deps.admitted;
+        let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session).await?;
+        admitted.item_fence = Some(crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?);
+        admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+        let offered = crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                &offered, &[4, 6, CAPABILITY_PRESENTATION_V1],
+            ).ok_or("conjure presentation capability")?;
+
+        // The funded druid carries the reagent for Lightest Magic Missile.
+        let before = owner.observe_vitals(actor, session).await.ok_or("vitals before protected conjure")?;
+        let book = native.spell_book();
+        let protected = matches!(case, Case::ProtectedConjure);
+        let names: &[&str] = if protected {
+            &["Blank Rune", "Lightest Magic Missile"]
+        } else {
+            &["Lightest Magic Missile"]
+        };
+        let commands = names.iter().map(|name| {
+            let index = (1..=u32::try_from(book.source_len())?)
+                .filter_map(NonZeroU32::new)
+                .find(|index| {
+                    book.source_indexed(*index).is_some_and(|(spell, enabled)| {
+                        enabled && spell.name == *name && spell.aggressive
+                            && matches!(spell.execution, crate::spell::Execution::Conjure { .. })
+                    })
+                }).ok_or_else(|| format!("missing indexed aggressive Conjure profile {name}"))?;
+            Ok((
+                wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                wire::encode_spell_cast_intent(&SpellCastIntent {
+                    spell: index,
+                    target: SpellTarget::None,
+                    aim_at_target: false,
+                }),
+            ))
+        }).collect::<TestResult<Vec<_>>>()?;
+        let (replies, _) = super::parameter_spell_fixtures::exchange(
+            &owner, &mut admitted, &commands, false, false,
+        ).await?;
+        let decoded = replies.iter().map(|(status, payload)| {
+            Ok::<_, Box<dyn std::error::Error>>((*status, wire::decode_spell_cast_result_with_detail(payload).map_err(debug)?))
+        }).collect::<TestResult<Vec<_>>>()?;
+        if protected {
+            assert_eq!(decoded, [(CommandStatus::Rejected, (SpellCastDisposition::Rejected, Some(wire::SpellCastRefusalDetail::ProtectionZone))); 2]);
+            assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+            assert_eq!(quantity(h, BLANK).await?, 2);
+            assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 0);
+            assert_eq!(receipt_count(h).await?, 0);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert!(states.get(&runtime, actor, session).ok_or("caster")?.source_cooldown_deadlines().is_empty());
+        } else {
+            assert_eq!(decoded, [(CommandStatus::Accepted, (SpellCastDisposition::Cast, None))]);
+            let after = owner.observe_vitals(actor, session).await.ok_or("paid conjure vitals")?;
+            assert_eq!((after.1.mana, after.1.soul), (before.1.mana - 5, before.1.soul));
+            assert_eq!(quantity(h, BLANK).await?, 1);
+            assert_eq!(quantity(h, "oteryn:item.tibia.i3174").await?, 10);
+            assert_eq!(receipt_count(h).await?, 1);
+        }
+        return Ok(());
+    }
     if case.lost_reply() || matches!(case, Case::WireAttack | Case::WireHeal | Case::WireMint) {
         verify_framed_cast(h, &owner, deps.admitted, &intent, case).await?;
         drop(owner);
