@@ -307,7 +307,7 @@ fn a_corpse_binds_once_to_one_item() {
     assert!(runtime.bound_corpse(live.corpse_identity()).is_none());
 }
 
-/// A take names a bound corpse entity and an Item instance entry; an unbound corpse, a dead
+/// A take names a bound corpse and an Item instance entry; an unbound corpse, a dead
 /// actor or another key shape is refused before any durable call and never yields an Item id.
 #[test]
 fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
@@ -315,6 +315,7 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
     let generation = controller.active().unwrap();
     let (mut runtime, creature) = runtime_with_corpse(generation, true);
     let corpse = ItemKey::Entity(creature.corpse_identity());
+    let map_corpse = ItemKey::Instance(CORPSE_ITEM);
     let entry = ItemKey::Instance([9; 16]);
     let rejected = |outcome: Result<([u8; 16], [u8; 16]), CorpsePickupError>| {
         matches!(
@@ -325,11 +326,18 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
         )
     };
     assert!(rejected(corpse_for_take(&runtime, false, corpse, entry)));
+    assert!(rejected(corpse_for_take(
+        &runtime, false, map_corpse, entry
+    )));
     runtime
         .bind_corpse_item(creature, CORPSE_ITEM, "Item", CORPSE_KEY, "definition-r1")
         .unwrap();
     assert_eq!(
         corpse_for_take(&runtime, false, corpse, entry).unwrap(),
+        (CORPSE_ITEM, [9; 16])
+    );
+    assert_eq!(
+        corpse_for_take(&runtime, false, map_corpse, entry).unwrap(),
         (CORPSE_ITEM, [9; 16])
     );
     assert!(rejected(corpse_for_take(&runtime, true, corpse, entry)));

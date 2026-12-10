@@ -576,16 +576,27 @@ pub(super) async fn client_corpse(
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities};
     use oteryn_dev_client::client_runtime::world_interaction::{self, Action, Command, Selection, Target};
-    use oteryn_protocol_oteryn::{item_view::CAPABILITY_CORPSE_CONTAINER_48_V1, world_map::MapOrigin, world_object::UseDisposition};
+    use oteryn_protocol_oteryn::{
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_map::{CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin},
+        world_object::UseDisposition,
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
     use std::{num::NonZeroU64, time::Duration};
 
     let fence = owner.current_quest_fence(admitted.game_session_id).await
         .map_err(|()| "corpse fence")?.ok_or("current corpse owner")?;
     admitted.first_entry = super::FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence.item_fence());
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 18, CAPABILITY_CORPSE_CONTAINER_48_V1],
-    ).ok_or("corpse capabilities")?;
+    let wanted = [
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_WORLD_MAP_VIEW_V1,
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &wanted)
+            .ok_or("corpse capabilities")?;
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), wanted);
     let rows = || {
         sqlx::query_as::<_, (String, i64)>(
             "SELECT i.definition_production_key,i.quantity FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id) ORDER BY e.placement_ordinal",
@@ -611,7 +622,12 @@ pub(super) async fn client_corpse(
             selection: Some(Selection { position, binding: None }),
         }).await?;
         assert_eq!(feedback, "Open: completed");
-        peer.service_liveness(Duration::from_millis(250)).await?;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !peer.open_container().is_some_and(|view| view.container_handle.is_some()) {
+                peer.service_liveness_discarding_events(Duration::from_millis(20)).await?;
+            }
+            Ok::<(), oteryn_session::SessionError>(())
+        }).await??;
         let view = peer.open_container().ok_or("visible corpse contents")?;
         assert_eq!(view.container_handle, Some(corpse));
         assert_eq!(view.entries.len(), expected);

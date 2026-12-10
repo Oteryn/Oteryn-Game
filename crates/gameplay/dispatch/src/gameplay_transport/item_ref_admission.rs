@@ -29,7 +29,7 @@ use crate::durability::item_transfer::{
     ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
 use crate::durability::{CheckoutOutcome, DurabilityError};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, VisibleRuntimeCorpse};
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use std::num::NonZeroU32;
 
@@ -171,8 +171,20 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
+/// Domain 1 handles name the corpse entity. Domain 17 handles name its durable Ground item.
+fn resolve_bound_corpse(runtime: &ChannelRuntimeV1, key: ItemKey) -> Option<VisibleRuntimeCorpse> {
+    match key {
+        ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+        ItemKey::Instance(item_id) => runtime
+            .visible_corpses()
+            .into_iter()
+            .find(|corpse| corpse.item.item_instance_id == item_id),
+        _ => None,
+    }
+}
+
+/// MAP-ITEM-REF-1 Part B: `USE` on a corpse's spatial or map handle (ITEM-MOVE-WIRE-0 §4.3).
+/// An unbound or vanished corpse is `Gone`, so no corpse Item id is ever made up.
 /// Its contents are the durable corpse entries, each named by the pinned index; any it does not
 /// name, or a failed read, is `None` (`STALE`).
 pub(super) async fn observe_item_target(
@@ -180,9 +192,9 @@ pub(super) async fn observe_item_target(
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let ItemKey::Entity(identity) = target else {
+    if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
-    };
+    }
     let (position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
@@ -191,7 +203,7 @@ pub(super) async fn observe_item_target(
             .read(actor)
             .ok()?
             .position();
-        (position, runtime.bound_corpse(identity), index)
+        (position, resolve_bound_corpse(&runtime, target), index)
     };
     let actor_position = ActorPosition {
         x: position.x,
@@ -326,8 +338,8 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     }
 }
 
-/// The Channel half of a corpse take, decided before any durable call: the corpse is a bound
-/// D85 entity and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
+/// The Channel half of a corpse take, decided before any durable call: the handle names a bound
+/// corpse, the entry is an Item instance, and a dead actor takes nothing. Gives the corpse's
 /// bound Item id and the entry id. An unbound corpse is refused as `AuthorityRejected`; no Item
 /// id is ever derived for it.
 fn corpse_for_take(
@@ -337,13 +349,13 @@ fn corpse_for_take(
     entry: ItemKey,
 ) -> Result<([u8; 16], [u8; 16]), CorpsePickupError> {
     let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
-    let (ItemKey::Entity(identity), ItemKey::Instance(entry_id)) = (corpse, entry) else {
+    let ItemKey::Instance(entry_id) = entry else {
         return Err(rejected());
     };
     if dead {
         return Err(rejected());
     }
-    let corpse = runtime.bound_corpse(identity).ok_or_else(rejected)?;
+    let corpse = resolve_bound_corpse(runtime, corpse).ok_or_else(rejected)?;
     Ok((corpse.item.item_instance_id, entry_id))
 }
 
@@ -424,9 +436,6 @@ pub(super) async fn take_corpse_entry(
         CheckoutOutcome::Failed(error) => Err(ItemTransferError::Unavailable(error)),
     };
     let session = command.game_session_id;
-    let ItemKey::Entity(identity) = corpse else {
-        return Err(rejected());
-    };
     let capture = |runtime: &ChannelRuntimeV1, states: &super::actor_spell::ChannelSpellStates| {
         let binding = runtime.binding();
         if corpse_for_take(runtime, states.is_dead(actor), corpse, entry)? != (corpse_id, entry_id)
@@ -445,8 +454,7 @@ pub(super) async fn take_corpse_entry(
         {
             return Err(rejected());
         }
-        let target = runtime
-            .bound_corpse(identity)
+        let target = resolve_bound_corpse(runtime, corpse)
             .ok_or_else(rejected)?
             .position;
         let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;
