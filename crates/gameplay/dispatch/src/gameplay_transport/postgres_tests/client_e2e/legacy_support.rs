@@ -316,7 +316,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
-        if matches!(case, Case::P14) {
+        if matches!(case, Case::P14 | Case::P15) {
             // Bundle spell facts require a source appearance and fixed base items.
             bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
             let actor_tile = sector
@@ -440,7 +440,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
-        if matches!(case, Case::P14) {
+        if matches!(case, Case::P14 | Case::P15) {
             for x in [6, 7] {
                 let tile = cells
                     .spell_tiles()
