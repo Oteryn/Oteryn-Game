@@ -144,7 +144,7 @@ fn mimic_item(p: &Value, snapshot: &ItemWorldSnapshot) -> Result<ItemOperationPl
     };
     let item = item.ok_or_else(|| refusal(ItemRefusal::MissingTarget))?;
     validate_world_item(item)?;
-    if !item.movable || item.script_tagged {
+    if !item.movable {
         return Err(refusal(ItemRefusal::ImmovableItem));
     }
     Ok(ItemOperationPlan {

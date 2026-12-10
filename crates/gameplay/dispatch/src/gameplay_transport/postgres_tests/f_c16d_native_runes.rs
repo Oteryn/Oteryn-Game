@@ -46,7 +46,7 @@ enum Delivery {
     StaleTransport,
     StaleTarget,
     Obstructed,
-    Protected,
+    UniqueItem,
     ClaimedCorpse,
     TopItem,
     RemovalLimit,
@@ -143,11 +143,11 @@ fn chameleon_refuses_a_target_behind_a_wall_without_changing_its_stack() -> Test
 }
 
 #[test]
-fn chameleon_refuses_a_unique_map_item_without_spending_or_changing_appearance() -> TestResult {
+fn chameleon_copies_a_movable_unique_map_item_and_spends_one_charge() -> TestResult {
     run_case(
         3178,
-        Delivery::Protected,
-        "chameleon_refuses_a_unique_map_item_without_spending_or_changing_appearance",
+        Delivery::UniqueItem,
+        "chameleon_copies_a_movable_unique_map_item_and_spends_one_charge",
     )
 }
 
@@ -369,7 +369,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         Delivery::TopItem => {
             clone_ground_stacks(&harness.pool, &ground_target.spatial_position, delivery).await?;
         }
-        Delivery::Protected => {
+        Delivery::UniqueItem => {
             tag_unique_ground_stack(&harness.pool, &ground_target.spatial_position).await?;
         }
         Delivery::ClaimedCorpse => {
@@ -544,7 +544,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
         return harness.cleanup().await;
     }
     let expected_refusal = match delivery {
-        Delivery::Obstructed | Delivery::Protected => Some(UseDisposition::TargetIllegal),
+        Delivery::Obstructed => Some(UseDisposition::TargetIllegal),
         Delivery::ClaimedCorpse => Some(UseDisposition::Rejected),
         _ => None,
     };
