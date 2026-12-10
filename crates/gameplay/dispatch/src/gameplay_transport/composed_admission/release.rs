@@ -85,8 +85,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Keep preference through the existing release attempts, after any
         // combat hold has ended; a single busy read must not drop the demand.
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] rel step=r0_foreground");
         let Ok(_foreground) = self.root.foreground_demand() else {
             return GraceExpiryResult::Unknown;
         };
@@ -103,8 +101,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             token
         };
-        #[cfg(test)]
-        eprintln!("[DBG-STGPG] rel step=r1_fenced");
         let mut hold = FenceHold::new(session, token);
         let mut settled_death = None;
         let mut kills = None;
@@ -128,15 +124,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &mut kills,
                 )
                 .await;
-            #[cfg(test)]
-            eprintln!(
-                "[DBG-STGPG] rel attempt={attempt} step={}",
-                match &step {
-                    ReleaseAttempt::Done(_) => "done",
-                    ReleaseAttempt::Retry => "retry",
-                    ReleaseAttempt::Unknown => "unknown",
-                }
-            );
             match step {
                 ReleaseAttempt::Done(result) => return result,
                 ReleaseAttempt::Retry | ReleaseAttempt::Unknown => {
