@@ -848,6 +848,7 @@ async fn login_protected(harness: &Harness, session: GameSessionId, now: i64) ->
          WHERE s.game_session_id=encode($1,'hex')::uuid",
     )
     .bind(session.as_bytes().as_slice())
+    .bind(now)
     .fetch_one(&harness.pool)
     .await?)
 }
