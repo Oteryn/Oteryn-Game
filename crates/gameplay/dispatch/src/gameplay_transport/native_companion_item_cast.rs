@@ -7,16 +7,18 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
-const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
+pub(super) const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
+pub(super) const SUMMON_SPAWN_EFFECT: &str = "appearance:effect/teleport";
 
 pub(super) fn publish_success_effect(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     caster: crate::foundation::ExactActorRef,
     position: MovementLocalPosition,
+    binding: &str,
 ) {
     use crate::gameplay_transport::spell_presentations::{Cue, resolve_source_cue};
-    if let Some(Cue::Effect(effect)) = resolve_source_cue(SUCCESS_EFFECT) {
+    if let Some(Cue::Effect(effect)) = resolve_source_cue(binding) {
         states
             .sounds
             .record_item_effect(runtime, caster, position, effect, false);
@@ -453,7 +455,7 @@ pub(super) async fn prepare_direct(
         let cue = QualifiedCueTile::from_current_tile(room, runtime, &fact)
             .map_err(|_| SpellCastDisposition::NotAvailable)?;
         cues.push(LocatedCueRequest {
-            binding: "appearance:effect/teleport".into(),
+            binding: SUMMON_SPAWN_EFFECT.into(),
             target: CueTarget::Tile(cue),
         });
     }
