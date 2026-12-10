@@ -1,4 +1,8 @@
 //! W01c: source melee, ranged arrows and targeted areas reach real players and fenced saves.
+#[path = "client_e2e/w01a.rs"]
+mod client_e2e_ai;
+#[path = "client_e2e/w01c.rs"]
+mod client_e2e_attack;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -70,6 +74,8 @@ enum AttackCase {
     Rat,
     RatAfterHandoff,
     RatArmorBlock,
+    ClientRat,
+    ClientHunter,
     Hunter,
     FireDevil,
     FireDevilInvisibleBystander,
@@ -82,8 +88,8 @@ enum AttackCase {
 impl AttackCase {
     fn creature_key(self) -> &'static str {
         match self {
-            Self::Rat | Self::RatAfterHandoff | Self::RatArmorBlock => "oteryn:creature.rat",
-            Self::Hunter => "oteryn:creature.hunter",
+            Self::Rat | Self::RatAfterHandoff | Self::RatArmorBlock | Self::ClientRat => "oteryn:creature.rat",
+            Self::Hunter | Self::ClientHunter => "oteryn:creature.hunter",
             Self::FireDevil | Self::FireDevilInvisibleBystander | Self::FireDevilGhostBystander => "oteryn:creature.fire_devil",
             Self::FireElemental => "oteryn:creature.fire_elemental",
             Self::Firestarter => "oteryn:creature.firestarter",
@@ -500,6 +506,30 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     let before = health(&owner, &deps).await?;
     assert!(before > maximum, "one source hit is nonlethal in this fixture");
 
+    if matches!(case, AttackCase::ClientRat | AttackCase::ClientHunter) {
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence.item_fence());
+        let offered = crate::gameplay_transport::native_cue_offer::offered(
+            crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES, true,
+        );
+        let selected = if case == AttackCase::ClientRat {
+            &[6, 7][..]
+        } else {
+            &[6, 7, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1][..]
+        };
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, selected)
+                .ok_or("monster client capabilities")?;
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), selected);
+        return if case == AttackCase::ClientRat {
+            client_e2e_ai::exercise(harness, &owner, admitted, monster).await
+        } else {
+            client_e2e_attack::exercise(harness, &owner, admitted, monster).await
+        };
+    }
+
     // Production scheduling owns the attack. A zero source roll is a valid swing, so allow
     // bounded source intervals until a deterministic positive roll has been observed.
     owner.clock_origin -= Duration::from_secs(10);
@@ -674,7 +704,7 @@ async fn assert_distant(
 }
 
 fn maximum_source_damage(active: &crate::content::ActiveGeneration, case: AttackCase) -> TestResult<u32> {
-    if case == AttackCase::Rat {
+    if matches!(case, AttackCase::Rat | AttackCase::ClientRat) {
         return Ok(8);
     }
     let native = active.native_gameplay().ok_or("native gameplay")?;
@@ -685,7 +715,7 @@ fn maximum_source_damage(active: &crate::content::ActiveGeneration, case: Attack
     let source = crate::creature_damage_spell::SpellSource::from_native(
         &record.profile.target, 1, &definitions.records, &definitions.profiles, native.source_digest(),
     ).map_err(debug)?;
-    if case == AttackCase::Hunter {
+    if matches!(case, AttackCase::Hunter | AttackCase::ClientHunter) {
         assert_eq!((source.minimum, source.maximum, source.range), (0, 100, 7));
         assert!(source.area.is_none());
         return Ok(source.maximum);
@@ -768,7 +798,7 @@ fn dependencies(
     )?;
     runtime
         .begin_activation_spawn_sources(vec![(
-            vec![((if matches!(case, AttackCase::Rat | AttackCase::TheMonster) { 2 } else { -1 }, 12, -7), 60_000, case.creature_key().to_owned(), maximum_health, false)],
+            vec![((if matches!(case, AttackCase::Rat | AttackCase::TheMonster) { 2 } else if case == AttackCase::ClientRat { 0 } else { -1 }, 12, -7), 60_000, case.creature_key().to_owned(), maximum_health, false)],
             5_000,
         )])
         .map_err(debug)?;

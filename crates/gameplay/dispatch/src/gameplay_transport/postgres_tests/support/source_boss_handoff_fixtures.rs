@@ -69,8 +69,19 @@ pub(super) async fn with_client_peer<T>(
     admitted: super::AdmittedSession,
     drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
 ) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
+    with_client_peer_policy(
+        owner, admitted, crate::gameplay_transport::connection::IDLE_LIVENESS, drive,
+    ).await
+}
+
+pub(super) async fn with_client_peer_policy<T>(
+    owner: &impl crate::gameplay_transport::connection::FreshAdmissionAuthority,
+    admitted: super::AdmittedSession,
+    policy: crate::gameplay_transport::connection::LivenessPolicy,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
     use crate::gameplay_transport::{
-        connection::{IDLE_LIVENESS, serve_admitted},
+        connection::serve_admitted,
         tcp_tls::{read_frame, write_frame},
     };
     use oteryn_protocol_oteryn::{MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted};
@@ -94,7 +105,7 @@ pub(super) async fn with_client_peer<T>(
             selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
         }).map_err(debug)?;
         write_frame(&mut server, &accepted).await?;
-        Ok::<_, Box<dyn std::error::Error>>(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await)
+        Ok::<_, Box<dyn std::error::Error>>(serve_admitted(&mut server, admitted, owner, policy).await)
     };
     let driving = async {
         let peer = oteryn_session::Session::admit(client, oteryn_session::Admission {
