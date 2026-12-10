@@ -6,6 +6,9 @@ use oteryn_client_ui::task_board::{FullIntent, TaskBoardPanel, TaskBoardStatus};
 
 #[test]
 fn client_e2e_p04_weekly_board_start() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P04)
 }
 

@@ -7,6 +7,9 @@ use oteryn_client_ui::prey::{self as ui, Intent, PreyPanel};
 
 #[test]
 fn client_e2e_p03_prey_select() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::P03)
 }
 

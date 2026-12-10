@@ -478,9 +478,6 @@ fn body(case: Case, admin: String) -> TestResult {
         } else if !matches!(case, Case::P01) {
             seed_values(&h).await?;
         }
-        if matches!(case, Case::P03 | Case::P09 | Case::P10) {
-            super::super::daily_reward_fixtures::epoch(&h, 2).await?;
-        }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
             deps.admitted.channel_id,
@@ -660,6 +657,16 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::E11) {
             owner.store = Some(super::e11::platform(&h).await?);
         }
+        if matches!(case, Case::P04 | Case::P05) {
+            let lowered =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue())
+                    .map_err(debug)?,
+            ));
+            owner.refresh_quest_session(admitted.game_session_id, true).await;
+        }
         if matches!(case, Case::S14a) {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
@@ -675,6 +682,12 @@ fn body(case: Case, admin: String) -> TestResult {
             offers = crate::gameplay_transport::daily_reward::offered(
                 &offers,
                 owner.daily_reward_available(),
+            );
+        }
+        if matches!(case, Case::P01) {
+            offers = crate::gameplay_transport::charm_progression::offered_for_sources(
+                &offers,
+                owner.charm_progression_offers_available(),
             );
         }
         if matches!(case, Case::P03) {
@@ -829,9 +842,6 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         if matches!(case, Case::P21) {
             supported.extend([11, 15, 470]);
-        }
-        if matches!(case, Case::P09) {
-            supported.push(1); // Query also attempts the shrine USE.
         }
         if matches!(
             case,
