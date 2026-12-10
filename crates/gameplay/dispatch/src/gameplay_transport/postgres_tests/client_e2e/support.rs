@@ -13,6 +13,7 @@ use oteryn_protocol_oteryn as wire;
 pub(super) enum Case {
     Add0012,
     Add0066,
+    Add0083,
     Add0146,
     BrowseField,
     DailyBoost,
@@ -295,6 +296,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let capability = match case {
             Case::Add0012 => 12,
             Case::Add0066 => 66,
+            Case::Add0083 => 83,
             Case::Add0146 => 146,
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
@@ -353,6 +355,7 @@ fn body(case: Case, admin: String) -> TestResult {
         match case {
             Case::Add0012 => super::add0012::exercise(&h, &owner, admitted).await?,
             Case::Add0066 => super::add0066::exercise(&h, &owner, admitted).await?,
+            Case::Add0083 => super::add0083::exercise(&h, &owner, admitted).await?,
             Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
@@ -539,6 +542,14 @@ pub(super) async fn client(
     admitted: AdmittedSession,
     exercise: impl AsyncFnOnce(Client) -> TestResult,
 ) -> TestResult {
+    client_join(owner, admitted, async |session| exercise(session?).await).await
+}
+
+pub(super) async fn client_join(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    exercise: impl AsyncFnOnce(Result<Client, oteryn_session::SessionError>) -> TestResult,
+) -> TestResult {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_session::{Admission, Session, read_frame, write_frame};
 
@@ -579,7 +590,7 @@ pub(super) async fn client(
                 deadline: WAIT,
             },
         )
-        .await?;
+        .await;
         exercise(session).await
     };
     let (end, result) =
