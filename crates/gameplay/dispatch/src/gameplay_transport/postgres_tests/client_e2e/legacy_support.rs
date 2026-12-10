@@ -1,4 +1,5 @@
 use super::super::fixture::{Harness, debug, id, run};
+pub(super) use super::super::weather_wire_fixtures::fixture_access::with_client;
 use super::super::{Dependencies, prepare_current_session, reset};
 use super::TestResult;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
@@ -20,12 +21,30 @@ pub(super) enum Case {
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
-    ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
+    ItemForgeCommitFault(
+        crate::durability::character_forge_dust::ForgeCommitPhase,
+        bool,
+    ),
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
+    S01,
+    S02,
+    S03,
+    S04a,
+    S04b,
+    S04c,
+    S05,
+    S06,
+    S08,
+    S09,
+    S11,
+    S12,
+    S14a,
+    S18,
+    S19,
     Store,
 }
 
@@ -78,7 +97,11 @@ pub(super) fn scenario_with_admin(case: Case, admin: String) -> TestResult {
 fn body(case: Case, admin: String) -> TestResult {
     run(async move |_| {
         reset();
-        let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
+        let h = if matches!(case, Case::S06) {
+            Harness::create_appearance(admin, "client_e2e_appearance").await?
+        } else {
+            Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?
+        };
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -87,11 +110,23 @@ fn body(case: Case, admin: String) -> TestResult {
             .await
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
-        let (controller, activation) =
+        let (controller, activation) = if matches!(case, Case::S06) {
+            use crate::content::native_gameplay::test_support::cosmetics_fixture::{
+                activated_with_optional_cosmetics, cosmetics_test_packet,
+            };
+            let mut packet = cosmetics_test_packet();
+            packet["authoring"]["document"]["content_revision"] = "content-1".into();
+            activated_with_optional_cosmetics(
+                deps.admitted.world_id,
+                None,
+                Some(&serde_json::to_vec(&packet)?),
+            )
+        } else {
             super::super::death_ml_loss_composed::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
-            )?;
+            )?
+        };
         deps.room = activation.qualified_room().clone();
         let generation = controller.active().ok_or("active generation")?;
         let native = generation.native_gameplay().ok_or("native gameplay")?;
@@ -110,9 +145,30 @@ fn body(case: Case, admin: String) -> TestResult {
         );
         // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-        bundle.sectors.first_mut().ok_or("bundle sector")?
-            .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
-            .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        bundle
+            .sectors
+            .first_mut()
+            .ok_or("bundle sector")?
+            .tiles
+            .iter_mut()
+            .find(|tile| tile.x == 6)
+            .ok_or("locker tile")?
+            .items
+            .get_mut(1)
+            .ok_or("locker item")?
+            .attrs
+            .depot = Some(0);
+        if matches!(case, Case::S09) {
+            let start = bundle
+                .sectors
+                .first_mut()
+                .ok_or("bundle sector")?
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == 7 && tile.y == 0)
+                .ok_or("start tile")?;
+            start.flags |= 8; // OTBM NOLOGOUT.
+        }
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -122,17 +178,22 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::ItemForgeOutOfReach
                 | Case::ItemForgeLegacyOutOfReach
         ) {
-            let forge_x = if matches!(case, Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach) {
+            let forge_x = if matches!(
+                case,
+                Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach
+            ) {
                 2
             } else {
                 6
             };
             place_forge(&mut bundle, index, (forge_x, 0))?;
         }
-        let bytes = oteryn_world_bundle::writer::write(
-            &bundle.manifest, &bundle.sectors, &bundle.spawns,
-        ).map_err(debug)?;
-        pins.digest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.digest;
+        let bytes =
+            oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
+                .map_err(debug)?;
+        pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+            .map_err(debug)?
+            .digest;
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = crate::map::boot::boot(
             &bytes,
@@ -226,6 +287,16 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let premium = matches!(case, Case::S04b).then(|| {
+            let (consumer, clock, _, _) = purchase_fixture::current(id(40));
+            SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()))
+        });
+        if let Some(premium) = premium.as_ref() {
+            owner.premium_coordinator = Some(premium);
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if !matches!(case, Case::Hireling) {
@@ -242,22 +313,45 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::S02
+                | Case::S05
+                | Case::S06
+                | Case::S08
+                | Case::S09
+                | Case::S14a
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
-            deps.runtime.lock().await.bind_attacker_lease(
-                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
-            ).map_err(debug)?;
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
         }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::Store) {
-            owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
+            owner.store = Some(super::super::store_fixtures::platform(
+                admitted.world_id.as_bytes(),
+            ));
         }
-        let mut offers = owner.offered_capabilities().to_vec();
+        if matches!(case, Case::S14a) {
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_loop_training(&mut admitted).await;
+        }
+        let mut offers = if matches!(case, Case::S04b | Case::S04c | Case::S14a | Case::S19) {
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
+        } else {
+            owner.offered_capabilities().to_vec()
+        };
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         let capability = match case {
@@ -268,9 +362,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
             }
-            Case::HotkeyEquipOpenPvp => {
-                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
-            }
+            Case::HotkeyEquipOpenPvp => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
             Case::ItemForge
             | Case::ItemForgeCommitFault(..)
             | Case::ItemForgeTypedRefusal
@@ -278,10 +370,31 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeOutOfReach
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
+            Case::S01 => wire::party::CAPABILITY_PARTY_V1,
+            Case::S02 => wire::party_skull::CAPABILITY_PARTY_SKULL_V1,
+            Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
+            Case::S04a => wire::vip::CAPABILITY_VIP_V1,
+            Case::S04b => wire::chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1,
+            Case::S04c => wire::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1,
+            Case::S05 => wire::house::CAPABILITY_HOUSE_V1,
+            Case::S06 => wire::appearance::CAPABILITY_APPEARANCE_V1,
+            Case::S08 => wire::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
+            Case::S09 => wire::logout::CAPABILITY_LOGOUT_V1,
+            Case::S11 => wire::highscores::CAPABILITY_HIGHSCORES_V1,
+            Case::S12 => wire::player_report::CAPABILITY_PLAYER_REPORT_V1,
+            Case::S14a => wire::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
+            Case::S18 => wire::chat::CAPABILITY_CHAT_V1,
+            Case::S19 => wire::player_typing::CAPABILITY_PLAYER_TYPING_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::S08) {
+            supported.push(wire::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+        }
+        if matches!(case, Case::S09) {
+            supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
+        }
         if matches!(
             case,
             Case::ItemForgeCommitFault(..)
@@ -351,6 +464,21 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.active_generation = None;
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
+            Case::S01 => super::s01::exercise(&h, &owner, admitted).await?,
+            Case::S02 => super::s02::exercise(&h, &owner, admitted).await?,
+            Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
+            Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
+            Case::S04b => super::s04b::exercise(&h, &owner, admitted).await?,
+            Case::S04c => super::s04c::exercise(&h, &owner, admitted).await?,
+            Case::S05 => super::s05::exercise(&h, &owner, admitted).await?,
+            Case::S06 => super::s06::exercise(&h, &owner, admitted).await?,
+            Case::S08 => super::s08::exercise(&h, &owner, admitted).await?,
+            Case::S09 => super::s09::exercise(&h, &owner, admitted).await?,
+            Case::S11 => super::s11::exercise(&h, &owner, admitted).await?,
+            Case::S12 => super::s12::exercise(&h, &owner, admitted).await?,
+            Case::S14a => super::s14a::exercise(&h, &owner, admitted).await?,
+            Case::S18 => super::s18::exercise(&h, &owner, admitted).await?,
+            Case::S19 => super::s19::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
@@ -434,9 +562,10 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (status, bytes) =
-        super::super::cyclopedia_fixtures::support::exchange(owner, admitted, command, kind, payload)
-            .await?;
+    let (status, bytes) = super::super::cyclopedia_fixtures::support::exchange(
+        owner, admitted, command, kind, payload,
+    )
+    .await?;
     assert!(
         matches!(
             status,
@@ -487,4 +616,13 @@ pub(super) async fn events(
         at += size;
     }
     Ok(frames)
+}
+
+pub(super) async fn open_pvp(h: &Harness) -> TestResult {
+    let policy = h.readiness_world_policy_revision().await?;
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)")
+        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'ce2e-s02')")
+        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    Ok(())
 }
