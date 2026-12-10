@@ -14,6 +14,8 @@ use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction as A, ArenaDisposi
 
 #[path = "arena_match/fee_inventory.rs"]
 mod fee_inventory;
+#[path = "client_e2e/w17.rs"]
+mod client_e2e;
 
 #[test]
 fn w17_arena_entry_emits_inventory_with_fee_balance() -> TestResult {
@@ -150,6 +152,7 @@ fn m51_postgres_native_departure_cancels_without_a_leave_command() -> TestResult
 
 #[derive(Clone, Copy)]
 enum NativeScenario {
+    Client,
     FeeInventory,
     Portals,
     RecreatedPillars,
@@ -265,7 +268,8 @@ fn scenario_route(funded: bool, route: Option<NativeScenario>, test: &str) -> Te
 
 fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expire: bool, test: &str) -> TestResult {
     let fee_inventory = matches!(route, Some(NativeScenario::FeeInventory));
-    let native_portals = route.is_some() && !fee_inventory;
+    let client = matches!(route, Some(NativeScenario::Client));
+    let native_portals = route.is_some() && !fee_inventory && !client;
     let leave_early = matches!(route, Some(NativeScenario::Departure));
     let timeout_early = matches!(route, Some(NativeScenario::Timeout));
     let reset_monsters = matches!(route, Some(NativeScenario::ResetMonsters));
@@ -412,6 +416,14 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 admitted.game_session_id,
                 &build
             ));
+        }
+        if client {
+            let result = client_e2e::exercise(&harness, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         assert_eq!(
             command(&owner, &mut admitted, A::Status)

@@ -17,3 +17,6 @@ Base `6b1ab3d8ea7fcce052221075f289ea1d6731a564`. The client cases use the native
 | w05b | Covered, unverified, needs CI | `client_e2e_w05b_grimvale_draw_and_stale_reset_refusal` checks the world-event panel against the durable daily draw observation and refuses a stale reset epoch. |
 | w05d | Covered, unverified, needs CI | `client_e2e_w05d_halloween_and_stale_reset_refusal` checks the Halloween announcement from a real reset and its durable observation, plus a stale-epoch refusal. |
 | w16 | Covered, unverified, needs CI | `client_e2e_w16_radiant_expedition_registration_and_early_return_refusal` checks Mira's refusal before briefing and Arden's dialogue after the durable registration. |
+| w05c | Covered, unverified, needs CI | `client_e2e_w05c_day_npc_replaces_night_and_refuses_old_dialogue` observes the rotated NPCs, refuses interaction with the retired actor, and checks the active session and absence of trade receipts. |
+| w09 | Covered, unverified, needs CI | `client_e2e_w09_drome_cube_reward_and_full_backpack_refusal` checks the full-pack refusal, awarded concoction and status text against the source quantity and durable reward proof. |
+| w17 | Covered, unverified, needs CI | `client_e2e_w17_arena_entry_fee_and_premature_advance_refusal` checks the initial refusal and visible first-pit state against the durable match and entry fee. |
