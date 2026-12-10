@@ -319,15 +319,16 @@ fn scenario(
     case: Scenario,
 ) -> TestResult {
     let encounter = !matches!(case, Scenario::Portal);
-    tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()?
-        .block_on(async move {
-            let h = Harness::create_with_admission_seed(admin, fixture_name, true, false).await?;
-            prepare_current_session(&h).await?;
+        .build()?;
+    let h = runtime.block_on(Harness::create_with_admission_seed(admin, fixture_name, true, false))?;
+    runtime
+        .block_on(h.run_case(async |h| {
+            prepare_current_session(h).await?;
             if encounter {
                 h.seed_appearance_observer().await?;
-                super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h).await?;
+                super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(h).await?;
             }
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
@@ -394,11 +395,11 @@ fn scenario(
                 ).ok_or("qualified Doomforge AI bundle room")?);
             }
             let recovery_source = if matches!(case, Scenario::ReconnectGrace | Scenario::WireRecovery) {
-                Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+                Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
             } else {
                 None
             };
-            let mut owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(h, &authority);
             if let Some(source) = &recovery_source {
                 owner.evidence = &source.evidence;
             }
@@ -458,13 +459,10 @@ fn scenario(
                     owner.reset_epoch = 2;
                 }
                 two_player_encounter(
-                    &h, &deps, &mut owner, deps.admitted, lever_placement, map.facts(), case,
+                    h, &deps, &mut owner, deps.admitted, lever_placement, map.facts(), case,
                 )
                     .await?;
-                drop(owner);
-                drop(authority);
-                drop(seal);
-                return h.cleanup().await;
+                return Ok(());
             }
             deps.bind_current_lease(&owner).await?;
             let (outcome, _) = owner
@@ -492,11 +490,8 @@ fn scenario(
                     z: -i32::from(PORTAL.floor),
                 },
             ));
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            h.cleanup().await
-        })
+            Ok(())
+        }))
 }
 
 fn portal_fixture(
@@ -1039,9 +1034,16 @@ async fn two_player_encounter(
         barrier.1.notify_one();
         using_lever.await
     } else if matches!(case, Scenario::AdmissionAckLost) {
-        use crate::gameplay_transport::connection::{ControllerBinding, FirstEntryOutcome};
+        use crate::gameplay_transport::{
+            connection::{ControllerBinding, FirstEntryOutcome},
+            quest_callbacks::SOURCE_BOSS_PAID,
+        };
+        use std::{sync::Arc, time::Duration};
 
-        let current = admissions.current_session_at(other_session).await?.0;
+        let current = crate::gameplay_transport::AdmissionRetryBudget::for_root(&other_session, owner.root)
+            .retry_durability("doomforge_current_step_peer", || admissions.current_session_at(other_session))
+            .await?
+            .0;
         observer.item_fence = crate::gameplay_transport::item_fence_of(current);
         let account_id: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(account_id) FROM game_durability_reconnect_sessions
@@ -1061,10 +1063,16 @@ async fn two_player_encounter(
         let owner = &*owner;
         Box::pin(super::source_boss_handoff_fixtures::with_step_peer(
             owner, observer, async move |mut peer| {
-                // A deferred constraint trigger runs at COMMIT, after the live stage.
+                // The deferred trigger runs after live staging. Exempt its
+                // artificial advisory lock from the production 1 ms lock timeout.
+                // The fixture's SQL pass still has a transaction deadline.
                 sqlx::raw_sql(
                     "CREATE FUNCTION test_wait_source_boss_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                     BEGIN PERFORM pg_advisory_xact_lock(46023); RETURN NEW; END $$;
+                     BEGIN
+                         PERFORM set_config('lock_timeout', '0', true);
+                         PERFORM pg_advisory_xact_lock(46023);
+                         RETURN NEW;
+                     END $$;
                      CREATE CONSTRAINT TRIGGER test_wait_source_boss_commit
                      AFTER INSERT ON game_source_boss_admissions DEFERRABLE INITIALLY DEFERRED
                      FOR EACH ROW EXECUTE FUNCTION test_wait_source_boss_commit()",
@@ -1072,11 +1080,15 @@ async fn two_player_encounter(
                 let mut blocker = h.pool.begin().await?;
                 let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
                 sqlx::query("SELECT pg_advisory_xact_lock(46023)").execute(&mut *blocker).await?;
+                owner.root.await_ready().await?;
+                let _sql_budget = h.root.boot_pass_deadline(Duration::from_secs(10));
+                let paid = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let use_lever = SOURCE_BOSS_PAID.scope(paid.clone(), use_lever);
                 tokio::pin!(use_lever);
                 let observe = async {
                     super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid).await?;
                     TestResult::Ok(tokio::time::timeout(
-                        std::time::Duration::from_millis(250),
+                        Duration::from_millis(250),
                         owner.observe_channel_entities(other),
                     ).await.is_ok_and(|entities| entities.is_some()))
                 };
@@ -1113,16 +1125,24 @@ async fn two_player_encounter(
                     std::task::Poll::Ready(std::future::Future::poll(turn.as_mut(), cx))
                 }).await;
                 assert!(during_commit.is_pending(), "the original TURN must wait for publication");
-                // Keep an ordinary owner turn open while the acknowledgement is lost
-                // and through the command's original one-second retry window.
+                // Keep the runtime unavailable through receipt recovery, then
+                // drive the original command window past expiry on the test clock.
                 let runtime = owner.runtime.lock().await;
                 blocker.rollback().await?;
                 tokio::select! {
                     outcome = &mut use_lever => return Err(format!(
-                        "paid lever ended before the runtime was available: {:?}", outcome.disposition,
+                        "lever ended before its paid receipt was recovered: {:?}", outcome.disposition,
                     ).into()),
-                    () = tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW) => {}
+                    () = paid.0.notified() => {}
                 }
+                tokio::time::pause();
+                tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
+                tokio::time::resume();
+                paid.1.notify_one();
+                let before_publication = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(use_lever.as_mut(), cx))
+                }).await;
+                assert!(before_publication.is_pending(), "the paid lever must wait for the runtime");
                 drop(runtime);
                 let outcome = use_lever.await;
                 assert!(turn.await, "the original TURN must succeed after publication");
