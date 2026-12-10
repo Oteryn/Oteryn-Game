@@ -1,0 +1,29 @@
+# Fix package
+
+## f-e02 · Coin exchange
+
+- `apps/client/src/features/0003-npc-service/protocol.rs` retains the NPC transcript across prompts for the same conversation. `recorded_exchange_updates_history_and_inventory_and_reconnect_closes_prompt` lost the greeting with staging code.
+- `crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs` quotes downgrade amounts in the order they are paid and received. `coin_exchange_matches_crystal_prompt_order_and_denomination_boundaries` received 100 platinum for 1 gold with staging code.
+- `crates/gameplay/dispatch/src/gameplay_transport/npc_command/coin_exchange.rs` retains the settled reply for the existing NPC reconnect path. `coin_exchange_replays_one_historical_reply_after_the_socket_loses_confirmation` received zero historical replies with staging code.
+
+All three regressions passed with the fixes restored. The new tests passed on the package tree (one client replay and six PostgreSQL cases). The existing client NPC suite passed all six cases. No E02 production changes were reverted.
+
+The unsharded all-targets check passed for `oteryn-client` and `oteryn-gameplay-dispatch`. The existing dispatch amount-parser test passed in a focused secondary shard with its test body and production code intact. The existing PostgreSQL coin-exchange module had three passes and the two failures below.
+
+## Pre-existing staging reds
+
+Both exact-name tests failed twice against local PostgreSQL in a clean detached checkout of the package's staging base, `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d`. Each reproduced the candidate assertion.
+
+- `coin_use_postgres_wire_atomic_replay_and_refusals` at `postgres_tests/coin_exchange.rs:739`.
+
+  ```text
+  assertion failed: owner.use_item_completion(deps.actor,
+              UseCommand { item_fence: Some(stale), ..command },
+              ItemKey::Instance(id(222))).await.is_none()
+  ```
+
+- `n5_magic_converter_plain_and_targeted_toggles_use_live_wire_handles` at `postgres_tests/support/rust_lottery_fixtures.rs:127`.
+
+  ```text
+  lost acknowledgement returned a USE result
+  ```

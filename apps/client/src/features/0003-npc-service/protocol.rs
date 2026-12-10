@@ -33,8 +33,21 @@ impl Mailbox {
     pub(in crate::play) fn dialogue_events(&mut self, events: &[SessionEvent]) {
         for event in events {
             if let SessionEvent::NpcConversation(delta) = event {
+                let continues = self.dialogue.open
+                    && !self.dialogue.lines.is_empty()
+                    && self.dialogue.target == delta.value.open.map(|(npc, _)| npc);
                 self.dialogue.apply(delta.value.clone());
-                self.chat.console.sync_npc(&self.dialogue.lines);
+                let console = &mut self.chat.console;
+                if continues && !self.dialogue.lines.is_empty() {
+                    let mut history = console.npc_lines.clone();
+                    history.extend_from_slice(&self.dialogue.lines);
+                    let limit =
+                        usize::from(console.presentation.limit).max(self.dialogue.lines.len());
+                    history.drain(..history.len().saturating_sub(limit));
+                    console.sync_npc(&history);
+                } else {
+                    console.sync_npc(&self.dialogue.lines);
+                }
             }
         }
     }
