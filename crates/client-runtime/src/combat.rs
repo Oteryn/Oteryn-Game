@@ -2,7 +2,8 @@
 use crate::attack::{attack, attack_text};
 use crate::spell::{SpellFeedback, run_cast};
 use oteryn_session::{
-    AttackIntentDisposition, Session, SessionError, SessionStream, SpellCastDisposition,
+    AttackIntentDisposition, CastOutcome, Session, SessionError, SessionStream,
+    SpellCastDisposition, SpellCastRefusalDetail,
 };
 pub use oteryn_session::{EntityRef, SpellTargetPosition, StepDirection};
 use std::num::NonZeroU32;
@@ -43,10 +44,31 @@ pub enum CombatReport {
     Stop(AttackIntentDisposition),
     Modes(AttackIntentDisposition),
     Cast(SpellCastDisposition),
+    CastRefused(SpellCastDisposition, SpellCastRefusalDetail),
     Refused(oteryn_session::refusal_detail::RefusalDetail),
 }
 
 impl CombatReport {
+    pub(crate) const fn from_cast(outcome: &CastOutcome) -> Self {
+        match outcome.refusal_detail {
+            Some(detail) => Self::CastRefused(outcome.disposition, detail),
+            None => Self::Cast(outcome.disposition),
+        }
+    }
+
+    /// The action-bar line for casts, including a negotiated refusal.
+    #[must_use]
+    pub const fn spell_feedback(self) -> Option<&'static str> {
+        match self {
+            Self::Cast(disposition) => Some(crate::spell::feedback_text(disposition)),
+            Self::CastRefused(disposition, detail) => Some(crate::spell::indexed_feedback_text(
+                disposition,
+                Some(detail),
+            )),
+            _ => None,
+        }
+    }
+
     /// The player-facing line.
     #[must_use]
     pub const fn text(self) -> Option<&'static str> {
@@ -55,7 +77,7 @@ impl CombatReport {
             Self::Stop(AttackIntentDisposition::Ok) => Some("Attack stopped"),
             Self::Modes(AttackIntentDisposition::Ok) => Some("Combat modes updated"),
             Self::Stop(disposition) | Self::Modes(disposition) => Some(attack_text(disposition)),
-            Self::Cast(disposition) => Some(crate::spell::feedback_text(disposition)),
+            Self::Cast(_) | Self::CastRefused(..) => self.spell_feedback(),
             Self::Refused(detail) => Some(detail.reference_message()),
         }
     }
@@ -74,17 +96,15 @@ pub async fn run_combat<S: SessionStream>(
         CombatCommand::Modes(modes) => crate::attack::modes(session, modes).await,
         CombatCommand::Cast(spell) => run_cast(session, feedback, spell).await,
         CombatCommand::CastSelfOrigin(spell) => {
-            let disposition =
-                if session.is_selected(oteryn_session::CAPABILITY_SPELL_SELF_ORIGIN_V1) {
-                    session
-                        .cast_spell(spell, oteryn_session::SpellTarget::SelfOrigin, false)
-                        .await?
-                        .disposition
-                } else {
-                    SpellCastDisposition::Rejected
-                };
-            feedback.record(disposition);
-            Ok(CombatReport::Cast(disposition))
+            if !session.is_selected(oteryn_session::CAPABILITY_SPELL_SELF_ORIGIN_V1) {
+                feedback.record(SpellCastDisposition::Rejected);
+                return Ok(CombatReport::Cast(SpellCastDisposition::Rejected));
+            }
+            let outcome = session
+                .cast_spell(spell, oteryn_session::SpellTarget::SelfOrigin, false)
+                .await?;
+            feedback.record_outcome(&outcome);
+            Ok(CombatReport::from_cast(&outcome))
         }
 
         CombatCommand::CastFacing { spell, direction } => {
@@ -103,7 +123,7 @@ pub async fn run_combat<S: SessionStream>(
             )
             .await?;
             match aimed {
-                Some(outcome) => Ok(CombatReport::Cast(outcome.disposition)),
+                Some(outcome) => Ok(CombatReport::from_cast(&outcome)),
                 None => cast_facing(session, feedback, spell, direction).await,
             }
         }
@@ -146,8 +166,8 @@ async fn cast_facing<S: SessionStream>(
     )
     .await?
     {
-        return Ok(CombatReport::Cast(outcome.disposition));
+        return Ok(CombatReport::from_cast(&outcome));
     }
     let outcome = crate::spell::cast_selected(session, feedback, spell, false).await?;
-    Ok(CombatReport::Cast(outcome.disposition))
+    Ok(CombatReport::from_cast(&outcome))
 }

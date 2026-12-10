@@ -289,14 +289,15 @@ pub use gate::{
 };
 pub use live_skill::SwingSkills;
 pub use prepare::{
-    PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
-    PaidSourceSelfCast, prepare_conjure_owner_cast_with_caster,
+    OwnerCastRefusal, PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
+    PaidSourceSelfCast, admit_cast_in_protection_zone, prepare_conjure_owner_cast_with_caster,
     prepare_direct_acquisition_owner_cast_with_caster, prepare_focus_owner_cast_with_caster,
     prepare_locate_name_failure_owner_cast_with_caster,
     prepare_named_player_failure_owner_cast_with_caster,
     prepare_native_callback_owner_cast_with_carried_item,
     prepare_native_callback_owner_cast_with_caster, prepare_native_owner_cast,
-    prepare_native_owner_cast_with_caster, prepare_ordinary_owner_cast_with_caster,
+    prepare_native_owner_cast_with_caster, prepare_native_owner_cast_with_refusal,
+    prepare_ordinary_owner_cast_with_caster, prepare_ordinary_owner_cast_with_refusal,
     prepare_ordinary_owner_cast_with_target, prepare_ordinary_owner_cast_with_wheel,
     prepare_source_self_cast_with_caster, resolve_ordinary_due_effects,
     resolve_ordinary_due_effects_with_wheel,

@@ -6,7 +6,9 @@
 #[cfg(test)]
 mod qualified_magic_tests;
 
-use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::actor_spell::{
+    SpellCastDisposition, SpellCastRefusalDetail, SpellTarget,
+};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::PlayerSpellState;
@@ -292,6 +294,46 @@ pub fn prepare_ordinary_owner_cast_with_wheel(
     )
 }
 
+/// The cast's wire disposition and the source-qualified presentation detail.
+#[derive(Debug)]
+pub struct OwnerCastRefusal {
+    pub disposition: SpellCastDisposition,
+    pub detail: Option<SpellCastRefusalDetail>,
+}
+
+impl From<SpellCastDisposition> for OwnerCastRefusal {
+    fn from(disposition: SpellCastDisposition) -> Self {
+        Self {
+            disposition,
+            detail: None,
+        }
+    }
+}
+
+impl From<crate::spell::CastRejection> for OwnerCastRefusal {
+    fn from(rejection: crate::spell::CastRejection) -> Self {
+        Self {
+            disposition: disposition(&rejection),
+            detail: matches!(
+                rejection,
+                crate::spell::CastRejection::ProtectionZoneRejected
+            )
+            .then_some(SpellCastRefusalDetail::ProtectionZone),
+        }
+    }
+}
+
+/// A proven protection-zone origin can refuse a cast before preparing its effects.
+pub fn admit_cast_in_protection_zone(
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    now: SemanticTimeMicros,
+) -> Result<(), OwnerCastRefusal> {
+    admit_condition_gates(state, spell, now)?;
+    crate::spell::check_cast_origin(spell, &state.cooldowns, now, true)?;
+    Ok(())
+}
+
 /// The live USE owner can qualify an explicit player for Ultimate Healing after target resolution.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_ordinary_owner_cast_with_target(
@@ -310,6 +352,39 @@ pub fn prepare_ordinary_owner_cast_with_target(
     wheel: crate::spell::wheel_formula::WheelFormulaMagic,
     rune_player_target: bool,
 ) -> Result<PaidOrdinaryCast, SpellCastDisposition> {
+    prepare_ordinary_owner_cast_with_refusal(
+        book,
+        state,
+        spell,
+        operational,
+        now,
+        caster,
+        party,
+        chain,
+        draw,
+        wheel,
+        rune_player_target,
+    )
+    .map_err(|refusal| refusal.disposition)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_ordinary_owner_cast_with_refusal(
+    book: &SpellBook,
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    operational: &crate::spell::OperationalCastFacts,
+    now: SemanticTimeMicros,
+    caster: &CasterState,
+    party: Option<&dyn crate::spell::party::PartyWorld>,
+    chain: Option<(
+        &dyn crate::spell::chain::ChainWorld,
+        crate::spell::chain::ChainStart,
+    )>,
+    draw: &mut dyn FnMut(i64, i64) -> i64,
+    wheel: crate::spell::wheel_formula::WheelFormulaMagic,
+    rune_player_target: bool,
+) -> Result<PaidOrdinaryCast, OwnerCastRefusal> {
     admit_condition_gates(state, spell, now)?;
     // OwnedCastFacts qualifies effective magic, including loyalty and equipped proficiency
     // bonuses that the condition-only PlayerSpellState projection does not contain.
@@ -329,7 +404,7 @@ pub fn prepare_ordinary_owner_cast_with_target(
         || caster.soul != state.soul
         || caster.harmony_multiplier.without_ascetic() != state.owned_harmony_multiplier(spell)?
     {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let mut player_healing;
     let spell = if rune_player_target
@@ -341,8 +416,7 @@ pub fn prepare_ordinary_owner_cast_with_target(
     } else {
         spell
     };
-    crate::spell::check_operational_rules(spell, operational, false)
-        .map_err(|e| disposition(&e))?;
+    crate::spell::check_operational_rules(spell, operational, false)?;
     if spell.authored.is_some() && spell.key == "candidate:spell/cancel_magic_shield" {
         crate::spell::actor_conditions::require_active_mana_shield(&state.conditions, now.get())?;
     }
@@ -387,8 +461,7 @@ pub fn prepare_ordinary_owner_cast_with_target(
             wheel,
             draw,
         )
-    }
-    .map_err(|error| disposition(&error))?;
+    }?;
     let mut next = state.clone();
     next.prepare_wheel_spell_state(spell, now.get())
         .ok_or(SpellCastDisposition::Rejected)?;
@@ -534,6 +607,7 @@ pub fn prepare_native_owner_cast(
     draw: &mut dyn FnMut(i64, i64) -> i64,
 ) -> Result<PaidNativeCast, SpellCastDisposition> {
     prepare_native_owner_cast_impl(state, spell, operational, facts, now, draw, None)
+        .map_err(|refusal| refusal.disposition)
 }
 
 pub fn prepare_native_owner_cast_with_caster(
@@ -545,6 +619,19 @@ pub fn prepare_native_owner_cast_with_caster(
     draw: &mut dyn FnMut(i64, i64) -> i64,
     caster: &CasterState,
 ) -> Result<PaidNativeCast, SpellCastDisposition> {
+    prepare_native_owner_cast_with_refusal(state, spell, operational, facts, now, draw, caster)
+        .map_err(|refusal| refusal.disposition)
+}
+
+pub fn prepare_native_owner_cast_with_refusal(
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    operational: &crate::spell::OperationalCastFacts,
+    facts: crate::spell::native::Facts<'_>,
+    now: SemanticTimeMicros,
+    draw: &mut dyn FnMut(i64, i64) -> i64,
+    caster: &CasterState,
+) -> Result<PaidNativeCast, OwnerCastRefusal> {
     prepare_native_owner_cast_impl(state, spell, operational, facts, now, draw, Some(caster))
 }
 fn prepare_native_owner_cast_impl(
@@ -555,10 +642,10 @@ fn prepare_native_owner_cast_impl(
     now: SemanticTimeMicros,
     draw: &mut dyn FnMut(i64, i64) -> i64,
     qualified_caster: Option<&CasterState>,
-) -> Result<PaidNativeCast, SpellCastDisposition> {
+) -> Result<PaidNativeCast, OwnerCastRefusal> {
     admit_condition_gates(state, spell, now)?;
     if state.pending_stance.is_some() || state.training_checkpoint.is_some() {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let multiplier = match &state.monk {
         Some(monk) => {
@@ -586,7 +673,7 @@ fn prepare_native_owner_cast_impl(
         || caster.soul != state.soul
         || caster.harmony_multiplier.without_ascetic() != multiplier
     {
-        return Err(SpellCastDisposition::Rejected);
+        return Err(SpellCastDisposition::Rejected.into());
     }
     let resolved = crate::spell::resolve_native_cast(
         spell,
@@ -596,8 +683,7 @@ fn prepare_native_owner_cast_impl(
         operational,
         facts,
         draw,
-    )
-    .map_err(|error| disposition(&error))?;
+    )?;
     let mut next = state.clone();
     next.prepare_wheel_spell_state(spell, now.get())
         .ok_or(SpellCastDisposition::Rejected)?;

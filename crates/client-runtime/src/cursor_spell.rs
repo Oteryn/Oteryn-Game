@@ -13,6 +13,6 @@ pub(crate) async fn cast_at<S: SessionStream>(
     let outcome = session
         .cast_spell(spell, SpellTarget::Position(position), false)
         .await?;
-    feedback.record(outcome.disposition);
-    Ok(CombatReport::Cast(outcome.disposition))
+    feedback.record_outcome(&outcome);
+    Ok(CombatReport::from_cast(&outcome))
 }
