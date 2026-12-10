@@ -42,3 +42,14 @@ Base `5d3d301f9c8036bb981e48b2cb075c38b4fa9f8d` (staging).
 - Open product items — none recorded for P10.
 - Supplemental validation — 8 field-rune cases passed and 23 failed in their shared map-appearance probe. The representative `field_runes_postgres_real_dispatch_casts_fields_walls_and_bombs` case reproduced `FIELD-RUNES caster rune=3188 scenario=Ordinary: map appearance` with both P10 fixes removed. The failing probe occurs before the field periodic assertions.
 - Validation — all 6 new PostgreSQL cases, 13 existing resting and spell-periodic tests, and 1 client HUD test passed. The all-targets check passed for dispatch and client.
+
+## f-p20
+
+- `crates/gameplay/durability/src/durability/promotion_purchase.rs` checks the saved vocation before charging the promotion fee. Enpa Rudra promotes Monks and the other promotion NPCs serve the other eligible vocations. `enpa_rudra_refuses_to_promote_a_knight` exercises the refusal and unchanged coin balance. `eligible_vocations_pay_twenty_thousand_gold_at_level_twenty` covers successful purchases.
+- Reverted fixes and tests — none.
+
+### Open product items
+
+- Cyclopedia General Stats should report vocation ID 7 (Elite Knight) after promotion while Premium is active, then ID 6 (Knight) after expiry. The live route reports ID 6 in both cases. See the P20 entry in `BUGS.md`.
+
+- Validation — 11 new PostgreSQL dispatch cases, 1 client replay, and 3 existing PostgreSQL authority cases passed. The all-targets check passed for dispatch, durability, and client. The relocation fixture now waits for a ready database holder after login while retaining the Edron assertion.
