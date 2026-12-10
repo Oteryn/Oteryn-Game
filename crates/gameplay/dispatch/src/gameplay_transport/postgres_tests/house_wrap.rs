@@ -1002,6 +1002,32 @@ async fn snowman_unwraps(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(grant.as_ref().map(|(_, event, _)| event.as_slice()), Some(receipt.as_slice()));
+
+    let wrap = wire::Request { expected_revision: 5, ..wrap };
+    assert_eq!(exchange(owner, admitted, 6, wrap).await?.1, wire::Reply::Committed(6));
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    let (step, _) = owner
+        .house_paced_step(actor, admitted.game_session_id, StepDirection::East)
+        .await;
+    assert_eq!(step.disposition, StepDisposition::Moved);
+    let state = owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, admitted.game_session_id)
+        .map_err(debug)?;
+    assert_eq!(
+        [state.position.x, state.position.y, i32::from(state.position.floor)],
+        unwrap.position
+    );
+    let on_actor = wire::Request { expected_revision: 6, ..unwrap };
+    assert_eq!(
+        exchange(owner, admitted, 7, on_actor).await?.1,
+        wire::Reply::Refused(wire::Refusal::Blocked),
+        "solid furniture must not be unwrapped under the House actor"
+    );
+    assert_custody(h, "oteryn:item.tibia.i23398", false).await?;
     Ok(())
 }
 

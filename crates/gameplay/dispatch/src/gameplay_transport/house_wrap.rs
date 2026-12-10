@@ -326,26 +326,20 @@ pub(super) async fn execute(
             let Ok(floor) = request.position[2].try_into() else {
                 return refuse(wire::Refusal::Blocked);
             };
-            let cell = crate::foundation::MovementLocalPosition {
+            let cell = crate::foundation::LocalPosition {
                 x: request.position[0],
                 y: request.position[1],
                 floor,
             };
-            blocked_doors.contains(&crate::content::LogicalCell {
-                x: cell.x,
-                y: cell.y,
-                z: i32::from(cell.floor),
-            }) || runtime
-                .house_cell_occupied_except(
-                    actor,
-                    admitted.game_session_id,
-                    crate::foundation::LocalPosition {
-                        x: cell.x,
-                        y: cell.y,
-                        floor: cell.floor,
-                    },
-                )
-                .ok()?
+            state.position == cell
+                || blocked_doors.contains(&crate::content::LogicalCell {
+                    x: cell.x,
+                    y: cell.y,
+                    z: i32::from(cell.floor),
+                })
+                || runtime
+                    .house_cell_occupied_except(actor, admitted.game_session_id, cell)
+                    .ok()?
                 || owner.movement_cells().index().lookup(
                     owner.movement_cells().scope(),
                     crate::content::LogicalCell {
