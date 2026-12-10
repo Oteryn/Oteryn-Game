@@ -206,10 +206,14 @@ impl HostOwner {
     ) {
         self.login.load(path, lookup);
     }
+    pub(super) fn login_dialog_visible(&self) -> bool {
+        self.login.visible && self.phase != Phase::Playing
+    }
+
     pub fn modal_active(&self) -> bool {
         self.draft.is_some()
             || self.forget_intent.is_some()
-            || self.login.visible
+            || self.login_dialog_visible()
             || self.login.bulletin.visible
             || self.selection.pending().is_some()
             || self.selection.topology_pending().is_some()
@@ -450,6 +454,7 @@ impl HostOwner {
             } else {
                 self.arrival = None;
                 self.arrival_advice.clear();
+                self.login.show();
             }
             return;
         }
@@ -472,9 +477,14 @@ impl HostOwner {
             self.close();
             return;
         }
-        self.login
-            .form
-            .finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        self.login.form.finish_with_advice(
+            result.as_ref().map(|_| ()).map_err(Clone::clone),
+            if result.is_err() {
+                self.arrival_advice.clone()
+            } else {
+                String::new()
+            },
+        );
         if result.is_ok() {
             self.login.visible = false;
         }

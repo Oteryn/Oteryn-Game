@@ -88,12 +88,9 @@ impl ExchangeRegistry {
         mut entry: Exchange,
     ) -> Option<ExchangeReduction> {
         let current = entry.request.projection.current(mailbox, id);
-        if entry.request.kind == ExchangeKind::Terminal && (mailbox.terminal_claimed() || !current)
+        if !current
+            && (entry.request.kind == ExchangeKind::Terminal || !entry.request.kind.durable())
         {
-            Self::release(mailbox, id, entry, Release::Stale);
-            return None;
-        }
-        if !current && !entry.request.kind.durable() {
             Self::release(mailbox, id, entry, Release::Stale);
             return None;
         }
@@ -111,7 +108,9 @@ impl ExchangeRegistry {
             outcome,
             entry.progress.command_id().is_some(),
         );
-        if let ExchangeOutcome::Terminal(disposition) = outcome {
+        if let ExchangeOutcome::Terminal(disposition) = outcome
+            && !mailbox.terminal_claimed()
+        {
             use crate::play::{PlayEnd, feature_0512_channel_switch::view::switch_target};
             let mut report = crate::play::end::TerminalReport::new(PlayEnd::LoggedOut);
             match disposition {
@@ -223,6 +222,14 @@ impl ExchangeRegistry {
         }
         for (id, mut entry) in entries {
             let kind = entry.request.kind;
+            // A terminal claim can retire the exchange while the worker is still reading
+            // the destination snapshot.
+            if matches!(transition, Retirement::Acceptance | Retirement::Transport)
+                && entry.held.is_none()
+                && entry.request.projection.slot() == Some(ExchangeSlot::HouseTransfer)
+            {
+                entry.held = entry.progress.house_ack().map(ExchangeReply::Feature);
+            }
             if entry.held.is_some() && kind.durable() {
                 entry.request.projection.settling_retired_reply(true);
                 Self::apply(mailbox, id, entry);
@@ -293,16 +300,11 @@ impl ExchangeRegistry {
             .filter_map(|(&id, entry)| entry.held.is_some().then_some(id))
             .collect();
         let mut follow_ups = Vec::new();
-        let mut imbue_feedback = None;
         for id in held {
             let Some(mut entry) = mailbox.exchanges.entries.remove(&id) else {
                 return;
             };
             mailbox.exchanges.gate.revoke_exchanges([&entry.progress]);
-            let paid_imbue = entry.request.kind == ExchangeKind::Mutation
-                && entry.request.projection.slot() == Some(ExchangeSlot::Imbue)
-                && entry.request.projection.current(mailbox, id)
-                && matches!(entry.held, Some(ExchangeReply::Decoded { .. }));
             let read_continuations = entry.continuations.allows(ExchangeKind::ReadContinuation);
             entry.request.projection.settling_retired_reply(false);
             if let Some(reduction) = Self::apply(mailbox, id, entry)
@@ -310,23 +312,12 @@ impl ExchangeRegistry {
             {
                 follow_ups.push(reduction);
             }
-            if paid_imbue {
-                imbue_feedback = Some(
-                    mailbox
-                        .imbue
-                        .feedback
-                        .unwrap_or_else(|| tr!("Imbuement confirmed.")),
-                );
-            }
         }
         if mailbox.terminal_claimed() {
             return;
         }
         crate::play::activity_scope::discard_commands(mailbox);
         mailbox.cancel_queued_requests(&owned);
-        if let Some(feedback) = imbue_feedback {
-            mailbox.imbue.feedback = Some(feedback);
-        }
         mailbox.cancel_world_gameplay_requests_with_reservations(
             owned.contains(&ExchangeSlot::ItemMove),
             #[cfg(bevy_shell)]
@@ -437,7 +428,6 @@ impl ExchangeRegistry {
 
     pub(super) fn begin_admission(mailbox: &mut Mailbox) {
         mailbox.scope_initialize = true;
-        mailbox.pending_panel_reads.clear();
         mailbox.connection.marks_poll = Default::default();
         mailbox.exchanges.handoff_committed = false;
         mailbox.exchanges.gift_registered = false;
@@ -536,6 +526,21 @@ impl ExchangeRegistry {
         id: ExchangeId,
         result: Result<ExchangeReply, SessionError>,
     ) -> Result<(), SessionError> {
+        if let Err(SessionError::HouseDestination {
+            acknowledgement,
+            error,
+        }) = result
+        {
+            if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
+                && entry.request.projection.slot() == Some(ExchangeSlot::HouseTransfer)
+                && entry.progress.command_id() == Some(acknowledgement.command_id)
+                && entry.held.is_none()
+            {
+                entry.held = Some(ExchangeReply::Feature(acknowledgement));
+                Self::publish(mailbox, id);
+            }
+            return Err(*error);
+        }
         let reply = match result {
             Ok(ExchangeReply::Feature(reply)) if reply.command_id == 0 => {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {

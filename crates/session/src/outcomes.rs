@@ -54,6 +54,7 @@ pub struct CastOutcome {
     pub command_id: u64,
     pub status: CommandStatus,
     pub disposition: SpellCastDisposition,
+    pub refusal_detail: Option<SpellCastRefusalDetail>,
     pub result_server_sequence: u64,
     pub actor_vitals_delta: Option<AppliedDelta<ActorVitals>>,
 }

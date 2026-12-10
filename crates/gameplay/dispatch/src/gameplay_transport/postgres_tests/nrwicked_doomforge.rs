@@ -466,6 +466,7 @@ fn scenario(
                 drop(seal);
                 return h.cleanup().await;
             }
+            deps.bind_current_lease(&owner).await?;
             let (outcome, _) = owner
                 .paced_step(deps.actor, session, StepDirection::East)
                 .await;

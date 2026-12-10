@@ -1,12 +1,16 @@
 use crate::play::{
     Outbox,
-    mailbox::{Mailbox, lock},
+    mailbox::{
+        Mailbox, lock,
+        outcome_notices::{Attempt, Receipt},
+    },
 };
 use oteryn_client_runtime::{
-    market::{MarketCommand, MarketResponse},
+    market::{CommandStatus, MarketCommand, MarketResponse, market as wire},
     raw_feature::FeatureCommand,
 };
 use oteryn_client_ui::market::{MarketPanel, MarketView, details as market_details};
+use oteryn_session::ResumeReceipt;
 
 enum TradeRefresh {
     Book(FeatureCommand),
@@ -34,6 +38,14 @@ fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
     }
     Some(refresh)
 }
+fn mutation_reply_matches(request: &wire::MarketRequest, reply: &wire::MarketReply) -> bool {
+    if reply.code == 1 {
+        reply.action == request.action && (request.action < 7 || reply.offer == request.offer)
+    } else {
+        reply.action == request.action || reply.action == 0
+    }
+}
+
 impl Outbox {
     pub(in crate::play) fn market_initialize(&self, selected: bool) {
         lock(&self.0).market.selected = selected;
@@ -70,7 +82,15 @@ impl Outbox {
         if lock(&self.0).market.pending.as_ref() != Some(request) {
             return Ok(());
         }
-        let response = session.market(request).await?;
+        let response = if let Some(key) = (request.0.action >= 5
+            && session.receipt_resume_available(ResumeReceipt::Market))
+        .then(|| session.next_receipt_key())
+        .flatten()
+        {
+            self.market_mutation(session, request, key).await?
+        } else {
+            session.market(request).await?
+        };
         let changed = response
             .reply
             .as_ref()
@@ -105,6 +125,69 @@ impl Outbox {
             None => {}
         }
         Ok(())
+    }
+
+    async fn market_mutation(
+        &self,
+        session: &mut impl crate::play::Stepper,
+        request: &MarketCommand,
+        key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> Result<MarketResponse, oteryn_session::SessionError> {
+        use oteryn_session::SessionError;
+        let payload = wire::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;
+        let command = FeatureCommand {
+            capability: wire::CAPABILITY_MARKET_V1,
+            kind: wire::COMMAND_TYPE_MARKET,
+            payload,
+        };
+        let progress = lock(&self.0).receipt_progress();
+        let mut attempt = Attempt::new(&self.0, Receipt::Market, key, progress.clone());
+        let response = session.feature_exchange(&command, None, &progress).await;
+        let error = match response {
+            Ok(reply) if reply.status == CommandStatus::Rejected => {
+                attempt.settle();
+                return Ok(MarketResponse {
+                    status: reply.status,
+                    reply: None,
+                });
+            }
+            Ok(reply) => {
+                if reply.status == CommandStatus::Accepted
+                    && let Ok(result) = wire::decode_reply(&reply.payload)
+                    && mutation_reply_matches(&request.0, &result)
+                {
+                    attempt.settle();
+                    return Ok(MarketResponse {
+                        status: reply.status,
+                        reply: Some(result),
+                    });
+                }
+                SessionError::SessionUnusable
+            }
+            Err(error) => error,
+        };
+
+        if progress.command_id() == Some(key.original_command_id.get())
+            && let Ok(Some(result)) = session.recover_receipt(ResumeReceipt::Market, key).await
+            && let Ok(reply) = wire::decode_reply(&result.payload)
+            && mutation_reply_matches(&request.0, &reply)
+        {
+            let mut mailbox = lock(&self.0);
+            let response = MarketResponse {
+                status: CommandStatus::DuplicateReplay,
+                reply: Some(reply),
+            };
+            if mailbox.market.pending.as_ref() == Some(request) {
+                apply_market_response(&mut mailbox, &response);
+                if let Some(feedback) = mailbox.market.feedback {
+                    attempt.settle_in(&mut mailbox);
+                    Receipt::report(&mut mailbox, feedback);
+                }
+            }
+        }
+        // The replacement transport is used for proof only. The failed play
+        // connection still exits through its normal terminal path.
+        Err(error)
     }
 }
 

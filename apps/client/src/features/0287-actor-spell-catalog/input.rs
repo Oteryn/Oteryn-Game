@@ -34,14 +34,18 @@ impl PlayLink {
     }
     pub fn spell_catalog_open(&self) {
         let mut mailbox = lock(&self.mailbox);
+        mailbox.spell_catalog.open = !mailbox.spellbook_details.selected;
+        mailbox.spellbook_details.open |= mailbox.spellbook_details.selected;
         mailbox.request_panel_read(
             PanelRead::SpellCatalogue,
             &self.commands,
-            crate::play::feature_0500_server_info::protocol::request_catalog,
+            |mailbox, commands| {
+                crate::play::feature_0500_server_info::protocol::request_catalog(mailbox, commands);
+                if super::view::open_book(mailbox, commands) {
+                    mailbox.spell_catalog.open = false;
+                }
+            },
         );
-        if !super::view::open_book(&mut mailbox, &self.commands) {
-            mailbox.spell_catalog.open = true;
-        }
     }
 }
 

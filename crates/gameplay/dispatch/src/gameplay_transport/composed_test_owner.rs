@@ -25,8 +25,18 @@ pub struct ComposedTestOwner<'a, 'f, 's> {
     pub imported_charms: &'a crate::content::charm_source::CanonicalCharmCatalogue,
 }
 
-pub(super) fn empty_test_rooms() -> super::SeamRooms<'static> {
-    super::SeamRooms::new(None, None)
+type TestRooms<'a> = super::SeamRooms<'a>;
+
+pub(super) fn empty_test_rooms() -> TestRooms<'static> {
+    test_rooms(None, None)
+}
+
+/// Bind the rooms supplied by a test fixture.
+pub(super) fn test_rooms<'a>(
+    qualified: Option<&'a crate::content::QualifiedNativeEntryRoom>,
+    combat: Option<&'a crate::content::QualifiedNativeEntryRoom>,
+) -> TestRooms<'a> {
+    super::SeamRooms::new(qualified, combat)
 }
 
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {

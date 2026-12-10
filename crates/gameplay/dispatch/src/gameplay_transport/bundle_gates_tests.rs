@@ -139,6 +139,8 @@ const INVENTORY: &[Entry] = &[
             ),
             // XMECH-E2E-1: the hunt, death and disconnect scenarios attack through the real gate.
             ("gameplay_transport/postgres_tests/scenarios/mod.rs", 3),
+            // The prey fixture settles a real kill before checking the upgrade bonus.
+            ("gameplay_transport/postgres_tests/f_p05_upgrade.rs", 1),
         ],
     },
     Entry {
@@ -156,6 +158,11 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/serving.rs", 1),
             // SRX-3 source/current-owner reads; gate semantics remain unchanged.
             ("gameplay_transport/soulpit/owner_runtime.rs", 1),
+            // The equipped cast fixture binds an ally as its current combat target.
+            (
+                "gameplay_transport/postgres_tests/f_c12_equipped_cast.rs",
+                1,
+            ),
         ],
     },
     Entry {

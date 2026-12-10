@@ -1,3 +1,4 @@
+use super::{LoginAlert, LoginForm, SignInGate};
 use crate::GameplayEntryError;
 use oteryn_platform_client::native_login::PublicClass;
 use std::time::Instant;
@@ -83,4 +84,55 @@ pub(super) fn maintenance_text(retry_at: Instant, now: Instant) -> String {
         "Oteryn is undergoing maintenance. Try signing in again in {seconds} s.",
         seconds = seconds
     )
+}
+
+impl LoginForm {
+    pub fn refresh_gate_message(&mut self, now: Instant) {
+        if let Some(SignInGate::Maintenance(retry_at)) = self.gate {
+            self.message = maintenance_text(retry_at, now);
+            self.append_admission_advice();
+            if now >= retry_at {
+                self.gate = None;
+            }
+        }
+    }
+
+    pub fn finish(&mut self, result: Result<(), GameplayEntryError>) {
+        self.finish_with_advice(result, String::new());
+    }
+
+    pub(crate) fn finish_with_advice(
+        &mut self,
+        result: Result<(), GameplayEntryError>,
+        advice: String,
+    ) {
+        self.admission_advice = advice;
+        self.pending = false;
+        self.connected = result.is_ok();
+        self.retry = result.is_err();
+        self.alert = result.is_err().then_some(LoginAlert::Status("Login Error"));
+        self.gate = match &result {
+            Err(
+                GameplayEntryError::ClientUpdateRequired { .. }
+                | GameplayEntryError::Rejected(PublicClass::ClientUpdateRequired),
+            ) => Some(SignInGate::UpdateRequired),
+            Err(GameplayEntryError::Maintenance { retry_at }) => {
+                Some(SignInGate::Maintenance(*retry_at))
+            }
+            _ => None,
+        };
+        self.message = result.map_or_else(error_text, |()| tr!("Connected.").into());
+        if matches!(self.gate, Some(SignInGate::Maintenance(_))) {
+            self.refresh_gate_message(Instant::now());
+        } else {
+            self.append_admission_advice();
+        }
+    }
+
+    fn append_admission_advice(&mut self) {
+        if !self.admission_advice.is_empty() {
+            self.message.push('\n');
+            self.message.push_str(&self.admission_advice);
+        }
+    }
 }

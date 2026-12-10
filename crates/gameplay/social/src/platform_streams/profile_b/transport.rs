@@ -1,13 +1,12 @@
 //! Purpose-separated B1/B2 clients. No endpoint, product or credential can come from a body.
 use super::*;
-use crate::platform_streams::enforcement::transport::{
-    Failure, READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR,
-};
+use crate::platform_streams::enforcement::transport::Failure;
 use crate::platform_streams::{self, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR};
 use crate::premium::client::{
     ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
 };
 use oteryn_gameplay_node_files::secure_file::FileClass;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::{
     ffi::OsString,
     sync::{
@@ -36,7 +35,7 @@ pub struct Clients {
     pub authority: Option<Client>,
     pub changes: Option<Client>,
     pub products: Vec<(String, u64)>,
-    leaves: Vec<(&'static str, String)>,
+    leaves: Vec<(&'static str, CertificateDer<'static>)>,
 }
 #[cfg(test)]
 impl Clients {
@@ -99,22 +98,15 @@ impl Clients {
             (authority, AUTHORITY_IDENTITY_VAR),
             (changes, CHANGES_IDENTITY_VAR),
         ] {
-            if enabled || lookup(key).is_some() {
+            if enabled {
                 own.push((key, read(key)?));
             }
         }
         let mut identities = Vec::new();
-        for key in [
-            platform_streams::SANCTION_IDENTITY_VAR,
-            platform_streams::LOYALTY_IDENTITY_VAR,
-            platform_streams::SECURITY_REVOCATION_IDENTITY_VAR,
-            crate::premium::client::IDENTITY_VAR,
-            READER_IDENTITY_VAR,
-            RESULTS_IDENTITY_VAR,
-        ] {
-            if lookup(key).is_some() {
-                identities.push((key, read(key)?));
-            }
+        for (key, path) in platform_streams::enabled_identity_paths(&lookup)
+            .filter(|(key, _)| ![AUTHORITY_IDENTITY_VAR, CHANGES_IDENTITY_VAR].contains(key))
+        {
+            identities.push((key, read_platform_pem(Some(path), key, FileClass::Secret)?));
         }
         identities.extend(own.clone());
         platform_streams::check_identities(
@@ -127,9 +119,9 @@ impl Clients {
         let leaves = own
             .iter()
             .map(|(key, pem)| {
-                platform_streams::leaf_certificate(pem)
+                CertificateDer::from_pem_slice(pem)
                     .map(|leaf| (*key, leaf))
-                    .ok_or(ClientConfigError::Invalid(key))
+                    .map_err(|_| ClientConfigError::Invalid(key))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let origin = lookup(STREAMS_URL_VAR)
@@ -143,11 +135,6 @@ impl Clients {
         let mut authority_client = None;
         let mut changes_client = None;
         for (key, pem) in own {
-            if key == AUTHORITY_IDENTITY_VAR && !authority
-                || key == CHANGES_IDENTITY_VAR && !changes
-            {
-                continue;
-            }
             let (http, origin) = platform_http(&PremiumClientConfig {
                 origin: origin.clone(),
                 identity_pem: pem,
@@ -200,13 +187,24 @@ impl Clients {
             leaves,
         }))
     }
+    pub fn serving_leaves(&self) -> impl Iterator<Item = &CertificateDer<'static>> {
+        self.leaves.iter().filter_map(|(purpose, leaf)| {
+            let serving = if *purpose == AUTHORITY_IDENTITY_VAR {
+                self.authority.is_some()
+            } else {
+                self.changes.is_some()
+            };
+            serving.then_some(leaf)
+        })
+    }
+
     pub fn check_other_identities(
         &self,
         others: &[(&'static str, Vec<u8>)],
     ) -> Result<(), ClientConfigError> {
         for (key, pem) in others {
             let leaf =
-                platform_streams::leaf_certificate(pem).ok_or(ClientConfigError::Invalid(key))?;
+                CertificateDer::from_pem_slice(pem).map_err(|_| ClientConfigError::Invalid(key))?;
             if let Some((key, _)) = self.leaves.iter().find(|(_, own)| *own == leaf) {
                 return Err(ClientConfigError::Invalid(key));
             }

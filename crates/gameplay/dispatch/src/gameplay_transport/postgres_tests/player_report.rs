@@ -179,6 +179,7 @@ fn scenario() -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         let unselected = admitted;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h

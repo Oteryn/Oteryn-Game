@@ -9,6 +9,7 @@ pub use oteryn_session::actor_spell_v2::{
 pub use oteryn_session::{
     ActorCooldown, ActorCooldownKind, ActorCooldownUpdate, ActorCooldowns, ActorVitals,
 };
+pub(crate) use protocol::indexed_feedback_text;
 pub(crate) use protocol::run_cast;
 pub use protocol::{cast_aimed, cast_selected, feedback_text, parameter_cast};
 pub use state::SpellFeedback;

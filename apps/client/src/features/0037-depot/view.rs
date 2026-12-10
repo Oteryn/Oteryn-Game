@@ -5,11 +5,10 @@ impl PlayLink {
         lock(&self.mailbox).depot.clone()
     }
     pub fn open_depot(&self) {
-        self.depot_request(Intent::Browse {
-            box_number: 1,
-            page: 0,
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Depot, &self.commands, |mailbox, commands| {
+            super::input::enqueue(mailbox, commands, Intent::Browse { box_number: 1, page: 0 });
         });
-        lock(&self.mailbox).depot.open = true;
     }
 }
 

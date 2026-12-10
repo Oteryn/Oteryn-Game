@@ -226,6 +226,7 @@ fn statue_scenario(
                 .current_session(admitted.game_session_id)
                 .await?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         admitted.continuity.selected_capabilities =
@@ -715,6 +716,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 .await?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 21, 54])
                 .ok_or("selection")?;

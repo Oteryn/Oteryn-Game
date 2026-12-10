@@ -397,6 +397,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         Session::actor_cooldown_snapshot(self).cloned()
     }
+    fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
+        self.next_command_receipt_key().ok()
+    }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         self.gated_snapshot(domain)
             .map(|snapshot| snapshot.payload.clone())
@@ -444,6 +447,16 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         }
         self.gated_command(request.capability, request.command_type, &request.payload)
             .await
+    }
+    fn receipt_resume_available(&self, kind: oteryn_session::ResumeReceipt) -> bool {
+        oteryn_session::Session::receipt_resume_available(self, kind)
+    }
+    async fn recover_receipt(
+        &mut self,
+        kind: oteryn_session::ResumeReceipt,
+        key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_session::GatedCommandResult>, SessionError> {
+        oteryn_session::Session::recover_receipt(self, kind, key).await
     }
     fn market_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::market::market::CAPABILITY_MARKET_V1)

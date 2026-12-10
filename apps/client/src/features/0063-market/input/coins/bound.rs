@@ -17,33 +17,27 @@ impl PlayLink {
 
     pub(crate) fn coin_market_open_bound(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if !self.coin_market_available(&mailbox) {
-            return false;
-        }
-        if mailbox.market.coins.open {
-            return true;
-        }
-        if mailbox.market.coins.pending.is_some() {
-            mailbox.market.coins.open = true;
-            return true;
-        }
-        let mut prepared = mailbox.market.coins.clone();
-        let fields = prepared.fields.clone();
-        let Some(command) =
-            oteryn_client_ui::market::coin_control(&mut prepared, true, 0, fields, [0; 16])
-        else {
-            return false;
-        };
-        if self
-            .commands
-            .send(PlayCommand::ServerMechanic(command))
-            .is_err()
+        if !(self.coin_market_available(&mailbox)
+            || mailbox.scope_initialize
+                && !mailbox.world_input_blocked()
+                && !mailbox.server_modal.is_active()
+                && !self.commands.is_closed())
         {
             return false;
         }
-        prepared.open = true;
-        mailbox.market.coins = prepared;
-        true
+        if !mailbox.market.coins.open {
+            mailbox.open_panel_read(
+                crate::play::activity_scope::PanelRead::CoinMarket,
+                &self.commands,
+                |mailbox, commands| {
+                    let fields = mailbox.market.coins.fields.clone();
+                    if !submit(mailbox, commands, 0, fields) && mailbox.market.coins.pending.is_none() {
+                        mailbox.market.coins.open = false;
+                    }
+                },
+            );
+        }
+        mailbox.market.coins.open
     }
 
     pub(crate) fn coin_market_close_bound(&self, binding: usize, expected: &CoinPanel) -> bool {

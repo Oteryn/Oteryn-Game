@@ -80,6 +80,11 @@ pub(super) async fn execute(
             }
             Err(error) => Err(error),
         };
+        if result.is_ok() {
+            // A reconciled receipt can follow a lost commit acknowledgement.
+            // Refresh the current projection after either kind of success.
+            owner.states.loop_ground.invalidate();
+        }
         outcomes.push((proposal.ability.clone(), result));
     }
     Ok(outcomes)

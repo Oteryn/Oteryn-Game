@@ -52,6 +52,10 @@ impl ExchangeProjection for HouseTransferExchange {
         let panel = &mut mailbox.properties.house_transfer;
         super::super::protocol::apply(panel, &self.command, &reply);
         if super::super::protocol::committed(&self.command, &reply) {
+            mailbox.connection.notices.confirm(
+                ExchangeSlot::HouseTransfer,
+                format!("{}. {}", panel.feedback, panel.summary),
+            );
             return ExchangeReduction::Terminal(TerminalDisposition::Handoff);
         }
         ExchangeReduction::Applied

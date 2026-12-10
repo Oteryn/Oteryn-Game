@@ -107,6 +107,7 @@ impl<S: SessionStream> Session<S> {
             self.deadline,
             scope.connection_generation,
             &begin,
+            &scope.selection,
         )
         .await?;
         if current_projection(

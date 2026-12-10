@@ -87,6 +87,8 @@ toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+# CLIDIR drives the native client inside the archived PostgreSQL test.
+oteryn-client = { version = "=0.1.0", path = "../client" }
 oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
 # Standalone server tests must not rely on another package enabling these features.
 oteryn-game-server = { version = "=0.1.0", path = ".", features = ["test-support"] }

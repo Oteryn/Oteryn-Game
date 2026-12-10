@@ -26,14 +26,20 @@ pub struct LogoutGate(Arc<Mutex<Phase>>);
 #[derive(Clone, Debug)]
 pub struct ExchangeProgress {
     gate: LogoutGate,
-    first_write: Arc<AtomicU64>,
+    state: Arc<ExchangeState>,
+}
+
+#[derive(Debug, Default)]
+struct ExchangeState {
+    first_write: AtomicU64,
+    house_ack: std::sync::OnceLock<crate::GatedCommandResult>,
 }
 
 impl ExchangeProgress {
     const REVOKED: u64 = u64::MAX;
 
     pub fn command_id(&self) -> Option<u64> {
-        match self.first_write.load(Ordering::Acquire) {
+        match self.state.first_write.load(Ordering::Acquire) {
             0 | Self::REVOKED => None,
             command_id => Some(command_id),
         }
@@ -53,11 +59,22 @@ impl ExchangeProgress {
     }
 
     pub(super) fn permits_first_write(&self, gate: &LogoutGate) -> bool {
-        Arc::ptr_eq(&self.gate.0, &gate.0) && self.first_write.load(Ordering::Acquire) == 0
+        Arc::ptr_eq(&self.gate.0, &gate.0) && self.state.first_write.load(Ordering::Acquire) == 0
+    }
+
+    pub(crate) fn record_house_ack(&self, ack: &crate::GatedCommandResult) {
+        if self.command_id() == Some(ack.command_id) {
+            let _ = self.state.house_ack.set(ack.clone());
+        }
+    }
+
+    /// Read a validated House acknowledgement when cancelling the destination snapshot read.
+    pub fn house_ack(&self) -> Option<crate::GatedCommandResult> {
+        self.state.house_ack.get().cloned()
     }
 
     pub(super) fn sent(&self, command_id: u64) {
-        self.first_write.store(command_id, Ordering::Release);
+        self.state.first_write.store(command_id, Ordering::Release);
     }
 }
 
@@ -115,7 +132,7 @@ impl LogoutGateOwner {
     pub fn new_exchange(&self) -> ExchangeProgress {
         ExchangeProgress {
             gate: self.0.clone(),
-            first_write: Arc::new(AtomicU64::new(0)),
+            state: Arc::default(),
         }
     }
 
@@ -125,6 +142,7 @@ impl LogoutGateOwner {
         for exchange in exchanges {
             if exchange.permits_first_write(&self.0) {
                 exchange
+                    .state
                     .first_write
                     .store(ExchangeProgress::REVOKED, Ordering::Release);
             }

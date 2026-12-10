@@ -81,6 +81,9 @@ impl ExchangeProjection for ReturnerExchange {
     ) -> Option<crate::play::mailbox::logout::TerminalDisposition> {
         if current {
             mailbox.apply_returner_reply(self.kind, &reply);
+            if self.kind == CLAIM && mailbox.daily_reward.returner.is_claimed() {
+                mailbox.connection.notices.confirm(ExchangeSlot::Returner, tr!("Returner reward claimed."));
+            }
         }
         None
     }
