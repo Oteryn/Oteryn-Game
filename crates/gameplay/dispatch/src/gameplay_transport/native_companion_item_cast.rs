@@ -37,8 +37,8 @@ pub(super) struct PreparedDirectCompanionState {
     pub(super) restrictions: AcquisitionOwnerFacts,
 }
 
-/// Summon/Convince source scripts do not consume a skull predicate. Explicit
-/// source N/A is distinct from a current projection that says clear skull.
+/// The cast wrapper checks the caster's skull before entering the callback.
+/// Summon and Convince do not recheck it in the acquisition planner.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
@@ -143,9 +143,6 @@ pub(super) async fn prepare_direct(
     {
         return reject();
     }
-    let restrictions =
-        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
-            .await?;
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?
@@ -312,6 +309,17 @@ pub(super) async fn prepare_direct(
         target_tile_creature: target_position
             .map(|p| roster.iter().any(|(_, v, _)| tile(v.position()) == p)),
     };
+    // The common spell checks precede the callback's summon cap and creature cost.
+    let paid = crate::spell::cast::prepare_native_callback_owner_cast_with_caster(
+        &before,
+        spell,
+        &operational,
+        now,
+        &caster,
+    )?;
+    let restrictions =
+        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
+            .await?;
     // Dynamic Item/door blockers participate before selecting the extended
     // source position. Exclusions can only narrow the immutable map proof.
     let mut excluded = Vec::new();
@@ -373,14 +381,7 @@ pub(super) async fn prepare_direct(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    let paid = crate::spell::cast::prepare_direct_acquisition_owner_cast_with_caster(
-        &before,
-        spell,
-        &operational,
-        now,
-        &caster,
-        &reservation,
-    )?;
+    let paid = paid.pay_direct_acquisition(spell, &reservation)?;
     let training = before
         .prepare_direct_acquisition_training(
             &paid.next,

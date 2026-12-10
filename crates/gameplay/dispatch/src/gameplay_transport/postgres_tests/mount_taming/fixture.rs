@@ -5,12 +5,14 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     let tag = match cases {
         Cases::Construction => "mount_taming_construction",
         Cases::Outcomes => "mount_taming_wire",
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => "mount_taming_recovery",
         Cases::Items => "mount_taming_items",
         Cases::MusicBox => "mount_taming_music",
     };
-    let construction = matches!(cases, Cases::Construction);
-    let harness = Harness::create_with_admission_seed(admin, tag, true, !construction).await?;
-    let recovery = if construction {
+    let recovery_case = matches!(cases, Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed);
+    let owned_session = recovery_case || matches!(cases, Cases::Construction);
+    let harness = Harness::create_with_admission_seed(admin, tag, true, !owned_session).await?;
+    let recovery = if owned_session {
         use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
         let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
         prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
@@ -18,6 +20,9 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     } else {
         None
     };
+    if recovery_case {
+        eprintln!("mount taming recovery fixture database created");
+    }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -39,7 +44,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(native.source_digest().as_slice())
         .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
     let mut room = pin.qualified_room().clone();
-    if matches!(cases, Cases::Construction) {
+    if owned_session {
         let map = construction::machine_map(world, channel, index)?;
         let cells = map.movement_cells(room.movement_cells())?;
         room = super::super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
@@ -92,7 +97,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        if matches!(cases, Cases::Construction) {
+        if owned_session {
             (6, 0, 7)
         } else {
             (0, 0, 0)
@@ -170,7 +175,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     }
     .build();
     owner.active_generation = Some(active);
-    if matches!(cases, Cases::Construction) {
+    if owned_session {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     }
     // Carried-item refining uses active content and inventory, so the shared owner's
@@ -202,6 +207,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     match cases {
         Cases::Construction => construction::run(&owner, &harness, actor, session, index).await?,
         Cases::Outcomes => outcomes::run(&owner, &harness, actor, session, index).await?,
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => outcomes::recover_taming(&owner, &harness, actor, session, index, cases).await?,
         Cases::Items => pairs::run(&owner, &harness, actor, session, index, false).await?,
         Cases::MusicBox => pairs::run(&owner, &harness, actor, session, index, true).await?,
     }

@@ -1326,7 +1326,7 @@ fn scenario_case(
                 eprintln!("POSTGRES_DATABASE_READY l6_small_ruby_native_pickup version={version}");
             }
         }
-        let recovery = if koshei {
+        let recovery = if koshei || classic_native == Some("key-door-recovery") {
             let source = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
