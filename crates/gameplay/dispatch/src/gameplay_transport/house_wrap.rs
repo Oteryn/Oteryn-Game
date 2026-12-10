@@ -265,6 +265,17 @@ pub(super) async fn execute(
         admitted.game_session_id,
         crate::foundation::CommandId::new(command).ok()?,
     );
+    let target = match owner
+        .root
+        .house_furniture_kit_target(owner.character, request.item)
+        .await
+    {
+        Ok(target) => target,
+        Err(_) => {
+            super::command_write::record_read_failed();
+            return refuse(wire::Refusal::Stale);
+        }
+    };
     owner.mark_item_mutation(
         command_ref,
         super::session_ingress::ItemMutationReceipt::HouseWrap {
@@ -273,11 +284,6 @@ pub(super) async fn execute(
             request,
         },
     );
-    let target = owner
-        .root
-        .house_furniture_kit_target(owner.character, request.item)
-        .await
-        .ok()?;
     let _lane = owner.optional_spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
     let (placement_blocked, actor_position) = {

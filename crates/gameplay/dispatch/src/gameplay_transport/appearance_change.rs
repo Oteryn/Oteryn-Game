@@ -317,12 +317,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (fence, request, sex, content)
         } else {
-            let fence = crate::gameplay_transport::character_gameplay_fence::current(
-                self,
-                command.game_session_id,
-                false,
-            )
-            .await?;
+            let fence = match super::character_gameplay_fence::current_once(
+                self, command.game_session_id, false,
+            ).await {
+                Ok(Some(fence)) => fence,
+                Ok(None) => return Some(wire::ChangeResult::Rejected),
+                Err(_) => {
+                    super::command_write::record_read_failed();
+                    return Some(wire::ChangeResult::Rejected);
+                }
+            };
             if command.item_fence != Some(fence.item_fence()) {
                 return Some(wire::ChangeResult::Rejected);
             }

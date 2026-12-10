@@ -63,7 +63,7 @@ fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResu
 }
 
 #[test]
-fn house_wrap_unreadable_preflight_settles_on_resume_postgres() -> TestResult {
+fn house_wrap_unreadable_kit_target_sequences_refusal_postgres() -> TestResult {
     run_wrap_case(false, false, WrapFault::PreflightRead)
 }
 
@@ -485,6 +485,32 @@ async fn scenario(
     }
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
+    }
+    if matches!(fault, WrapFault::PreflightRead) {
+        // Only the kit-target preflight reads this relation for this command.
+        sqlx::query("ALTER TABLE game_house_furniture_kit_origins RENAME TO unavailable_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        let refused = Box::pin(exchange(&owner, &mut admitted, 1, request)).await;
+        sqlx::query("ALTER TABLE unavailable_kit_origins RENAME TO game_house_furniture_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        assert_eq!(
+            refused?,
+            (CommandStatus::Rejected, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert_eq!(admitted.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&admitted));
+        assert_eq!(
+            Box::pin(exchange(&owner, &mut admitted, 1, request)).await?,
+            (CommandStatus::DuplicateReplay, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert_eq!(
+            Box::pin(exchange(&owner, &mut admitted, 2, request)).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
     }
     if reconnects {
         return Box::pin(resume_lost_wrap(h, &owner, admitted, request, fault)).await;
@@ -1081,7 +1107,7 @@ async fn resume_lost_wrap(
             .await;
         assert!(stalled, "the wrap must commit before losing its response");
         result
-    } else if matches!(fault, WrapFault::CommitAckLost) {
+    } else {
         let armed = Arc::new(AtomicBool::new(true));
         let result = crate::durability::house_wrap::with_house_wrap_commit_transport_loss(
             Arc::clone(&armed),
@@ -1089,16 +1115,6 @@ async fn resume_lost_wrap(
         )
         .await;
         assert!(!armed.load(Ordering::Acquire), "the wrap must reach COMMIT");
-        result
-    } else {
-        // This table is read by the kit-target lookup before the wrap writer can issue.
-        sqlx::query("ALTER TABLE game_house_furniture_kit_origins RENAME TO unavailable_kit_origins")
-            .execute(&h.pool)
-            .await?;
-        let result = Box::pin(exchange(owner, &mut admitted, command, request)).await;
-        sqlx::query("ALTER TABLE unavailable_kit_origins RENAME TO game_house_furniture_kit_origins")
-            .execute(&h.pool)
-            .await?;
         result
     };
     let error = result.expect_err("a failed wrap must withhold the reply");
