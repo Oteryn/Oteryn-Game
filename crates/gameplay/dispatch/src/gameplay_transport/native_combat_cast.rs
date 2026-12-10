@@ -59,7 +59,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 #[path = "native_companion_item_cast.rs"]
 mod native_companion_item_cast;
 
-pub(super) fn direct_companion_spell(spell: &SpellDefinition) -> bool {
+pub(in crate::gameplay_transport) fn direct_companion_spell(spell: &SpellDefinition) -> bool {
     native_companion_item_cast::direct_applicable(spell)
 }
 #[path = "native_world_item_cast.rs"]
