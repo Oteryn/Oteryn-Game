@@ -1,6 +1,7 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
+use super::rune_use_bridge_fixtures::install_source_rune_rooms;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
@@ -17,8 +18,8 @@ use crate::gameplay_transport::connection::{
     ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, UseCommand,
     serve_admitted,
 };
+use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::rune_use_bridge::LegacyRuneUse;
-use crate::gameplay_transport::{SeamRooms, item_fence_of};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastIntent, SpellTarget, SpellTargetPosition};
 use oteryn_protocol_oteryn::actor_spell_item_v2::{ItemSpellCastIntent, TargetItemInstance};
@@ -245,7 +246,7 @@ async fn scenario(admin: String, rune: u32, delivery: Delivery) -> TestResult {
     }
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&room), Some(&room));
+    install_source_rune_rooms(&mut owner, &room);
     owner.movement_cells = cells.into();
     let wire_target = {
         let runtime = owner.runtime.lock().await;

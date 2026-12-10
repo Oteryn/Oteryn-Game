@@ -845,6 +845,13 @@ async fn serve_cast(
     Ok((admitted?, cast?))
 }
 
+pub(super) fn install_source_rune_rooms<'a>(
+    owner: &mut ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+) {
+    owner.rooms = SeamRooms::new(Some(room), Some(room));
+}
+
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     run_case_with_reward_holder(admin, case, false).await
 }
@@ -1006,7 +1013,7 @@ pub(super) async fn run_case_with_reward_holder(
     }
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&room), Some(&room));
+    install_source_rune_rooms(&mut owner, &room);
     if case.player_target() {
         victim =
             Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
