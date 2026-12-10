@@ -845,6 +845,13 @@ async fn serve_cast(
     Ok((admitted?, cast?))
 }
 
+pub(super) fn install_source_rune_rooms<'a>(
+    owner: &mut ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+) {
+    owner.rooms = SeamRooms::new(Some(room), Some(room));
+}
+
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     run_case_with_reward_holder(admin, case, false).await
 }
@@ -1006,7 +1013,7 @@ pub(super) async fn run_case_with_reward_holder(
     }
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&room), Some(&room));
+    install_source_rune_rooms(&mut owner, &room);
     if case.player_target() {
         victim =
             Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
@@ -1226,7 +1233,16 @@ pub(super) async fn run_case_with_reward_holder(
         } else {
             case
         };
-        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, fixture).await?;
+        super::paralyze_rune_fixtures::prepare_target_state(&owner, &harness, victim, fixture).await?;
+        // These scenarios cast at the end of the committed login protection window.
+        let _login_window = if case.player_target() {
+            let decided_at =
+                super::paralyze_rune_fixtures::login_protection_decided_at(&harness, session).await?;
+            let expires_at = decided_at.checked_add(10).ok_or("login protection expiry")?;
+            Some(crate::durability::pvp_live::login_protection_clock::at(expires_at))
+        } else {
+            None
+        };
         if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
         }

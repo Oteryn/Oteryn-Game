@@ -1108,7 +1108,7 @@ async fn matrix_case(
                 );
             }
             Dispatch::Reply(CommandStatus::Accepted, expected_payload)
-                if is_forge || crate::durability::command_replay::ReceiptKey::covers(id) =>
+                if is_forge || integrity::has_typed_guard_refusal(id) =>
             {
                 assert_eq!(
                     (status, payload),

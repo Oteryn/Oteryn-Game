@@ -200,6 +200,12 @@ impl Drop for Integrity {
     }
 }
 
+pub(super) fn has_typed_guard_refusal(command_type: u32) -> bool {
+    crate::durability::command_replay::ReceiptKey::covers(command_type)
+        || crate::gameplay_transport::item_forge::is_command(command_type)
+        || command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
+}
+
 // Use the command's typed refusal when available. No authority method or side effect runs.
 pub(in crate::gameplay_transport::connection) fn refusal(
     selected: &SelectedCapabilities,
@@ -209,6 +215,12 @@ pub(in crate::gameplay_transport::connection) fn refusal(
         return Dispatch::Reply(CommandStatus::Rejected, Vec::new());
     }
     let payload = match command_type {
+        kind if kind == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL) => {
+            return Dispatch::Reply(
+                CommandStatus::Accepted,
+                vec![oteryn_protocol_oteryn::mail::MailOutcome::Rejected as u8],
+            );
+        }
         kind if crate::gameplay_transport::item_forge::is_command(kind)
             && selected
                 .contains(oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) =>
@@ -289,6 +301,7 @@ mod tests {
             SpellCastDisposition::TargetIllegal,
         ] {
             gate.observe(&Dispatch::Spell(SpellCastOutcome {
+                refusal_detail: None,
                 disposition,
                 vitals: None,
             }));
@@ -301,6 +314,7 @@ mod tests {
         gate.observe(&Dispatch::UseItem(OpenDecision::TooFar, None));
         gate.observe(&Dispatch::Attack(AttackIntentDisposition::TargetNotVisible));
         gate.observe(&Dispatch::Spell(SpellCastOutcome {
+            refusal_detail: None,
             disposition: SpellCastDisposition::Cast,
             vitals: None,
         }));
@@ -329,6 +343,7 @@ mod tests {
         assert_eq!(gate.take(now).ok_or("first event")?.flood, 1);
         gate.counts.exhaust = u64::MAX;
         gate.observe(&Dispatch::Spell(SpellCastOutcome {
+            refusal_detail: None,
             disposition: SpellCastDisposition::CoolingDown,
             vitals: None,
         }));

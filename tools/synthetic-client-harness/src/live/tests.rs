@@ -779,6 +779,7 @@ fn cast_notice_preserves_the_actual_disposition_without_inventing_world_changes(
                 CommandStatus::Accepted
             },
             disposition,
+            refusal_detail: None,
             result_server_sequence: 41,
             actor_vitals_delta: None,
         });

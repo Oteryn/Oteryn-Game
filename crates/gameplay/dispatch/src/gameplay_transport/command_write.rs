@@ -105,6 +105,7 @@ impl WriteState {
 
 tokio::task_local! {
     static COMMAND_WRITE: Cell<WriteState>;
+    static PREWRITE_CHECKOUT: Cell<bool>;
     static COMMAND_IDENTITY: PendingCommand;
 }
 
@@ -121,7 +122,7 @@ pub(crate) async fn with_command_write<F: Future>(
 ) -> (F::Output, WriteState) {
     COMMAND_WRITE
         .scope(Cell::new(start), async move {
-            let output = future.await;
+            let output = PREWRITE_CHECKOUT.scope(Cell::new(false), future).await;
             (output, current_write())
         })
         .await
@@ -152,6 +153,19 @@ pub(crate) fn record_read_failed() {
     advance_write(WriteState::ReceiptReadFailed(
         ReceiptReadFailure::Unavailable,
     ));
+}
+
+pub(super) fn record_prewrite_read_error(error: &crate::durability::DurabilityError) {
+    if let Some(busy) = super::checkout_outcome(error) {
+        let _ = PREWRITE_CHECKOUT.try_with(|parked| parked.set(true));
+        super::park_command(busy);
+    } else {
+        record_read_failed();
+    }
+}
+
+pub(super) fn prewrite_checkout_parked() -> bool {
+    PREWRITE_CHECKOUT.try_with(Cell::get).unwrap_or(false)
 }
 
 pub(crate) fn record_committed() {

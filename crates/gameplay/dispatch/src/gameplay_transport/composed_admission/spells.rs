@@ -217,6 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if missing_fiend_feedback {
             return Some(actor_spell::SpellCastOutcome {
+                refusal_detail: None,
                 disposition: actor_spell::SpellCastDisposition::NotAvailable,
                 vitals: None,
             });
@@ -242,6 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             {
                 return Some(actor_spell::SpellCastOutcome {
+                    refusal_detail: None,
                     disposition:
                         oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::CoolingDown,
                     vitals: None,
@@ -280,6 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_spell::NativeCastDispatch::Outcome(outcome) => outcome,
                 actor_spell::NativeCastDispatch::Pending => return None,
                 actor_spell::NativeCastDispatch::NotApplicable => actor_spell::SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: actor_spell::SpellCastDisposition::NotAvailable,
                     vitals: None,
                 },

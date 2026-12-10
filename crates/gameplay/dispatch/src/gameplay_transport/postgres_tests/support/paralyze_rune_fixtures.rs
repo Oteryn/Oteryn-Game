@@ -131,7 +131,23 @@ fn haste<S: Clone>(store: &mut ConditionStore<S>, base_speed: u16, now: u64) -> 
     Ok(())
 }
 
-pub(super) async fn prepare_target(
+pub(super) async fn login_protection_decided_at(
+    harness: &Harness,
+    session: GameSessionId,
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.authorization_decided_at
+         FROM game_durability_fresh_admission_receipts r
+         JOIN game_durability_reconnect_sessions s
+           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+         WHERE s.game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
+}
+
+pub(super) async fn prepare_target_state(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     victim: EntityRef,
@@ -185,16 +201,6 @@ pub(super) async fn prepare_target(
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
-    if case == Case::ParalyzePlayer {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
-            loop {
-                let ready: bool = sqlx::query_scalar("SELECT r.authorization_decided_at<=floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($1,'hex')::uuid")
-                    .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-                if ready { return Ok::<_, Box<dyn std::error::Error>>(()); }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        }).await??;
-    }
     Ok(())
 }
 

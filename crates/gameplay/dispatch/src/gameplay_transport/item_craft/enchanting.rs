@@ -101,7 +101,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(result)) => return outcome(result),
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(error) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return outcome(UseDisposition::Rejected);
+            }
         }
         let Some(ItemKey::Instance(source)) = source else {
             return None;
@@ -112,7 +115,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(i) => i,
-            Err(_) => return Some(None),
+            Err(ItemUseError::Unavailable(error)) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return outcome(UseDisposition::Rejected);
+            }
+            Err(_) => return outcome(UseDisposition::Rejected),
         };
         let entries = inventory.backpack.iter().flat_map(|b| &b.entries);
         let source_item = entries
@@ -305,6 +312,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 window.install();
                 outcome(result)
+            }
+            Err(
+                error @ (DurabilityError::CommitRejected
+                | DurabilityError::CommitTransactionTimeout
+                | DurabilityError::HolderBusy(_)),
+            ) => {
+                if let DurabilityError::HolderBusy(busy) = error {
+                    super::super::park_command(busy);
+                }
+                let runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                finish(window.attempt(), &runtime, &mut states, false);
+                window.release();
+                outcome(UseDisposition::Rejected)
             }
             _ => Some(None),
         }

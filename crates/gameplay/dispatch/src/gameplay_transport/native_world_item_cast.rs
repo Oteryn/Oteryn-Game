@@ -294,9 +294,10 @@ pub(super) async fn prepare(
     )?;
     let address = SpellGroundTarget::for_native_tile_read(room, runtime, cell(target))
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let current = item_tx::read_spell_tile_in_transaction(tx, authority, &address)
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    let (current, corpse_origins) =
+        item_tx::read_utility_rune_tile_in_transaction(tx, authority, &address)
+            .await
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if let Some(selected) = rune.and_then(|r| r.target_item)
         && !current.items.first().is_some_and(|row| {
             row.item_instance_id == selected.item_instance
@@ -311,9 +312,13 @@ pub(super) async fn prepare(
         ..Default::default()
     };
     for row in current.items.iter().take(500) {
-        let tags = item_tx::current_tile_protection_tags_in_transaction(tx, authority, row)
-            .await
-            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        let tags = if corpse_origins.contains(&row.item_instance_id) {
+            (false, false)
+        } else {
+            item_tx::current_tile_protection_tags_in_transaction(tx, authority, row)
+                .await
+                .map_err(|_| SpellCastDisposition::NotAvailable)?
+        };
         let (fact, field) = item_fact(content, row, tags)?;
         if facts.first_magic_field.is_none() && field {
             facts.first_magic_field = Some(fact.clone());

@@ -48,6 +48,7 @@ pub(super) mod catalogue;
 mod catalogue_track_mutation;
 mod classic_quests;
 mod coin_exchange;
+pub(super) use coin_exchange::resume as resume_coin_exchange;
 mod dark_trails;
 mod endgame;
 mod fire_feathered;

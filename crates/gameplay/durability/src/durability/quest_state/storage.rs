@@ -231,6 +231,23 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Resolve an original numbered-door observation under its receipt key and captured opening.
+    pub async fn reconcile_native_quest_door(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        opening: &super::native_doors::NativeQuestDoorOpening,
+    ) -> Result<Option<CommittedQuestTransition>> {
+        let request = QuestTransitionRequest {
+            transition_key: opening.transition.clone(),
+            cause: QuestCause::Command(command),
+        };
+        let mut binding = request_binding(character, &request);
+        opening.bind(&mut binding);
+        self.reconcile_quest_binding(authority, character, request, binding).await
+    }
+
     async fn reconcile_quest_binding(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

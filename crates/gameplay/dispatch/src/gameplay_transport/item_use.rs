@@ -15,6 +15,7 @@ mod soul_war_source;
 #[path = "item_use_temple_scroll.rs"]
 pub(super) mod temple_scroll;
 
+use std::future::Future;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -498,6 +499,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if super::command_write::record_use_error(error))
     }
 
+    pub(super) async fn crystal_write_result(
+        &self,
+        command: UseCommand,
+        write: impl Future<
+            Output = Result<
+                Option<crate::durability::consume_transform::ConsumeTransformResult>,
+                crate::durability::DurabilityError,
+            >,
+        >,
+    ) -> Result<Option<crate::durability::consume_transform::ConsumeTransformResult>, ()> {
+        #[cfg(test)]
+        let write = super::command_write::test_use_writer(write);
+        self.transform_use_result(command, write.await)
+    }
+
     pub(super) fn transform_use_result(
         &self,
         command: UseCommand,
@@ -744,6 +760,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) fn owner_ms(&self) -> u64 {
+        #[cfg(test)]
+        {
+            let fixed = self
+                .states
+                .test_owner_time
+                .load(std::sync::atomic::Ordering::Relaxed);
+            // The injected clock stores semantic microseconds plus one.
+            if let Some(micros) = fixed.checked_sub(1) {
+                return micros / 1_000;
+            }
+        }
         u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
@@ -1061,50 +1088,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 Some(super::session_ingress::UseReceipt::CrystalPackage),
             );
-            let result = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &super::item_ref_admission::NativeItemWeights(native)
-                        .with_suspended_imbuements(self, None),
-                    false,
-                )
-                .await
-                .map_err(|_| UseDisposition::Rejected)?;
-            let disposition =
-                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
-            self.record_crystal_outcome(command, disposition);
-            return Ok(disposition);
-        }
-        if let Some(mut request) = crystal_request {
-            request.source = source;
-            self.mark_use_receipt(
-                command,
-                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            let content = super::item_ref_admission::NativeItemWeights(native)
+                .with_suspended_imbuements(self, None);
+            let write = self.root.unpack_crystal(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: fence,
+                },
+                request,
+                native,
+                &content,
+                false,
             );
             let result = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &super::item_ref_admission::NativeItemWeights(native),
-                    false,
-                )
+                .crystal_write_result(command, write)
                 .await
-                .map_err(|_| UseDisposition::Rejected)?;
+                .map_err(|()| UseDisposition::Rejected)?;
             let disposition =
                 result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
             self.record_crystal_outcome(command, disposition);

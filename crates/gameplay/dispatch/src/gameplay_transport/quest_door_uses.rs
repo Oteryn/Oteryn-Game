@@ -1,94 +1,151 @@
-//! Project only the native key-door owner's opaque successful opening.
+//! Bind a native door opening and settle it with its quest transition.
 use super::{ComposedFreshAdmission, connection::UseCommand};
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::DurabilityError;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::quest_state::{
     QuestCause, QuestTransitionOutcome, native_doors::NativeQuestDoorOpening,
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::map::door::KeyDoorOpening;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
 
-pub(super) async fn after_opening(
+pub(super) struct Receipt {
+    pub(super) durable: NativeQuestDoorOpening,
+    opening: KeyDoorOpening,
+}
+
+impl Receipt {
+    pub(super) fn settle(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        committed: bool,
+    ) -> Option<()> {
+        let map = owner.bundle_map()?;
+        if &self.durable.placement[..32] == map.overlay.base().digest().as_slice() {
+            map.facts
+                .doors()
+                .settle_key_opening(self.opening, committed);
+        }
+        Some(())
+    }
+}
+
+pub(super) fn prepare(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterGameplayFence,
     command: UseCommand,
     key_instance: [u8; 16],
     placement: &[u8],
     opening: KeyDoorOpening,
-) {
-    let Ok(placement): Result<[u8; 40], _> = placement.try_into() else {
-        return;
-    };
+) -> Result<Option<Arc<Receipt>>, ()> {
+    let placement: [u8; 40] = placement.try_into().map_err(|_| ())?;
     if placement[32..] != opening.placement_key().to_be_bytes()
         || command.game_session_id != fence.game_session_id
         || command.item_fence != Some(fence.item_fence())
     {
-        return;
+        return Err(());
     }
-    let Some(catalogue) = owner.quest_catalogue.as_ref() else {
-        return;
-    };
-    let Some(bindings) = catalogue.authored_bindings() else {
-        return;
-    };
+    let catalogue = owner.quest_catalogue.as_ref().ok_or(())?;
+    let bindings = catalogue.authored_bindings().ok_or(())?;
     let keys = {
-        let Ok(sessions) = owner.states.quest_sessions.lock() else {
-            return;
-        };
-        let Some(copy) = sessions
+        let sessions = owner.states.quest_sessions.lock().map_err(|_| ())?;
+        let copy = sessions
             .get(&command.game_session_id)
             .and_then(|state| state.copy.as_ref())
-        else {
-            return;
-        };
+            .ok_or(())?;
         bindings.door_use_candidates(catalogue, copy.tracks(), &placement, opening.key_number())
     };
-    let Ok(ordinal) = CommandId::new(command.command_id) else {
-        return;
+    let key = match keys.as_slice() {
+        [] => return Ok(None),
+        [key] if opening.can_settle() => key,
+        _ => return Err(()),
     };
-    for key in keys {
-        let Some(hash) = catalogue
-            .transition(&key)
-            .and_then(|transition| catalogue.definition_hash(&transition.quest))
-        else {
-            continue;
-        };
-        let captured = NativeQuestDoorOpening {
-            transition: key,
+    let hash = catalogue
+        .transition(key)
+        .and_then(|transition| catalogue.definition_hash(&transition.quest))
+        .ok_or(())?;
+    let captured = Arc::new(Receipt {
+        durable: NativeQuestDoorOpening {
+            transition: key.clone(),
             placement,
             key_instance,
             key_number: opening.key_number(),
             door_revision: opening.revision(),
             observed_character_revision: fence.expected_character_revision.get(),
             definition_hash: hash,
-        };
-        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let outcome = slot
-            .commit_native_quest_door(
-                owner.root,
-                owner.character,
-                owner.holder,
-                fence,
-                QuestCause::Command(CommandRef::new(command.game_session_id, ordinal)),
-                &captured,
-                Arc::clone(catalogue),
-            )
-            .await;
-        drop(slot);
-        match outcome {
-            Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => {
-                owner
-                    .refresh_quest_session(command.game_session_id, false)
-                    .await
-            }
-            Ok(_) => {}
-            Err(error) => {
-                super::operator_event(&format!("quest_door_observation_refused reason={error:?}"));
-                owner.schedule_quest_refresh(command.game_session_id);
-                return;
-            }
+        },
+        opening,
+    });
+    owner
+        .bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::QuestDoor(
+                fence.item_fence(),
+                Arc::clone(&captured),
+            )),
+        )
+        .then_some(Some(captured))
+        .ok_or(())
+}
+
+pub(super) async fn after_opening(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterGameplayFence,
+    command: UseCommand,
+    captured: &Receipt,
+) -> UseDisposition {
+    let (Some(catalogue), Ok(ordinal)) = (
+        owner.quest_catalogue.as_ref(),
+        CommandId::new(command.command_id),
+    ) else {
+        captured.settle(owner, false);
+        return UseDisposition::Rejected;
+    };
+    let reference = CommandRef::new(command.game_session_id, ordinal);
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let outcome = slot
+        .commit_native_quest_door(
+            owner.root,
+            owner.character,
+            owner.holder,
+            fence,
+            QuestCause::Command(reference),
+            &captured.durable,
+            Arc::clone(catalogue),
+        )
+        .await;
+    drop(slot);
+    match outcome {
+        Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+            captured.settle(owner, true);
+            owner
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+            UseDisposition::Committed
+        }
+        Err(
+            error @ CharacterProgressionError::Unavailable(
+                DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::RootTaskFailed,
+            ),
+        ) => {
+            super::operator_event(&format!(
+                "quest_door_observation_uncertain reason={error:?}"
+            ));
+            super::command_write::record_unresolved();
+            UseDisposition::Rejected
+        }
+        refused => {
+            captured.settle(owner, false);
+            super::operator_event(&format!(
+                "quest_door_observation_refused reason={refused:?}"
+            ));
+            owner.schedule_quest_refresh(command.game_session_id);
+            UseDisposition::Rejected
         }
     }
 }

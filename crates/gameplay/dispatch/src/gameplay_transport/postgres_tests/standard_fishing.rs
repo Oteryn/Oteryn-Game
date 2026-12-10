@@ -11,36 +11,49 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[test]
 fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() -> TestResult {
-    run_fishing(false)
+    run_fishing_case(false, false, None)
 }
 
 #[test]
 fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
-    run_fishing(true)
+    run_fishing_case(true, false, None)
+}
+
+#[test]
+fn recovered_fishing_catch_credits_one_try_postgres() -> TestResult {
+    run_fishing_case(false, false, Some(FishingRecovery::Resume))
 }
 
 #[test]
 fn fishing_use_route_missing_bait_never_trains() -> TestResult {
-    run_fishing_case(false, true, false)
+    run_fishing_case(false, true, None)
+}
+
+#[test]
+fn fishing_catch_credits_one_try_after_grace_expiry_postgres() -> TestResult {
+    run_fishing_case(false, false, Some(FishingRecovery::GraceExpiry))
 }
 
 #[test]
 fn fishing_committed_catch_credits_once_on_grace_expiry() -> TestResult {
-    run_fishing_case(false, false, true)
+    run_fishing_case(false, false, Some(FishingRecovery::RecordedGraceExpiry))
 }
 
-fn run_fishing(contend: bool) -> TestResult {
-    run_fishing_case(contend, false, false)
+#[derive(Clone, Copy)]
+enum FishingRecovery {
+    Resume,
+    GraceExpiry,
+    RecordedGraceExpiry,
 }
 
-fn run_fishing_case(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
+fn run_fishing_case(contend: bool, missing_bait: bool, recover: Option<FishingRecovery>) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(if missing_bait { 64 << 20 } else { 256 << 20 })
-        .spawn(move || scenario(contend, missing_bait, lost_ack).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(contend, missing_bait, recover).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
     eprintln!(
@@ -50,7 +63,162 @@ fn run_fishing_case(contend: bool, missing_bait: bool, lost_ack: bool) -> TestRe
     Ok(())
 }
 
-fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
+async fn recover_catch(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+    rod: std::num::NonZeroU32,
+    recovery: FishingRecovery,
+) -> TestResult {
+    use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
+    use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
+    use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, STALL_EVENT_CRAFT_COMMIT};
+    use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
+    use oteryn_protocol_oteryn::world_object as wire;
+    use std::{cell::Cell, time::Duration};
+
+    let expire = matches!(
+        recovery,
+        FishingRecovery::GraceExpiry | FishingRecovery::RecordedGraceExpiry
+    );
+    let record_loss = matches!(recovery, FishingRecovery::RecordedGraceExpiry);
+    let actor = admitted.runtime_actor.ok_or("fishing actor")?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("fishing fence")?;
+    let formula = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.training_formula()).ok_or("fishing training formula")?;
+    let build = owner.root.read_character_build_state(owner.character, fence.character_id).await.map_err(debug)?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let facts = states.get(&runtime, actor, session).ok_or("fishing spell state")?.character_facts();
+        let facts = crate::spell::cast::CharacterCastFacts {
+            vocation: crate::spell::Vocation::from_key(build.vocation()).ok_or("fishing vocation")?,
+            magic_level: u32::from(build.magic().0),
+            ..facts
+        };
+        let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).ok_or("fishing caster")?;
+        state.make_playable(owner.owner_now()).map_err(debug)?;
+        state.load_owned_build(&build).map_err(debug)?;
+        state.enable_owned_training(&build, formula).map_err(debug)?;
+        assert!(states.replace_owned_player_state_test_fixture(&runtime, actor, session, state));
+    }
+    let fishing = SkillFamily::Fishing.index();
+    if record_loss {
+        assert!(owner.track_restored(
+            session,
+            actor,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            owner
+                .current_quest_fence_durable(session)
+                .await?
+                .ok_or("fishing fence")?,
+        ));
+    }
+    let progress = async || {
+        let occurrence = crate::durability::character_build::BuildOccurrence::from_bytes(id(93)).map_err(debug)?;
+        let pending = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            states.get(&runtime, actor, session).ok_or("fishing spell state")?
+                .prepare_training_checkpoint(owner.owner_now().get(), formula, occurrence, true).map_err(debug)?
+        };
+        let state = if let Some(pending) = pending {
+            pending.request.after
+        } else {
+            owner.root.read_character_build_state(owner.character, fence.character_id).await.map_err(debug)?
+        };
+        Ok::<_, Box<dyn std::error::Error>>(state.skills()[fishing])
+    };
+
+    owner.states.command_ingress.admit(session);
+    for ordinal in 1..=128 {
+        let exchange = STALL_EVENT_CRAFT_COMMIT.scope(Cell::new(false), async {
+            let result = exchange_for_receipt(owner, admitted, ordinal, payload, ExchangeOperands {
+                current_source: Some(rod), ..Default::default()
+            }).await?;
+            assert_eq!(STALL_EVENT_CRAFT_COMMIT.with(Cell::get), result.1.is_none(), "catch must reach the real COMMIT");
+            if record_loss && result.1.is_none() {
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 0);
+            }
+            Ok::<_, Box<dyn std::error::Error>>(result)
+        });
+        let (next, reply, wire_payload) = FISHING_CREDIT_ATTEMPTS
+            .scope(Cell::new(0), exchange)
+            .await?;
+        if let Some(reply) = reply {
+            assert_eq!(reply, UseDisposition::NothingToUse);
+            admitted = next;
+            continue;
+        }
+        super::maintain_ready(owner.root).await?;
+        if matches!(recovery, FishingRecovery::GraceExpiry) {
+            super::seed_control_loss(&h.pool, &owner.runtime, actor, session, -1).await?;
+        } else {
+            assert_eq!(owner.lose_control_for_cause(next, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        }
+        let ingress = &owner.states.command_ingress;
+        let (original, retained, _) = ingress.pending_use_receipt(next.game_session_id, next.item_fence)
+            .flatten().ok_or("fishing receipt owner")?;
+        assert_eq!(retained, wire_payload);
+        if record_loss {
+            assert_eq!(original.command_id().get(), ordinal);
+            assert!(ingress.pending_reconciliation(original));
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+        }
+        let before = progress().await?;
+        sqlx::query("ALTER TABLE game_item_craft_records RENAME TO unreadable_fishing_receipts").execute(&h.pool).await?;
+        assert_eq!(owner.recover_pending_use_receipt(&next).await, None);
+        sqlx::query("ALTER TABLE unreadable_fishing_receipts RENAME TO game_item_craft_records").execute(&h.pool).await?;
+        let expected = oteryn_gameplay_progression::mana_training::advance(
+            formula, build.vocation(), fishing + 1, before, FISHING_TRIES_PER_USE,
+        );
+        if expire {
+            FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
+                assert_eq!(
+                    tokio::time::timeout(Duration::from_secs(30), async {
+                        if record_loss {
+                            Box::pin(owner.expire_session_control_loss(next)).await
+                        } else {
+                            owner.expire_control_loss(next).await
+                        }
+                    }).await?,
+                    GraceExpiryResult::Released,
+                );
+                let saved = owner.root.read_character_build_state(owner.character, fence.character_id)
+                    .await.map_err(debug)?;
+                assert_eq!(saved.skills()[fishing], expected, "grace expiry must save the committed catch's Fishing try");
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1);
+                if record_loss {
+                    let expected_total = oteryn_gameplay_progression::mana_training::advance(
+                        formula, build.vocation(), fishing + 1, build.skills()[fishing],
+                        ordinal * FISHING_TRIES_PER_USE,
+                    );
+                    assert_eq!(saved.skills()[fishing], expected_total);
+                    assert!(!ingress.pending_reconciliation(original));
+                    eprintln!("PG_MARKER grace expiry credited committed fishing catch once");
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }).await?;
+        } else {
+            FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
+                let (_, replay) = super::item_mutation_receipt::resume_replay_command(
+                    owner, next, original, wire::COMMAND_TYPE_USE_INTENT, &retained, next.continuity.server_sequence,
+                ).await?;
+                assert_eq!(wire::decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1, "the recovered catch must credit its Fishing try once");
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }).await?;
+            assert_eq!(progress().await?, expected, "the resumed live skill includes the Fishing try");
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+        return Ok(());
+    }
+    Err("no catch in the bounded deterministic command sequence".into())
+}
+
+fn scenario(contend: bool, missing_bait: bool, recover: Option<FishingRecovery>) -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::item_craft::{
             FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
@@ -58,7 +226,15 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         let harness =
             Harness::create_with_admission_seed(admin, "standard_fishing", true, false).await?;
         super::reset();
-        prepare_current_session(&harness).await?;
+        let recovery = if recover.is_some() {
+            eprintln!("fishing recovery fixture database created");
+            let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -66,9 +242,8 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
             .await
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
-        let (controller, pin) = if lost_ack {
-            // A real grace checkpoint needs a formula with the Character's content revision.
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        let (controller, pin) = if recover.is_some() {
+            super::death_ml_loss_composed::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
             )?
@@ -132,13 +307,21 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         let cells = map
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let (frame, revision) = if recover.is_some() {
+            deps.combat_room = Some(super::rust_lottery_fixtures::bundle_action_room(
+                &deps.room, &map, deps.admitted.world_id, &cells,
+            )?);
+            (map.frame_binding_digest(deps.admitted.world_id), map.map_revision_digest())
+        } else {
+            (pin.frame_binding().digest(), pin.qualified_room().map_revision_digest())
+        };
         let content_pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             pin.activation_sequence(),
             pin.identity().server_artifact_digest(),
             pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
+            frame,
+            revision,
             (6, 0, 7),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -171,7 +354,10 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        if !lost_ack {
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+        } else {
             deps.initialize(&owner).await;
         }
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
@@ -183,7 +369,7 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
         let inventory = if missing_bait { &[(rod, 1), (bag, 1)][..] } else { &[(rod, 1), ("oteryn:item.tibia.i3492", 3)][..] };
         super::item_look_fixtures::seed_main_backpack(&harness, inventory).await?;
         super::achievement_granters::seed_gathering(&harness).await?;
@@ -255,13 +441,12 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        if lost_ack {
-            let result = lost_catch(&harness, &owner, admitted, &payload, reference(rod), current.current_character_lease()).await;
+        if let Some(recovery) = recover {
+            recover_catch(&harness, &owner, admitted, &payload, reference(rod).ok_or("fishing rod")?, recovery).await?;
             drop(owner);
             drop(authority);
             drop(seal);
-            harness.cleanup().await?;
-            return result;
+            return harness.cleanup().await;
         }
         let mut caught = None;
         for command_id in 1..=128 {
@@ -354,84 +539,6 @@ fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
-}
-
-async fn lost_catch(
-    h: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
-    payload: &[u8],
-    rod: Option<std::num::NonZeroU32>,
-    lease: crate::foundation::CharacterLease,
-) -> TestResult {
-    use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
-    use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, FISHING_LOST_ACK};
-    use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
-    use std::cell::Cell;
-
-    let actor = admitted.runtime_actor.ok_or("fishing actor")?;
-    let session = admitted.game_session_id;
-    let character = admitted.item_fence.ok_or("fishing fence")?.character_id;
-    let formula = owner.active_generation
-        .and_then(crate::content::ActiveGeneration::native_gameplay)
-        .and_then(|native| native.training_formula())
-        .ok_or("fishing training formula")?;
-    let build = h.root.read_character_build_state(owner.character, character).await.map_err(debug)?;
-    {
-        let mut runtime = owner.runtime.lock().await;
-        runtime.bind_attacker_lease(actor, session, lease).map_err(debug)?;
-        let mut states = owner.states.spell_states.lock().await;
-        states.initialize(
-            &runtime, actor, session,
-            crate::spell::cast::CharacterCastFacts {
-                vocation: crate::spell::Vocation::from_key(build.vocation()).ok_or("fishing vocation")?,
-                magic_level: u32::from(build.magic().0),
-                ..crate::gameplay_transport::actor_spell::tests::FACTS
-            },
-            (0, 0), owner.owner_now(),
-        ).ok_or("fishing player training")?;
-        states.get_mut(&runtime, actor, session).ok_or("owned fishing actor")?
-            .enable_owned_training(&build, formula).map_err(debug)?;
-    }
-    assert!(owner.track_restored(
-        session, actor,
-        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
-        owner.current_quest_fence_durable(session).await?.ok_or("fishing fence")?,
-    ));
-    FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
-        for command_id in 1..=128 {
-            FISHING_CREDIT_ATTEMPTS.with(|count| count.set(0));
-            match FISHING_LOST_ACK.scope((), exchange(owner, admitted, command_id, payload, rod)).await {
-                Ok((next, disposition, _)) => {
-                    assert_eq!(disposition, UseDisposition::NothingToUse);
-                    admitted = next;
-                }
-                Err(error) => {
-                    assert_eq!(error.downcast_ref::<std::io::Error>().map(std::io::Error::kind), Some(std::io::ErrorKind::UnexpectedEof));
-                    let reference = CommandRef::new(session, CommandId::new(command_id).map_err(debug)?);
-                    assert!(owner.states.command_ingress.pending_reconciliation(reference));
-                    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
-                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 0);
-                    assert_eq!(owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await, ControlLossResult::Recorded);
-                    assert_eq!(Box::pin(owner.expire_session_control_loss(admitted)).await, GraceExpiryResult::Released);
-                    let after = h.root.read_character_build_state(owner.character, character).await.map_err(debug)?;
-                    let fishing = SkillFamily::Fishing.index();
-                    let expected = oteryn_gameplay_progression::mana_training::advance(
-                        formula, build.vocation(), fishing + 1, build.skills()[fishing],
-                        command_id * FISHING_TRIES_PER_USE,
-                    );
-                    assert_eq!(after.skills()[fishing], expected, "expiry must save the committed catch's try");
-                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1);
-                    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
-                    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
-                    eprintln!("PG_MARKER grace expiry credited committed fishing catch once");
-                    return Ok(());
-                }
-            }
-        }
-        Err("no catch in the bounded deterministic command sequence".into())
-    }).await
 }
 
 // Use the handle published by this connection's own inventory snapshot. A handle

@@ -169,6 +169,10 @@ pub(super) async fn exercise(
 }
 
 pub(super) async fn seed_treasure_key(h: &Harness) -> TestResult {
+    seed_carried_key(h, TREASURE_KEY, 3304).await
+}
+
+pub(super) async fn seed_carried_key(h: &Harness, definition: &str, number: i32) -> TestResult {
     let key_id = id(71);
     let character = id(41);
     let mut tx = h.pool.begin().await?;
@@ -182,7 +186,7 @@ pub(super) async fn seed_treasure_key(h: &Harness) -> TestResult {
          FROM game_item_container_slots WHERE character_id=encode($3,'hex')::uuid",
     )
     .bind(key_id.as_slice())
-    .bind(TREASURE_KEY)
+    .bind(definition)
     .bind(character.as_slice())
     .execute(&mut *tx)
     .await?;
@@ -202,10 +206,11 @@ pub(super) async fn seed_treasure_key(h: &Harness) -> TestResult {
     .await?;
     sqlx::query(
         "INSERT INTO game_item_keys(item_instance_id,key_number,minted_transaction_id)
-        SELECT item_instance_id,3304,game_character_uuid_v7() FROM game_item_instances
+        SELECT item_instance_id,$2,game_character_uuid_v7() FROM game_item_instances
         WHERE item_instance_id=encode($1,'hex')::uuid",
     )
     .bind(key_id.as_slice())
+    .bind(number)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

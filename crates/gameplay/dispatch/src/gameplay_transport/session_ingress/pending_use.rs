@@ -8,12 +8,12 @@ use crate::foundation::{CommandRef, GameSessionId};
 pub(in crate::gameplay_transport) enum UseReceipt {
     Appearance(CurrentCharacterItemFence),
     BankTalk,
+    NpcCoinExchange(CurrentCharacterItemFence),
     Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     ConsumeTransform(Vec<u8>),
     Catalyst(crate::durability::character_proficiency::ProficiencyOccurrence),
     Craft,
-    Fishing(u64),
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Dispenser(Vec<u8>),
@@ -50,7 +50,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         transaction: [u8; 16],
         converter: [u8; 16],
     },
-    MountTaming,
+    Mail(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::mail::Receipt>,
+    ),
+    MountTaming(std::sync::Arc<super::super::mount_taming::Receipt>),
     NpcTrade(
         oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
         super::super::npc_trade_command::Mode,
@@ -69,6 +73,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     QuickLoot {
         command_type: u32,
     },
+    QuestDoor(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::quest_door_uses::Receipt>,
+    ),
+    Fishing(std::sync::Arc<super::super::item_craft::FishingTry>),
     RewardBag([u8; 16]),
     RewardMint,
     Skinning(Vec<u8>),
@@ -430,6 +439,25 @@ impl SessionCommands {
         }
     }
 
+    /// A refused writer checkout leaves the exact shrine attempt unissued.
+    pub(in crate::gameplay_transport) fn clear_unissued_imbuement(
+        &self,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_use.as_mut()
+            && pending.command == command
+            && !pending.awaiting_receipt
+            && matches!(pending.receipt.as_ref(), Some(UseReceipt::Imbuement { binding: retained }) if *retained == binding)
+        {
+            pending.receipt = None;
+        }
+    }
+
     pub(in crate::gameplay_transport) fn set_use_receipt(
         &self,
         command: CommandRef,
@@ -448,23 +476,6 @@ impl SessionCommands {
         {
             pending.receipt = receipt;
         }
-    }
-
-    pub(in crate::gameplay_transport) fn take_fishing_try(
-        &self,
-        reference: CommandRef,
-    ) -> Option<u64> {
-        let sessions = self.0.lock().ok()?;
-        let mut session = sessions.get(&reference.game_session_id())?.lock().ok()?;
-        let pending = session
-            .pending_use
-            .as_mut()
-            .filter(|pending| pending.command == reference)?;
-        let Some(UseReceipt::Fishing(now)) = pending.receipt else {
-            return None;
-        };
-        pending.receipt = Some(UseReceipt::Craft);
-        Some(now)
     }
 
     pub(in crate::gameplay_transport) fn wait_for_use_receipt(&self, command: CommandRef) {

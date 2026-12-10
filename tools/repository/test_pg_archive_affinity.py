@@ -65,6 +65,7 @@ class ArchiveAffinityTests(unittest.TestCase):
     def test_every_scope_allocates_all_fifty_five_workers_once(self):
         self.assertEqual(TOTAL, 55)
         self.assertIn("lib-4", ARCHIVES)
+        self.assertIn("lib-5", ARCHIVES)
         for length in range(1, len(ARCHIVES) + 1):
             for scope in combinations(ARCHIVES, length):
                 with self.subTest(scope=scope):
@@ -95,12 +96,13 @@ class ArchiveAffinityTests(unittest.TestCase):
             "lib-2": {dispatch: ["unit::ordinary", *(f"{mounted}two_{i}" for i in range(29))]},
             "lib-3": {dispatch: ["unit::ordinary", *(f"{mounted}three_{i}" for i in range(37))]},
             "lib-4": {dispatch: ["unit::ordinary", *(f"{mounted}four_{i}" for i in range(31))]},
+            "lib-5": {dispatch: ["unit::ordinary", *(f"{mounted}five_{i}" for i in range(31))]},
         }
         fixtures = {name: self.archive(name, suites[name]) for name in ARCHIVES}
         expected = Counter(
             f"--filterset=binary_id(={binary}) & test(={case})"
             for archive, archives in suites.items() for binary, cases in archives.items()
-            for case in cases if archive not in ("lib-2", "lib-3", "lib-4") or case.startswith(mounted)
+            for case in cases if archive not in ("lib-2", "lib-3", "lib-4", "lib-5") or case.startswith(mounted)
         )
         actual = Counter()
         for index in range(TOTAL):

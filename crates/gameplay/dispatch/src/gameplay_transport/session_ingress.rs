@@ -86,6 +86,7 @@ struct PendingDelivery {
     committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
     buffered_guard: Option<BufferedGuard>,
+    entered_dispatch: bool,
     chat: bool,
     binding: RetainedCommand,
     write: WriteState,
@@ -219,6 +220,22 @@ impl SessionCommands {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn retain_for_test(
+        &self,
+        session: GameSessionId,
+    ) -> Option<impl FnOnce() -> Option<()> + '_> {
+        let retained = Arc::clone(self.0.lock().ok()?.get(&session)?);
+        Some(move || {
+            let mut commands = self.0.lock().ok()?;
+            let std::collections::hash_map::Entry::Vacant(entry) = commands.entry(session) else {
+                return None;
+            };
+            entry.insert(retained);
+            Some(())
+        })
     }
 
     pub(super) fn record_write(&self, command: crate::foundation::CommandRef, write: WriteState) {
@@ -1052,6 +1069,7 @@ impl SessionCommandStream {
                     committed_receipt: None,
                     buffered_step: false,
                     buffered_guard: None,
+                    entered_dispatch: false,
                     chat: false,
                     binding: binding(),
                     write: WriteState::NotIssued,
@@ -1077,11 +1095,12 @@ impl SessionCommandStream {
             && let Some(pending) = state.pending_delivery.as_mut()
             && pending.command == command_id
         {
+            pending.entered_dispatch = true;
             pending.buffered_guard = None;
         }
     }
 
-    /// Record a parked original whose owner has issued no write.
+    /// Record that the original is parked before its first dispatch.
     pub(super) fn buffer_guard(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -1096,7 +1115,7 @@ impl SessionCommandStream {
             return false;
         };
         if pending.command != command.command_id
-            || pending.write != WriteState::NotIssued
+            || pending.entered_dispatch
             || pending.proven_native.is_some()
         {
             return false;
@@ -1187,7 +1206,7 @@ impl SessionCommandStream {
     }
 
     /// Retain a refusal without writing it. The caller must own the original
-    /// reservation and prove it can be refused without losing a committed effect.
+    /// reservation and know that it did not enter command dispatch.
     pub(super) fn cancel_undispatched(
         &mut self,
         command_id: u64,
