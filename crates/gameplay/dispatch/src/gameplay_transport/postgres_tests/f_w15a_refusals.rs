@@ -1,4 +1,5 @@
-use super::fixture::{Harness, debug, run};
+use super::fixture::{Harness, debug};
+use super::nx4_npc_presence_fixtures::with_harness;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
@@ -112,8 +113,8 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| {
-                scenario(admin, case).await?;
+            with_harness("f_w15a_refusals", true, async |harness| {
+                scenario(harness, case).await?;
                 println!("POSTGRES_CASE_COMPLETED {name}");
                 Ok(())
             })
@@ -139,17 +140,15 @@ impl Refusal {
     }
 }
 
-async fn scenario(admin: String, case: Case) -> TestResult {
+async fn scenario(harness: &Harness, case: Case) -> TestResult {
     let premium_case = matches!(case, Case::Refusal(Refusal::PremiumQuota));
-    let harness =
-        Harness::create_with_admission_seed(admin, "f_w15a_refusals", true, false).await?;
     use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
     let recovery_source = if matches!(case, Case::RecoverTracking | Case::StaleGeneration) {
-        let source = RecoverySource::start(&harness).await?;
-        prepare_owned_session(&harness).await?;
+        let source = RecoverySource::start(harness).await?;
+        prepare_owned_session(harness).await?;
         Some(source)
     } else {
-        prepare_current_session(&harness).await?;
+        prepare_current_session(harness).await?;
         None
     };
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -183,7 +182,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     } else {
         None
     };
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     if let Some(source) = &recovery_source {
         owner.evidence = &source.evidence;
     }
@@ -308,7 +307,6 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     drop(authority);
     drop(seal);
     drop(recovery_source);
-    harness.cleanup().await?;
     result
 }
 
@@ -376,7 +374,27 @@ async fn exercise(
         }
     };
     commands.push(rejected);
-    let (end, output) = exchange(owner, admitted, &commands).await?;
+    // Keep Tokio's clock frozen across all three routed commands, including any
+    // PostgreSQL I/O. A runnable watchdog prevents Tokio from auto-advancing.
+    struct ResumeClock;
+    impl Drop for ResumeClock {
+        fn drop(&mut self) {
+            tokio::time::resume();
+        }
+    }
+    tokio::time::pause();
+    let clock = ResumeClock;
+    let started = std::time::Instant::now();
+    let result = tokio::select! {
+        result = exchange(owner, admitted, &commands) => result,
+        () = async {
+            while started.elapsed() < std::time::Duration::from_secs(30) {
+                tokio::task::yield_now().await;
+            }
+        } => Err("quest refusal exchange stalled".into()),
+    };
+    drop(clock);
+    let (end, output) = result?;
     let ConnectionEnd::AdmittedThenDisconnected(mut ended) = end else {
         return Err(format!("{refusal:?}: unexpected connection end {end:?}").into());
     };
