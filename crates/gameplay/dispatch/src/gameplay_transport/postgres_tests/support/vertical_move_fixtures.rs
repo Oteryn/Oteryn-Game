@@ -1074,7 +1074,10 @@ async fn run(
                     exchange.await?
                 };
                 let (_, disposition, _) = result;
-                let expected = if exhausted {
+                let expected = if contend_rope {
+                    // The outer receipt-aware USE turn refuses a park that expires before a write.
+                    UseDisposition::Rejected
+                } else if probe_exhausted {
                     UseDisposition::Exhausted
                 } else {
                     UseDisposition::Committed
