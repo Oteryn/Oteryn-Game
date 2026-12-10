@@ -7,8 +7,7 @@ use oteryn_client_runtime::{
 };
 use std::num::NonZeroU32;
 
-#[path = "combat_wait.rs"]
-mod combat_wait;
+use super::super::client_e2e_combat_wait as combat_wait;
 
 #[test]
 fn client_e2e_c18a_scorch_aims_from_the_held_target_and_refuses_without_it() -> TestResult {
