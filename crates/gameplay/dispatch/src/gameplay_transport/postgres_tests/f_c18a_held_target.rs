@@ -635,7 +635,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let replies = if let Some((initial_xp, initial_count)) = reward_before {
         assert!(replies.is_empty(), "client did not consume the first reply");
         assert_eq!(deps.runtime.lock().await.live_creature_health(east), None);
-        let awarded = settle_and_read_reward(&owner, &h, session).await?;
+        let awarded = settle_and_read_reward(&owner, h, session).await?;
         assert!(awarded.0 > initial_xp);
         assert_eq!(awarded.1, initial_count + 1);
         assert_eq!(
@@ -708,7 +708,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         ended = current;
         assert_eq!(ended.continuity.next_command_id, command_id + 1);
         assert_eq!(deps.runtime.lock().await.live_creature_health(east), None);
-        assert_eq!(settle_and_read_reward(&owner, &h, session).await?, awarded);
+        assert_eq!(settle_and_read_reward(&owner, h, session).await?, awarded);
         let [(first_status, first_reply), (second_status, second_reply)] = replayed.as_slice()
         else {
             return Err("expected two replay replies".into());
