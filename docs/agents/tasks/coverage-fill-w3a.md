@@ -15,3 +15,7 @@ Source lane notes are historical. The regression cases need CI runs on the test-
 ## ADD-0240
 
 - **Open in source lane** — `apps/client/src/features/0007-chat/console.rs:423` adds Party Chat to the channel dialog for a fresh nonmember. Crystal 201189f8 `src/creatures/interactions/chat.cpp:626-635` only lists the channel for a character in a party. The wire-admitted parity case `party_channel_is_unavailable_to_a_character_without_a_party` expected the entry to be absent and observed `["Party Chat", "Loot: closed", "Server Log: closed", "NPC: closed"]`. The change requires editing the shared channel dialog owned by mechanic 0007.
+
+## ADD-0286
+
+- **Open in source lane** — `crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:425`. A first east STEP from a positioned native session with its current durable lease was expected to return `Accepted/Moved`. On the pinned base, the field-step and ordinary bundle routes returned `Rejected` with `step_rejected_operation_deadline` after about five seconds. The attempted walk-into-range and lost STEP-ack replay assertions therefore could not reach name publication. The deadline is in the movement owner's path, outside ADD-0286. The earlier test drafts and reproductions are in branch history, most recently at `4cf0209ef`.
