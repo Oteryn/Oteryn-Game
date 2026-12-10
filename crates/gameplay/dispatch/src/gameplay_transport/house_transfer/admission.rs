@@ -34,7 +34,7 @@ pub(in crate::gameplay_transport) enum SavedHouseJoinPause {
 pub(in crate::gameplay_transport) struct SavedHouseJoinBarrier {
     pub stage: SavedHouseJoinPause,
     pub reached: tokio::sync::Notify,
-    pub release: tokio::sync::Notify,
+    pub expired: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -44,13 +44,15 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
-async fn pause_saved_house_join(stage: SavedHouseJoinPause) {
+async fn pause_saved_house_join(stage: SavedHouseJoinPause) -> Result<(), AdmissionRefusal> {
     if let Ok(barrier) = SAVED_HOUSE_JOIN_BARRIER.try_with(Clone::clone)
         && barrier.stage == stage
     {
         barrier.reached.notify_one();
-        barrier.release.notified().await;
+        barrier.expired.notified().await;
+        return Err(AdmissionRefusal::Unavailable);
     }
+    Ok(())
 }
 
 struct RestoreCheck<'a, 'r, 'c, 's> {
@@ -297,7 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         retain_house_join(pending_source, &request, &candidate);
         #[cfg(test)]
-        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
+        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await?;
         let (ack, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
@@ -380,7 +382,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match result {
                 Ok((ack, _)) => {
                     #[cfg(test)]
-                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
+                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await?;
                     let house = check.candidate;
                     break (ack, house);
                 }
@@ -445,7 +447,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Rejected);
         }
         #[cfg(test)]
-        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
+        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await?;
         let (current, _) = retry
             .retry_unavailable(async || {
                 store

@@ -532,13 +532,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         let changed = match receipt {
-            None => return Some(UseDisposition::Rejected),
+            // A plain coin USE applies the conversion and finalizes its receipt
+            // in one transaction. The accepted row alone proves no conversion.
+            None
+            | Some(CoinUseReceipt::Pending {
+                converter: None, ..
+            }) => {
+                return Some(UseDisposition::Rejected);
+            }
             Some(CoinUseReceipt::Finalized(changed)) => changed,
-            Some(CoinUseReceipt::Pending { source, converter }) => {
+            Some(CoinUseReceipt::Pending {
+                source,
+                converter: Some(converter),
+            }) => {
                 let native = self.active_generation?.native_gameplay()?;
                 let converter = match converter {
-                    None => None,
-                    Some(tool @ CoinConverter::Gold(id)) => {
+                    tool @ CoinConverter::Gold(id) => {
                         let inventory = self
                             .root
                             .read_item_use_inventory(self.character, self.holder, fence)
@@ -560,7 +569,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         Some((tool, converter_facts(&definition)?))
                     }
-                    Some(CoinConverter::Magic(_)) => return None,
+                    CoinConverter::Magic(_) => return None,
                 };
                 let content = NativeItemWeights(native).for_admission(self);
                 let coins = {

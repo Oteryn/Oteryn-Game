@@ -9,6 +9,7 @@ use oteryn_client_runtime::world_interaction::{Action, Command, Target, send};
 use oteryn_gameplay_progression::regeneration::FOOD_TICK_MS;
 use oteryn_protocol_oteryn::{
     item_view::CAPABILITY_ITEM_VIEW_MOVE_V1, world_object::CAPABILITY_ITEM_USE_V1,
+    world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
 };
 
 #[test]
@@ -48,7 +49,11 @@ pub(super) async fn exercise(
     mut admitted: AdmittedSession,
     full: bool,
 ) -> TestResult {
-    let supported = &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_ITEM_USE_V1];
+    let supported = &[
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_ITEM_USE_V1,
+    ];
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
             .ok_or("food use capabilities")?;

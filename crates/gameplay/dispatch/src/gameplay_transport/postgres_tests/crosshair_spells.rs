@@ -461,7 +461,8 @@ async fn scenario_inner(
                 .set_test_creature_health(other, RAT_HEALTH)
                 .map_err(debug)?;
         }
-        c18b::exercise(
+        // A connection combat tick can kill the 1 HP rat before Barrage reaches it.
+        ComposedFreshAdmission::with_fixture_attack_turns(c18b::exercise(
             &owner,
             admitted,
             spell,
@@ -472,7 +473,7 @@ async fn scenario_inner(
                 floor: target_position.floor.abs(),
             },
             u32::try_from(mana)?,
-        )
+        ))
         .await?;
         assert_eq!(deps.runtime.lock().await.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
         let spent: Vec<i64> = sqlx::query_scalar(

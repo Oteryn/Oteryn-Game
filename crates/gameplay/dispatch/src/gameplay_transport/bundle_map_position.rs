@@ -34,7 +34,7 @@ impl BundleMapPosition<'_> {
         items: &mut item_view::SessionItemView,
         ground: Option<&loop_move::LoopGroundOverlay>,
         reset_epoch: u64,
-        training_statues: &[std::num::NonZeroU32],
+        training_targets: &[std::num::NonZeroU32],
     ) -> Result<Option<world_map::MapUpdate>, world_map::MapViewError> {
         // MAP-DOOR-1 (Codex 4239177726): one read of every door's state, so each door's
         // appearance and object revision in this update agree.
@@ -48,7 +48,7 @@ impl BundleMapPosition<'_> {
                     content_generation: self.content_generation,
                     reset_epoch,
                 };
-                view.update_with_training_statues(items, &source, self.at, training_statues)
+                view.update_with_training_targets(items, &source, self.at, training_targets)
             }
             None => {
                 let source = world_map::MapViewSource {
@@ -171,7 +171,7 @@ async fn observe_in_lane(
         }
         Err(loop_move::LaneGroundError::Unavailable) => return None,
     };
-    let training_statues = if view.training_statues_enabled() {
+    let training_targets = if view.training_targets_enabled() {
         admission
             .states
             .training
@@ -182,6 +182,7 @@ async fn observe_in_lane(
                 rates
                     .statues
                     .keys()
+                    .chain(rates.dummies.keys())
                     .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
                     .collect::<Vec<_>>()
             })
@@ -194,6 +195,6 @@ async fn observe_in_lane(
         items,
         Some(&ground),
         admission.reset_epoch,
-        &training_statues,
+        &training_targets,
     ))
 }

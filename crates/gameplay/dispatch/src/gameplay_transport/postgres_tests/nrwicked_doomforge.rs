@@ -1,5 +1,6 @@
 //! Drive the retained Doomforge teleport through the session's normal paced STEP.
 use super::fixture::{Harness, debug};
+use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{channel_content_pin::ChannelContentPin, qualify_native_entry_room};
 use crate::foundation::MovementLocalPosition;
@@ -297,8 +298,13 @@ fn run_case(
     case: Scenario,
 ) -> TestResult {
     let started = std::time::Instant::now();
+    let stack_bytes = if matches!(case, Scenario::AdmissionAckLost) {
+        scenario_thread::LARGE_STACK_BYTES
+    } else {
+        scenario_thread::DEFAULT_STACK_BYTES
+    };
     let result = std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack_bytes)
         .spawn(move || {
             scenario(admin, fixture_name, destination, case).map_err(|error| error.to_string())
         })?
@@ -891,9 +897,18 @@ async fn two_player_encounter(
     } else {
         None
     };
-    let use_lever = owner.use_object(first, UseCommand {
-        game_session_id: session, command_id: 1, item_fence: Some(fence.item_fence()),
-    }, WorldObjectTarget { placement: lever_placement.clone(), expected_revision: 0 });
+    // AdmissionAckLost carries this pending USE into the STEP peer's driver.
+    let use_lever = scenario_thread::pin_future(|| {
+        owner.use_object(
+            first,
+            UseCommand {
+                game_session_id: session,
+                command_id: 1,
+                item_fence: Some(fence.item_fence()),
+            },
+            WorldObjectTarget { placement: lever_placement.clone(), expected_revision: 0 },
+        )
+    });
     let outcome = if matches!(case, Scenario::ReservedPad | Scenario::ReservedStart | Scenario::PaidPeriodic) {
         use crate::gameplay_transport::quest_callbacks::SOURCE_BOSS_PAID;
         let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
@@ -1061,7 +1076,7 @@ async fn two_player_encounter(
                 owner.offered_capabilities(), &[6, 13],
             ).ok_or("STEP peer capabilities")?;
         let owner = &*owner;
-        Box::pin(super::source_boss_handoff_fixtures::with_step_peer(
+        scenario_thread::pin_future(|| super::source_boss_handoff_fixtures::with_step_peer(
             owner, observer, async move |mut peer| {
                 // The deferred trigger runs after live staging. Exempt its
                 // artificial advisory lock from the production 1 ms lock timeout.

@@ -265,9 +265,13 @@ pub(super) async fn execute(
         admitted.game_session_id,
         crate::foundation::CommandId::new(command).ok()?,
     );
-    let target = match owner
-        .root
-        .house_furniture_kit_target(owner.character, request.item)
+    let target = match super::AdmissionRetryBudget::for_item_command(owner.root)
+        .retry_command_guard(async || {
+            owner
+                .root
+                .house_furniture_kit_target(owner.character, request.item)
+                .await
+        })
         .await
     {
         Ok(target) => target,

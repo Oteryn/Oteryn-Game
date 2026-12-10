@@ -253,6 +253,7 @@ fn body(case: Case, admin: String) -> TestResult {
             &states,
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+        let mut extra_sector = None;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
         if matches!(case, Case::P10 | Case::P14 | Case::P15) {
             sector
@@ -280,7 +281,7 @@ fn body(case: Case, admin: String) -> TestResult {
                     .ok_or("plain landing tile")?
                     .clone();
                 bundle.manifest.world.floors.push(-6);
-                bundle.sectors.push(oteryn_world_bundle::writer::Sector {
+                extra_sector = Some(oteryn_world_bundle::writer::Sector {
                     floor: -6,
                     sx: 0,
                     sy: 0,
@@ -315,6 +316,15 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
+        if matches!(case, Case::P14 | Case::P15) {
+            sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == 7 && tile.y == 0)
+                .ok_or("training actor tile")?
+                .flags |= 1; // OTBM protection zone.
+        }
+        bundle.sectors.extend(extra_sector);
         if matches!(case, Case::S09) {
             let start = bundle
                 .sectors
@@ -1746,7 +1756,7 @@ pub(super) fn vertical_scenario(
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "native-client-vertical",
-        if matches!(case, 3) {
+        if matches!(case, 0 | 3) {
             super::super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES
         } else {
             super::super::kill_reward_e2e_fixtures::scenario_thread::DEFAULT_STACK_BYTES
@@ -1757,10 +1767,19 @@ pub(super) fn vertical_scenario(
                 admin, case, async |h, owner, mut admitted, spell| {
                     Some(async {
                         admitted.first_entry = FirstEntryOutcome::Positioned;
-                        admitted.item_fence = Some(
-                            super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
-                                .await?.item_fence(),
-                        );
+                        let fence = super::super::death_ml_loss_composed_fixtures::current_fence(
+                            owner, admitted.game_session_id,
+                        ).await?;
+                        admitted.item_fence = Some(fence.item_fence());
+                        if matches!(case, 0 | 3) {
+                            // Pre-positioned Levitate and Magic Rope actors skip first-entry tracking.
+                            assert!(owner.track_restored(
+                                admitted.game_session_id,
+                                admitted.runtime_actor.ok_or("vertical spell caster")?,
+                                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                                fence,
+                            ));
+                        }
                         let capabilities: &[u32] = if matches!(case, 0 | 3) {
                             &[4, 6, 21, 608]
                         } else {

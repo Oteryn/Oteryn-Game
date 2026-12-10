@@ -1295,7 +1295,9 @@ async fn persist_action(
     // Afflicted Ground USE leaves the clicked trigger intact and spends all six
     // carried pieces. SQL admits this exact exception with the same owner proofs.
     let dispenser = plan.recipe == "oteryn:dispenser.fill";
-    if !dispenser {
+    if plan.recipe == cake::RECIPE {
+        cake::apply_extra_inputs(tx, plan, &transaction).await?;
+    } else if !dispenser {
         for input in &plan.extra_inputs {
             consume_count(
                 permit,

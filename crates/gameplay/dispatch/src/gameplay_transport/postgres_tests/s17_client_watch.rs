@@ -36,6 +36,26 @@ async fn next_observation(
     }
 }
 
+async fn wait_for_picture(
+    peer: &mut Peer,
+    watching: &mut Viewer,
+    observer: &mut ObserverTask,
+    picture: &mut oteryn_client_runtime::cast_view::Picture,
+    phase: &str,
+    ready: impl Fn(&oteryn_client_runtime::cast_view::Picture) -> bool,
+) -> TestResult {
+    peer.observe(watching.keepalive()).await??;
+    peer.observe(tokio::time::timeout(Duration::from_secs(20), async {
+        while !ready(picture) {
+            let message = next_observation(watching, observer, phase).await?;
+            picture.apply(message, std::time::Instant::now())?;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }))
+    .await???;
+    Ok(())
+}
+
 async fn viewer(node: CastNode, marker: u8, nonce: u8) -> TestResult<(Viewer, ObserverTask)> {
     let (client, mut server) = tokio::io::duplex(65536);
     let ticket = format!("ocv1.{marker:02x}{}{nonce:02x}", "ab".repeat(30));
@@ -127,6 +147,10 @@ fn scenario(case: u8) -> TestResult {
                 let fence=admitted.item_fence.ok_or("fence")?;
                 {let mut runtime=deps.runtime.lock().await;runtime.bind_attacker_lease(deps.actor,admitted.game_session_id,crate::foundation::CharacterLease::new(crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,fence.character_lease_generation).map_err(debug)?).map_err(debug)?;runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;}
                 let before=owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();
+                if case == 2 {
+                    // Build the normal ground projection before starting the observer's leases.
+                    owner.cast_map(admitted).await.ok_or("CLCAST caster map setup")?;
+                }
                 let delay=if case==3{300}else{0};
                 let (access,host)=super::s17_client_fixtures::settings_host::host_with_policy(*h.node.fact().node_id().as_bytes(),delay,case==3).await?;
                 let service=CastService::spawn(h.root.clone(),h.node.clone(),50,Arc::clone(&access))?;
@@ -146,17 +170,38 @@ fn scenario(case: u8) -> TestResult {
                     if case==2 {
                         let mut picture=oteryn_client_runtime::cast_view::Picture::default();
                         picture.apply(Message::Ready{epoch:watching.epoch(),chat:watching.chat_allowed(),delay:watching.delay()},std::time::Instant::now())?;
-                        peer.observe(tokio::time::timeout(Duration::from_secs(10),async {while picture.floor.is_none(){picture.apply(next_observation(&mut watching,&mut observer,"map").await?,std::time::Instant::now())?;}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
+                        let has_map = |picture: &oteryn_client_runtime::cast_view::Picture| {
+                            picture.floor.is_some()
+                        };
+                        wait_for_picture(&mut peer, &mut watching, &mut observer, &mut picture, "map", has_map).await?;
                         assert!(picture.tiles.values().any(|items|items.contains(&1629)),"actual donor door appearance reaches native view");
                         assert!(!picture.actors.is_empty(),"caster creature picture is projected");
+
+                        // A foreground owner can deny the background refresh a holder
+                        // while the observer, privacy worker and caster remain current.
+                        let demand = h.root.foreground_demand()?;
+                        let refresh = crate::durability::DurabilityRoot::with_background_holder(
+                            owner.cast_projection(admitted),
+                        );
+                        let (_, refused) = peer.observe(crate::durability::observe_checkout_refusal(refresh)).await?;
+                        drop(demand);
+                        assert!(refused.is_some(), "the background cast refresh must meet a busy holder");
+                        wait_for_picture(&mut peer, &mut watching, &mut observer, &mut picture, "busy holder slate", |picture| picture.slate).await?;
+                        assert!(picture.tiles.is_empty() && picture.actors.is_empty());
+                        wait_for_picture(&mut peer, &mut watching, &mut observer, &mut picture, "map after holder return", has_map).await?;
+                        assert!(picture.tiles.values().any(|items| items.contains(&1629)));
+                        assert!(!picture.actors.is_empty());
+
+                        peer.observe(watching.keepalive()).await??;
                         let text="Hello from the caster";
                         let speech=oteryn_protocol_oteryn::chat::encode_chat_intent(&oteryn_protocol_oteryn::chat::ChatIntent::Say{mode:oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,text:text.into()}).map_err(debug)?;
                         let (status,_)=peer.exchange(13,&speech).await?;assert_eq!(status,oteryn_protocol_oteryn::CommandStatus::Accepted);
-                        peer.observe(tokio::time::timeout(Duration::from_secs(10),async {loop{let message=next_observation(&mut watching,&mut observer,"speech").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Speech{text:heard,..},..} if heard==text);picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
+                        peer.observe(tokio::time::timeout(Duration::from_secs(20),async {loop{let message=next_observation(&mut watching,&mut observer,"speech").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Speech{text:heard,..},..} if heard==text);picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
                         assert!(picture.speech.iter().any(|line|line==text));
+                        peer.observe(watching.keepalive()).await??;
                         let position=oteryn_protocol_oteryn::world_spatial::ActorPosition{x:before.x,y:before.y,floor:before.floor};
                         owner.cast_public_effects(admitted,&[oteryn_protocol_oteryn::presentation::PresentationEvent{decision_ordinal:1,emission_ordinal:1,kind:oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect{position,effect_id:1,source:oteryn_protocol_oteryn::presentation::PresentationSource::Global}}]).await;
-                        peer.observe(tokio::time::timeout(Duration::from_secs(10),async {loop{let message=next_observation(&mut watching,&mut observer,"effects").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Effects(_),..});picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
+                        peer.observe(tokio::time::timeout(Duration::from_secs(20),async {loop{let message=next_observation(&mut watching,&mut observer,"effects").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Effects(_),..});picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
                         assert!(!picture.effects.is_empty());
                         peer.observe(watching.leave()).await??;let _=observer.await?;
                     }else{
@@ -186,7 +231,8 @@ fn scenario(case: u8) -> TestResult {
                     assert_eq!(peer.cast(502,Message::ControlQuery).await?,Message::End);
                     peer.close().await?;Ok::<(),Box<dyn std::error::Error>>(())
                 };
-                let (_,result)=tokio::time::timeout(Duration::from_secs(40),super::fixture::join_two(serving,driving)).await?;result?;
+                let deadline = Duration::from_secs(if case == 2 { 110 } else { 40 });
+                let (_,result)=tokio::time::timeout(deadline,super::fixture::join_two(serving,driving)).await?;result?;
                 let roots:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_roots").fetch_one(&h.pool).await?;assert_eq!(roots,1);
                 assert_eq!(owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),before);
                 let _=service.apply(Operation::Shutdown).await;host.abort();
@@ -199,6 +245,9 @@ fn scenario(case: u8) -> TestResult {
 }
 #[test]
 fn s17b_native_observer_map_creatures_effects_and_public_speech_dispatch() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(2)
 }
 #[test]

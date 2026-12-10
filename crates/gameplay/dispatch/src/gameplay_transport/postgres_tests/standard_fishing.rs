@@ -156,7 +156,16 @@ async fn recover_catch(
         if matches!(recovery, FishingRecovery::GraceExpiry) {
             super::seed_control_loss(&h.pool, &owner.runtime, actor, session, -1).await?;
         } else {
-            assert_eq!(owner.lose_control_for_cause(next, Duration::ZERO, None).await, ControlLossResult::Recorded);
+            let lose_control = owner.lose_control_for_cause(next, Duration::ZERO, None);
+            let loss = if record_loss {
+                // Exercise the real durable loss and expiry within the test's deadline.
+                crate::gameplay_transport::control_loss::CONTROL_LOSS_TEST_GRACE_SECONDS
+                    .scope(1, lose_control)
+                    .await
+            } else {
+                lose_control.await
+            };
+            assert_eq!(loss, ControlLossResult::Recorded);
         }
         let ingress = &owner.states.command_ingress;
         let (original, retained, _) = ingress.pending_use_receipt(next.game_session_id, next.item_fence)

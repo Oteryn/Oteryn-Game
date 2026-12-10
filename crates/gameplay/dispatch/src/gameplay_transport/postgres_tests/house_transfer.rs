@@ -268,15 +268,23 @@ async fn resume_case(
         readback: delayed_readback,
         ..Default::default()
     });
+    let readback_retry =
+        std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
     let mut resume = std::pin::pin!(
-        crate::gameplay_transport::resume::PREPARE_TEST_BARRIER.scope(
-            barrier.clone(),
-            resume_same_session(
-                &owner,
-                admitted.game_session_id,
-                &token,
-                10,
-                &supported_capabilities
+        crate::gameplay_transport::logout::DURABILITY_RETRY_BARRIER.scope(
+            (
+                "resume_item_fence",
+                std::cell::Cell::new(delayed_readback.then(|| readback_retry.clone())),
+            ),
+            crate::gameplay_transport::resume::PREPARE_TEST_BARRIER.scope(
+                barrier.clone(),
+                resume_same_session(
+                    &owner,
+                    admitted.game_session_id,
+                    &token,
+                    10,
+                    &supported_capabilities
+                )
             )
         )
     );
@@ -295,19 +303,18 @@ async fn resume_case(
     wait_for_resume_barrier(resume.as_mut(), &barrier.preparing).await?;
     let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
     barrier.release.notify_one();
-    let readback_busy = if delayed_readback {
+    if delayed_readback {
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
-        let busy = hold_holder(&h.root, std::time::Duration::from_millis(300)).await?;
+        h.root.await_ready().await?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         barrier.readback_release.notify_one();
-        Some(busy)
-    } else {
-        None
-    };
+        wait_for_resume_barrier(resume.as_mut(), &readback_retry.0).await?;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        h.root.await_ready().await?;
+        readback_retry.1.notify_one();
+    }
     let resumed = resume.await;
     busy.await??;
-    if let Some(busy) = readback_busy {
-        busy.await??;
-    }
     let mut resumed = resumed?;
     assert_eq!(resumed.game_session_id, admitted.game_session_id);
     assert_eq!(resumed.continuity.connection_generation, 2);
@@ -343,6 +350,8 @@ async fn resume_case(
             before + 1,
             "first resumed command disconnected before its result"
         );
+        // Serving can finish while its last pass is still returning the holder.
+        h.root.await_ready().await?;
     }
     assert!(
         resumed.item_fence.is_some(),
@@ -423,6 +432,9 @@ async fn resume_case(
             store.current_session(resumed.game_session_id).await?,
             current
         );
+    }
+    if delayed_readback {
+        h.root.await_ready().await?;
     }
     assert_eq!(
         owner
@@ -2369,13 +2381,13 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     let barrier = Arc::new(SavedHouseJoinBarrier {
         stage,
         reached: Notify::new(),
-        release: Notify::new(),
+        expired: Notify::new(),
     });
     let release_holder = Notify::new();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+    let deadline = tokio::time::Instant::now() + budget;
     let admit = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
-        let deadline = tokio::time::Instant::now() + budget;
         let end = SAVED_HOUSE_JOIN_BARRIER
             .scope(
                 Arc::clone(&barrier),
@@ -2417,9 +2429,12 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     });
     let block = async {
         barrier.reached.notified().await;
+        h.root.await_ready().await?;
         let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
-        // Cancel the owner at the precise stage without delivering the commit
-        // acknowledgement to its in-memory actor installation.
+        // The join deadline only bounds holder waits. Inject expiry at the
+        // selected stage while the holder is still unavailable to the join.
+        tokio::time::sleep_until(deadline).await;
+        barrier.expired.notify_one();
         release_holder.notified().await;
         assert_eq!(
             held.return_to_pool_observed_until(Instant::now() + budget)

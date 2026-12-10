@@ -1088,7 +1088,7 @@ pub(super) async fn recover_equipment_move(
         CommandId::new(move_id).map_err(debug)?,
     );
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let close = Arc::new(Notify::new());
+    let close = Arc::new((Notify::new(), Notify::new()));
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
@@ -1111,7 +1111,7 @@ pub(super) async fn recover_equipment_move(
                         let end = serving.await;
                         assert!(
                             !EQUIPMENT_RECEIPT_BUSY.with(|(armed, _)| armed.get()),
-                            "receipt checkout budget did not expire"
+                            "the equipment receipt checkout must report holder contention"
                         );
                         end
                     },
@@ -1224,8 +1224,9 @@ pub(super) async fn recover_equipment_move(
             .await?;
             barrier.1.notify_one();
         } else if receipt_eof {
-            close.notified().await;
+            close.0.notified().await;
             client.shutdown().await?;
+            close.1.notify_one();
         }
         loop {
             match read_frame(&mut client).await {
