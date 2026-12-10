@@ -404,7 +404,16 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             .open_character_authority(&seal)
                             .await
                             .map_err(debug)?;
+                        let (consumer, clock, _, _) =
+                            purchase_fixture::current(id(world::RECIPIENT_ACCOUNT));
+                        let peer_premium = SpellPremiumCoordinator::new(
+                            consumer,
+                            Some(clock),
+                            None,
+                            Some(target_root.clone()),
+                        );
                         let mut target = recipient.owner(h, &target_authority);
+                        target.premium_coordinator = Some(&peer_premium);
                         target.root = &target_root;
                         target.holder = &node;
                         sender.initialize(&owner).await;
@@ -594,6 +603,16 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             );
                             owner.chat_delivered(resumed.game_session_id).await;
                             assert!(owner.chat_next_bound(resumed, &mut 64).await.is_none());
+                            if !check_predecessor {
+                                check_resumed_room_target(
+                                    h,
+                                    &owner,
+                                    resumed,
+                                    &target,
+                                    recipient.admitted,
+                                )
+                                .await?;
+                            }
                             Ok::<_, Box<dyn std::error::Error>>(())
                         });
                         tokio::time::timeout(
@@ -785,5 +804,59 @@ fn replay_recipient_chat_frames(frames: &[Vec<u8>]) -> TestResult {
     let text = panel_text(&panel);
     assert!(text.contains("Fixture Hero: only for you"));
     assert!(!text.contains("in the room"));
+    Ok(())
+}
+
+async fn check_resumed_room_target(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    resumed: AdmittedSession,
+    target: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    peer: AdmittedSession,
+) -> TestResult {
+    target.private_channel_admit(peer, true).await;
+    assert_eq!(
+        target
+            .private_channel_command(peer, 201, &Room::Create)
+            .await
+            .ok_or("peer create")?
+            .disposition,
+        ChatDisposition::Ok,
+    );
+    let channel_id = target
+        .private_channel_list(peer)
+        .await
+        .and_then(|list| list.own_channel)
+        .ok_or("peer room")?;
+    let name = "Fixture Hero".to_owned();
+    assert_eq!(
+        target
+            .private_channel_command(peer, 202, &Room::Invite { name: name.clone() })
+            .await
+            .ok_or("resumed target invite")?
+            .disposition,
+        ChatDisposition::Ok,
+    );
+    assert_eq!(
+        owner
+            .private_channel_command(resumed, 203, &Room::Join { channel_id })
+            .await
+            .ok_or("join peer room")?
+            .disposition,
+        ChatDisposition::Ok,
+    );
+    assert_eq!(
+        target
+            .private_channel_command(peer, 204, &Room::Exclude { name })
+            .await
+            .ok_or("resumed target exclude")?
+            .disposition,
+        ChatDisposition::Ok,
+    );
+    let members: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_private_chat_members WHERE channel_id=$1 AND game_session_id=encode($2,'hex')::uuid"
+    ).bind(i32::from(channel_id)).bind(resumed.game_session_id.as_bytes().as_slice())
+        .fetch_one(&h.pool).await?;
+    assert_eq!(members, 0);
     Ok(())
 }
