@@ -74,12 +74,14 @@ fn timed_item_fence_read_refuses_busy_holder_and_disconnects_terminal_session() 
                     ExpiredLossReleaseV1::Released { .. },
                 ));
                 assert!(matches!(owner.current_quest_fence(session).await, Ok(None)));
-                assert!(
-                    owner
-                        .timed_item_command(dependencies.actor, command, &intent, item)
-                        .await
-                        .is_none(),
-                    "a terminal session must still disconnect"
+                // T7 (#3855): a terminal fence answers Inspect with a typed refusal.
+                let bytes = owner
+                    .timed_item_command(dependencies.actor, command, &intent, item)
+                    .await
+                    .ok_or("a terminal session Inspect got no typed refusal")?;
+                assert_eq!(
+                    decode_timed_item_result(&bytes).map_err(debug)?,
+                    TimedItemResult::refused(TimedDisposition::Rejected)
                 );
                 eprintln!("POSTGRES_CASE_COMPLETED timed_item_fence_read");
                 Ok(())
