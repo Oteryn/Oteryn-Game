@@ -2,6 +2,57 @@ use super::rune_use_bridge_fixtures::{Case, OffensiveTarget, run_case};
 use super::{TestResult, fixture};
 
 #[test]
+fn rune_fixture_drops_its_database_after_serving_timeout() -> TestResult {
+    use sqlx::Connection;
+    use std::time::Duration;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        let harness = fixture::Harness::create_with_admission_seed(
+            admin.clone(),
+            "rune_cleanup",
+            true,
+            false,
+        )
+        .await?;
+        let database = harness.database.clone();
+        let name: String = sqlx::query_scalar("SELECT current_database()")
+            .fetch_one(&harness.pool)
+            .await?;
+        let mut admin = sqlx::PgConnection::connect(&admin).await?;
+        let exists = "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)";
+        assert!(
+            sqlx::query_scalar::<_, bool>(exists)
+                .bind(&name)
+                .fetch_one(&mut admin)
+                .await?
+        );
+
+        let failure =
+            super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |_| {
+                tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await?;
+                Ok(())
+            })
+            .await;
+        let leaked = sqlx::query_scalar::<_, bool>(exists)
+            .bind(&name)
+            .fetch_one(&mut admin)
+            .await?;
+        if leaked {
+            database.cleanup().await?;
+        }
+        assert!(matches!(
+            failure,
+            Err(error) if error.is::<tokio::time::error::Elapsed>()
+        ));
+        assert!(
+            !leaked,
+            "rune fixture database survived the serving timeout"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn offensive_rune_use_dispatch_obeys_open_pvp_and_spends_only_on_hit() -> TestResult {
     scenario(3179, OffensiveTarget::Horizontal)
 }
@@ -26,7 +77,11 @@ fn offensive_rune_use_dispatch_refuses_six_tiles_north() -> TestResult {
 #[test]
 fn stalagmite_empty_tile_six_north_is_too_far() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        run_case(admin, Case::OffensiveRune(3179, OffensiveTarget::VerticalEmpty)).await
+        run_case(
+            admin,
+            Case::OffensiveRune(3179, OffensiveTarget::VerticalEmpty),
+        )
+        .await
     })
 }
 
