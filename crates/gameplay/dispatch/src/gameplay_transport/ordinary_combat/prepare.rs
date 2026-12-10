@@ -248,6 +248,19 @@ pub(super) async fn prepare_inner(
     if spell.aggressive && source_protected {
         return Err(SpellCastDisposition::TargetIllegal);
     }
+    let cast_origin_tile = qualify_aggressive_cast_origin(
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        actor,
+        &before,
+        spell,
+        now,
+        refusal_detail,
+    )
+    .await?;
     let caster = owned
         .caster(
             &before,
@@ -323,6 +336,7 @@ pub(super) async fn prepare_inner(
         &roster,
         states,
         now,
+        cast_origin_tile,
     )
     .await?;
     let caster_position = spatial.caster_position;
@@ -426,6 +440,7 @@ async fn prepare_spatial(
     )],
     states: &ChannelSpellStates,
     now: SemanticTimeMicros,
+    cast_origin_tile: Option<TileFlags>,
 ) -> Result<SpatialPhase, SpellCastDisposition> {
     let position = runtime
         .read_actor_position(actor)
@@ -615,10 +630,11 @@ async fn prepare_spatial(
     eprintln!("SEAM_EVIDENCE ordinary_combat_prepare stage=tile_reads");
     let mut tiles = BTreeMap::new();
     for p in candidates {
-        tiles.insert(
-            p,
-            read_tile(tx, authority, room, runtime, objects, p).await?,
-        );
+        let flags = match cast_origin_tile {
+            Some(flags) if p == caster_position => flags,
+            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+        };
+        tiles.insert(p, flags);
     }
     let caster_tile = tiles
         .get(&caster_position)

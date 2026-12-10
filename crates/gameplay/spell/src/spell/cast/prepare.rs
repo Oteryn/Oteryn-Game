@@ -323,8 +323,8 @@ impl From<crate::spell::CastRejection> for OwnerCastRefusal {
     }
 }
 
-/// A proven protection-zone origin can refuse a native cast before consulting its recipe owners.
-pub fn admit_native_cast_in_protection_zone(
+/// A proven protection-zone origin can refuse a cast before preparing its effects.
+pub fn admit_cast_in_protection_zone(
     state: &PlayerSpellState,
     spell: &SpellDefinition,
     now: SemanticTimeMicros,

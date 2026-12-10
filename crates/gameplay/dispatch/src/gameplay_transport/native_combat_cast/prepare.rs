@@ -141,33 +141,19 @@ pub async fn prepare_from_owners(
         .ok_or(SpellCastDisposition::Rejected)?
         .clone();
     let before = &before_snapshot;
-    // The cast origin is authoritative before recipe-specific access such as Elemental Stance.
-    // Reuse this same tile snapshot in the spatial pass under the held owner guards.
-    let cast_origin_tile = if spell.aggressive {
-        let current = runtime
-            .read_actor_position(actor)
-            .map_err(|_| SpellCastDisposition::Rejected)?;
-        let flags = read_tile(
-            tx,
-            authority,
-            room,
-            runtime,
-            objects,
-            tile(current.position()),
-        )
-        .await?;
-        if flags.protection {
-            crate::spell::cast::admit_native_cast_in_protection_zone(before, spell, now).map_err(
-                |refusal| {
-                    *refusal_detail = refusal.detail;
-                    refusal.disposition
-                },
-            )?;
-        }
-        Some(flags)
-    } else {
-        None
-    };
+    let cast_origin_tile = qualify_aggressive_cast_origin(
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        actor,
+        before,
+        spell,
+        now,
+        refusal_detail,
+    )
+    .await?;
     let party = if may_heal_player(spell)
         || matches!(
             before.source_party_vocation(),

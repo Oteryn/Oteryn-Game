@@ -1849,6 +1849,47 @@ async fn refusal_on_live_transaction(
         .map_err(|_| crate::durability::DurabilityError::Unavailable)
 }
 
+/// Qualify the caster tile before reading effect geometry or recipe-specific owners.
+#[allow(clippy::too_many_arguments)]
+async fn qualify_aggressive_cast_origin(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    actor: ExactActorRef,
+    before: &PlayerSpellState,
+    spell: &SpellDefinition,
+    now: SemanticTimeMicros,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
+) -> Result<Option<TileFlags>, SpellCastDisposition> {
+    if !spell.aggressive || !matches!(spell.carrier, crate::spell::Carrier::Instant { .. }) {
+        return Ok(None);
+    }
+    let current = runtime
+        .read_actor_position(actor)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let flags = read_tile(
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        tile(current.position()),
+    )
+    .await?;
+    if flags.present && flags.protection {
+        crate::spell::cast::admit_cast_in_protection_zone(before, spell, now).map_err(
+            |refusal| {
+                *refusal_detail = refusal.detail;
+                refusal.disposition
+            },
+        )?;
+    }
+    // The caller holds the same owner guards through geometry preparation.
+    Ok(Some(flags))
+}
+
 pub(in crate::gameplay_transport) async fn read_tile(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
