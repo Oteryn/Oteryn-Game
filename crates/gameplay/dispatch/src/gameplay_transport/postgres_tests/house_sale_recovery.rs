@@ -20,11 +20,14 @@ use std::sync::{
 };
 
 tokio::task_local! {
-    static LOSE_SALE_COMMIT: Arc<AtomicBool>;
+    static SALE_COMMIT_FAULT: (Arc<AtomicBool>, std::cell::Cell<bool>);
 }
 
 fn lose_sale_commit(_: CommandRef) {
-    let _ = LOSE_SALE_COMMIT.try_with(|armed| armed.store(true, Ordering::Release));
+    let _ = SALE_COMMIT_FAULT.try_with(|(armed, reached)| {
+        reached.set(true);
+        armed.store(true, Ordering::Release);
+    });
 }
 
 #[test]
@@ -150,16 +153,20 @@ async fn scenario(h: &Harness, fault: SaleFault) -> TestResult {
         return Ok(());
     }
     let armed = Arc::new(AtomicBool::new(false));
-    let replies = {
+    let replies = SALE_COMMIT_FAULT.scope((Arc::clone(&armed), std::cell::Cell::new(false)), async {
         use std::{future::Future, task::Poll};
 
-        let mut serving = std::pin::pin!(LOSE_SALE_COMMIT.scope(
-            Arc::clone(&armed),
-            observe_house_command_commit(
-                lose_sale_commit,
-                super::store_fixtures::serve(&owner, &mut admitted, &commands),
-            ),
-        ));
+        let serving = observe_house_command_commit(
+            lose_sale_commit,
+            super::store_fixtures::serve(&owner, &mut admitted, &commands),
+        );
+        if fault == SaleFault::LostRolledBack {
+            let result = with_commit_transport_loss(Arc::clone(&armed), serving).await;
+            assert!(SALE_COMMIT_FAULT.with(|(_, reached)| reached.get()), "the sale must reach its writer");
+            assert!(!armed.load(Ordering::Acquire), "the fault must hit the sale COMMIT");
+            return result;
+        }
+        let mut serving = std::pin::pin!(serving);
         let before_commit = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
             Poll::Ready(reply) => Poll::Ready(Some(reply)),
             Poll::Pending if armed.load(Ordering::Acquire) => Poll::Ready(None),
@@ -170,19 +177,13 @@ async fn scenario(h: &Harness, fault: SaleFault) -> TestResult {
             before_commit.is_none(),
             "the real command must reach its writer"
         );
-        if fault == SaleFault::LostCommitted {
-            let (result, stalled) = crate::durability::with_stalled_commit_response(serving).await;
-            assert!(
-                stalled,
-                "PostgreSQL must commit before the writer loses its reply"
-            );
-            result?
-        } else {
-            let result = with_commit_transport_loss(Arc::clone(&armed), serving).await;
-            assert!(!armed.load(Ordering::Acquire), "the fault must hit the sale COMMIT");
-            result?
-        }
-    };
+        let (result, stalled) = crate::durability::with_stalled_commit_response(serving).await;
+        assert!(
+            stalled,
+            "PostgreSQL must commit before the writer loses its reply"
+        );
+        result
+    }).await?;
     let expected_receipts = i64::from(fault == SaleFault::LostCommitted);
     assert_eq!(sale_receipts(h).await?, expected_receipts);
     assert!(replies.is_empty(), "{replies:?}");
