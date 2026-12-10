@@ -563,7 +563,8 @@ async fn check_death_outcome(
     // Use the original pinned formula for the same historical receipt.
     let mut original_formula_owner = deps.owner_from(owner.root, owner.holder, owner.character);
     original_formula_owner.active_generation = Some(active);
-    deps.initialize(&original_formula_owner).await;
+    // The same login keeps its command stream across the content projection.
+    original_formula_owner.states = owner.states.clone();
     let (status, bytes) = exchange(&original_formula_owner, &mut admitted, 3, 6331, &[]).await?;
     assert_eq!(status, CommandStatus::Accepted);
     expected[percent_at..percent_at + 2].copy_from_slice(&2_500_i16.to_le_bytes());
