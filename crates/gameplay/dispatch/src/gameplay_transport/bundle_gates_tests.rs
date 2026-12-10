@@ -64,7 +64,7 @@ const INVENTORY: &[Entry] = &[
             // SRX-3 source/current-owner reads; gate semantics remain unchanged.
             ("gameplay_transport/native_cue_offer.rs", 2),
             ("gameplay_transport/native_activity.rs", 1),
-            ("gameplay_transport/soulpit/scene.rs", 2),
+            ("gameplay_transport/soulpit/scene.rs", 3),
             (
                 "gameplay_transport/postgres_tests/boss_activity/primal.rs",
                 1,
