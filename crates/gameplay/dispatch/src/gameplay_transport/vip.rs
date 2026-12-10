@@ -67,7 +67,6 @@ pub(super) async fn execute(
     kind: u32,
     payload: &[u8],
 ) -> Option<Vec<u8>> {
-    let refused = || wire::encode_result(10, 0, 0, 0, "").ok();
     let Ok(request) = wire::decode_request(kind, payload) else {
         return refused();
     };
@@ -215,6 +214,10 @@ fn write_failure(error: &DurabilityError) -> Option<Vec<u8>> {
     } else if super::command_write::record_use_error(error) {
         return None;
     }
+    refused()
+}
+
+fn refused() -> Option<Vec<u8>> {
     wire::encode_result(10, 0, 0, 0, "").ok()
 }
 
@@ -231,7 +234,7 @@ pub(super) async fn recover(
     let ingress = &owner.states.command_ingress;
     match result {
         Some(result) => ingress.complete_reconciled(reference, false, &finish(owner, operation, &result)?),
-        None => ingress.complete_reconciled(reference, true, &[]),
+        None => ingress.complete_reconciled(reference, true, &refused()?),
     }
 }
 

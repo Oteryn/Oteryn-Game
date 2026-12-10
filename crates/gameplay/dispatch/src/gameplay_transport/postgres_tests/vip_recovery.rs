@@ -22,15 +22,24 @@ use std::{
 
 #[test]
 fn vip_lost_commit_reply_and_unreadable_receipt_recover_original_ordinal() -> TestResult {
+    run_case(false)
+}
+
+#[test]
+fn vip_rolled_back_commit_replays_encoded_refusal() -> TestResult {
+    run_case(true)
+}
+
+fn run_case(rollback: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("vip-recovery", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("vip-recovery", move || {
+        run(async move |admin| {
             super::reset();
             let started = std::time::Instant::now();
             let h = Harness::create_with_admission_seed(admin, "vip_recovery", true, false).await?;
-            let result = scenario(&h).await;
+            let result = scenario(&h, rollback).await;
             h.cleanup().await?;
             result?;
             eprintln!(
@@ -42,7 +51,7 @@ fn vip_lost_commit_reply_and_unreadable_receipt_recover_original_ordinal() -> Te
     })
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, rollback: bool) -> TestResult {
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -101,11 +110,16 @@ async fn scenario(h: &Harness) -> TestResult {
         if let Some(result) = before_write {
             return Err(format!("VIP completed before binding the ordinal: {result:?}").into());
         }
-        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
-        assert!(
-            stalled,
-            "the real VIP writer must commit before losing its reply"
-        );
+        let replies = if rollback {
+            let armed = Arc::new(AtomicBool::new(true));
+            let replies = with_commit_transport_loss(Arc::clone(&armed), operation).await;
+            assert!(!armed.load(Ordering::Acquire), "the VIP write reached COMMIT");
+            replies
+        } else {
+            let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+            assert!(stalled, "the real VIP writer must commit before losing its reply");
+            replies
+        };
         assert!(replies?.is_empty());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
@@ -134,12 +148,16 @@ async fn scenario(h: &Harness) -> TestResult {
     assert!(ingress.pending_reconciliation(reference));
     owner.root.await_ready().await?;
     let (_, payload) = super::item_mutation_receipt::recover(&owner, admitted, reference).await?;
-    assert_eq!(wire::decode_result(&payload).map_err(debug)?.code, 1);
+    if rollback {
+        assert_eq!(payload, wire::encode_result(10, 0, 0, 0, "").map_err(debug)?);
+    } else {
+        assert_eq!(wire::decode_result(&payload).map_err(debug)?.code, 1);
+    }
     let effects: (i64, bool) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM game_account_friend_receipts), public_main
-         FROM game_account_social_profiles WHERE account_id=(SELECT account_id FROM game_character_roots
-           WHERE character_id=encode($1,'hex')::uuid)",
+        "SELECT (SELECT count(*) FROM game_account_friend_receipts),
+         EXISTS(SELECT 1 FROM game_account_social_profiles WHERE public_main AND account_id =
+           (SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid))",
     ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!(effects, (1, true));
+    assert_eq!(effects, if rollback { (0, false) } else { (1, true) });
     Ok(())
 }
