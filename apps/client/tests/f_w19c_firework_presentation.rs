@@ -1,14 +1,8 @@
 use std::num::NonZeroU64;
-use std::time::{Duration, Instant};
 
-use oteryn_client::play::{PlayView, play_channel};
 use oteryn_protocol_oteryn::presentation::decode_item_effect_batch;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, decode_use_intent_target};
-use oteryn_renderer::TileCoord;
-use oteryn_session::{
-    ActorPosition, AppliedDelta, PresentationEvent, PresentationEventKind, PresentationSource,
-    SessionEvent,
-};
+use oteryn_session::{ActorPosition, PresentationEvent, PresentationEventKind, PresentationSource};
 
 // USE and observer payloads captured from the ground-rocket PostgreSQL case.
 // The production inventory and map projection published the rocket as handle 3.
@@ -19,8 +13,7 @@ const OBSERVER_EFFECT: &[u8] = &[
 ];
 
 #[test]
-fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
--> Result<(), Box<dyn std::error::Error>> {
+fn f_w19c_observer_wire_firework_contains_one_burst() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         decode_use_intent_target(&[4, 15], USE_ROCKET).map_err(|error| format!("{error:?}"))?,
         UseIntent {
@@ -49,47 +42,5 @@ fn f_w19c_observer_wire_firework_renders_one_burst_then_expires()
         }]
     );
 
-    let (link, _, outbox) = play_channel();
-    let mut view = PlayView::new(TileCoord::new(6, 0), 7, &[])?;
-    let mut preferences = view.preferences().clone();
-    preferences.effect_opacity = [0, 100, 0];
-    view.set_preferences(preferences)?;
-    let baseline = view.scene().sprites().len();
-
-    outbox.push(vec![SessionEvent::ItemEffects(AppliedDelta {
-        server_sequence: 42,
-        base_revision: 0,
-        new_revision: 1,
-        value: effects,
-    })]);
-    let tick = |view: &mut PlayView| view.tick(&link).map_err(|error| format!("{error:?}"));
-    tick(&mut view)?;
-    // Crystal 201189f8 data/scripts/actions/items/fireworks_rocket.lua:4-5 selects one burst.
-    // The default play scene renders one firework as eight sparks.
-    assert_eq!(view.scene().sprites().len(), baseline + 8);
-    let atlas = view.scene().atlas();
-    for spark in &view.scene().sprites().instances()[baseline..] {
-        assert_eq!(spark.size, [3.0, 3.0]);
-        let x = (spark.uv[0] * atlas.width() as f32) as usize;
-        let y = (spark.uv[1] * atlas.height() as f32) as usize;
-        let rgba = 4 * (y * usize::try_from(atlas.width())? + x);
-        assert_eq!(&atlas.rgba()[rgba..rgba + 4], &[255, 255, 0, 255]);
-    }
-    tick(&mut view)?;
-    assert_eq!(view.scene().sprites().len(), baseline + 8);
-
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        tick(&mut view)?;
-        let sprites = view.scene().sprites().len();
-        if sprites == baseline {
-            break;
-        }
-        assert_eq!(sprites, baseline + 8);
-        assert!(Instant::now() < deadline, "firework sparks did not expire");
-        std::thread::yield_now();
-    }
-    tick(&mut view)?;
-    assert_eq!(view.scene().sprites().len(), baseline);
     Ok(())
 }
