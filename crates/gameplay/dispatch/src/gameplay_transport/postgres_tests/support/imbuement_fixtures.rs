@@ -535,26 +535,45 @@ async fn imbuement_lost_ack(
     use sha2::{Digest, Sha256};
 
     if fault == ImbuementFault::ParkedWriterTargetRead {
-        use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout, imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER};
+        use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout, imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER};
+        use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
         use tokio::sync::Notify;
 
         let barrier = std::sync::Arc::new((Notify::new(), Notify::new()));
-        let parked = std::sync::Arc::new(Notify::new());
+        let (registrations, mut parked) = tokio::sync::mpsc::unbounded_channel();
+        let teardown = std::sync::Arc::new(StoreLookupProbe::default());
         let command = IMBUEMENT_WRITE_CHECKOUT_BARRIER.scope(
             barrier.clone(),
-            HOLDER_TICKET_REGISTERED.scope(parked.clone(),
-                exchange(owner, sword_ref, admitted, 1, Some(action), true),
+            ROPE_HOLDER_REGISTRATIONS.scope(registrations,
+                STORE_LOOKUP_PROBE.scope(
+                    teardown.clone(), exchange(owner, sword_ref, admitted, 1, Some(action), true),
+                ),
             ),
         );
         let contention = async {
             barrier.0.notified().await;
             let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
             barrier.1.notify_one();
-            parked.notified().await;
+            let writer_parked = loop {
+                tokio::select! {
+                    () = teardown.actor_ended.notified() => break false,
+                    registration = parked.recv() => match registration {
+                        Some(RopeHolderRegistration::Command) => break true,
+                        Some(RopeHolderRegistration::Inner) => {}
+                        None => break false,
+                    },
+                }
+            };
+            if !writer_parked {
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                teardown.continue_teardown.notify_one();
+                return Err("shrine Apply disconnected before its busy writer could park".into());
+            }
             eprintln!("IMBUEMENT_PG valid Apply parked before its writer acquired a holder");
             sqlx::query("ALTER TABLE game_item_imbuements RENAME TO unreadable_imbuement_target")
                 .execute(&harness.pool).await?;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            teardown.continue_teardown.notify_one();
             Ok::<_, Box<dyn std::error::Error>>(())
         };
         let (result, contention) = tokio::time::timeout(std::time::Duration::from_secs(30), async {

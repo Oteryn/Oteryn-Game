@@ -850,7 +850,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             )) => ImbuementReply::Rejected,
-            Err(ImbuementWriteError::Unavailable(error @ crate::durability::DurabilityError::HolderBusy(_))) => {
+            Err(ImbuementWriteError::Unavailable(error)) if super::checkout_outcome(&error).is_some() => {
                 // The holder refused checkout before the writer could start.
                 // Redispatch must not inherit this unissued receipt binding.
                 if !super::current_write().has_issued_write() {
