@@ -1,6 +1,6 @@
 //! CLIENT-E2E-1 uses protocol-oteryn at the native client's wire boundary. The app and UI
-//! remain outside the server dependency graph; each case names its app request builder.
-//! This proves wire compatibility, not rendering or the app mailbox reducer.
+//! remain outside the production server dependency graph. Native-session cases drive the
+//! client runtime on a live dispatch connection and apply results to player-facing state.
 #[path = "client_e2e/browse_field.rs"]
 mod browse_field;
 #[path = "client_e2e/daily_boost.rs"]
@@ -13,6 +13,12 @@ mod hireling;
 mod hotkey_equip;
 #[path = "client_e2e/item_forge.rs"]
 mod item_forge;
+#[path = "client_e2e/p12b.rs"]
+mod p12b;
+#[path = "client_e2e/p22a.rs"]
+mod p22a;
+#[path = "client_e2e/p22b.rs"]
+mod p22b;
 #[path = "client_e2e/store.rs"]
 mod store;
 #[path = "client_e2e/support.rs"]

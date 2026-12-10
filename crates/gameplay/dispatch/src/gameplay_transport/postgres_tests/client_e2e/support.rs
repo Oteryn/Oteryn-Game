@@ -20,12 +20,18 @@ pub(super) enum Case {
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
-    ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
+    ItemForgeCommitFault(
+        crate::durability::character_forge_dust::ForgeCommitPhase,
+        bool,
+    ),
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
     ItemForgeLegacyOutOfReach,
     ItemForgeCapabilityUnavailable,
+    P12b,
+    P22a,
+    P22b,
     Store,
 }
 
@@ -87,10 +93,21 @@ fn body(case: Case, admin: String) -> TestResult {
             .await
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
+        let source = match case {
+            Case::P22b => Some(
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                ))
+                .as_slice(),
+            ),
+            _ => None,
+        };
         let (controller, activation) =
-            super::super::death_ml_loss_composed::production_generation_with_pin(
+            super::super::death_ml_loss_composed_fixtures::production_generation_with_source(
                 deps.admitted.world_id,
                 "content-1",
+                source,
             )?;
         deps.room = activation.qualified_room().clone();
         let generation = controller.active().ok_or("active generation")?;
@@ -110,9 +127,19 @@ fn body(case: Case, admin: String) -> TestResult {
         );
         // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-        bundle.sectors.first_mut().ok_or("bundle sector")?
-            .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
-            .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        bundle
+            .sectors
+            .first_mut()
+            .ok_or("bundle sector")?
+            .tiles
+            .iter_mut()
+            .find(|tile| tile.x == 6)
+            .ok_or("locker tile")?
+            .items
+            .get_mut(1)
+            .ok_or("locker item")?
+            .attrs
+            .depot = Some(0);
         use super::super::item_forge_fixtures::support::{FORGE_KEY, place_forge};
         if matches!(
             case,
@@ -122,17 +149,22 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::ItemForgeOutOfReach
                 | Case::ItemForgeLegacyOutOfReach
         ) {
-            let forge_x = if matches!(case, Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach) {
+            let forge_x = if matches!(
+                case,
+                Case::ItemForgeOutOfReach | Case::ItemForgeLegacyOutOfReach
+            ) {
                 2
             } else {
                 6
             };
             place_forge(&mut bundle, index, (forge_x, 0))?;
         }
-        let bytes = oteryn_world_bundle::writer::write(
-            &bundle.manifest, &bundle.sectors, &bundle.spawns,
-        ).map_err(debug)?;
-        pins.digest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.digest;
+        let bytes =
+            oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
+                .map_err(debug)?;
+        pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+            .map_err(debug)?
+            .digest;
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = crate::map::boot::boot(
             &bytes,
@@ -244,18 +276,27 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquipOpenPvp
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
-            deps.runtime.lock().await.bind_attacker_lease(
-                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
-            ).map_err(debug)?;
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    deps.admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
         }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::Store) {
-            owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
+            owner.store = Some(super::super::store_fixtures::platform(
+                admitted.world_id.as_bytes(),
+            ));
         }
         let mut offers = owner.offered_capabilities().to_vec();
         offers =
@@ -268,9 +309,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
             }
-            Case::HotkeyEquipOpenPvp => {
-                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
-            }
+            Case::HotkeyEquipOpenPvp => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
             Case::ItemForge
             | Case::ItemForgeCommitFault(..)
             | Case::ItemForgeTypedRefusal
@@ -278,6 +317,8 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeOutOfReach
             | Case::ItemForgeLegacyOutOfReach
             | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
+            Case::P12b => wire::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            Case::P22a | Case::P22b => wire::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
@@ -351,6 +392,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 owner.active_generation = None;
                 super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
+            Case::P12b => super::p12b::exercise(&h, &owner, admitted).await?,
+            Case::P22a => super::p22a::exercise(&h, &owner, admitted).await?,
+            Case::P22b => super::p22b::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
@@ -434,9 +478,10 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (status, bytes) =
-        super::super::cyclopedia_fixtures::support::exchange(owner, admitted, command, kind, payload)
-            .await?;
+    let (status, bytes) = super::super::cyclopedia_fixtures::support::exchange(
+        owner, admitted, command, kind, payload,
+    )
+    .await?;
     assert!(
         matches!(
             status,
@@ -487,4 +532,33 @@ pub(super) async fn events(
         at += size;
     }
     Ok(frames)
+}
+
+pub(super) use super::super::source_boss_handoff_fixtures::with_step_peer as with_client;
+pub(super) use oteryn_dev_client::client_runtime as client;
+pub(super) type ClientSession = oteryn_session::Session<tokio::io::DuplexStream>;
+
+pub(super) async fn tracker_add(
+    session: &mut ClientSession,
+    panel: &mut oteryn_client_ui::cyclopedia_tracker::CyclopediaTrackerPanel,
+    key: &str,
+    expected: client::CommandStatus,
+) -> TestResult {
+    use oteryn_client_ui::cyclopedia_tracker as ui;
+
+    panel.creature_key = key.into();
+    let command = ui::request(panel, ui::Intent::Add).ok_or("tracker add command")?;
+    let result = client::raw_feature::send(session, &command).await?;
+    assert_eq!(result.status, expected);
+    assert_eq!(
+        ui::apply_result(panel, &result),
+        expected == client::CommandStatus::Accepted
+    );
+    assert!(!panel.pending);
+    Ok(())
+}
+
+pub(super) async fn tracked_keys(h: &Harness, kind: i16) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT creature_key FROM game_character_cyclopedia_tracker WHERE character_id=encode($1,'hex')::uuid AND tracker_kind=$2 ORDER BY creature_key")
+        .bind(id(41).as_slice()).bind(kind).fetch_all(&h.pool).await?)
 }

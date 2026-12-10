@@ -1,0 +1,15 @@
+# Client E2E coverage for movement and progression
+
+Base: `6b1ab3d8ea7fcce052221075f289ea1d6731a564`
+
+The test names below are under `gameplay_transport::monk_save::postgres_tests::client_e2e`.
+Run each once with the PostgreSQL admin URL and once with it unset. The owner
+deferred dispatch compilation, bundle gate tests and both dispatch runs to CI.
+The coverage entries describe the assertions in source. Execution is unverified,
+needs CI.
+
+| Mechanic | Status | Case and evidence |
+| --- | --- | --- |
+| P12b | Covered | `p12b::client_e2e_p12b_badge_visibility` hides an earned badge, verifies the rendered public visibility and the durable visibility and receipt, and refuses a foreign query. |
+| P22a | Covered | `p22a::client_e2e_p22a_bestiary_membership` shows the added rat, refuses an unknown race and retains the exact membership in the panel and PostgreSQL. |
+| P22b | Covered | `p22b::client_e2e_p22b_bosstiary_kill_gate` refuses an uncredited boss and shows Ferumbras at one kill after credit, with the matching durable membership. |
