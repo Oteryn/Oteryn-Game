@@ -5,7 +5,7 @@ use crate::domain::forge_creature::ForgeCreature;
 use crate::durability::DurabilityRoot;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms,
+    AdmissionRetryBudget, ComposedFreshAdmission,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
     connection::{AdmissionRefusal, IDLE_LIVENESS, serve_admitted},
     kill_reward::{DrainOutcome, TakeOutcome},
@@ -116,7 +116,7 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         .map_err(debug)?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(None, Some(&combat_room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&combat_room));
     owner.movement_cells = combat_room.movement_cells().into();
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;

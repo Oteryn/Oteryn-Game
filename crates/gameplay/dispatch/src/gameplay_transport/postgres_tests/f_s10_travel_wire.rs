@@ -240,7 +240,7 @@ fn scenario(passage: Passage) -> TestResult {
         }
         owner.active_generation = controller.active();
         owner.movement_cells = room.movement_cells().into();
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
         if !matches!(passage, Passage::NoPremium) {
             owner.premium_coordinator = Some(&premium);
         }

@@ -231,7 +231,7 @@ async fn resume_after_lost_reply(h: &Harness) -> TestResult {
     use crate::bestiary_postgres_harness::{publish_readiness_for_scope, scope};
     use crate::foundation::{ChannelRuntimeV1, CharacterId};
     use crate::gameplay_transport::{
-        SeamRooms, SecureIdentifiers,
+        SecureIdentifiers,
         connection::{ConnectionEnd, IDLE_LIVENESS, admit_frame, serve_admitted},
         tcp_tls::read_frame,
         world_required_capabilities::{BoundRequiredCapabilities, offered_for_scope},
@@ -285,7 +285,7 @@ async fn resume_after_lost_reply(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.evidence = &source.evidence;
-    owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&deps.room));
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
         &[],
         scope,

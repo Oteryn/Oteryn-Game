@@ -2,7 +2,6 @@
 use super::super::fixture::{debug, id};
 use super::super::loop_monster_fixtures::fixture::{dependencies, run_case};
 use super::super::{Dependencies, TestResult, prepare_current_session};
-use crate::gameplay_transport::SeamRooms;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[test]
@@ -36,7 +35,7 @@ fn f_w01a_obsolete_room_cannot_advance_live_monster_cooldown() -> TestResult {
             (states.next_monster_ai_pass_us, states.monster_ai_sequence)
         };
         let live_rooms = owner.rooms.clone();
-        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&old_room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&old_room));
         let now = SemanticTimeMicros::from_micros(10_000_000);
         owner.drain_monster_melee_at(now).await;
         {

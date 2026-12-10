@@ -181,7 +181,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     if let Some(source) = &recovery_source {
         owner.evidence = &source.evidence;
     }
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&deps.room));
     let origin = std::time::Instant::now();
     owner.clock_origin = if matches!(case, Case::Cooldown | Case::Endpoints) {
         // Instant::elapsed saturates to zero until this origin is reached.

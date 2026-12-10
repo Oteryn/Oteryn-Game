@@ -181,7 +181,7 @@ async fn exercise(h: &Harness, scenario: Scenario) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     if conjure {
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(room), Some(room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(room), Some(room));
     }
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;

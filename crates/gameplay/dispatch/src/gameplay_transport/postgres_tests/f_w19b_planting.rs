@@ -179,7 +179,7 @@ fn garden(case: Case) -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        owner.rooms = crate::gameplay_transport::seam_rooms::SeamRooms::new(None, Some(&room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
         owner.quest_catalogue = Some(std::sync::Arc::new(
             oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                 .map_err(debug)?
@@ -412,7 +412,7 @@ fn scenario(case: Case) -> TestResult {
             owner.evidence = &recovery.evidence;
         }
         owner.movement_cells = (&cells).into();
-        owner.rooms = crate::gameplay_transport::seam_rooms::SeamRooms::new(None, Some(&room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
@@ -668,7 +668,7 @@ fn scenario(case: Case) -> TestResult {
                 }
                 Case::WrongSubstrate => UseDisposition::NothingToUse,
                 Case::BlockedGround => {
-                    owner.rooms = crate::gameplay_transport::seam_rooms::SeamRooms::new(None, None);
+                    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, None);
                     UseDisposition::NotPossible
                 }
                 Case::StaleGeneration => UseDisposition::Rejected,

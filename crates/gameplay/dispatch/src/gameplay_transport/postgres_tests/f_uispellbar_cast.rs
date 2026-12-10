@@ -20,7 +20,7 @@ use crate::gameplay_transport::connection::{
     IDLE_LIVENESS, ResumeAttempt, serve_admitted,
 };
 use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms, item_fence_of, native_cue_offer,
+    AdmissionRetryBudget, ComposedFreshAdmission, item_fence_of, native_cue_offer,
     tcp_tls,
 };
 use crate::spell::cast::CharacterCastFacts;
@@ -105,7 +105,7 @@ async fn scenario(admin: String, lose_ack: bool) -> TestResult {
         owner.evidence = &recovery.evidence;
     }
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(room), Some(room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(room), Some(room));
     let mut admitted = deps.admitted;
     let session = admitted.game_session_id;
     let actor = deps.actor;

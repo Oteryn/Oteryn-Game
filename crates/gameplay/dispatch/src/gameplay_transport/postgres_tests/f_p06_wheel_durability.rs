@@ -16,7 +16,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 use oteryn_protocol_oteryn::wheel as wire;
 use oteryn_protocol_oteryn::{
@@ -179,7 +179,7 @@ fn scenario(level: i64, vocation: &str, case: Case) -> TestResult {
         owner.active_generation = controller.active();
         owner.wheel_ruleset = Some(Arc::clone(&ruleset));
         owner.premium_coordinator = Some(&gate);
-        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&deps.room));
         let session = deps.admitted.game_session_id;
         owner.admit_premium(id(40), session);
         atelier_fixture::eligible_at_level(&h.pool, level).await?;

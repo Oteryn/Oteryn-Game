@@ -913,7 +913,7 @@ fn scenario_with_recovery(
             6,
         )?;
         let mut owner = deps.owner(&h, &authority);
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&deps.room));
         owner.active_generation = Some(generation);
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;

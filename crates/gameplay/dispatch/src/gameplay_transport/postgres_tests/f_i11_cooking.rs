@@ -263,7 +263,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
         }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(action_room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(action_room));
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),

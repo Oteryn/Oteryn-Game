@@ -19,7 +19,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_view::SessionItemView;
 use crate::gameplay_transport::world_map::{MapUpdate, SessionMapView};
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::{
@@ -246,7 +246,7 @@ async fn barrier_case(
     }
     let _simulation_clock = owner.freeze_owner_clock_for_test();
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(None, Some(&room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
     owner.movement_cells = (&cells).into();
     // Client intents use the same sealed wire frame as the published map;
     // runtime positions above remain physical +z, while Bundle wire uses -z.

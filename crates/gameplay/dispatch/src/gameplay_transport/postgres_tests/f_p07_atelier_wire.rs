@@ -20,7 +20,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of, tcp_tls};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of, tcp_tls};
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -135,7 +135,7 @@ fn scenario(case: Case) -> TestResult {
             WheelRuleset::from_catalogue(data.revision(), data.wheel()).map_err(debug)?,
         ));
         owner.premium_coordinator = Some(&gate);
-        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&deps.room));
         if matches!(case, Case::LostReshapeAck) {
             owner.movement_cells = deps.room.movement_cells().into();
             assert!(owner.bundle_map().is_some());

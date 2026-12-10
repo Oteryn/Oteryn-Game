@@ -14,7 +14,7 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
-use crate::gameplay_transport::{ComposedFreshAdmission, SeamRooms, item_fence_of};
+use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_client_ui::boss_difficulty::{BossDifficultyPanel, Intent, apply_result, request};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_protocol_oteryn::boss_difficulty::{self as wire, Reply, Request};
@@ -82,7 +82,7 @@ fn scenario(lose_ack: bool) -> TestResult {
         let mut owner = deps.owner(h, &authority);
         owner.evidence = &evidence.evidence;
         owner.active_generation = controller.active();
-        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&deps.room), Some(&deps.room));
 
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -577,7 +577,7 @@ async fn register_room<'room>(
             door,
             ActivityRuntimeAssets {
                 movement_cells: cells.into(),
-                rooms: SeamRooms::new(Some(instance_room), Some(instance_room)),
+                rooms: crate::gameplay_transport::composed_test_owner::test_rooms(Some(instance_room), Some(instance_room)),
             },
         )
         .await

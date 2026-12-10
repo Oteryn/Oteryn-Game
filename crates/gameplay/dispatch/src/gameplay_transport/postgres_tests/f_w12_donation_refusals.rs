@@ -171,7 +171,7 @@ fn scenario(case: Case) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(h, &authority);
         owner.movement_cells = (&cells).into();
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
+        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&combat_room));
         owner.active_generation = Some(generation);
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;

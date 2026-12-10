@@ -62,7 +62,7 @@ async fn verify_stale_generation(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let mut owner = deps.owner(h, &authority);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
     deps.initialize(&owner).await;
     let before = rewards(h).await?;
     let (old, replacement) = {

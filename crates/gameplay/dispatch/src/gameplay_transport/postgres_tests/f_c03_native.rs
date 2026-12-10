@@ -315,7 +315,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         owner.evidence = &source.evidence;
     }
     owner.active_generation = Some(active);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("clock")?;
