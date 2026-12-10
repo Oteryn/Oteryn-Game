@@ -316,13 +316,15 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
-        if matches!(case, Case::P14 | Case::P15) {
-            sector
+        if matches!(case, Case::P14) {
+            // Bundle spell facts require a source appearance and fixed base items.
+            bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+            let actor_tile = sector
                 .tiles
                 .iter_mut()
                 .find(|tile| tile.x == 7 && tile.y == 0)
-                .ok_or("training actor tile")?
-                .flags |= 1; // OTBM protection zone.
+                .ok_or("training actor tile")?;
+            actor_tile.items.truncate(1); // The shared bundle puts a loose coin here.
         }
         bundle.sectors.extend(extra_sector);
         if matches!(case, Case::S09) {
@@ -438,6 +440,15 @@ fn body(case: Case, admin: String) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        if matches!(case, Case::P14) {
+            for x in [6, 7] {
+                let tile = cells
+                    .spell_tiles()
+                    .lookup(cells.scope(), crate::content::LogicalCell { x, y: 0, z: 7 })
+                    .map_err(debug)?;
+                assert!(tile.flags().protection_zone, "training tile ({x}, 0, 7)");
+            }
+        }
         let frame = if matches!(case, Case::M10) {
             let frame = world.frame_binding_digest(deps.admitted.world_id);
             deps.combat_room = Some(
