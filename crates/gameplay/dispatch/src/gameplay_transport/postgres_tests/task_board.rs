@@ -256,6 +256,27 @@ async fn task_board_lost_ack(
     assert_eq!(pending, reference);
     assert_eq!(original, payload);
     assert!(matches!(receipt, UseReceipt::TaskBoard));
+    if matches!(case, LostAckCase::WeeklyExpiry) {
+        use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
+        let route = || sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE((SELECT value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid AND track_key=$2), 0)",
+        ).bind(id(41).as_slice()).bind("oteryn:quest-progress/m01c-feral-trappers-route")
+            .fetch_one(&harness.pool);
+        assert_eq!(route().await?, 0, "the work after the board commit remains outstanding");
+        assert!(owner.track_restored(
+            lost.game_session_id,
+            lost.runtime_actor.ok_or("board actor")?,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            owner.current_quest_fence_durable(lost.game_session_id).await?.ok_or("board fence")?,
+        ));
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        assert_eq!(Box::pin(owner.expire_session_control_loss(lost)).await, GraceExpiryResult::Released);
+        assert_eq!(route().await?, 1, "expiry must settle the accepted weekly programme");
+        assert!(!ingress.pending_reconciliation(reference));
+        eprintln!("PG_MARKER grace expiry settled weekly route");
+        return Ok(());
+    }
     let last_sequence = admitted.continuity.server_sequence;
     owner.root.await_ready().await?;
     assert_eq!(
@@ -292,7 +313,7 @@ async fn task_board_lost_ack(
                 "the claim credits exactly one reroll token"
             );
         }
-        LostAckCase::Legacy | LostAckCase::Full | LostAckCase::WeeklyResults => {}
+        LostAckCase::Legacy | LostAckCase::Full | LostAckCase::WeeklyResults | LostAckCase::WeeklyExpiry => {}
     }
     let receipts_after: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='command' AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric",
@@ -311,6 +332,7 @@ enum LostAckCase {
     Legacy,
     Full,
     WeeklyResults,
+    WeeklyExpiry,
     EliteQuery,
     EliteToggle,
     DailyTokenClaim,
@@ -319,6 +341,7 @@ enum LostAckCase {
 impl LostAckCase {
     fn wire(self) -> (u32, Vec<u8>) {
         match self {
+            Self::WeeklyExpiry => (wire::COMMAND_TYPE_TASK_BOARD, full_request(5, 0, "")),
             Self::Legacy => (wire::COMMAND_TYPE_TASK_BOARD, request(0, 0)),
             Self::Full => (wire::COMMAND_TYPE_TASK_BOARD, full_request(4, 0, "")),
             Self::WeeklyResults => (
@@ -339,6 +362,7 @@ impl LostAckCase {
             Self::Legacy => "legacy",
             Self::Full => "full",
             Self::WeeklyResults => "weekly-results",
+            Self::WeeklyExpiry => "weekly-expiry",
             Self::EliteQuery => "elite-query",
             Self::EliteToggle => "elite-toggle",
             Self::DailyTokenClaim => "daily-token-claim",
@@ -352,6 +376,7 @@ impl LostAckCase {
         reply: &[u8],
     ) -> TestResult {
         match self {
+            Self::WeeklyExpiry => return Err("weekly expiry ends the session".into()),
             Self::Legacy => {
                 let recovered = wire::decode_task_board_reply(reply).map_err(debug)?;
                 assert_eq!(recovered, board(owner, admitted, 0, 0).await?);
@@ -1684,3 +1709,5 @@ lost_ack_case!(task_board_weekly_results_lost_ack_recovers_exactly_once, WeeklyR
 lost_ack_case!(task_board_elite_query_lost_ack_recovers_exactly_once, EliteQuery);
 lost_ack_case!(task_board_elite_toggle_lost_ack_recovers_exactly_once, EliteToggle);
 lost_ack_case!(task_board_daily_token_claim_lost_ack_recovers_exactly_once, DailyTokenClaim);
+
+lost_ack_case!(task_board_weekly_lost_ack_settles_authored_route_on_grace_expiry, WeeklyExpiry);

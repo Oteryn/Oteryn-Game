@@ -21,21 +21,26 @@ fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
 
 #[test]
 fn fishing_use_route_missing_bait_never_trains() -> TestResult {
-    run_fishing_case(false, true)
+    run_fishing_case(false, true, false)
+}
+
+#[test]
+fn fishing_committed_catch_credits_once_on_grace_expiry() -> TestResult {
+    run_fishing_case(false, false, true)
 }
 
 fn run_fishing(contend: bool) -> TestResult {
-    run_fishing_case(contend, false)
+    run_fishing_case(contend, false, false)
 }
 
-fn run_fishing_case(contend: bool, missing_bait: bool) -> TestResult {
+fn run_fishing_case(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(if missing_bait { 64 << 20 } else { 256 << 20 })
-        .spawn(move || scenario(contend, missing_bait).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(contend, missing_bait, lost_ack).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
     eprintln!(
@@ -45,7 +50,7 @@ fn run_fishing_case(contend: bool, missing_bait: bool) -> TestResult {
     Ok(())
 }
 
-fn scenario(contend: bool, missing_bait: bool) -> TestResult {
+fn scenario(contend: bool, missing_bait: bool, lost_ack: bool) -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::item_craft::{
             FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
@@ -241,6 +246,14 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
+        if lost_ack {
+            let result = lost_catch(&harness, &owner, admitted, &payload, reference(rod), current.current_character_lease()).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
         let mut caught = None;
         for command_id in 1..=128 {
             let operation = exchange(&owner, admitted, command_id, &payload, reference(rod));
@@ -332,6 +345,55 @@ fn scenario(contend: bool, missing_bait: bool) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn lost_catch(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+    rod: Option<std::num::NonZeroU32>,
+    lease: crate::foundation::CharacterLease,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
+    use crate::gameplay_transport::item_craft::{FISHING_CREDIT_ATTEMPTS, FISHING_LOST_ACK};
+    use std::cell::Cell;
+
+    let actor = admitted.runtime_actor.ok_or("fishing actor")?;
+    let session = admitted.game_session_id;
+    owner.runtime.lock().await.bind_attacker_lease(actor, session, lease).map_err(debug)?;
+    assert!(owner.track_restored(
+        session, actor,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        owner.current_quest_fence_durable(session).await?.ok_or("fishing fence")?,
+    ));
+    FISHING_CREDIT_ATTEMPTS.scope(Cell::new(0), async {
+        for command_id in 1..=128 {
+            FISHING_CREDIT_ATTEMPTS.with(|count| count.set(0));
+            match FISHING_LOST_ACK.scope((), exchange(owner, admitted, command_id, payload, rod)).await {
+                Ok((next, disposition, _)) => {
+                    assert_eq!(disposition, UseDisposition::NothingToUse);
+                    admitted = next;
+                }
+                Err(error) => {
+                    assert_eq!(error.downcast_ref::<std::io::Error>().map(std::io::Error::kind), Some(std::io::ErrorKind::UnexpectedEof));
+                    let reference = CommandRef::new(session, CommandId::new(command_id).map_err(debug)?);
+                    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+                    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 0);
+                    assert_eq!(owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await, ControlLossResult::Recorded);
+                    assert_eq!(Box::pin(owner.expire_session_control_loss(admitted)).await, GraceExpiryResult::Released);
+                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(Cell::get), 1);
+                    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+                    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 1);
+                    eprintln!("PG_MARKER grace expiry credited committed fishing catch once");
+                    return Ok(());
+                }
+            }
+        }
+        Err("no catch in the bounded deterministic command sequence".into())
+    }).await
 }
 
 // Use the handle published by this connection's own inventory snapshot. A handle

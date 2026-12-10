@@ -81,6 +81,7 @@ tokio::task_local! {
     pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
     pub(super) static FISHING_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static FISHING_LOST_ACK: ();
     pub(super) static FISHING_CREDIT_ATTEMPTS: std::cell::Cell<u32>;
 }
 
@@ -274,28 +275,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 if outcome.is_some()
                     && let Some(now) = attempt.fishing_try
-                    && let Some(native) = self
-                        .active_generation
-                        .and_then(crate::content::ActiveGeneration::native_gameplay)
+                    && let Ok(id) = CommandId::new(command.command_id)
                 {
-                    #[cfg(test)]
-                    let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
-                    let mut due = Vec::new();
-                    {
-                        let runtime = self.runtime.lock().await;
-                        let mut states = self.states.spell_states.lock().await;
-                        super::attack::skill_training::train_hit(
-                            &mut states,
-                            &runtime,
-                            native.training_formula(),
-                            actor,
-                            command.game_session_id,
-                            SkillFamily::Fishing,
-                            now,
-                            |_| FISHING_TRIES_PER_USE,
-                            &mut due,
-                        );
-                    }
+                    let reference = CommandRef::new(command.game_session_id, id);
+                    let due = self.credit_fishing_try(actor, reference, Some(now)).await?;
                     self.save_trained_levels(due).await;
                 }
                 return outcome;
@@ -310,6 +293,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
+    }
+
+    pub(super) async fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        reference: CommandRef,
+        live_now: Option<u64>,
+    ) -> Option<super::attack::skill_training::TrainingDue> {
+        let native = self.active_generation?.native_gameplay()?;
+        let runtime = self.runtime.lock().await;
+        let session = reference.game_session_id();
+        runtime.assert_actor_spell_unreserved(actor).ok()?;
+        runtime.player_control_facts(actor, session).ok()?;
+        let mut states = self.states.spell_states.lock().await;
+        // Consume the retained try under the owner locks, without a cancellation
+        // point between consumption and recording the training.
+        let retained = self.states.command_ingress.take_fishing_try(reference);
+        let mut due = Vec::new();
+        if let Some(now) = live_now.or_else(|| retained.map(|now| now.max(self.owner_now().get())))
+        {
+            #[cfg(test)]
+            let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
+            super::attack::skill_training::train_hit(
+                &mut states,
+                &runtime,
+                native.training_formula(),
+                actor,
+                session,
+                SkillFamily::Fishing,
+                now,
+                |_| FISHING_TRIES_PER_USE,
+                &mut due,
+            );
+        }
+        Some(due)
     }
 
     async fn use_cooking_conversion_once(
@@ -861,6 +879,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ground_change = sculpture_ground
             .as_ref()
             .map(|_| self.states.loop_ground.sculpture_change());
+        if let Some(now) = attempt.fishing_try {
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::Fishing(now)),
+            );
+        }
         let result = retry_busy(&retry, async || {
             if let Some(ground) = sculpture_ground.clone() {
                 self.root
@@ -898,6 +922,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let result = write_disposition(result).ok()?;
+        #[cfg(test)]
+        if result == UseDisposition::Committed
+            && attempt.fishing_try.is_some()
+            && FISHING_LOST_ACK.try_with(|()| ()).is_ok()
+        {
+            return None;
+        }
         drop(ground_change);
         drop(permit);
         if result == UseDisposition::Committed {

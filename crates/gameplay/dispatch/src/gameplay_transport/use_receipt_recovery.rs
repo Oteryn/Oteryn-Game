@@ -501,6 +501,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.recover_pending_use_receipt_at_loss(lost, None).await
     }
 
+    pub(super) async fn settle_pending_release_follow_up(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> bool {
+        let Some(Some((_, wire, receipt))) = self
+            .states
+            .command_ingress
+            .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        else {
+            return true;
+        };
+        let needs_settlement = match receipt {
+            UseReceipt::TaskBoard => matches!(
+                super::task_board::decode_action(&wire),
+                Some((
+                    oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction::StartWeekly { .. },
+                    _
+                ))
+            ),
+            UseReceipt::Fishing(_) => true,
+            _ => false,
+        };
+        !needs_settlement
+            || Box::pin(self.recover_pending_use_receipt_at_loss(admitted, None))
+                .await
+                .is_some()
+    }
+
     pub(super) async fn recover_pending_use_receipt_at_loss(
         &self,
         lost: &AdmittedSession,
@@ -1273,7 +1301,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()?
                     .map_or(UseDisposition::Rejected, |result| result.disposition)
             }
-            UseReceipt::Craft | UseReceipt::RewardBag(_) => {
+            UseReceipt::Craft | UseReceipt::Fishing(_) | UseReceipt::RewardBag(_) => {
                 let (source, intent) = if let UseReceipt::RewardBag(instance) = receipt {
                     use crate::durability::item_craft::REWARD_BAG_INSTANCE_INTENT_TAG;
 
@@ -1443,14 +1471,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             self.states.loop_ground.invalidate();
         }
-        if matches!(receipt, UseReceipt::Craft) && disposition == UseDisposition::Committed {
+        let fishing_due = if matches!(receipt, UseReceipt::Fishing(_))
+            && disposition == UseDisposition::Committed
+        {
+            self.credit_fishing_try(actor, reference, None).await?
+        } else {
+            Vec::new()
+        };
+        if matches!(receipt, UseReceipt::Craft | UseReceipt::Fishing(_))
+            && disposition == UseDisposition::Committed
+        {
             self.states.loop_ground.invalidate();
         }
         ingress.complete_item_use(reference, disposition)?;
+        drop(permit);
+        self.save_trained_levels(fishing_due).await;
         if disposition == UseDisposition::Committed
             && matches!(
                 receipt,
-                UseReceipt::Terrain | UseReceipt::Craft | UseReceipt::Harvest
+                UseReceipt::Terrain
+                    | UseReceipt::Craft
+                    | UseReceipt::Fishing(_)
+                    | UseReceipt::Harvest
             )
         {
             if matches!(receipt, UseReceipt::Terrain) {
@@ -1459,7 +1501,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if matches!(receipt, UseReceipt::Harvest) {
                 self.states.loop_ground.invalidate();
             }
-            drop(permit);
             self.refresh_terrain_tools().await;
         }
         Some(())

@@ -13,6 +13,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     ConsumeTransform(Vec<u8>),
     Catalyst(crate::durability::character_proficiency::ProficiencyOccurrence),
     Craft,
+    Fishing(u64),
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Dispenser(Vec<u8>),
@@ -447,6 +448,23 @@ impl SessionCommands {
         {
             pending.receipt = receipt;
         }
+    }
+
+    pub(in crate::gameplay_transport) fn take_fishing_try(
+        &self,
+        reference: CommandRef,
+    ) -> Option<u64> {
+        let sessions = self.0.lock().ok()?;
+        let mut session = sessions.get(&reference.game_session_id())?.lock().ok()?;
+        let pending = session
+            .pending_use
+            .as_mut()
+            .filter(|pending| pending.command == reference)?;
+        let Some(UseReceipt::Fishing(now)) = pending.receipt else {
+            return None;
+        };
+        pending.receipt = Some(UseReceipt::Craft);
+        Some(now)
     }
 
     pub(in crate::gameplay_transport) fn wait_for_use_receipt(&self, command: CommandRef) {
