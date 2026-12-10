@@ -6,7 +6,9 @@ use super::fixture::{Harness, debug, id, join_two};
 use super::house_transfer_fixtures::RecoverySource;
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::paralyze_rune_fixtures::{assert_paralyzed, initialize_player, prepare_target_state};
+use super::paralyze_rune_fixtures::{
+    assert_paralyzed, initialize_player, login_protection_decided_at, prepare_target_state,
+};
 use super::rune_use_bridge_fixtures::{Case, VICTIM};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
@@ -383,7 +385,7 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
         prepare_target_state(&owner, harness, victim, Case::ParalyzeMonster).await?;
     }
     let login_decision = if player {
-        Some(login_protection_value(harness, session).await?)
+        Some(login_protection_decided_at(harness, session).await?)
     } else {
         None
     };
@@ -826,19 +828,6 @@ async fn publish_open_pvp(harness: &Harness) -> TestResult {
     sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
     Ok(())
-}
-
-async fn login_protection_value(harness: &Harness, session: GameSessionId) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT r.authorization_decided_at
-         FROM game_durability_fresh_admission_receipts r
-         JOIN game_durability_reconnect_sessions s
-           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
-         WHERE s.game_session_id=encode($1,'hex')::uuid",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(&harness.pool)
-    .await?)
 }
 
 async fn login_protected(harness: &Harness, session: GameSessionId, now: i64) -> TestResult<bool> {

@@ -131,24 +131,20 @@ fn haste<S: Clone>(store: &mut ConditionStore<S>, base_speed: u16, now: u64) -> 
     Ok(())
 }
 
-pub(super) async fn prepare_target(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub(super) async fn login_protection_decided_at(
     harness: &Harness,
-    victim: EntityRef,
-    case: Case,
-) -> TestResult {
-    prepare_target_state(owner, harness, victim, case).await?;
-    if case == Case::ParalyzePlayer {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
-            loop {
-                let ready: bool = sqlx::query_scalar("SELECT r.authorization_decided_at<=floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($1,'hex')::uuid")
-                    .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-                if ready { return Ok::<_, Box<dyn std::error::Error>>(()); }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        }).await??;
-    }
-    Ok(())
+    session: GameSessionId,
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.authorization_decided_at
+         FROM game_durability_fresh_admission_receipts r
+         JOIN game_durability_reconnect_sessions s
+           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+         WHERE s.game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
 }
 
 pub(super) async fn prepare_target_state(

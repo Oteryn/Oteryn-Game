@@ -320,16 +320,10 @@ async fn scenario() -> Result<(), Error> {
             .await?,
         )
     })?;
-    let snapshot = resumed
+    let now = resumed
         .actor_cooldown_snapshot()
-        .ok_or("resumed cooldowns")?;
-    let now = snapshot.received_at;
-    let mut timers = oteryn_client_runtime::spell::ActionBar::default();
-    timers.apply_cooldowns(snapshot);
-    assert_eq!(
-        timers.cooldown_at(false, PRIOR_CAST.get(), now),
-        (60_000, 60_000)
-    );
+        .ok_or("resumed cooldowns")?
+        .received_at;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(resumed, commands, outbox));
     let mut view = PlayView::new(TileCoord::new(100, 100), 0, &[])?;
@@ -339,6 +333,14 @@ async fn scenario() -> Result<(), Error> {
         }
     })
     .await?;
+    let spell_icons = || {
+        link.cooldown_bar_icons_at(now)
+            .into_iter()
+            .filter(|icon| !icon.group)
+            .map(|icon| (icon.id, icon.remaining_ms, icon.overlay_per_mille))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spell_icons(), [(PRIOR_CAST.get(), 60_000, 1000)]);
     assert_eq!(link.actor_vitals(), Some(vitals(50)));
     assert!(link.assign_bar_action(
         0,
@@ -379,23 +381,18 @@ async fn scenario() -> Result<(), Error> {
         write_frame(&mut peer, frame).await?;
     }
     wait_feedback(&mut view, &link, "Spell cast").await?;
+    tokio::time::timeout(WAIT, async {
+        while link.actor_vitals() != Some(vitals(30)) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
     assert_eq!(link.actor_vitals(), Some(vitals(30)));
-    let frame = wire::decode_wire_envelope(cast_frames[0])?;
-    let delta = wire::decode_state_delta(frame.payload())?;
-    timers.apply_cooldowns(&oteryn_session::ActorCooldownUpdate {
-        value: cooldown::decode_actor_cooldowns(delta.payload)
-            .map_err(|error| format!("{error:?}"))?,
-        snapshot: false,
-        received_at: now,
-    });
+    // Sample at the resume instant so neither the prior timer nor the new
+    // sparse update can age while the live session processes the cast.
     assert_eq!(
-        timers.spell_cooldown_keys().collect::<Vec<_>>(),
-        [HEAL.get(), PRIOR_CAST.get()]
-    );
-    assert_eq!(timers.cooldown_at(false, HEAL.get(), now), (1000, 1000));
-    assert_eq!(
-        timers.cooldown_at(false, PRIOR_CAST.get(), now),
-        (60_000, 60_000)
+        spell_icons(),
+        [(HEAL.get(), 1000, 1000), (PRIOR_CAST.get(), 60_000, 1000)]
     );
 
     assert!(link.spell_bar_bind(&[

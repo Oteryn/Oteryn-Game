@@ -1,6 +1,14 @@
-use oteryn_client::play::{PlayEvent, PlayLink, PlayView, play_channel, run_session};
+use oteryn_client::combat_input::{CombatCommand, CombatReport};
+use oteryn_client::play::{PlayEvent, PlayLink, PlayView, Stepper, play_channel, run_session};
 use oteryn_protocol_oteryn as wire;
-use oteryn_session::{Admission, Recovery, Session, read_frame, write_frame};
+use oteryn_session::{
+    Admission, LogoutResult, Recovery, Session, SessionError, SessionEvent, StepDirection,
+    StepOutcome, read_frame, write_frame,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
@@ -56,15 +64,67 @@ fn w20a_wire_join_dusk_and_resume_each_update_clock_and_ambient_once() -> TestRe
     }
 }
 
+/// Observe the real session's dusk publication at the handoff to the mailbox.
+struct ObserveClock {
+    session: Session<DuplexStream>,
+    clock_events: Arc<AtomicUsize>,
+}
+
+impl Stepper for ObserveClock {
+    async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        Stepper::step(&mut self.session, direction).await
+    }
+
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.session.serve(duration).await
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        let events = self.session.drain();
+        let count = events
+            .iter()
+            .filter(|event| matches!(event, SessionEvent::WorldClock(_)))
+            .count();
+        self.clock_events.fetch_add(count, Ordering::Relaxed);
+        events
+    }
+
+    async fn combat(&mut self, command: CombatCommand) -> Result<CombatReport, SessionError> {
+        self.session.combat(command).await
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Stepper::logout(&mut self.session).await
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        self.session.feature_selected(capability)
+    }
+
+    fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
+        self.session.feature_snapshot(domain)
+    }
+}
+
 async fn replay() -> TestResult {
     let (session, mut peer) = admit().await?;
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let (link, commands, outbox) = play_channel();
-    let play = tokio::spawn(run_session(session, commands, outbox));
+    let clock_events = Arc::new(AtomicUsize::new(0));
+    let observed = ObserveClock {
+        session,
+        clock_events: Arc::clone(&clock_events),
+    };
+    let play = tokio::spawn(run_session(observed, commands, outbox));
     assert_render(&mut view, &link, "17:26", 250, None).await?;
     write_frame(&mut peer, DUSK_DELTA).await?;
     assert_render(&mut view, &link, "17:30", 243, Some(peer)).await?;
     tokio::time::timeout(DEADLINE, play).await??;
+    assert_eq!(
+        clock_events.load(Ordering::Relaxed),
+        1,
+        "dusk publication count before mailbox coalescing"
+    );
 
     // Replay the same join prefix to obtain a real RecoveryState at the cursor
     // of a peer that lost the dusk frame before applying it.
