@@ -1399,7 +1399,13 @@ async fn two_player_encounter(
                    FROM game_character_boss_cooldowns WHERE boss_key='oteryn:boss.arbaziloth'",
             ).fetch_all(&h.pool).await?;
             assert_eq!(cooldowns.len(), 2);
-            assert!(cooldowns.iter().all(|(epoch, ms)| epoch == "1" && (71_990_000..=72_000_000).contains(ms)));
+            let admission_epoch = owner.reset_epoch.to_string();
+            assert!(
+                cooldowns.iter().all(|(epoch, ms)| {
+                    epoch == &admission_epoch && (71_990_000..=72_000_000).contains(ms)
+                }),
+                "new cooldowns must retain admission epoch {admission_epoch}: {cooldowns:?}"
+            );
             let key = bundle::placement_key(LEVER.floor, LEVER.x, LEVER.y, 2).ok_or("lever key")?;
             let revision = crate::map::view::MapFacts::object_revision(facts, key);
             let target = WorldObjectTarget { placement: lever_placement.clone(), expected_revision: revision };
