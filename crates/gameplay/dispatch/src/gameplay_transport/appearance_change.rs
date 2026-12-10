@@ -31,7 +31,10 @@ pub(crate) struct PreparedChange {
     content: NativeCosmeticsView,
 }
 #[derive(Default)]
-pub struct AppearanceCommands(std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>);
+pub struct AppearanceCommands(
+    std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>,
+    std::sync::Mutex<BTreeMap<GameSessionId, u64>>,
+);
 
 #[cfg(test)]
 tokio::task_local! {
@@ -58,6 +61,21 @@ impl AppearanceCommands {
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
+        }
+        self.settle_projection(session, u64::MAX);
+    }
+
+    fn remember_projection(&self, session: GameSessionId, command: u64) {
+        if let Ok(mut projections) = self.1.lock() {
+            projections.entry(session).and_modify(|pending| *pending = (*pending).max(command)).or_insert(command);
+        }
+    }
+
+    fn settle_projection(&self, session: GameSessionId, command: u64) {
+        if let Ok(mut projections) = self.1.lock()
+            && projections.get(&session).is_some_and(|pending| *pending <= command)
+        {
+            projections.remove(&session);
         }
     }
 
@@ -276,6 +294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(receipt)) => {
                 super::command_write::record_committed();
                 self.refresh_riding(actor, command).await?;
+                self.states.appearance_commands.settle_projection(command.game_session_id, command.command_id);
                 self.states.appearance_commands.settle(command.game_session_id, command.command_id);
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
             },
@@ -429,6 +448,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(result, Some(wire::ChangeResult::Committed(_))) {
             super::command_write::record_committed();
             self.refresh_riding(actor, command).await?;
+            self.states.appearance_commands.settle_projection(command.game_session_id, command.command_id);
         }
         if result.is_some() {
             self.states.appearance_commands.settle(command.game_session_id, command.command_id);
@@ -458,9 +478,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = result.map_or(wire::ChangeResult::Rejected, |receipt| {
             wire::ChangeResult::Committed(receipt.committed_character_revision.get())
         });
-        if result == wire::ChangeResult::Rejected {
-            self.states.appearance_commands.settle(command.game_session_id, command.command_id);
+        let commands = &self.states.appearance_commands;
+        if matches!(result, wire::ChangeResult::Committed(_)) {
+            commands.remember_projection(command.game_session_id, command.command_id);
         }
+        commands.settle(command.game_session_id, command.command_id);
         self.states.command_ingress.complete_reconciled(
             reference,
             result == wire::ChangeResult::Rejected,
@@ -474,8 +496,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
     ) {
         let session = admitted.game_session_id;
-        let command = self.states.appearance_commands.0.lock().ok()
-            .and_then(|commands| commands.get(&session).map(|prepared| prepared.command));
+        let command = self.states.appearance_commands.1.lock().ok()
+            .and_then(|projections| projections.get(&session).copied());
         if let Some(command_id) = command {
             let command = UseCommand {
                 game_session_id: session,
@@ -483,7 +505,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_fence: admitted.item_fence,
             };
             if self.refresh_riding(actor, command).await.is_some() {
-                self.states.appearance_commands.settle(session, command_id);
+                self.states.appearance_commands.settle_projection(session, command_id);
             }
         }
     }
