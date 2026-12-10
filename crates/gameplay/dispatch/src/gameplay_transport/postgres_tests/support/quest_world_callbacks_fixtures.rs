@@ -1323,7 +1323,7 @@ pub(super) fn world_cells(
 // Construct the whole connection future outside the shared quest scenario's poll frame.
 #[inline(never)]
 pub(super) fn boxed_quest_connection<'wire>(
-    server: &'wire mut tokio::io::DuplexStream,
+    server: &'wire mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
     admitted: AdmittedSession,
     owner: &'wire crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
 ) -> std::pin::Pin<
@@ -1343,6 +1343,31 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
+    wire_with_server(owner, admitted, id, kind, payload, |server| server).await
+}
+
+/// Drive the original wire after this fixture's post-snapshot holder is ready.
+pub(super) async fn wire_when_ready(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+) -> TestResult<Vec<u8>> {
+    wire_with_server(owner, admitted, id, kind, payload, |server| {
+        super::wire_ready_fixtures::ready_input(server, owner.root)
+    })
+    .await
+}
+
+async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
+) -> TestResult<Vec<u8>> {
     use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -1354,7 +1379,7 @@ pub(super) async fn wire(
         },
     )
     .map_err(debug)?;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (server, mut client) = tokio::io::duplex(1 << 20);
     client
         .write_all(&u32::try_from(frame.len())?.to_be_bytes())
         .await?;
@@ -1387,12 +1412,15 @@ pub(super) async fn wire(
         let result: TestResult<_> = receiving.await;
         result.map_err(|error| error.to_string())
     });
+    let mut server = serve_on(server);
     let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
         eprintln!("quest wire command={id} type={kind} closed={error:?}");
     }
     drop(server);
-    let result = reader.await?.map_err(Into::into);
+    let result = reader.await?.map_err(|error| {
+        format!("quest wire command={id} type={kind} end={end:?}: {error}").into()
+    });
     if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
         end
     {
