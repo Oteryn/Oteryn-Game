@@ -22,6 +22,12 @@ mod hotkey_equip;
 mod i08;
 #[path = "client_e2e/i13.rs"]
 mod i13;
+#[path = "client_e2e/i17a.rs"]
+mod i17a;
+#[path = "client_e2e/i17b.rs"]
+mod i17b;
+#[path = "client_e2e/i17d.rs"]
+mod i17d;
 #[path = "client_e2e/i18a.rs"]
 mod i18a;
 #[path = "client_e2e/i18b.rs"]

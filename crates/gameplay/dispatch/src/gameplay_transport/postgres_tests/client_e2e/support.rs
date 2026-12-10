@@ -25,6 +25,9 @@ pub(super) enum Case {
     HotkeyEquipOpenPvp,
     I08,
     I13,
+    I17a,
+    I17b,
+    I17d,
     ItemForge,
     ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
     ItemForgeTypedRefusal,
@@ -248,6 +251,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::I17a
+                | Case::I17b
+                | Case::I17d
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
             deps.runtime.lock().await.bind_attacker_lease(
@@ -272,6 +278,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DepotDetail | Case::DepotSearch | Case::E08 => wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
             Case::I08 | Case::I13 => wire::world_object::CAPABILITY_ITEM_USE_V1,
+            Case::I17a | Case::I17b | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
             Case::E10 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
@@ -349,6 +356,9 @@ fn body(case: Case, admin: String) -> TestResult {
             }
             Case::I08 => super::i08::exercise(&h, &owner, admitted).await?,
             Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
+            Case::I17a => super::i17a::exercise(&h, &owner, admitted).await?,
+            Case::I17b => super::i17b::exercise(&h, &owner, admitted).await?,
+            Case::I17d => super::i17d::exercise(&h, &owner, admitted).await?,
             Case::ItemForge | Case::ItemForgeCommitFault(..) => {
                 super::item_forge::exercise(
                     &h,
@@ -659,4 +669,20 @@ pub(super) async fn reward_bag_case(
         assert_eq!(count(h, "SELECT count(*) FROM game_item_craft_records").await?, 1);
         Ok(())
     }).await
+}
+
+pub(super) async fn equip_for_player(client: &mut Client, definition: std::num::NonZeroU32) -> TestResult<&'static str> {
+    use oteryn_client_ui::hotkey_equip::{HotkeyEquipPanel, apply_result, control_request, outcome_label};
+
+    let mut panel = HotkeyEquipPanel {
+        selected: client.is_selected(wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1),
+        item_definition: definition.get(),
+        ..Default::default()
+    };
+    let command = control_request(&mut panel).ok_or("client hotkey command")?;
+    let reply = send_command(client, &command).await?;
+    if let Some(notice) = apply_result(&mut panel, &reply) {
+        return Ok(notice);
+    }
+    Ok(outcome_label(panel.outcome.ok_or("hotkey outcome")?))
 }

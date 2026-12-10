@@ -12,6 +12,9 @@ The owner directed Codex Cloud to leave dispatch compilation and PostgreSQL vali
 | E10 | Covered, needs CI | `client_e2e_e10_store_purchase_updates_history_and_refuses_stale_quote` checks a stale quote, accepted sword purchase, rendered history and durable purchase and delivery rows. |
 | I08 | Covered, needs CI | `client_e2e_i08_primal_bag_draw_is_visible_and_overweight_use_refuses` checks the Primal Bag draw, displayed items, craft record and an overweight refusal. |
 | I13 | Covered, needs CI | `client_e2e_i13_covet_bag_draw_is_visible_and_overweight_use_refuses` checks the Bag You Covet draw, displayed items, craft record and an overweight refusal. |
+| I17a | Covered, needs CI | `client_e2e_i17a_hotkey_equips_by_definition_and_refuses_missing_copy` checks the helmet in the visible head slot and durable equipment, then refuses a missing sword. |
+| I17b | Covered, needs CI | `client_e2e_i17b_toggle_returns_worn_item_and_refuses_full_backpack` checks a full-backpack toggle refusal followed by the sword returning to carried custody. |
+| I17d | Covered, needs CI | `client_e2e_i17d_ring_equips_and_refuses_while_jewelry_cools_down` checks the ring and remaining spare on the client and in PostgreSQL across a same-clock refusal. |
 | I18a | Covered, needs CI | `client_e2e_i18a_browse_walks_to_tile_and_refuses_other_floor` opens the distant tile, checks the live view, refuses another floor and checks unchanged custody. |
 | I18b | Covered, needs CI | `client_e2e_i18b_ground_round_trip_and_locked_window_refusal` checks the locked destination refusal and both directions of the real item move against the live view, ground row, backpack row and move receipts. |
 | I18c | Covered, needs CI | `client_e2e_i18c_ground_bag_up_keeps_window_and_root_up_refuses` checks both field windows, refuses Up at the root, and checks the ground bag row and unchanged receipt count. |
