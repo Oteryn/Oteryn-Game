@@ -61,6 +61,15 @@ pub(super) async fn with_step_peer<T>(
     admitted: super::AdmittedSession,
     drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
 ) -> TestResult<T> {
+    let (_, result) = with_step_peer_end(owner, admitted, drive).await?;
+    Ok(result)
+}
+
+pub(super) async fn with_step_peer_end<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
     use crate::gameplay_transport::{
         connection::{IDLE_LIVENESS, serve_admitted},
         tcp_tls::{read_frame, write_frame},
@@ -104,8 +113,7 @@ pub(super) async fn with_step_peer<T>(
         Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     ).await?;
-    served?;
-    result
+    Ok((served?, result?))
 }
 
 pub(super) struct PaidWireLeverFixture {
