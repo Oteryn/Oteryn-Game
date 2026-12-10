@@ -749,10 +749,17 @@ async fn move_equipment_inner(
     let lane = if changes_extra {
         admission.task_board_lane_after_kills().await
     } else {
-        admission.try_spell_lane_permit().await.checkout_outcome()
+        match admission.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => {
+                super::CheckoutOutcome::Acquired(Some(permit))
+            }
+            super::CheckoutOutcome::Busy(busy) => super::CheckoutOutcome::Busy(busy),
+            super::CheckoutOutcome::Failed(error) => super::CheckoutOutcome::Failed(error),
+        }
     };
     let _permit = match lane {
-        super::CheckoutOutcome::Acquired(permit) => permit,
+        super::CheckoutOutcome::Acquired(Some(permit)) => permit,
+        super::CheckoutOutcome::Acquired(None) => return EquipmentMoveResult::Deferred,
         super::CheckoutOutcome::Busy(busy) => return EquipmentMoveResult::Busy(busy),
         super::CheckoutOutcome::Failed(error) => {
             super::report_checkout_failure(&error);
@@ -963,6 +970,16 @@ async fn move_equipment_inner(
                 error,
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
+                // Receipt replay must rebuild the clock and effects if this move committed.
+                admission
+                    .states
+                    .timed_items
+                    .sessions
+                    .lock()
+                    .await
+                    .entry(session)
+                    .or_default()
+                    .equipment_move_refresh_pending = true;
                 super::record_unresolved();
                 admission.states.command_ingress.record_write(
                     scoped_command.0,
@@ -985,11 +1002,26 @@ async fn settle_equipment_move(
 ) -> super::CheckoutOutcome<(), ClockCheckpointError> {
     use super::CheckoutOutcome;
     let session = fence.game_session_id;
+    let mut retried_worn_read = false;
     let checkpoint = retry
         .retry_equipment_checkpoint(async || {
-            admission
+            let checkpoint = admission
                 .checkpoint_equipment_clock(actor, session, true)
-                .await
+                .await;
+            if let Err(ClockCheckpointError::WornImbuementRead(error)) = &checkpoint
+                && (matches!(error, crate::durability::DurabilityError::Unavailable)
+                    || super::loop_move::retryable_move_error(error))
+                && !retried_worn_read
+                && tokio::time::Instant::now() < retry.deadline
+            {
+                // The custody receipt is already proven. A fresh sample
+                // can replace the unreadable worn snapshot without reissuing it.
+                retried_worn_read = true;
+                return admission
+                    .checkpoint_equipment_clock(actor, session, true)
+                    .await;
+            }
+            checkpoint
         })
         .await;
     let refreshed = match checkpoint {

@@ -43,13 +43,6 @@ FROZEN_COMPRESSED_SOURCES = {
 # The reviewed spawn map revisions preserve the bound quest placements.
 QUEST_PLAN_PLACEMENT_RELOCATIONS = {
     (
-        "content/world/placements/index.json",
-        "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
-    ): (
-        "content/world/placements/index.json",
-        "83754ac45340635fb45a27cfa1afb7c1b1190879577d4f5d764b835361ac782d",
-    ),
-    (
         "content/world/placements/region-z07-x130-y127.b3",
         "dda5c6165990fc024b707fc6dcaca826b830a2d2b083ce98d19d0df470d3e127",
     ): (
@@ -82,6 +75,16 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
 # (pinned path, pinned sha256) -> (current path, current sha256)
 RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
+    # The spawn index grew on staging (#3775, #3776, #3778, #3784) and the regenerated
+    # quest plans now cite it directly, so it is no longer a plan-citation
+    # relocation; the earlier pin still resolves to the current index.
+    (
+        "content/world/placements/index.json",
+        "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
+    ): (
+        "content/world/placements/index.json",
+        "b1893d9328b7bd85ae5f5ca8ab4437c36705560ff3ec5fd2440cd37308af9e48",
+    ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",

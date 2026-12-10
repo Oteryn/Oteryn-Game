@@ -1,3 +1,6 @@
+#[path = "client_e2e/w01b.rs"]
+mod client_e2e;
+
 use super::TestResult;
 use super::fixture::{debug, id};
 use crate::foundation::{
@@ -233,6 +236,10 @@ fn f_w01b_reconnecting_and_repeating_the_admit_wake_keeps_one_current_spawn() ->
 
 #[test]
 fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadline() -> TestResult {
+    run_combat_respawn(false)
+}
+
+fn run_combat_respawn(client: bool) -> TestResult {
     use super::fixture::{Harness, run};
     use super::{Dependencies, maintain_ready, prepare_current_session};
     use crate::foundation::{CharacterId, CharacterLease};
@@ -256,7 +263,7 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
-        run(async |admin| {
+        run(async move |admin| {
             let harness = Harness::create_quest_reward(admin, "f_w01b_respawn", false).await?;
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -396,6 +403,13 @@ fn f_w01b_combat_death_settles_once_and_observer_gets_the_replacement_at_deadlin
                 .await
                 .ok_or("initial appearance")?;
             assert_eq!(first_look.bindings.len(), 1);
+            if client {
+                client_e2e::exercise(&harness, &owner, admitted, target, DELAY_MS).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             assert_eq!(
                 owner.attack_target(actor, session, 1, Some(target)).await,
                 AttackIntentDisposition::Ok

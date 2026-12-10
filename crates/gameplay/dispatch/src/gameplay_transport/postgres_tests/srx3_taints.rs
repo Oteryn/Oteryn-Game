@@ -7,12 +7,19 @@ use crate::gameplay_transport::item_fence_of;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1;
 
+#[path = "client_e2e/w11.rs"]
+mod client_e2e;
+
 #[test]
 fn srx3_taints_postgres_native_query_private_expiry_and_session_fence() -> TestResult {
+    taints(false)
+}
+
+fn taints(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-taints", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-taints", move || {
         run(async |admin| {
             reset();
             let h = Harness::create_with_admission_seed(admin, "srx3_taints", true, false).await?;
@@ -86,6 +93,14 @@ fn srx3_taints_postgres_native_query_private_expiry_and_session_fence() -> TestR
             sqlx::query("INSERT INTO game_character_rotten_blood(character_id,regular_taints,child_flags,final_taint,completed,last_cleanse_at) VALUES(encode($1,'hex')::uuid,3,15,true,false,NULL)")
                 .bind(character.as_bytes().as_slice()).execute(&mut *historical).await?;
             historical.commit().await?;
+            if client {
+                let result = client_e2e::exercise(&h, &owner, admitted).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                return result;
+            }
             let (status, bytes) =
                 super::boss_encounter_fixtures::exchange_kind(&owner, &mut admitted, 2, 133, &[16, 1])
                     .await?;

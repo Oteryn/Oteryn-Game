@@ -3,6 +3,7 @@ use super::*;
 use crate::content::{QualifiedSpellTile, SpellTileLookupError};
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
+use std::num::NonZeroU64;
 
 // A committed callback can replace or remove one exact native door. Keep every
 // other door on the tile authoritative; an overlay never opens its neighbours.
@@ -67,6 +68,7 @@ struct MovementDecay {
     revision: u64,
     // Cooldowns expire without restoring an appearance.
     restore: Option<EntryFacts>,
+    period: Option<NonZeroU64>,
     /// Remote resets restore visibility and the previous collision override too.
     overlay: Option<(bool, Option<bool>)>,
 }
@@ -297,6 +299,7 @@ impl CallbackStates {
                     MovementDecay {
                         revision,
                         restore: Some(*restore),
+                        period: None,
                         overlay: None,
                     },
                 );
@@ -332,6 +335,7 @@ impl CallbackStates {
                     MovementDecay {
                         revision,
                         restore: Some(*restore),
+                        period: None,
                         overlay: None,
                     },
                 );
@@ -358,6 +362,7 @@ impl CallbackStates {
                     MovementDecay {
                         revision,
                         restore: Some(*restore),
+                        period: None,
                         overlay: None,
                     },
                 );
@@ -392,6 +397,7 @@ impl CallbackStates {
                         MovementDecay {
                             revision,
                             restore: Some(*restore),
+                            period: None,
                             overlay: None,
                         },
                     );
@@ -430,6 +436,7 @@ impl CallbackStates {
                         MovementDecay {
                             revision: *revision,
                             restore: Some(*restore),
+                            period: None,
                             overlay: None,
                         },
                     );
@@ -459,6 +466,7 @@ impl CallbackStates {
                     MovementDecay {
                         revision,
                         restore: Some(*restore),
+                        period: None,
                         overlay,
                     },
                 );
@@ -1200,6 +1208,7 @@ impl BundleFacts {
             MovementDecay {
                 revision,
                 restore: Some(restore),
+                period: None,
                 overlay: None,
             },
         );
@@ -1252,7 +1261,50 @@ impl BundleFacts {
             MovementDecay {
                 revision,
                 restore: Some(before),
+                period: None,
                 overlay: Some((false, passable)),
+            },
+        );
+        true
+    }
+
+    /// Publish a source-trap transition and schedule the reverse transition as one revision.
+    pub fn cycle_base_movement_item(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        alternate: EntryFacts,
+        now: u64,
+        period: NonZeroU64,
+    ) -> bool {
+        let (Some(revision), Some(due)) = (expected.checked_add(1), now.checked_add(period.get()))
+        else {
+            return false;
+        };
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let current = states.changed.get(&key).map_or_else(
+            || states.phase_revision(key).unwrap_or(0),
+            |(revision, _)| *revision,
+        );
+        if current != expected
+            || states.key_reserved(key)
+            || states.hidden.contains(&key)
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        states.changed.insert(key, (revision, after));
+        states.movement_decays.insert(
+            (due, key),
+            MovementDecay {
+                revision,
+                restore: Some(alternate),
+                period: Some(period),
+                overlay: None,
             },
         );
         true
@@ -1311,13 +1363,24 @@ impl BundleFacts {
             if states.timed_base_items.get(&key) == Some(&decay.revision) {
                 states.timed_base_items.remove(&key);
             }
-            if states
-                .changed
-                .get(&key)
-                .is_some_and(|(revision, _)| *revision == decay.revision)
+            if let Some(&(current_revision, before)) = states.changed.get(&key)
+                && current_revision == decay.revision
                 && let Some(revision) = decay.revision.checked_add(1)
             {
                 states.changed.insert(key, (revision, restore));
+                if let Some(period) = decay.period
+                    && let Some(due) = now.checked_add(period.get())
+                {
+                    states.movement_decays.insert(
+                        (due, key),
+                        MovementDecay {
+                            revision,
+                            restore: Some(before),
+                            period: Some(period),
+                            overlay: None,
+                        },
+                    );
+                }
                 if let Some((hidden, passable)) = decay.overlay {
                     if hidden {
                         states.hidden.insert(key);
@@ -3484,6 +3547,37 @@ mod lifecycle_tests {
         assert_eq!(restored.object_revision(1), 0);
         assert_eq!(restored.next_movement_decay_time(), None);
         Ok(())
+    }
+
+    #[test]
+    fn recurring_movement_decay_rearms_and_respects_the_object_revision() {
+        let facts = BundleFacts::default();
+        let open = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 2145,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: true,
+            count: 1,
+            sub_type: 0,
+        };
+        let closed = EntryFacts {
+            appearance_id: 2146,
+            ..open
+        };
+        let period = NonZeroU64::MIN;
+        assert!(facts.cycle_base_movement_item(1, 0, closed, open, 10, period));
+        assert_eq!(facts.next_movement_decay_time(), Some(11));
+        assert_eq!(facts.expire_movement_items(10), 0);
+        assert_eq!(facts.expire_movement_items(11), 1);
+        assert_eq!(facts.next_movement_decay_time(), Some(12));
+        assert_eq!(facts.expire_movement_items(12), 1);
+        assert_eq!(facts.object_revision(1), 3);
+        assert!(facts.apply_quest_callback(1, 3, closed, &[], &[], false, None));
+        assert_eq!(facts.expire_movement_items(13), 0);
+        assert_eq!(facts.object_revision(1), 4);
+        assert_eq!(facts.next_movement_decay_time(), None);
     }
 
     #[test]

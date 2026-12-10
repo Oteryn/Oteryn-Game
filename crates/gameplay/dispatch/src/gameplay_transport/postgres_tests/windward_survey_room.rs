@@ -1,5 +1,7 @@
 //! Windward entry, return, and optional survey through framed commands.
 //! Only the earlier Stag stage is seeded, inside this disposable fixture.
+#[path = "client_e2e/w15d.rs"]
+mod client_e2e;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,11 +58,15 @@ const fn point(x: u16, y: u16, floor: i8) -> Position {
 
 #[test]
 fn windward_survey_room_native_route_and_optional_report() -> TestResult {
+    run_survey(false)
+}
+
+fn run_survey(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("windward-survey-room", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("windward-survey-room", move || {
+        run(async move |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "windward_survey", false, false).await?;
             super::prepare_current_session(&h).await?;
@@ -292,6 +298,13 @@ fn windward_survey_room_native_route_and_optional_report() -> TestResult {
             seed_quest_prerequisites(&h, &owner, &admitted, &[(STAG.into(), RESTORED)], 180)
                 .await?;
             owner.refresh_quest_session(session, false).await;
+            if client {
+                client_e2e::exercise(&h, &owner, admitted, npc, character).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let before = saved_quest(&h, character).await?;
             let items = live_items(&h).await?;
             for _ in 0..2 {

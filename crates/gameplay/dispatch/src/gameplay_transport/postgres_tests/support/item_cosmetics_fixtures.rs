@@ -118,7 +118,7 @@ pub(super) fn scenario(
         Some(positive::Case::Outfit | positive::Case::ProductionOutfit) => {
             "oteryn:item.tibia.i16252"
         }
-        Some(positive::Case::ProductionMount) => "oteryn:item.tibia.i23538",
+        Some(positive::Case::ProductionMount | positive::Case::ClientMount(_)) => "oteryn:item.tibia.i23538",
         Some(positive::Case::Pegasus) => "oteryn:item.tibia.i48424",
         _ if afflicted => "oteryn:item.tibia.i12551",
         _ => "oteryn:item.tibia.i6579",
@@ -148,6 +148,7 @@ pub(super) fn scenario(
                     | positive::Case::ProductionParts
                     | positive::Case::ProductionOtOnly
                     | positive::Case::ProductionMount
+                    | positive::Case::ClientMount(_)
                     | positive::Case::Pegasus
             )
         );

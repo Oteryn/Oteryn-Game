@@ -1,5 +1,8 @@
 use super::appearance_change_postgres_fixtures::observer_visibility_tests as observer;
 
+#[path = "client_e2e/c05.rs"]
+mod c05;
+
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 
 use super::fixture::{Harness, debug, id, run};
@@ -35,6 +38,7 @@ use std::num::NonZeroU32;
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     Happy,
     InvalidNames,
     ResourceRefusals,
@@ -91,6 +95,10 @@ fn exiva_lost_reply_resumes_once_and_fences_the_old_generation() -> TestResult {
     )
 }
 
+pub(super) fn client_case(name: &'static str) -> TestResult {
+    run_case(Case::Client, name)
+}
+
 fn run_case(case: Case, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -110,7 +118,10 @@ async fn exercise(admin: String, case: Case) -> TestResult {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     let _schedule = test_clock::set(Schedule::default(), 0);
     let h = Harness::create_with_admission_seed(admin, "c05_find_person", false, false).await?;
-    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| run_fixture(h, case).await).await
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| {
+        run_fixture(h, case).await
+    })
+    .await
 }
 
 async fn run_fixture(h: &Harness, case: Case) -> TestResult {
@@ -310,6 +321,15 @@ async fn run_fixture(h: &Harness, case: Case) -> TestResult {
     let start = owner.owner_now().get();
     clock.set(start);
     let result = match case {
+        Case::Client => {
+            let before = caster_mana(&owner, &admitted).await?;
+            c05::exercise(&owner, admitted, find_person, before).await?;
+            assert_eq!(
+                mana_receipts(h, admitted.game_session_id).await?,
+                [(i64::from(before), i64::from(before - 20))]
+            );
+            Ok(())
+        }
         Case::Happy => {
             happy(
                 h,

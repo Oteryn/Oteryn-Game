@@ -18,6 +18,8 @@ use oteryn_protocol_oteryn::task_board as wire;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TASK_BOARD_LOST_ACK: ();
+    pub(super) static TASK_BOARD_FEE_READ:
+        (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 }
 
 #[path = "bounty_talisman.rs"]
@@ -244,7 +246,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.
         let permit = match self.task_board_lane_after_kills().await {
-            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Acquired(Some(permit)) => permit,
+            super::CheckoutOutcome::Acquired(None) => return TaskBoardReply::Rejected,
             super::CheckoutOutcome::Busy(busy) => {
                 super::park_command(busy);
                 return TaskBoardReply::Unavailable;
@@ -280,6 +283,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(backpack) => backpack,
                 Err(_) => return TaskBoardReply::Rejected,
             };
+            #[cfg(test)]
+            if let Ok((read, bind)) =
+                TASK_BOARD_FEE_READ.try_with(|(read, bind)| (Arc::clone(read), Arc::clone(bind)))
+            {
+                read.notify_one();
+                bind.notified().await;
+            }
             let runtime = self.runtime.lock().await;
             super::charm_progression::fee_change(
                 self,

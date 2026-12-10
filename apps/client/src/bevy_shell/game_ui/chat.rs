@@ -23,6 +23,9 @@ mod submission;
 mod tests;
 mod widgets;
 
+#[cfg(test)]
+pub(in crate::bevy_shell) use widgets::fixture_transcript_text;
+
 #[derive(Resource)]
 struct ChatState {
     generation: Option<u64>,

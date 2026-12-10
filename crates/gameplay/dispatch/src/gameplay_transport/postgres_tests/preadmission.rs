@@ -5,6 +5,7 @@ use super::{
     TestResult,
     fixture::{debug, id},
 };
+use crate::durability::DurabilityRoot;
 use crate::foundation::FoundationProtocolError;
 use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, GameSessionId};
 use crate::gameplay_transport::connection::{
@@ -78,8 +79,10 @@ fn preadm_handshake_has_one_concurrent_winner_and_rejects_consumed_grant_replay(
                     let (mut server_a, mut client_a) = tokio::io::duplex(1 << 20);
                     let (mut server_b, mut client_b) = tokio::io::duplex(1 << 20);
                     let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(40), async {
-                        tokio::join!(admit_frame(&mut server_a, &frame, &owner, &Identifiers(91)),
-                                     admit_frame(&mut server_b, &frame, &owner, &Identifiers(92)))
+                        tokio::join!(
+                            DurabilityRoot::with_holder_owner(admit_frame(&mut server_a, &frame, &owner, &Identifiers(91))),
+                            DurabilityRoot::with_holder_owner(admit_frame(&mut server_b, &frame, &owner, &Identifiers(92))),
+                        )
                     }).await?;
                     drop(server_a); drop(server_b);
                     let mut bytes_a = Vec::new(); let mut bytes_b = Vec::new();

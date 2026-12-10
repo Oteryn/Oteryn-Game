@@ -8,5 +8,5 @@ fn l6_spirit_three_retained_wills_unlock_only_confession() -> TestResult {
         return Ok(());
     }
     eprintln!("POSTGRES_CASE_STARTED l6_spirit");
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-questpc4-spirit")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-questpc4-spirit")
 }

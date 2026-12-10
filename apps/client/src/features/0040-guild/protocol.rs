@@ -25,7 +25,7 @@ impl Outbox {
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
         let mut replies = vec![reply];
         if refresh {
-            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. })) {
+            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. })) {
                 lock(&self.0).connection.notices.confirm(
                     crate::play::mailbox::logout::ExchangeSlot::Guild,
                     tr!("Guild action accepted"),

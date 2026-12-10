@@ -122,7 +122,7 @@ pub(super) async fn unequip_after_queued_deaths(
         .await?;
     assert_eq!(
         attempted?,
-        EquipmentMoveResult::Unknown,
+        EquipmentMoveResult::Deferred,
         "unresolved earlier rewards keep the equipment command retryable"
     );
     assert!(

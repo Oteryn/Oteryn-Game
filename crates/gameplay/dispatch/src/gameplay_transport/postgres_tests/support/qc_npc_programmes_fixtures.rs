@@ -796,7 +796,10 @@ pub(super) async fn with_wire<T>(
     };
     let (end, result) = tokio::time::timeout(
         Duration::from_secs(45),
-        super::fixture::join_two(Box::pin(serving), driving),
+        super::fixture::join_two(
+            Box::pin(crate::durability::DurabilityRoot::with_holder_owner(serving)),
+            driving,
+        ),
     )
     .await?;
     let ConnectionEnd::AdmittedThenDisconnected(current) = end else {

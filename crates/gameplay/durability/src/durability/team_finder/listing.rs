@@ -94,6 +94,18 @@ pub async fn apply_leader_listing_in_transaction(
     if let Some(replay) = leader_receipt(tx, identity, command, binding).await? {
         return Ok(replay);
     }
+    // The item fence locks the session row but also permits reconnectable
+    // sessions for recovery work. Authoring requires an active controller.
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+          WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2)",
+    )
+    .bind(authority.game_session_id().as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !active {
+        return Err(reject("team finder active leader session"));
+    }
     let (changed, applicants) = if let Some(listing) = listing {
         let (kind, first, area) = match listing.target {
             TeamTarget::Boss(id) => (1_i16, id, None),

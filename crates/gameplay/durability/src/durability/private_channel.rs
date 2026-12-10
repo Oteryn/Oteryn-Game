@@ -162,7 +162,8 @@ async fn current(
     let Ok(account) = assert_session_fence(tx, fence, node).await? else {
         return Ok(None);
     };
-    let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2 AND current_transport_ref IS NOT NULL AND control_loss_epoch IS NULL)")
+    // A committed reconnect keeps its prior loss epoch and binds a new active transport.
+    let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2 AND current_transport_ref IS NOT NULL)")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if !active {
         return Ok(None);

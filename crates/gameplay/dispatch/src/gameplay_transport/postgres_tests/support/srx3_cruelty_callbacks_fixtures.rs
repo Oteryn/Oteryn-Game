@@ -314,7 +314,7 @@ pub(super) fn run_source_entry_case(
                 use_with_map_item: None,
                 ..intent.clone()
             };
-            let reply = super::quest_world_callbacks_fixtures::wire(
+            let reply = super::quest_world_callbacks_fixtures::wire_when_ready(
                 &view,
                 &mut admitted,
                 1,
@@ -343,7 +343,7 @@ pub(super) fn run_source_entry_case(
                 )
                 .await?
             } else {
-                super::quest_world_callbacks_fixtures::wire(&view, &mut admitted, 2, 2, payload.clone())
+                super::quest_world_callbacks_fixtures::wire_when_ready(&view, &mut admitted, 2, 2, payload.clone())
                     .await?
             };
             assert_eq!(
@@ -368,7 +368,7 @@ pub(super) fn run_source_entry_case(
                 .ok_or("replayed source use")?;
             assert_eq!(repeated.disposition, UseDisposition::Committed);
             let cooldown =
-                super::quest_world_callbacks_fixtures::wire(&view, &mut admitted, 3, 2, payload).await?;
+                super::quest_world_callbacks_fixtures::wire_when_ready(&view, &mut admitted, 3, 2, payload).await?;
             assert_eq!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&cooldown)
                     .map_err(debug)?,

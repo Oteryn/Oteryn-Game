@@ -1119,7 +1119,27 @@ fn reserve_move(
         destination,
     }, true)
     .map_err(debug)?;
-    super::item_mutation_receipt::reserve(owner, admitted, &wire)
+    if !admitted.continuity.selected_capabilities.command_selected(items::COMMAND_TYPE_ITEM_MOVE_INTENT) {
+        return super::item_mutation_receipt::reserve(owner, admitted, &wire);
+    }
+    // Resume checks the retained command against the negotiated capability,
+    // actor, and fence. Reserve the same binding as real command-9 ingress.
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    let ingress = &owner.states.command_ingress;
+    let command_id = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).map_err(debug)?);
+    let view = oteryn_protocol_oteryn::ClientCommandView {
+        command_id,
+        command_type: items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        payload: &wire,
+    };
+    let mut stream = SessionCommandStream::open(Some(ingress), admitted).ok_or("open move ingress")?;
+    assert!(matches!(
+        stream.begin_command(view, admitted, admitted.continuity.server_sequence, false),
+        Ok(CommandAction::Execute)
+    ));
+    ingress.bind_item_move(admitted, view).ok_or("retain move ingress")?;
+    Ok((stream, reference))
 }
 
 async fn assert_recovered_move(
@@ -1243,7 +1263,7 @@ async fn multi_item_collect(
 
 async fn inbox_recovery(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+    mut admitted: AdmittedSession,
     h: &Harness,
     case: Case,
 ) -> TestResult {
@@ -1275,6 +1295,20 @@ async fn inbox_recovery(
     let modern = matches!(case, Case::ContendedModernInbox | Case::ContendedExactMailReplay);
     if !modern {
         owed::remove_collect_schema(h).await?;
+    }
+    if matches!(case, Case::ContendedModernInbox) {
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+        use oteryn_protocol_oteryn::{
+            item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        };
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+        )
+        .filter(|caps| caps.contains(CAPABILITY_ITEM_VIEW_MOVE_V1))
+        .ok_or("Inbox move capabilities")?;
     }
     let (stream, reference) = reserve_move(owner, &admitted, ItemMoveDestination::MainBackpack)?;
     owner.mark_item_mutation(reference, ItemMutationReceipt::InboxWithdrawal(parcel));

@@ -4,6 +4,10 @@ use super::creature_push_fixtures::scenario;
 
 #[test]
 fn creature_push_real_dispatch_moves_and_refuses_on_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {

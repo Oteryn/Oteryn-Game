@@ -10,7 +10,7 @@ use crate::foundation::{
     ChannelId, ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, WorldId,
 };
 use crate::gameplay_transport::{
-    ComposedFreshAdmission,
+    AdmissionRetryBudget, ComposedFreshAdmission, actor_spell::TrainingSave,
     connection::{AdmittedSession, FirstEntryOutcome, SessionContinuity},
     kill_reward::{DrainOutcome, KillSink, TakeOutcome},
 };
@@ -487,13 +487,19 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
     };
     // A contributor's actor-end hook must settle the other principal's queued kill before
     // saving; otherwise that contributor can log out before receiving its proficiency credit.
-    assert!(matches!(
-        owner
-            .save_spell_training(players[1].0, players[1].1, true)
-            .await,
-        crate::gameplay_transport::actor_spell::TrainingSave::Saved
-            | crate::gameplay_transport::actor_spell::TrainingSave::NotApplicable
-    ));
+    // The command budget cancelled an in-flight kill or training write in CI.
+    // This forced checkpoint models a lifecycle save with the existing root budget.
+    let (actor, session) = players[1];
+    {
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, owner.root)?;
+        let saved = owner
+            .save_spell_training_with_budget(actor, session, true, &budget)
+            .await;
+        assert!(
+            matches!(saved, TrainingSave::Saved | TrainingSave::NotApplicable),
+            "contributor's forced training checkpoint: {saved:?}"
+        );
+    }
     assert_eq!(
         owner.drain_kill_rewards(players[0].1).await,
         DrainOutcome::Drained

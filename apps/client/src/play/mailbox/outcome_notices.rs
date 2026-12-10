@@ -1,4 +1,4 @@
-#[cfg(bevy_shell)]
+#[cfg(any(test, bevy_shell))]
 use super::PlayLink;
 use super::logout::{ExchangeId, ExchangeSlot};
 use super::{Mailbox, SharedMailbox, lock};
@@ -295,8 +295,9 @@ impl Journal {
     }
 }
 
-#[cfg(bevy_shell)]
+#[cfg(any(test, bevy_shell))]
 impl PlayLink {
+    #[cfg(bevy_shell)]
     pub(crate) fn take_live_receipt_results(&self) -> Option<String> {
         let mut mailbox = lock(&self.mailbox);
         let notices = &mailbox.connection.notices;
@@ -315,20 +316,31 @@ impl PlayLink {
         Some(messages.into_iter().collect::<Vec<_>>().join("\n"))
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn present_receipt_results_in_chat(&self) {
+        use oteryn_client_ui::chat::NoticeScope;
         let mut mailbox = lock(&self.mailbox);
         if mailbox.terminal_claimed() {
             return;
         }
-        let messages = std::mem::take(&mut mailbox.connection.notices.receipt_results);
         if mailbox
             .chat
             .feedback
             .as_ref()
-            .is_some_and(|text| messages.contains(text))
+            .is_some_and(|text| mailbox.connection.notices.receipt_results.contains(text))
         {
             mailbox.chat.feedback = None;
         }
+        let console = &mailbox.chat.console;
+        if !console.filters.status
+            || !matches!(
+                crate::play::feature_0007_chat::view::transcript_notice_scope(console),
+                Some(NoticeScope::Combined { .. })
+            )
+        {
+            return;
+        }
+        let messages = std::mem::take(&mut mailbox.connection.notices.receipt_results);
         let received = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -361,6 +373,7 @@ impl PlayLink {
         messages.join("\n")
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn imbue_outcome_notice(&self) -> Option<&'static str> {
         lock(&self.mailbox)
             .connection
@@ -435,7 +448,7 @@ mod tests {
 impl super::Outbox {
     pub(crate) fn report_test_receipts(&self) {
         let mut mailbox = lock(&self.0);
-        Receipt::report(&mut mailbox, "Sold 3 units");
+        Receipt::report(&mut mailbox, "Sold 3 units for 36 gold");
         Receipt::report(&mut mailbox, "Offline training started");
     }
 }

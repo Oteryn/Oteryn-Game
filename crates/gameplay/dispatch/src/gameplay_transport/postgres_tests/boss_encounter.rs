@@ -835,12 +835,15 @@ fn cooldown_scenario(history_probe: HistoryProbe) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(history_probe).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(history_probe, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "boss cooldown E2E panicked")??;
     Ok(())
 }
-fn scenario(history_probe: HistoryProbe) -> TestResult {
+#[path = "client_e2e/w02.rs"]
+mod client_e2e;
+
+fn scenario(history_probe: HistoryProbe, client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -891,6 +894,14 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
             &[CAPABILITY_BOSS_ENCOUNTER_V1],
         )
         .ok_or("boss capability not offered")?;
+        if client {
+            let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         // A typed Instance handle cannot borrow the current Channel player's slot, even
         // when World, UUID bytes and every actor/session generation are identical.
         let scope = deps.actor.runtime_scope();

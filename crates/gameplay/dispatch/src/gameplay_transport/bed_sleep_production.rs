@@ -78,11 +78,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(map) = self.bundle_map() else {
                 return Ok(UseOutcome::rejected());
             };
-            Some(
-                self.house_base_decoration_facts(&context, map.overlay.base().digest())
-                    .await
-                    .ok_or(crate::durability::DurabilityError::InvalidStoredState)?,
-            )
+            let Some(changes) = self
+                .house_base_decoration_facts_checked(&context, map.overlay.base().digest())
+                .await?
+            else {
+                return Ok(UseOutcome::rejected());
+            };
+            Some(changes)
         } else {
             None
         };

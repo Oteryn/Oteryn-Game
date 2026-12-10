@@ -1500,6 +1500,9 @@ fn scenario(
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        if panpipe {
+            deps.bind_lease(fence).await?;
+        }
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")

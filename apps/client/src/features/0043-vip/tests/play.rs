@@ -9,6 +9,7 @@ use std::time::Duration;
 
 struct Peer {
     added: bool,
+    close_after_remove: bool,
 }
 impl Stepper for Peer {
     fn vip_selected(&self) -> bool {
@@ -20,8 +21,16 @@ impl Stepper for Peer {
         if request.operation == vip::Operation::Add {
             assert_eq!(request.text, "Alice");
             self.added = true;
+        } else if request.operation == vip::Operation::Remove {
+            assert!(self.added);
+            assert_eq!(request.number, 1);
+            self.added = false;
         } else {
             assert_eq!(request.operation, vip::Operation::Query);
+            if self.close_after_remove && !self.added {
+                assert_eq!(request.number, 0);
+                return Err(SessionError::SessionUnusable);
+            }
         }
         let payload = vip::encode_result(
             1,
@@ -69,7 +78,7 @@ fn vip_query_uses_the_wire_codec_and_applies_the_server_view()
         };
         let command =
             oteryn_client_ui::vip::request(&mut panel, Intent::Query(0)).ok_or("command")?;
-        let response = Peer { added: true }.vip(&command).await?;
+        let response = Peer { added: true, close_after_remove: false }.vip(&command).await?;
         oteryn_client_ui::vip::apply_result(&mut panel, &response);
         assert!(panel_text(&panel).contains("Alice"));
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
@@ -103,7 +112,7 @@ fn vip_shell_shortcut_runs_through_the_session_loop()
                     ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
                 };
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: false }, incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { added: false, close_after_remove: false }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -558,7 +567,7 @@ fn vip_filter_fetches_remaining_names_without_switching_the_displayed_page()
             runtime.block_on(async {
                 use crate::play::{play_channel, run_session};
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: true }, incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { added: true, close_after_remove: false }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -622,7 +631,7 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
         groups: vec![],
     })
     .ok_or(SessionError::SessionUnusable)?;
-    crate::play::feature_0043_vip::protocol::send_vip(&mut Peer { added: true }, &outbox, &query)
+    crate::play::feature_0043_vip::protocol::send_vip(&mut Peer { added: true, close_after_remove: false }, &outbox, &query)
         .await?;
     assert!(
         link.chat_panel()
@@ -637,5 +646,29 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
             .as_ref()
             .is_some_and(|page| page.contains("Alice"))
     );
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test(start_paused = true)]
+async fn vip_remove_survives_eof_during_first_page_refresh()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _, outbox) = crate::play::play_channel();
+    let mut peer = Peer { added: true, close_after_remove: true };
+    let command = VipCommand::new(&vip::Request {
+        operation: vip::Operation::Remove,
+        number: 1,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    }).ok_or("remove command")?;
+    assert!(matches!(
+        crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &command).await,
+        Err(SessionError::SessionUnusable)
+    ));
+    assert!(!peer.added);
+    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+    assert!(link.terminal_outcomes().contains("VIP contact removed."));
     Ok(())
 }

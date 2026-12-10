@@ -11,12 +11,20 @@ pub(super) fn run_case(
     name: &str,
     scenario: impl FnOnce() -> TestResult + Send + 'static,
 ) -> TestResult {
+    run_case_with_stack(name, 64 << 20, scenario)
+}
+
+pub(super) fn run_case_with_stack(
+    name: &str,
+    stack_bytes: usize,
+    scenario: impl FnOnce() -> TestResult + Send + 'static,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = Instant::now();
     std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack_bytes)
         .spawn(move || scenario().map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "anti-duplication scenario thread panicked")??;

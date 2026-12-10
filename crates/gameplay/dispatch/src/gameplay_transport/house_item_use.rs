@@ -90,6 +90,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(receipt))) => {
+                // This live owner must still hold the named-House actor. The
+                // receipt itself also serves historical recovery after exit.
+                let current = {
+                    let runtime = self.runtime.lock().await;
+                    HouseActionContext::from_native_owner(
+                        &runtime,
+                        actor,
+                        command.game_session_id,
+                        fence,
+                    )
+                    .is_ok()
+                };
+                if !current {
+                    return Ok(refuse(UseDisposition::StaleState));
+                }
                 let _ = self.finish_house_clue(actor, &request, &receipt).await;
                 return Ok(refuse(receipt.disposition));
             }
@@ -619,9 +634,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             });
         }
-        let base_changes = self
-            .house_base_decoration_facts(&context, map.overlay.base().digest())
-            .await?;
+        let Some(base_changes) = self
+            .house_base_decoration_facts_checked(&context, map.overlay.base().digest())
+            .await
+            .ok()?
+        else {
+            // Access changed while the player was inside. Publish no House map update.
+            return Some(Ok(None));
+        };
         let base_facts = map.facts.base_only();
         let facts = super::world_map::DecoratedFacts {
             base: &base_facts,

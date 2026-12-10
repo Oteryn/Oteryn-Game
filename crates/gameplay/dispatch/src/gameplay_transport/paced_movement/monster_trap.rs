@@ -1,6 +1,8 @@
 //! Crystal `data/scripts/movements/trap.lua:23-44,59-69` (201189f8) for monsters.
 
-use super::special_movement::{TileEntries, Trap, tile_entries, tile_position, transform, trap};
+use super::special_movement::{
+    TileEntries, Trap, tile_entries, tile_position, transform, transform_trap, trap,
+};
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::owner_timer::SemanticTimeMicros;
@@ -33,7 +35,14 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
         {
             for (key, entry) in entries {
                 if matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530) {
-                    transform(map, key, entry.appearance_id - 1);
+                    transform_trap(
+                        map,
+                        key,
+                        entry,
+                        entry.appearance_id - 1,
+                        now,
+                        &states.owner_wake,
+                    );
                 }
             }
         }
@@ -88,7 +97,7 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
             else {
                 continue;
             };
-            if transform(map, *key, rule.closed) {
+            if transform_trap(map, *key, *entry, rule.closed, now, &states.owner_wake) {
                 spike_trap_hit(runtime, states, step.actor, *key, rule, now);
             }
         }
@@ -489,6 +498,10 @@ mod tests {
         }
         apply_monster_trap_steps(&mut runtime, &states, map, 1_000_000);
         let after_step_in = appearance()?;
+        let recurring_blade = trap == 2145 && !protection_zone && !volatile && !phase;
+        if recurring_blade {
+            assert_eq!(map.facts.next_movement_decay_time(), Some(11_000_000));
+        }
         let health_after = if trap == 12187 && !runtime.contains_live_creature(rat) {
             0
         } else {
@@ -514,6 +527,13 @@ mod tests {
         }));
         apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
         let after_step_out = appearance()?;
+        if recurring_blade {
+            map.facts.expire_movement_items(11_000_000);
+            assert_eq!(appearance()?, 2145, "step-out supersedes the entry timer");
+            assert_eq!(map.facts.next_movement_decay_time(), Some(11_000_001));
+            map.facts.expire_movement_items(11_000_001);
+            assert_eq!(appearance()?, 2146, "step-out arms the open blade's timer");
+        }
         if volatile {
             let current = map.facts.movement_items(pos);
             assert_eq!(current.len(), original_created.len());

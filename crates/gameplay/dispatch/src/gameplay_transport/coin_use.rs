@@ -11,7 +11,7 @@ use crate::durability::coin_exchange::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
-use crate::durability::item_use::ItemUseInventory;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -209,6 +209,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => Some(not_possible()),
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 Some(UseOutcome::rejected())
+            }
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                // Keep the exact toggle receipt binding for recovery. Retrying the
+                // intent as a fresh toggle could reverse the committed operation.
+                super::command_write::record_unresolved();
+                None
             }
             Err(_) => None,
         }
@@ -672,6 +678,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(inventory) => inventory,
+            Err(ItemUseError::AuthorityRejected) => {
+                // A failed live fence is distinct from a known conversion refusal.
+                self.states.command_ingress.set_use_receipt(reference, None);
+                return Some(None);
+            }
             Err(_) => {
                 self.states.command_ingress.set_use_receipt(reference, None);
                 super::command_write::record_read_failed();

@@ -4,5 +4,5 @@ use super::TestResult;
 
 #[test]
 fn questpc6_fibula_native_cavern_goals_capture_replay_refusals_and_cap_eight() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-fibula-native-goals")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-fibula-native-goals")
 }

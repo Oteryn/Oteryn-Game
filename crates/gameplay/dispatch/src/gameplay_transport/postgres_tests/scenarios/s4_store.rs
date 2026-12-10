@@ -141,6 +141,10 @@ fn scenario() -> TestResult {
         let item: [u8; 16] = item.as_slice().try_into()?;
         assert_eq!(count(&h,"SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i28552' AND quantity=1 AND lifecycle=1").await?,1);
         let bought = snapshot(&h).await?;
+        {
+            let p = platform.lock().map_err(|_| "Platform ledger")?;
+            assert_eq!((p.purchases, p.balance, p.receipts), (1, 35, 1));
+        }
         assert_eq!(
             exchange(
                 &owner,
@@ -154,8 +158,13 @@ fn scenario() -> TestResult {
         assert_eq!(snapshot(&h).await?, bought);
         {
             let p = platform.lock().map_err(|_| "Platform ledger")?;
-            assert_eq!((p.purchases, p.balance, p.receipts), (1, 35, 2));
+            assert_eq!(
+                (p.purchases, p.balance, p.receipts),
+                (1, 35, 1),
+                "a retained delivery must not charge or publish again"
+            );
         }
+        publish_pvp_field_policy(&h, fence.runtime_scope).await?;
         at_locker(&mut owner, admitted).await?;
         let retrieve = oteryn_protocol_oteryn::depot_search::Request::Retrieve {
             client_id: 28552,

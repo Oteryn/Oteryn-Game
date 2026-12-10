@@ -591,5 +591,5 @@ fn s6fu1_answered_hireling_checkout_survives_exit() {
     }
     outbox.store_modal_answered(answer);
     outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
-    assert!(link.terminal_outcomes().contains("Hireling purchase confirmed."));
+    assert!(link.terminal_outcomes().contains("Hireling checkout answered. The purchase outcome is unknown."));
 }

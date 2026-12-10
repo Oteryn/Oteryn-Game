@@ -98,12 +98,14 @@ impl Outbox {
         mailbox.highscores = Default::default();
         mailbox.highscores_shutdown = true;
         mailbox.sanctions = Default::default();
+        mailbox.notices.tutorial.clear();
         mailbox.tutorial_vocation = Default::default();
         mailbox.chat.guild = Default::default();
         mailbox.chat.guild_selected = false;
         mailbox.chat.guild_open = false;
         mailbox.npc_shop = Default::default();
         mailbox.dialogue = Default::default();
+        mailbox.npc_reply_expected = None;
         mailbox.dialogue_shutdown = true;
         mailbox.chat_public.speech_selected = false;
         mailbox.chat_public.pending = false;
@@ -324,6 +326,7 @@ impl Drop for PlayLink {
         mailbox.highscores_shutdown = true;
         mailbox.npc_shop = Default::default();
         mailbox.dialogue = Default::default();
+        mailbox.npc_reply_expected = None;
         mailbox.dialogue_shutdown = true;
         mailbox.vip.open = false;
         mailbox.inventory_shutdown = true;

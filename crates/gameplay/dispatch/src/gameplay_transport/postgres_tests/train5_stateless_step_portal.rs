@@ -65,7 +65,7 @@ fn scenario(case: Case) -> TestResult {
         run(async move |admin| {
             let h = Harness::create_with_admission_seed(admin, "train5_waterfall", false, false)
                 .await?;
-            super::prepare_current_session(&h).await?;
+            let admission = super::prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
@@ -153,23 +153,18 @@ fn scenario(case: Case) -> TestResult {
                 )
                 .map_err(debug)?;
             admitted.item_fence = Some(fence.item_fence());
+            super::tutorial_vitals_fixture::publish_native_activation(&h, &activated).await?;
+            h.root
+                .initialize_admission_equipment(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    identity.server_artifact_digest(),
+                    admission.operation(),
+                )
+                .await
+                .map_err(debug)?;
             if matches!(case, Case::Route) {
-                sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
-                    .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-                sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
-                    .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(identity.server_artifact_digest().as_slice())
-                    .bind(identity.client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
-                let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
-                h.root
-                    .initialize_admission_equipment(
-                        &authority,
-                        &h.node,
-                        &fence.item_fence(),
-                        identity.server_artifact_digest(),
-                        fresh.operation(),
-                    )
-                    .await
-                    .map_err(debug)?;
                 h.root
                     .grant_starter_items(
                         &authority,

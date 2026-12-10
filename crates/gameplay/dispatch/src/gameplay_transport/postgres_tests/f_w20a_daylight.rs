@@ -17,6 +17,9 @@ use oteryn_protocol_oteryn::{
 };
 use tokio::io::{AsyncReadExt, DuplexStream};
 
+#[path = "client_e2e/w20a.rs"]
+mod client_e2e;
+
 const SPATIAL: &[u32] = &[6];
 const LIGHT: &[u32] = &[6, 19];
 
@@ -31,6 +34,7 @@ const DAWN: &[u8] = &[8, 232, 2, 16, 47, 24, 215, 1]; // 06:00
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     Cycle,
     NoCapability,
     MissingAtJoin,
@@ -244,6 +248,14 @@ fn scenario(case: Case, name: &str) -> TestResult {
             minute: Cell::new((!matches!(case, Case::MissingAtJoin)).then_some(1046)),
         };
 
+        if matches!(case, Case::Client) {
+            let result = client_e2e::exercise(&h, admitted, &clock).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         let clock_ref = &clock;
         let peer = async move {
             let mut reader = FrameReader::default();
@@ -281,6 +293,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
                     // acknowledges or applies its sequence. Resume uses its pre-dusk cursor.
                     delta(&mut reader, &mut client, 0, DUSK).await?;
                 }
+                Case::Client => return Err("client clock handled above".into()),
                 Case::MissingAtJoin => unreachable!(),
             }
             Ok(())

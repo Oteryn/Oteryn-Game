@@ -288,10 +288,10 @@ struct MoveAuthority {
     inventory: RefCell<Option<InventoryItems>>,
     after_take: Option<InventoryItems>,
     targets: RefCell<VecDeque<Option<ItemTargetObservation>>>,
-    /// EQUIP-WIRE-1: the equipment replay read, one equipment move result and the inventory
+    /// EQUIP-WIRE-1: the equipment replay read, move results and the inventory
     /// (with its slots) the owner shows after it commits.
     equip_replay: Option<EquipmentMoveReplay>,
-    equip_result: Cell<Option<EquipmentMoveResult>>,
+    equip_results: RefCell<VecDeque<EquipmentMoveResult>>,
     equip_moves: RefCell<Vec<(u64, EquipmentMove)>>,
     equipment: RefCell<Option<Vec<(EquipmentSlot, ViewItem)>>>,
     after_equip: Option<InventoryItems>,
@@ -317,7 +317,7 @@ impl MoveAuthority {
             after_take: None,
             targets: RefCell::new(targets.into()),
             equip_replay: Some(EquipmentMoveReplay::Absent),
-            equip_result: Cell::new(None),
+            equip_results: RefCell::new(VecDeque::new()),
             equip_moves: RefCell::new(Vec::new()),
             equipment: RefCell::new(Some(Vec::new())),
             after_equip: None,
@@ -353,7 +353,7 @@ impl MoveAuthority {
         after: Option<InventoryItems>,
     ) -> Self {
         self.show(Some(shown));
-        self.equip_result = Cell::new(Some(result));
+        self.equip_results.get_mut().push_back(result);
         self.after_equip = after;
         self
     }
@@ -450,7 +450,11 @@ impl FreshAdmissionAuthority for MoveAuthority {
         self.equip_moves
             .borrow_mut()
             .push((command.command_id, request));
-        let result = self.equip_result.take().expect("one equipment move");
+        let result = self
+            .equip_results
+            .borrow_mut()
+            .pop_front()
+            .expect("equipment move result");
         if result == EquipmentMoveResult::Committed {
             self.show(self.after_equip.clone());
         }
@@ -1828,25 +1832,26 @@ fn an_unreadable_receipt_returns_a_sequenced_refusal() -> TestResult {
     })
 }
 
+const EQUIP_OFFERED: &[OfferedCapability] = &[
+    OfferedCapability {
+        id: CAPABILITY_ITEM_VIEW_MOVE_V1,
+        requires: CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
+    },
+    OfferedCapability {
+        id: CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        requires: &[],
+    },
+    OfferedCapability {
+        id: CAPABILITY_ITEM_EQUIP_DROP_V1,
+        requires: &[CAPABILITY_ITEM_VIEW_MOVE_V1],
+    },
+];
+
 /// EQUIP-WIRE-1: capabilities 4, 6 and 12 equip one backpack entry by command 9, and its
 /// result and domain 9 delta carry the capability 12 encoding.
 #[test]
 fn capability_12_equips_a_backpack_entry_by_command_9() -> TestResult {
     run(async {
-        const EQUIP_OFFERED: &[OfferedCapability] = &[
-            OfferedCapability {
-                id: CAPABILITY_ITEM_VIEW_MOVE_V1,
-                requires: CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
-            },
-            OfferedCapability {
-                id: CAPABILITY_WORLD_SPATIAL_ENTITIES,
-                requires: &[],
-            },
-            OfferedCapability {
-                id: CAPABILITY_ITEM_EQUIP_DROP_V1,
-                requires: &[CAPABILITY_ITEM_VIEW_MOVE_V1],
-            },
-        ];
         let selected = SelectedCapabilities::select(EQUIP_OFFERED, &[4, 6, 12]).expect("select");
         assert_eq!(selected.as_slice(), [4, 6, 12]);
         let shown = inventory(&[1, 2]);
@@ -1900,6 +1905,62 @@ fn capability_12_equips_a_backpack_entry_by_command_9() -> TestResult {
         let ended = ended(end)?;
         assert_eq!(ended.next_command_id, 2);
         assert_eq!(ended.item_view, mirror.continuity());
+        Ok(())
+    })
+}
+
+#[test]
+fn extra_unequip_retries_reward_deferral_on_the_same_wire_command() -> TestResult {
+    run(async {
+        let shown = worn(&[1], &[(EquipmentSlot::Ammo, 2)]);
+        let view = wearing(shown.clone());
+        let mut authority = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
+            shown,
+            EquipmentMoveResult::Deferred,
+            Some(inventory(&[1, 2])),
+        );
+        authority
+            .equip_results
+            .get_mut()
+            .push_back(EquipmentMoveResult::Committed);
+        let mut admitted = session(ItemViewContinuity::default())?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(EQUIP_OFFERED, &[4, 6, 12]).expect("select");
+        let (end, frames) = serve(
+            &authority,
+            admitted,
+            &[command(
+                1,
+                COMMAND_TYPE_ITEM_MOVE_INTENT,
+                &into_backpack(entry(&view, 2)),
+            )?],
+        )
+        .await?;
+        let attempt = (
+            1,
+            EquipmentMove::Unequip {
+                item: instance(2),
+                from: EquipmentSlot::Ammo,
+            },
+        );
+        assert_eq!(*authority.equip_moves.borrow(), [attempt, attempt]);
+        let mut results = Vec::new();
+        for frame in &frames {
+            let envelope = decode_wire_envelope(frame)?;
+            if envelope.message_type() == oteryn_protocol_oteryn::MessageType::CommandResult {
+                results.push(oteryn_protocol_oteryn::decode_command_result(
+                    envelope.payload(),
+                )?);
+            }
+        }
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].command_id, 1);
+        assert_eq!(results[0].status, CommandStatus::Accepted);
+        assert_eq!(
+            results[0].payload,
+            encode_item_move_result_with_equip_drop(ItemMoveOutcome::Moved, true).map_err(fault)?,
+        );
+        assert_eq!(ended(end)?.next_command_id, 2);
         Ok(())
     })
 }
