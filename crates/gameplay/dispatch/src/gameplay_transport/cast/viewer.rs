@@ -212,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(node) = self.states.casts.get() else {
             return;
         };
-        let Some(facts) = self.cast_facts(admitted).await else {
+        let Ok(facts) = self.cast_facts(admitted).await else {
             return;
         };
         let Ok(Reply::Capture(permit)) = node.service.apply(Operation::Capture(facts)).await else {
@@ -235,7 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .into_iter()
             .filter_map(|m| relative_media(m, viewport))
             .collect();
-        let Some(current) = self.cast_facts(admitted).await else {
+        let Ok(current) = self.cast_facts(admitted).await else {
             return;
         };
         if facts.authority != current.authority {

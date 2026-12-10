@@ -93,7 +93,14 @@ impl CastOwner {
     pub fn slate(&mut self, facts: TargetFacts, now_ms: u64) -> Result<(), Error> {
         self.tick(now_ms)?;
         self.refresh(facts);
-        let target = facts.authority.current_game_session_id();
+        self.withhold_picture(facts.authority.current_game_session_id(), now_ms)
+    }
+
+    pub(super) fn withhold_picture(
+        &mut self,
+        target: GameSessionId,
+        now_ms: u64,
+    ) -> Result<(), Error> {
         let cast = self.casts.get(&target).ok_or(Error::Unavailable)?;
         let due = now_ms + u64::from(cast.settings.delay_seconds) * 1000;
         for viewer in self.viewers.values_mut().filter(|v| v.target == target) {
