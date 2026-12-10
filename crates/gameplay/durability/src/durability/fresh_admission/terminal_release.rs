@@ -17,6 +17,17 @@ impl FreshAdmissionStore {
         transition: &TerminalReleaseClaimTransitionV1,
         bed: Option<super::super::bed_sleep::BedSleepPlan>,
     ) -> Result<(i64, Option<super::super::bed_sleep::BedSleepOutcome>)> {
+        Box::pin(self.try_release_with_bed(transition, bed, false))
+            .await?
+            .ok_or(DurabilityError::InvalidStoredState)
+    }
+
+    async fn try_release_with_bed(
+        &self,
+        transition: &TerminalReleaseClaimTransitionV1,
+        bed: Option<super::super::bed_sleep::BedSleepPlan>,
+        require_pvp_clear: bool,
+    ) -> Result<Option<(i64, Option<super::super::bed_sleep::BedSleepOutcome>)>> {
         let encoded = encode_lifecycle(transition.evidence())?;
         let transition = transition.clone();
         let store = self.clone();
@@ -34,7 +45,7 @@ impl FreshAdmissionStore {
                     None => None,
                 };
                 super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
-                return Ok((prior, outcome));
+                return Ok(Some((prior, outcome)));
             }
             let session_id = evidence.operation.current_session().current_game_session_id();
             let current = store.current_session_locked(&mut tx, session_id).await?;
@@ -67,10 +78,26 @@ impl FreshAdmissionStore {
             let encoded_successors = evidence.transition.successors.iter().map(|row| encode_guard(row, store.guards.maximum_guard_bytes)).collect::<Result<Vec<_>>>()?;
             let decided_at: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&mut *tx).await?;
             let successors = transition.validate_locked(&rows, current, decided_at).map_err(|_| DurabilityError::Unavailable)?;
+            if require_pvp_clear {
+                // The victim's death writer uses the same admission relation
+                // lock. Observe its contributor deadlines before any terminal write.
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state
+                     WHERE character_id=encode($1,'hex')::uuid
+                       AND GREATEST(logout_block_until, kill_block_until) > clock_timestamp())",
+                )
+                .bind(current.current_character_lease().character_id().as_bytes().as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                if blocked {
+                    super::super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    return Ok(None);
+                }
+            }
             let slept = if let Some(bed) = bed {
                 let outcome = bed.apply(&mut tx).await?;
                 if outcome != super::super::bed_sleep::BedSleepOutcome::Slept {
-                    return Ok((decided_at, Some(outcome)));
+                    return Ok(Some((decided_at, Some(outcome))));
                 }
                 Some(outcome)
             } else { None };
@@ -81,7 +108,7 @@ impl FreshAdmissionStore {
             store.write_terminal_effect(&mut tx, current, TerminalEffect { evidence, encoded: &encoded, successors, rows: &rows, encoded_successors: &encoded_successors, decided_at }).await?;
             recovery_locator::stage(&mut tx, session_id, false).await?;
             super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
-            Ok((decided_at, slept))
+            Ok(Some((decided_at, slept)))
         })).await
     }
 
@@ -91,16 +118,30 @@ impl FreshAdmissionStore {
         now: i64,
         account_id: &str,
     ) -> Result<ExpiredLossReleaseV1> {
+        self.try_release_current_claims(current, now, account_id, false)
+            .await?
+            .ok_or(DurabilityError::InvalidStoredState)
+    }
+
+    pub(super) async fn try_release_current_claims(
+        &self,
+        current: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        now: i64,
+        account_id: &str,
+        require_pvp_clear: bool,
+    ) -> Result<Option<ExpiredLossReleaseV1>> {
         let Some(transition) =
             Box::pin(self.prepare_current_claims_release(current, now, account_id)).await?
         else {
-            return Ok(ExpiredLossReleaseV1::NotApplicable);
+            return Ok(Some(ExpiredLossReleaseV1::NotApplicable));
         };
-        match Box::pin(self.release(&transition)).await {
-            Ok(decided_at) => Ok(ExpiredLossReleaseV1::Released { decided_at }),
+        match Box::pin(self.try_release_with_bed(&transition, None, require_pvp_clear)).await {
+            Ok(released) => {
+                Ok(released.map(|(decided_at, _)| ExpiredLossReleaseV1::Released { decided_at }))
+            }
             Err(error) if error.is_holder_unavailable() => Err(error),
             Err(error) => match self.reconcile_lifecycle(transition.evidence()).await {
-                Ok(Some(decided_at)) => Ok(ExpiredLossReleaseV1::Released { decided_at }),
+                Ok(Some(decided_at)) => Ok(Some(ExpiredLossReleaseV1::Released { decided_at })),
                 // A busy reconciliation cannot turn a possibly issued transaction
                 // into a pre-issue checkout failure.
                 Ok(None) => Err(error),
