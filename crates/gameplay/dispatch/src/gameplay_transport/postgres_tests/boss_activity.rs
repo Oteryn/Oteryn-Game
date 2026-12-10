@@ -852,21 +852,24 @@ fn scenario(case: Case) -> TestResult {
                 loop_training::with_training_offer(BUNDLE_WORLD_OFFERED_CAPABILITIES),
                 true,
             );
-            let supported: Vec<_> = offered.iter().map(|row| row.id).collect();
+            let mut supported: Vec<_> = offered.iter().map(|row| row.id).collect();
+            supported.sort_unstable();
             let selected = SelectedCapabilities::select(offered, &supported)
                 .ok_or("fully offered boss selection")?;
-            assert_eq!(selected.as_slice().len(), 225);
+            // Keep the original wide-selection threshold and require every offered ID.
+            assert!(supported.len() >= 225);
+            assert_eq!(selected.as_slice(), supported.as_slice());
             admitted.continuity.selected_capabilities = selected;
 
             assert!(owner.remember_activity_connection(admitted));
             let payload = wire::encode_boss_key(&boss_key).map_err(debug)?;
             let (status, reply) = owner.boss_activity_wire(
                 admitted, admitted.continuity.next_command_id, wire::COMMAND_TYPE_BOSS_LEVER, &payload,
-            ).await.ok_or("boss entry with 225 capabilities was unavailable")?;
+            ).await.ok_or("boss entry with the full capability selection was unavailable")?;
             assert_eq!(status, CommandStatus::Accepted);
             let reply = wire::decode_boss_activity_reply(&reply).map_err(debug)?;
             let BossActivityReply::Accepted { handoff, .. } = reply else {
-                return Err(format!("boss entry with 225 capabilities refused: {reply:?}").into());
+                return Err(format!("boss entry with the full capability selection refused: {reply:?}").into());
             };
             let persisted: Vec<i64> = sqlx::query_scalar(
                 "SELECT selected_capabilities FROM game_activity_runtime_placements WHERE handoff_id=encode($1,'hex')::uuid",
