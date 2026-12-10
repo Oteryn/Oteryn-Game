@@ -28,6 +28,7 @@ pub(super) async fn exercise(
     )
     .await?;
     let definition = item_ref(owner, ring)?;
+    let active = item_ref(owner, "oteryn:item.tibia.i3088")?;
     play_selected(owner, admitted, async |mut client| {
         // Hold the owner clock fixed across both requests, regardless of PostgreSQL latency.
         let clock = NativeOwnerClock::new(owner);
@@ -39,11 +40,12 @@ pub(super) async fn exercise(
         }).await?;
         let equipped = client.inventory().ok_or("equipped ring")?.clone();
         assert_eq!(equipped.equipment[0].slot, runtime::equipment::EquipmentSlot::Ring);
+        assert_eq!(equipped.equipment[0].item.item_definition_ref, active);
         assert_eq!(equipped.entries.iter().filter(|item| item.item_definition_ref == definition).count(), 1);
 
         assert_eq!(equip_for_player(&mut client, definition).await?, "The server refused the equip action");
         assert_eq!(client.inventory(), Some(&equipped));
-        assert_eq!(count(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.slot=8 AND i.definition_production_key='oteryn:item.tibia.i3088'").await?, 1);
+        assert_eq!(count(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.slot=8 AND i.definition_production_key='oteryn:item.tibia.i3051'").await?, 1);
         assert_eq!(count(h, "SELECT count(*) FROM game_item_container_entries s JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i3051'").await?, 1);
         assert_eq!(count(h, "SELECT count(*) FROM game_character_equipment_receipts").await?, 1);
         Ok(())
