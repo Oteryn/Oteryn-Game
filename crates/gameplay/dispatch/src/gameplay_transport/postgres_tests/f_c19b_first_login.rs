@@ -126,20 +126,21 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
                 false,
             )
             .await?;
-            let request = prepare_current_session(&h).await?;
+            h.run_clean(async |h| {
+            let request = prepare_current_session(h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
-            publish_native_activation(&h, &pin).await?;
+            publish_native_activation(h, &pin).await?;
             if vocation != "none" {
-                set_vocation(&h, &authority, formula, vocation).await?;
+                set_vocation(h, &authority, formula, vocation).await?;
             }
 
             let deps = dependencies(world, &pin)?;
-            let mut owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(h, &authority);
             owner.active_generation = Some(active);
             let (outcome, item_fence, _) = Box::pin(owner.initialize_first_entry(
                 &request,
@@ -259,7 +260,8 @@ fn first_login_vocation_inventory_reply_matches_durable_crystal_kit() -> TestRes
             drop(owner);
             drop(authority);
             drop(seal);
-            h.cleanup().await?;
+            Ok(())
+            }).await?;
         }
         Ok(())
     })?;
@@ -393,16 +395,17 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
         let native = active.native_gameplay().ok_or("native gameplay")?;
         let formula = native.training_formula().ok_or("training formula")?;
         let h = Harness::create_with_admission_seed(admin, "c19b_admission", true, false).await?;
-        let request = prepare_current_session(&h).await?;
+        h.run_clean(async |h| {
+        let request = prepare_current_session(h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        publish_native_activation(&h, &pin).await?;
+        publish_native_activation(h, &pin).await?;
         set_vocation(
-            &h,
+            h,
             &authority,
             formula,
             match case {
@@ -442,7 +445,7 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
             AdmissionCase::Promoted => {}
         }
         let deps = dependencies(world, &pin)?;
-        let mut owner = deps.owner(&h, &authority);
+        let mut owner = deps.owner(h, &authority);
         owner.active_generation = Some(active);
         let (outcome, item_fence, _) = Box::pin(owner.initialize_first_entry(
             &request,
@@ -482,7 +485,8 @@ fn check_admission(case: AdmissionCase, name: &'static str) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        h.cleanup().await
+        Ok(())
+        }).await
     })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
@@ -534,17 +538,18 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
             .and_then(|native| native.training_formula())
             .ok_or("training formula")?;
         let h = Harness::create_newhaven(admin, "c19b_recovery").await?;
+        h.run_clean(async |h| {
         // The full recovered entry also initializes Prey against the World save epoch.
-        super::daily_reward_fixtures::epoch(&h, 1).await?;
-        let recovery = RecoverySource::start(&h).await?;
-        let request = prepare_owned_session_request(&h).await?;
+        super::daily_reward_fixtures::epoch(h, 1).await?;
+        let recovery = RecoverySource::start(h).await?;
+        let request = prepare_owned_session_request(h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        publish_native_activation(&h, &pin).await?;
+        publish_native_activation(h, &pin).await?;
         let deps = dependencies(world, &pin)?;
         let reservation = if interrupt {
             // Keep the actual committed actor reservation for the unpublished-join record.
@@ -575,12 +580,12 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
         } else {
             None
         };
-        let mut owner = deps.owner(&h, &authority);
+        let mut owner = deps.owner(h, &authority);
         owner.active_generation = Some(active);
         owner.evidence = &recovery.evidence;
         let mut admitted = deps.admitted;
         Box::pin(owner.admit_progression_session(&mut admitted)).await;
-        set_vocation(&h, &authority, formula, "paladin").await?;
+        set_vocation(h, &authority, formula, "paladin").await?;
         let transport = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
         let entry = || {
             Box::pin(owner.initialize_first_entry(
@@ -741,7 +746,8 @@ fn check_newhaven_recovery(interrupt: bool, name: &'static str) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        h.cleanup().await
+        Ok(())
+        }).await
     })?;
     eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
