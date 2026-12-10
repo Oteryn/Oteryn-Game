@@ -5,10 +5,15 @@ use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
+    last_position::AdmissionPosition,
 };
+use std::time::Duration;
 
 #[test]
 fn client_e2e_p19_find_fiend() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::super::parameter_spell_fixtures::find_fiend_client_scenario(
         async |h, owner, admitted| Some(exercise(h, owner, admitted).await),
     )
@@ -32,6 +37,12 @@ async fn exercise(
         SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 21, 608])
             .ok_or("Find Fiend capabilities")?;
     let actor = admitted.runtime_actor.ok_or("Find Fiend actor")?;
+    let session = admitted.game_session_id;
+    let fence =
+        super::super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
+    let character = oteryn_protocol_oteryn::CharacterId::decode(fence.character_id.as_bytes())
+        .map_err(debug)?;
     let position = owner
         .runtime
         .lock()
@@ -40,7 +51,7 @@ async fn exercise(
         .map_err(debug)?
         .position();
 
-    support::with_step_peer(owner, admitted, async |mut session| {
+    support::with_client(owner, admitted, character, async |mut session| {
         let mana = session
             .actor_vitals()
             .ok_or("initial Find Fiend vitals")?
@@ -72,13 +83,19 @@ async fn exercise(
             cue,
             Some(client::item_effects::PresentationEventKind::MagicEffect { effect_id: 13, .. })
         ));
-        session
-            .service_liveness(std::time::Duration::from_millis(50))
-            .await?;
-        let remaining = session
-            .actor_vitals()
-            .ok_or("updated Find Fiend vitals")?
-            .mana;
+        let remaining = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let remaining = session
+                    .actor_vitals()
+                    .ok_or("updated Find Fiend vitals")?
+                    .mana;
+                if remaining != mana {
+                    return Ok::<_, Box<dyn std::error::Error>>(remaining);
+                }
+                session.wait_for_events(Duration::from_secs(20)).await?;
+            }
+        })
+        .await??;
         assert!(remaining < mana);
         support::logout_position(h, &mut session, (position.x, position.y, position.floor)).await?;
         assert_eq!(
