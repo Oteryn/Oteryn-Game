@@ -731,7 +731,6 @@ fn coin_use_scenario() -> TestResult {
         // the replacement owner resumes that exact source without relying on the retired view.
         seed(&h, 7, "3031", 100, None, 0).await?;
         let before = h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("failure before")?;
-        sqlx::raw_sql("CREATE FUNCTION goldconvr_test_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected conversion failure'; END $$; CREATE CONSTRAINT TRIGGER goldconvr_test_failure AFTER UPDATE ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION goldconvr_test_failure();").execute(&h.pool).await?;
         let command = UseCommand { game_session_id: fence.game_session_id, command_id: 9, item_fence: Some(fence) };
         let mut stale = fence;
         stale.character_lease_generation += 1;
@@ -745,10 +744,13 @@ fn coin_use_scenario() -> TestResult {
         let (failed, commits) = crate::durability::coin_exchange::audit_commit_probe::capture(
             &h.root,
             diagnostic_command,
-            owner.use_item_completion(deps.actor, command, ItemKey::Instance(id(222))),
+            crate::durability::coin_exchange::with_interrupted_coin_finalization(
+                owner.use_item_completion(deps.actor, command, ItemKey::Instance(id(222))),
+            ),
         )
         .await;
         assert!(failed.is_none());
+        h.root.await_ready().await?;
         assert!(
             commits
                 .commits
@@ -758,14 +760,13 @@ fn coin_use_scenario() -> TestResult {
         );
         assert!(
             commits.commits.iter().any(|commit| {
-                commit.phase == "finalization" && commit.outcome != "Committed"
+                commit.phase == "finalization" && commit.outcome == "CommitOutcomeUnknown"
             }),
             "fault must occur at execution finalization: {commits:?}"
         );
         assert_eq!(h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("failure after")?, before);
         let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0 AND command_id=9").fetch_one(&h.pool).await?;
         assert_eq!(pending, 1);
-        sqlx::raw_sql("DROP TRIGGER goldconvr_test_failure ON game_coin_exchange_receipts; DROP FUNCTION goldconvr_test_failure();").execute(&h.pool).await?;
         let mut restarted = deps.owner(&h, &authority);
         restarted.active_generation = Some(active);
         restarted.movement_cells = (&cells).into();
