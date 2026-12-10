@@ -285,6 +285,7 @@ async fn lost_appearance_ack(
     command: UseCommand,
     change: &appearance::Change,
 ) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::{
         capabilities::SelectedCapabilities,
         connection::{ControlLossResult, FirstEntryOutcome},
@@ -300,14 +301,19 @@ async fn lost_appearance_ack(
     admitted.item_fence = command.item_fence;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
-        &[appearance::CAPABILITY_APPEARANCE_V1],
+        &[
+            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            appearance::CAPABILITY_APPEARANCE_V1,
+        ],
     ).ok_or("Appearance capability")?;
-    let actor = admitted.runtime_actor.ok_or("Appearance actor")?;
-    let payload = change.encode().map_err(debug)?;
-    let (stream, reference) = super::item_mutation_receipt::reserve(owner, &admitted, &payload)?;
-    assert_eq!(reference.command_id().get(), command.command_id);
+    assert!(admitted.continuity.selected_capabilities.command_selected(appearance::COMMAND_TYPE_APPEARANCE_CHANGE));
+    let commands = [(appearance::COMMAND_TYPE_APPEARANCE_CHANGE, change.encode().map_err(debug)?)];
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command.command_id).map_err(debug)?,
+    );
     let serving = async {
-        let mut operation = std::pin::pin!(crate::gameplay_transport::connection::appearance_change::dispatch(owner, actor, command, &payload));
+        let mut operation = std::pin::pin!(super::store_fixtures::serve(owner, &mut admitted, &commands));
         let before_commit = poll_fn(|cx| match operation.as_mut().poll(cx) {
             Poll::Ready(result) => Poll::Ready(Some(result)),
             Poll::Pending if owner.states.appearance_commands.prepared_for_test(reference.game_session_id()) => Poll::Ready(None),
@@ -316,13 +322,12 @@ async fn lost_appearance_ack(
         if let Some(result) = before_commit {
             return Err(format!("Appearance completed before preparing its write: {result:?}").into());
         }
-        let (reply, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
         assert!(stalled, "the actual Appearance COMMIT must lose its acknowledgement");
-        assert!(reply.is_none());
+        assert!(replies?.is_empty());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), serving).await??;
-    drop(stream);
     assert_eq!(revision(harness).await?, 2);
     let ingress = &owner.states.command_ingress;
     assert!(ingress.pending_reconciliation(reference));
