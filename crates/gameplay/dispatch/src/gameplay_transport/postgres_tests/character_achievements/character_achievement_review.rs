@@ -271,7 +271,7 @@ fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestR
                 guard_calls: std::cell::Cell::new(0),
                 commands: Default::default(),
             };
-            let mut admitted = deps.admitted;
+            let mut admitted = stale;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[CAP, FILTER_CAP])

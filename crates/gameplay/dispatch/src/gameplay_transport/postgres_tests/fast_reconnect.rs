@@ -379,9 +379,18 @@ fn scenario(case: Case) -> TestResult {
                 return transport_loss::reconnect_overlap(&harness, &owner, &bootstrap, overlap).await;
             }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
-            let mut admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
-                .await
-                .map_err(debug)?;
+            let identifiers = Identifiers(FRESH_TRANSPORT);
+            let admission = Box::pin(admit_frame(&mut server, &bootstrap, &owner, &identifiers));
+            let mut admitted = if case == Case::Death {
+                // Exercise the real proof writer without a cancelled title
+                // refresh competing for the single holder at acceptance.
+                crate::gameplay_transport::connection::STALL_OPTIONAL_JOIN_STAGE
+                    .scope((), admission)
+                    .await
+            } else {
+                admission.await
+            }
+            .map_err(debug)?;
             let bytes = read_frame(&mut client).await?;
             let acceptance = decode_wire_envelope(&bytes).map_err(debug)?;
             assert_eq!(acceptance.message_type(), MessageType::ServerAccepted);

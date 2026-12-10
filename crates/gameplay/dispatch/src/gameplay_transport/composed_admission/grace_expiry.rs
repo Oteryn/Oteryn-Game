@@ -165,9 +165,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             // ATTACK0-RL-03: a closed client stays in the world until its in-fight deadline ends.
             // Each hold step runs the melee pass; the whole hold counts as one attempt.
-            if self
-                .hold_while_in_fight_releasing_demand(actor, session, &mut foreground)
-                .await
+            // A retry owning this epoch's write fence has already passed combat preflight.
+            // The PvP refresh requires an unfenced attacker lease.
+            if !hold.held
+                && self
+                    .hold_while_in_fight_releasing_demand(actor, session, &mut foreground)
+                    .await
             {
                 pending("combat_hold");
                 deferred(DeferReason::InFight, expired, attempts);

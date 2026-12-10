@@ -103,7 +103,8 @@ impl ActivityHandoffOwner {
     /// Journal first input while holding the connection's existing input gate,
     /// before dispatching a command. The SQL lock also serializes fresh transport
     /// replacement, so an old connection cannot win a native effect afterward.
-    /// Non-activity sessions are deliberately a no-op, as with House transfers.
+    /// Non-activity sessions write nothing. An inconsistent tagged scope
+    /// still cannot use the old live input path.
     pub async fn note_transfer_input(
         &self,
         node: &NodeIncarnationProof,
@@ -112,12 +113,29 @@ impl ActivityHandoffOwner {
     ) -> Result<()> {
         let root = self.root.clone();
         let node = node.clone();
+        let (channel, instance) = match fence.runtime_scope {
+            RuntimeScopeRefV1::Channel { channel_id, .. } => (Some(*channel_id.as_bytes()), None),
+            RuntimeScopeRefV1::Instance { instance_id, .. } => (None, Some(instance_id)),
+        };
         self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             lock_admission_relations(&mut tx).await?;
-            let activity: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND (activity_handoff_id IS NOT NULL OR activity_return_id IS NOT NULL))")
-                .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let (activity, scope_matches): (bool, bool) = sqlx::query_as(
+                "SELECT activity_handoff_id IS NOT NULL OR activity_return_id IS NOT NULL,
+                        runtime_scope_world_id=encode($2,'hex')::uuid
+                        AND runtime_scope_kind=CASE WHEN $3::bytea IS NULL THEN 2 ELSE 1 END
+                        AND runtime_scope_channel_id IS NOT DISTINCT FROM encode($3,'hex')::uuid
+                        AND runtime_scope_instance_id IS NOT DISTINCT FROM encode($4,'hex')::uuid
+                 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .bind(channel.as_ref().map(<[u8; 16]>::as_slice))
+                .bind(instance.as_ref().map(<[u8; 16]>::as_slice))
+                .fetch_optional(&mut *tx).await?
+                .unwrap_or((false, true));
+            if !activity && !scope_matches {
+                return Err(DurabilityError::CommitRejected);
+            }
             if activity {
                 sqlx::query("SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;

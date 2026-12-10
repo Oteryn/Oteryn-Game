@@ -230,7 +230,7 @@ fn scenario() -> TestResult {
             .ok_or("missing current admission guard")?;
         // Release and replay can outlive the five-second Platform evidence window.
         // Publish a new observation while preserving the released account's presence and lease.
-        let current_rows = next.rows.clone();
+        let mut current_rows = next.rows.clone();
         next.rows.retain(|row| {
             matches!(
                 row.key,
@@ -259,13 +259,13 @@ fn scenario() -> TestResult {
         guards
             .publish(&AdmissionAuthorityPublicationV1::prepare(&next, now).map_err(debug)?)
             .await?;
-        next.rows.extend(current_rows.into_iter().filter(|row| {
-            !matches!(
-                row.key,
-                AdmissionAuthorityGuardKeyV1::Account { .. }
-                    | AdmissionAuthorityGuardKeyV1::SigningTrust { .. }
-            )
-        }));
+        // The shared claimant expects Account and Character in its first two slots.
+        for row in &mut current_rows {
+            if let Some(refreshed) = next.rows.iter().find(|refreshed| refreshed.key == row.key) {
+                row.clone_from(refreshed);
+            }
+        }
+        next.rows = current_rows;
         let request = next.appearance_observer_request(&canonical_uuid(&id(41)), now)?;
         assert!(matches!(
             store.commit(&request).await?,
