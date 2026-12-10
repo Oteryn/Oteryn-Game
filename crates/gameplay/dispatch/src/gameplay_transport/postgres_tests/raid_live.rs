@@ -86,6 +86,7 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         name == "nbhold_raid_publication",
                     )
                     .await;
+                    harness.root.close_test_pools().await;
                     let cleanup = harness.cleanup().await;
                     result?;
                     cleanup
@@ -307,26 +308,50 @@ async fn scenario(
     )
     .await?;
     if contention {
-        use crate::durability::DurabilityRoot;
+        use crate::durability::{DB_PASS_DEADLINE, DurabilityRoot, ROOT_RECOVERY_WINDOW};
+        use std::time::Duration;
+        use tokio::time::{Instant, sleep_until, timeout_at};
+
+        harness.root.await_ready().await?;
         let foreground = harness.root.foreground_demand()?;
         let shutdown = oteryn_foundation::CancellationToken::new();
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         let probe = async {
-            let deadline = tokio::time::Instant::now()
-                + crate::durability::ROOT_RECOVERY_WINDOW * 2
-                + std::time::Duration::from_secs(2);
+            // Publication, wave commit, and placement acknowledgement can take
+            // separate fairness turns. Only durable progress renews the deadline.
+            let progress_budget = ROOT_RECOVERY_WINDOW * 2 + DB_PASS_DEADLINE;
+            let mut deadline = Instant::now() + progress_budget;
             let mut present = false;
             let mut observed = None;
+            let mut publication_changed = false;
+            let mut progress = (false, false, false);
             loop {
-                let publication: Option<i64> =
-                    sqlx::query_scalar("SELECT max(observed_at_ms) FROM game_world_raid_activity")
-                        .fetch_one(&harness.pool)
-                        .await?;
-                // Change the source after each successful publication, rather
-                // than toggling on a timer that can alias the owner's cadence.
-                if publication != observed {
-                    observed = publication;
+                let (publication, wave_state): (Option<i64>, Option<i16>) = timeout_at(
+                    deadline,
+                    sqlx::query_as(
+                        "SELECT (SELECT max(observed_at_ms) FROM game_world_raid_activity),
+                                (SELECT state FROM game_world_raid_effects
+                                 WHERE firing_id=encode($1,'hex')::uuid
+                                   AND channel_id=encode($2,'hex')::uuid AND wave=0
+                                 ORDER BY step_ordinal LIMIT 1)",
+                    )
+                    .bind(firing.as_slice())
+                    .bind(owner.channel_id.as_bytes().as_slice())
+                    .fetch_one(&harness.pool),
+                )
+                .await
+                .map_err(|_| {
+                    let (published, changed, wave_committed) = progress;
+                    format!(
+                        "raid stalled under foreground demand (published={published}, publication changed={changed}, wave committed={wave_committed})"
+                    )
+                })??;
+                if let Some(publication) = publication
+                    && observed != Some(publication)
+                {
+                    // Change the source after each successful publication.
+                    publication_changed = observed.replace(publication).is_some();
                     if present {
                         owner
                             .states
@@ -337,19 +362,22 @@ async fn scenario(
                     }
                     present = !present;
                 }
-                let effects: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM game_world_raid_effects WHERE state=2",
-                )
-                .fetch_one(&harness.pool)
-                .await?;
-                if effects > 0 {
+                if wave_state == Some(3) {
+                    return Err("raid wave was discarded under foreground demand".into());
+                }
+                if publication_changed && wave_state == Some(2) {
                     return Ok::<(), Box<dyn std::error::Error>>(());
                 }
-                assert!(
-                    tokio::time::Instant::now() < deadline,
-                    "changing publication consumed every fairness turn before discovery/execution"
+                let next_progress = (
+                    observed.is_some(),
+                    publication_changed,
+                    progress.2 || wave_state.is_some(),
                 );
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                if next_progress != progress {
+                    progress = next_progress;
+                    deadline = Instant::now() + progress_budget;
+                }
+                sleep_until((Instant::now() + Duration::from_millis(50)).min(deadline)).await;
             }
         };
         let result = crate::gameplay_transport::first(probe, async {
@@ -359,8 +387,12 @@ async fn scenario(
         result.ok_or("raid owner stopped before execution")??;
         assert!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM game_world_raid_creature_placements WHERE placed"
+                "SELECT count(*) FROM game_world_raid_creature_placements
+                 WHERE firing_id=encode($1,'hex')::uuid
+                   AND channel_id=encode($2,'hex')::uuid AND placed",
             )
+            .bind(firing.as_slice())
+            .bind(owner.channel_id.as_bytes().as_slice())
             .fetch_one(&harness.pool)
             .await?
                 > 0
