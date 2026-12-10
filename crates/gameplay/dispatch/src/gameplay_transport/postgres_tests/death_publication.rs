@@ -11,6 +11,7 @@ use oteryn_protocol_oteryn::death_protection::{
     COMMAND_TYPE_DEATH_PROTECTION_QUERY, COMMAND_TYPE_DEATH_REPORT_QUERY, DeathProtectionReply,
     DeathReportReply,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
     decode_wire_envelope, encode_client_command,
@@ -160,7 +161,12 @@ fn scenario_with_client(
          owner,
          fence,
          admitted| {
-            let mut supported = vec![199, 382, 503, 584];
+            let mut supported = if matches!(case, Some(ClientDeathCase::Temple)) {
+                // The idle visibility refresh publishes the actor's move to the temple.
+                vec![CAPABILITY_WORLD_SPATIAL_ENTITIES]
+            } else {
+                vec![199, 382, 503, 584]
+            };
             if with_occurrence {
                 supported.push(CAPABILITY_DEATH_OCCURRENCE_V1);
             }
