@@ -29,6 +29,9 @@ pub(super) enum Case {
     S01,
     S03,
     S04a,
+    S12,
+    S14a,
+    S18,
     Store,
 }
 
@@ -245,6 +248,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::S14a
         ) {
             // Boost replies and equipment checkpoints fence the actor against the durable lease.
             deps.runtime.lock().await.bind_attacker_lease(
@@ -260,7 +264,15 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
         }
-        let mut offers = owner.offered_capabilities().to_vec();
+        if matches!(case, Case::S14a) {
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_loop_training(&mut admitted).await;
+        }
+        let mut offers = if matches!(case, Case::S14a) {
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
+        } else {
+            owner.offered_capabilities().to_vec()
+        };
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         let capability = match case {
@@ -284,6 +296,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S01 => wire::party::CAPABILITY_PARTY_V1,
             Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
             Case::S04a => wire::vip::CAPABILITY_VIP_V1,
+            Case::S12 => wire::player_report::CAPABILITY_PLAYER_REPORT_V1,
+            Case::S14a => wire::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
+            Case::S18 => wire::chat::CAPABILITY_CHAT_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
@@ -360,6 +375,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S01 => super::s01::exercise(&h, &owner, admitted).await?,
             Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
             Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
+            Case::S12 => super::s12::exercise(&h, &owner, admitted).await?,
+            Case::S14a => super::s14a::exercise(&h, &owner, admitted).await?,
+            Case::S18 => super::s18::exercise(&h, &owner, admitted).await?,
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
@@ -499,12 +517,12 @@ pub(super) async fn events(
 }
 
 /// Join the fixture's committed lease through Session, then exchange live dispatch frames.
-pub(super) async fn with_client(
+pub(super) async fn with_client<T>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     character: wire::CharacterId,
-    exercise: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult,
-) -> TestResult {
+    exercise: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use std::time::Duration;
@@ -551,7 +569,7 @@ pub(super) async fn with_client(
         .await?;
         exercise(session).await
     };
-    let (end, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
         tokio::try_join!(serving, driving)
     })
     .await??;
@@ -559,5 +577,5 @@ pub(super) async fn with_client(
         matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
         "{end:?}"
     );
-    Ok(())
+    Ok(result)
 }
