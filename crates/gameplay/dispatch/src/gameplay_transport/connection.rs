@@ -1885,11 +1885,12 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     view: &mut SessionMapView,
     items: &mut SessionItemView,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
-        Ok(None) => Some(None),
+    let open = items.open_map_corpse();
+    let (mut sequence, mut frames) = match authority.observe_world_map(actor, view, items).await? {
+        Ok(None) => return Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
-            Some(Some((sequence, vec![frame])))
+            (sequence, vec![frame])
         }
         Ok(Some(MapUpdate::Snapshot(snapshot))) => {
             // Admission reserves snapshot ID 1. Sequence boundaries also identify the
@@ -1907,10 +1908,19 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
                 }],
             )
             .ok()?;
-            Some(Some((target, frames)))
+            (target, frames)
         }
-        Err(_) => None,
+        Err(_) => return None,
+    };
+    if let Some(corpse) = open
+        && items.open_map_corpse().is_none()
+        && let Some(delta) = items.close(&CloseTrigger::Decayed { corpse }).ok()?
+    {
+        let (next, frame) = item_view_delta(generation, sequence, &delta)?;
+        sequence = next;
+        frames.push(frame);
     }
+    Some(Some((sequence, frames)))
 }
 
 /// The whole-domain 16 delta to `domain.to` at the sequence after `sequence`; `None` on an

@@ -271,7 +271,7 @@ fn actor_position(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef) -> Optio
 fn corpse_for_look(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
-    identity: [u8; 16],
+    corpse_key: ItemKey,
     entry: bool,
 ) -> Result<VisibleRuntimeCorpse, ItemLookRefusal> {
     let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
@@ -280,7 +280,8 @@ fn corpse_for_look(
     } else {
         ItemLookRefusal::NotVisible
     };
-    let corpse = runtime.bound_corpse(identity).ok_or(refusal)?;
+    let corpse =
+        super::item_ref_admission::bound_corpse_for_key(runtime, corpse_key).ok_or(refusal)?;
     let target = ActorPosition {
         x: corpse.position.x,
         y: corpse.position.y,
@@ -365,15 +366,15 @@ pub(super) async fn observe_item(
     let corpse_key = views
         .open_corpse_of(&key)
         .or_else(|| matches!(key, ItemKey::Entity(_)).then_some(key));
-    let corpse = if let Some(ItemKey::Entity(identity)) = corpse_key {
+    let corpse = if let Some(corpse_key) = corpse_key {
         Some(corpse_for_look(
             &mut *admission
                 .root
                 .without_holder_reservation(admission.runtime.lock())
                 .await,
             actor,
-            identity,
-            key != ItemKey::Entity(identity),
+            corpse_key,
+            key != corpse_key,
         )?)
     } else {
         None
@@ -450,13 +451,8 @@ pub(super) async fn observe_item(
         return Err(unavailable.into());
     }
     let position = actor_position(&mut runtime, actor).ok_or(unavailable)?;
-    if let (Some(ItemKey::Entity(identity)), Some(previous)) = (corpse_key, corpse) {
-        let current = corpse_for_look(
-            &mut runtime,
-            actor,
-            identity,
-            key != ItemKey::Entity(identity),
-        )?;
+    if let (Some(corpse_key), Some(previous)) = (corpse_key, corpse) {
+        let current = corpse_for_look(&mut runtime, actor, corpse_key, key != corpse_key)?;
         if current.item != previous.item {
             return Err(unavailable.into());
         }

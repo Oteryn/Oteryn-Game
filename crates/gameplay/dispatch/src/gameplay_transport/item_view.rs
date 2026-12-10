@@ -926,6 +926,12 @@ impl SessionItemView {
         }))
     }
 
+    /// The open corpse's key while its handle is also present in the world-map view.
+    pub(super) fn open_map_corpse(&self) -> Option<ItemKey> {
+        let key = self.open?.key;
+        self.table.resolve_on_map(self.table.handle(&key)?)
+    }
+
     /// The open corpse when `key` is one of its entries; `None` for any other item.
     pub fn open_corpse_of(&self, key: &ItemKey) -> Option<ItemKey> {
         let open = self.open?;
