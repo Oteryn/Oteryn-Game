@@ -160,7 +160,12 @@ pub(super) async fn refresh_if_house(owner:&ComposedFreshAdmission<'_,'_,'_>,act
 }
 
 async fn record_refusal(owner:&ComposedFreshAdmission<'_,'_,'_>,command:UseCommand,binding:[u8;32],reason:Refusal)->Option<Reply>{
-    owner.root.record_hireling_refusal(owner.character,owner.holder,command.item_fence?,*owner.channel_id.as_bytes(),command.command_id,crate::durability::house_hireling::HirelingRefusal{binding,reason}).await.ok()
+    let reply=owner.root.record_hireling_refusal(owner.character,owner.holder,command.item_fence?,*owner.channel_id.as_bytes(),command.command_id,crate::durability::house_hireling::HirelingRefusal{binding,reason}).await.ok()?;
+    // The refusal pass returned, so its receipt is durable (fresh or replayed). Settle the
+    // House ordinal issuance it raised, as a found bound receipt does in return_to_lamp_input;
+    // otherwise a definitive USE refusal is misread as an uncertain write and recovered.
+    if super::current_write().has_issued_write(){super::record_committed();}
+    Some(reply)
 }
 
 fn reference(command:UseCommand)->Option<CommandRef>{Some(CommandRef::new(command.game_session_id,CommandId::new(command.command_id).ok()?))}
