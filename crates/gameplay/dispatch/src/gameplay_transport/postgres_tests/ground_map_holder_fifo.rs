@@ -114,7 +114,7 @@ async fn observe_during_holder_checkout(
     let first = std::future::poll_fn(|cx| Poll::Ready(update.as_mut().poll(cx))).await;
     assert!(
         first.is_pending(),
-        "a cold Ground view needs the checked-out holder"
+        "a cold Ground view needs the checked-out holder, got {first:?}"
     );
     let lane = owner
         .spell_lane
