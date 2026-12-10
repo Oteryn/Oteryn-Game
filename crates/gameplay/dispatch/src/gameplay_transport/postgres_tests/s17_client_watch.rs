@@ -11,7 +11,20 @@ use oteryn_gameplay_social::cast::{
     Error, ObserverId,
     service::{CastService, Operation},
 };
-use oteryn_protocol_oteryn::cast::{Message, PublicMedia};
+use oteryn_protocol_oteryn::{
+    CommandStatus,
+    cast::{
+        CAPABILITY_CAST_CHAT_V1, CAPABILITY_CAST_CONSENT_V1, CAPABILITY_CAST_CONTROL_V1, Message,
+        PublicMedia,
+    },
+    chat::{
+        CAPABILITY_CHAT_V1, COMMAND_TYPE_CHAT_INTENT, ChatDisposition, ChatIntent, ChatSpeechMode,
+        decode_chat_intent_result, encode_chat_intent,
+    },
+    presentation::{PresentationEvent, PresentationEventKind, PresentationSource},
+    world_spatial::ActorPosition,
+    world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+};
 use std::{sync::Arc, time::Duration};
 #[path = "s17_client/actor_peer.rs"]
 mod actor_peer;
@@ -52,8 +65,41 @@ async fn wait_for_picture(
         }
         Ok::<(), Box<dyn std::error::Error>>(())
     }))
-    .await???;
-    Ok(())
+    .await?
+    .map_err(|_| format!("CLCAST {phase}: picture deadline elapsed"))?
+}
+
+async fn observe_media_attempt(
+    peer: &mut Peer,
+    watching: &mut Viewer,
+    observer: &mut ObserverTask,
+    picture: &mut oteryn_client_runtime::cast_view::Picture,
+    phase: &str,
+    received: impl Fn(&oteryn_client_runtime::cast_view::Picture) -> bool,
+) -> TestResult<bool> {
+    // A new baseline gives an ephemeral publication another chance after a
+    // capture was withheld. The viewer must still receive and apply the media.
+    peer.observe(tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let message = next_observation(watching, observer, phase).await?;
+            let new_baseline = matches!(
+                &message,
+                Message::Media {
+                    media: PublicMedia::Map { last: true, .. },
+                    ..
+                }
+            );
+            picture.apply(message, std::time::Instant::now())?;
+            if received(picture) {
+                return Ok(true);
+            }
+            if new_baseline {
+                return Ok(false);
+            }
+        }
+    }))
+    .await?
+    .map_err(|_| format!("CLCAST {phase}: media and baseline deadline elapsed"))?
 }
 
 async fn viewer(node: CastNode, marker: u8, nonce: u8) -> TestResult<(Viewer, ObserverTask)> {
@@ -142,8 +188,22 @@ fn scenario(case: u8) -> TestResult {
                 admitted.item_fence=crate::gameplay_transport::item_fence_of(current);
                 admitted.controller.as_mut().ok_or("controller")?.transport=current.current_transport().ok_or("transport")?;
                 admitted.first_entry=crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
-                let offers:Vec<_>=[6,7,290,291,292].into_iter().map(|id|crate::gameplay_transport::capabilities::OfferedCapability{id,requires:&[]}).collect();
-                admitted.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offers,&[6,7,290,291,292]).ok_or("capabilities")?;
+                let mut selected = vec![
+                    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    CAPABILITY_CHAT_V1,
+                    CAPABILITY_CAST_CONTROL_V1,
+                    CAPABILITY_CAST_CONSENT_V1,
+                ];
+                if case == 3 {
+                    selected.push(CAPABILITY_CAST_CHAT_V1);
+                }
+                selected.sort_unstable();
+                let offers: Vec<_> = selected.iter().copied().map(|id|
+                    crate::gameplay_transport::capabilities::OfferedCapability { id, requires: &[] }
+                ).collect();
+                admitted.continuity.selected_capabilities =
+                    crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offers, &selected)
+                        .ok_or("capabilities")?;
                 let fence=admitted.item_fence.ok_or("fence")?;
                 {let mut runtime=deps.runtime.lock().await;runtime.bind_attacker_lease(deps.actor,admitted.game_session_id,crate::foundation::CharacterLease::new(crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,fence.character_lease_generation).map_err(debug)?).map_err(debug)?;runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;}
                 let before=owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();
@@ -192,17 +252,53 @@ fn scenario(case: u8) -> TestResult {
                         assert!(picture.tiles.values().any(|items| items.contains(&1629)));
                         assert!(!picture.actors.is_empty());
 
-                        peer.observe(watching.keepalive()).await??;
-                        let text="Hello from the caster";
-                        let speech=oteryn_protocol_oteryn::chat::encode_chat_intent(&oteryn_protocol_oteryn::chat::ChatIntent::Say{mode:oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,text:text.into()}).map_err(debug)?;
-                        let (status,_)=peer.exchange(13,&speech).await?;assert_eq!(status,oteryn_protocol_oteryn::CommandStatus::Accepted);
-                        peer.observe(tokio::time::timeout(Duration::from_secs(20),async {loop{let message=next_observation(&mut watching,&mut observer,"speech").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Speech{text:heard,..},..} if heard==text);picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
-                        assert!(picture.speech.iter().any(|line|line==text));
-                        peer.observe(watching.keepalive()).await??;
-                        let position=oteryn_protocol_oteryn::world_spatial::ActorPosition{x:before.x,y:before.y,floor:before.floor};
-                        owner.cast_public_effects(admitted,&[oteryn_protocol_oteryn::presentation::PresentationEvent{decision_ordinal:1,emission_ordinal:1,kind:oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect{position,effect_id:1,source:oteryn_protocol_oteryn::presentation::PresentationSource::Global}}]).await;
-                        peer.observe(tokio::time::timeout(Duration::from_secs(20),async {loop{let message=next_observation(&mut watching,&mut observer,"effects").await?;let found=matches!(&message,Message::Media{media:PublicMedia::Effects(_),..});picture.apply(message,std::time::Instant::now())?;if found{break;}}Ok::<(),Box<dyn std::error::Error>>(())})).await???;
-                        assert!(!picture.effects.is_empty());
+                        let text = "Hello from the caster";
+                        let speech = encode_chat_intent(&ChatIntent::Say {
+                            mode: ChatSpeechMode::Say,
+                            text: text.into(),
+                        }).map_err(debug)?;
+                        let heard = |picture: &oteryn_client_runtime::cast_view::Picture| {
+                            picture.speech.iter().any(|line| line == text)
+                        };
+                        for _ in 0..3 {
+                            peer.observe(watching.keepalive()).await??;
+                            let (status, reply) = peer.exchange(COMMAND_TYPE_CHAT_INTENT, &speech).await?;
+                            assert_eq!(status, CommandStatus::Accepted);
+                            assert_eq!(decode_chat_intent_result(&reply).map_err(debug)?.disposition, ChatDisposition::Ok);
+                            if observe_media_attempt(&mut peer, &mut watching, &mut observer, &mut picture, "speech", heard).await? {
+                                break;
+                            }
+                        }
+                        assert!(heard(&picture), "the observer renders the caster's local Say");
+
+                        let position = ActorPosition { x: before.x, y: before.y, floor: before.floor };
+                        let effects = [PresentationEvent {
+                            decision_ordinal: 1,
+                            emission_ordinal: 1,
+                            kind: PresentationEventKind::MagicEffect {
+                                position,
+                                effect_id: 1,
+                                source: PresentationSource::Global,
+                            },
+                        }];
+                        let effect_visible = |picture: &oteryn_client_runtime::cast_view::Picture| {
+                            picture.effects.iter().any(|(_, event)| matches!(
+                                event.kind,
+                                PresentationEventKind::MagicEffect {
+                                    position: ActorPosition { x: 16, y: 16, floor },
+                                    effect_id: 1,
+                                    source: PresentationSource::Global,
+                                } if floor == position.floor
+                            ))
+                        };
+                        for _ in 0..3 {
+                            peer.observe(watching.keepalive()).await??;
+                            peer.observe(owner.cast_public_effects(admitted, &effects)).await?;
+                            if observe_media_attempt(&mut peer, &mut watching, &mut observer, &mut picture, "effects", effect_visible).await? {
+                                break;
+                            }
+                        }
+                        assert!(effect_visible(&picture), "the observer renders the projected magic effect");
                         peer.observe(watching.leave()).await??;let _=observer.await?;
                     }else{
                         let handle=peer.roster(None).await?;
