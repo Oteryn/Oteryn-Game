@@ -500,10 +500,9 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                 }
                 if !matches!(case, Case::Refusals) {
                     seed_alpha_draw(&harness, &owner, &catalogue, admitted).await?;
-                    let mut command = 2;
                     let mut offer = None;
                     let mut expected_entry = None;
-                    for (operation, rank, dust, orbs) in [
+                    for (command, (operation, rank, dust, orbs)) in (2..).zip([
                         (ModificationOperation::Modify { level: 0 }, Some(0), 750, 2),
                         (ModificationOperation::RankUp, Some(1), 625, 2),
                         (ModificationOperation::ReshapeOffer, Some(1), 375, 2),
@@ -515,7 +514,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                         ),
                         (ModificationOperation::OrbRank, Some(10), 375, 1),
                         (ModificationOperation::Clear, None, 375, 1),
-                    ] {
+                    ]) {
                         reset_cap()?;
                         let request = ModificationRequest {
                             definition: sword,
@@ -626,7 +625,6 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
                         }
                         assert_eq!(track.progress, progress);
                         assert_eq!(track.modifications[0].as_ref().map(|row| row.rank), rank);
-                        command += 1;
                     }
                     return Ok(());
                 }
