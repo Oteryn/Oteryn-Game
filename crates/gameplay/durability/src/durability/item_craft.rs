@@ -1140,6 +1140,16 @@ async fn write<C: ItemLoopContent>(
             .await?;
         }
         progress
+    } else if let Some(prepared) = skinning
+        .as_ref()
+        .filter(|attempt| attempt.rabbit_feet.is_none())
+    {
+        let yield_item = prepared
+            .conversion
+            .outputs
+            .first()
+            .and_then(|(item, _)| source_item_id(item));
+        achievement_granters::gathering(&definition.production_key, yield_item)
     } else if conversion.recipe.starts_with("oteryn:reward-bag.") {
         achievement_granters::christmas_bundle(&definition.production_key)
     } else if conversion.recipe.starts_with("oteryn:item-conversion.cookie-tray-") {
