@@ -47,17 +47,19 @@ pub(super) async fn exercise(
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let events = client.wait_for_events(Duration::from_secs(20)).await?;
-                if events.iter().any(|event| matches!(
-                    event,
-                    SessionEvent::Presentation(delta) if delta.value.iter().any(|cue| matches!(
-                        cue.kind,
-                        PresentationEventKind::MagicEffect {
-                            effect_id: CHALLENGE_EFFECT,
-                            position,
-                            source: PresentationSource::Own,
-                        } if position == target_position
-                    ))
-                )) {
+                if events.iter().any(|event| {
+                    matches!(
+                        event,
+                        SessionEvent::Presentation(delta) if delta.value.iter().any(|cue| matches!(
+                            cue.kind,
+                            PresentationEventKind::MagicEffect {
+                                effect_id: CHALLENGE_EFFECT,
+                                position,
+                                source: PresentationSource::Own,
+                            } if position == target_position
+                        ))
+                    )
+                }) {
                     return Ok::<_, oteryn_session::SessionError>(());
                 }
             }
