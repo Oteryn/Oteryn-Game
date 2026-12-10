@@ -1,7 +1,9 @@
-use super::super::fixture::Harness;
+use super::super::fixture::{Harness, debug};
 use super::TestResult;
 use super::support::{self, runtime as client};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
+};
 use client::prey::{self, prey as wire};
 use oteryn_client_ui::prey::{self as ui, Intent, PreyPanel};
 
@@ -19,12 +21,19 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
 ) -> TestResult {
     support::seed_build(h, "monk", 1600).await?;
+    // The pre-admitted fixture goes straight to serving, past fresh admission's slot initialization.
+    let budget = AdmissionRetryBudget::for_command(&h.root);
+    owner
+        .admit_prey_with_budget(admitted, Some(&budget))
+        .await
+        .map_err(debug)?;
     support::with_step_peer(owner, admitted, async |mut session| {
         let mut panel = PreyPanel { selected: true, ..Default::default() };
         let query = ui::request(&mut panel, Intent::Refresh).ok_or("Prey query")?;
         let response = prey::send(&mut session, &query).await?;
         assert!(ui::apply_result(&mut panel, &response));
         let slot = panel.slot(1).ok_or("free slot")?;
+        assert_eq!(slot.state, 1);
         assert_eq!(slot.creatures.len(), 9);
         let first = slot.creatures.first().ok_or("first candidate")?.clone();
         assert!(panel.choose_candidate(1, 1));
