@@ -153,10 +153,18 @@ async fn observe_in_lane(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    // A busy holder also marks the enclosing attempt, which `observe` retries.
-    let ground = loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index)
-        .await
-        .ok()?;
+    let ground =
+        match loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index).await
+        {
+            Ok(ground) => ground,
+            Err(loop_move::LaneGroundError::HolderBusy(busy)) => {
+                // The nested attempt owns its busy flag. Forward it so observe
+                // retries only after this scope drops the spell lane permit.
+                super::park_command(busy);
+                return None;
+            }
+            Err(loop_move::LaneGroundError::Unavailable) => return None,
+        };
     let training_statues = if view.training_statues_enabled() {
         admission
             .states
