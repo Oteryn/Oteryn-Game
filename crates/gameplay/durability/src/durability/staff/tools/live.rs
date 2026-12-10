@@ -38,6 +38,28 @@ impl DurabilityRoot {
         u8::try_from(group.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)
     }
 
+    pub(crate) async fn staff_ghost_in_transaction(
+        &self,
+        tx: &mut PgConnection,
+        character: crate::domain::CharacterId,
+        session: &[u8],
+    ) -> Result<bool, DurabilityError> {
+        let Some(trust) = self.staff_trust() else {
+            return Ok(false);
+        };
+        let ghost: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_staff_actor_flags
+              WHERE environment=$1 AND character_id=encode($2,'hex')::uuid
+                AND game_session_id=encode($3,'hex')::uuid AND ghost)",
+        )
+        .bind(trust.environment())
+        .bind(character.as_bytes().as_slice())
+        .bind(session)
+        .fetch_one(&mut *tx)
+        .await?;
+        Ok(ghost && self.staff_group_in_transaction(tx, character).await? >= 4)
+    }
+
     pub async fn staff_live_status(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

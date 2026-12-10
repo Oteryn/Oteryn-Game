@@ -350,6 +350,12 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                     .await?;
                 h.run_case(async |h| {
                     prepare_owned_session(h).await?;
+                    let signing = check_predecessor
+                        .then(super::staff_fixtures::Signing::new)
+                        .transpose()?;
+                    if let Some(signing) = &signing {
+                        signing.bootstrap(h).await?;
+                    }
                     {
                         let evidence = RecoverySource::start(h).await?;
                         let (node, mut recipient) = world::admit_second_node(h).await?;
@@ -412,6 +418,11 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             None,
                             Some(target_root.clone()),
                         );
+                        if let Some(signing) = &signing {
+                            target_root
+                                .configure_staff(Some(signing.config.clone()))
+                                .await?;
+                        }
                         let mut target = recipient.owner(h, &target_authority);
                         target.premium_coordinator = Some(&peer_premium);
                         target.root = &target_root;
@@ -603,7 +614,17 @@ fn reconnect_private_chat(case_name: &'static str, check_predecessor: bool) -> T
                             );
                             owner.chat_delivered(resumed.game_session_id).await;
                             assert!(owner.chat_next_bound(resumed, &mut 64).await.is_none());
-                            if !check_predecessor {
+                            if let Some(signing) = &signing {
+                                mark_ghost(signing, &owner, resumed).await?;
+                                check_ghost_tell(
+                                    &owner,
+                                    resumed,
+                                    &target,
+                                    recipient.admitted,
+                                    recipient.actor,
+                                )
+                                .await?;
+                            } else {
                                 check_resumed_room_target(
                                     h,
                                     &owner,
@@ -858,5 +879,111 @@ async fn check_resumed_room_target(
     ).bind(i32::from(channel_id)).bind(resumed.game_session_id.as_bytes().as_slice())
         .fetch_one(&h.pool).await?;
     assert_eq!(members, 0);
+    Ok(())
+}
+
+async fn mark_ghost(
+    signing: &super::staff_fixtures::Signing,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use super::staff_fixtures::{canonical, hex, sha};
+    use crate::durability::staff::rules;
+    use oteryn_protocol_oteryn::staff as wire;
+
+    fn clock() -> Option<(u64, u64)> {
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis(),
+        )
+        .ok()?;
+        Some((now, now))
+    }
+    let fence = admitted.item_fence.ok_or("ghost fence")?;
+    let now = clock().ok_or("staff clock")?.0;
+    let name = hex(fence.character_id.as_bytes());
+    let mut head = signing.config.newest_activation_sha256.clone();
+    for (seq, operation, action) in [
+        (
+            2,
+            90,
+            rules::Action::Inspect {
+                character_id: name.clone(),
+            },
+        ),
+        (
+            3,
+            91,
+            rules::Action::Ghost {
+                character_id: name,
+                enabled: true,
+            },
+        ),
+    ] {
+        let request = signing.request(seq, &head, operation, now, action);
+        let bytes = canonical(&request)?;
+        let result = owner
+            .root
+            .submit_staff_tools(
+                owner.character,
+                owner.holder,
+                fence,
+                signing.sign(&bytes, false)?,
+                false,
+                clock,
+            )
+            .await?
+            .ok_or("staff request result")?;
+        assert_eq!(wire::decode_result(&result)?.code, wire::StaffCode::Ok);
+        head = sha(&bytes);
+    }
+    owner
+        .root
+        .ack_staff_world_effect(owner.character, owner.holder, fence, &hex(&id(91)), true)
+        .await?;
+    assert!(
+        owner
+            .root
+            .staff_live_status(owner.character, owner.holder, fence)
+            .await?
+            .ghost
+    );
+    Ok(())
+}
+
+async fn check_ghost_tell(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    resumed: AdmittedSession,
+    target: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    peer: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let text = "quiet delivery after reconnect";
+    let payload = chat::encode_chat_intent(&ChatIntent::Private {
+        recipient_name: "Fixture Hero".into(),
+        text: text.into(),
+    })
+    .map_err(debug)?;
+    let (result, _) =
+        crate::gameplay_transport::guild_chat::wire::dispatch(target, peer, actor, 201, &payload)
+            .await
+            .map_err(|()| "tell encoding")?
+            .ok_or("ghost tell result")?;
+    assert_eq!(result.disposition, ChatDisposition::NotOnline);
+    let delivered = loop {
+        if let Some(line) = owner.chat_next_bound(resumed, &mut 64).await {
+            break line;
+        }
+        tokio::task::yield_now().await;
+    };
+    assert_eq!(
+        delivered,
+        ChatLine::Private {
+            speaker_name: world::RECIPIENT_NAME.into(),
+            text: text.into(),
+        }
+    );
     Ok(())
 }

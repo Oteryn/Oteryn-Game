@@ -1502,7 +1502,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             level,
             premium_current: false,
         };
-        let recipient = match (room, recipient_name) {
+        let (recipient, visible_to_sender) = match (room, recipient_name) {
             (Some(room), _) => {
                 // Only an under-level line to a room that needs it reads the Premium gate.
                 let allowed = free.allows_room(room)
@@ -1517,7 +1517,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if room == ChatRoom::Advertising && facts.is_none() {
                     return result(ChatDisposition::NoVocation);
                 }
-                None
+                (None, true)
             }
             (None, Some(name)) => {
                 if !free.allows_private() {
@@ -1529,10 +1529,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 match self
                     .root
-                    .read_chat_recipient(self.character, *self.world_id.as_bytes(), &name)
+                    .read_chat_recipient_with_visibility(
+                        self.character,
+                        *self.world_id.as_bytes(),
+                        &name,
+                        Some(session),
+                    )
                     .await
                 {
-                    Ok(Some(recipient)) => Some(recipient),
+                    Ok(Some(recipient)) => (Some(recipient.character), recipient.visible_to_sender),
                     Ok(None) => return result(ChatDisposition::NotOnline),
                     Err(_) => return result(ChatDisposition::ChatUnavailable),
                 }
@@ -1553,7 +1558,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (None, None) => return result(ChatDisposition::ChatUnavailable),
         };
-        match relay.send(destination, name, text).await {
+        let delivery = relay.send(destination, name, text).await;
+        if !visible_to_sender {
+            return result(ChatDisposition::NotOnline);
+        }
+        match delivery {
             Ok(()) => result(ChatDisposition::Ok),
             Err(disposition) => result(disposition),
         }

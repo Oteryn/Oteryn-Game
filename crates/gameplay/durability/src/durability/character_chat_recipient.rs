@@ -3,16 +3,23 @@
 //! The recipient is resolved by name key in the sender's World with the find-person query: an
 //! active Character root with an eligible admission guard held by an Active session that has a
 //! current transport. A resumed session can retain its previous control-loss epoch. The answer
-//! is a routing fact only, read without row locks. Delivery stays at most once.
+//! is a routing fact. Staff authority also determines whether the sender receives a delivery
+//! confirmation. Delivery stays at most once.
 
-use crate::durability::db::commit_semantic_read;
 use super::DurabilityRoot;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
-use super::db::{begin_semantic_transaction};
-use crate::domain::character_name::CharacterName;
+use super::db::begin_semantic_transaction;
+use crate::domain::{CharacterId, character_name::CharacterName};
+use crate::durability::db::commit_semantic_read;
+use crate::foundation::GameSessionId;
 use sqlx::Row;
+
+pub struct ChatRecipient {
+    pub character: [u8; 16],
+    pub visible_to_sender: bool,
+}
 
 impl DurabilityRoot {
     /// The Character id of the online Character named `name` in World `world`; `None` when
@@ -23,6 +30,21 @@ impl DurabilityRoot {
         world: [u8; 16],
         name: &CharacterName,
     ) -> Result<Option<[u8; 16]>, CharacterAuthorityError> {
+        Ok(self
+            .read_chat_recipient_with_visibility(authority, world, name, None)
+            .await?
+            .map(|recipient| recipient.character))
+    }
+
+    /// Resolves delivery separately from the sender's right to see the confirmation.
+    pub async fn read_chat_recipient_with_visibility(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        world: [u8; 16],
+        name: &CharacterName,
+        sender: Option<GameSessionId>,
+    ) -> Result<Option<ChatRecipient>, CharacterAuthorityError> {
+        let root = self.clone();
         let key = name.comparison_key();
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?
@@ -31,7 +53,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let row = sqlx::query(
-                        "SELECT uuid_send(r.character_id) AS character \
+                        "SELECT uuid_send(r.character_id) AS character, uuid_send(s.game_session_id) AS session \
                          FROM game_character_roots r \
                          JOIN game_durability_admission_character_guards g USING (character_id) \
                          JOIN game_durability_reconnect_sessions s \
@@ -47,15 +69,37 @@ impl DurabilityRoot {
                     .bind(&key)
                     .fetch_optional(&mut *tx)
                     .await?;
-                    let character = match row {
-                        Some(row) => {
-                            <[u8; 16]>::try_from(row.try_get::<Vec<u8>, _>("character")?.as_slice())
-                                .ok()
-                        }
-                        None => None,
+                    let recipient = if let Some(row) = row {
+                        let invalid = || super::DurabilityError::InvalidStoredState;
+                        let character = <[u8; 16]>::try_from(row.try_get::<Vec<u8>, _>("character")?)
+                            .map_err(|_| invalid())?;
+                        let session = row.try_get::<Vec<u8>, _>("session")?;
+                        let target = CharacterId::from_bytes(character).map_err(|_| invalid())?;
+                        let visible_to_sender = match sender {
+                            Some(sender) if root.staff_ghost_in_transaction(&mut tx, target, &session).await? => {
+                                let sender: Option<Vec<u8>> = sqlx::query_scalar(
+                                    "SELECT uuid_send(character_id) FROM game_durability_reconnect_sessions
+                                     WHERE game_session_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                                       AND session_state=2 AND current_transport_ref IS NOT NULL",
+                                )
+                                .bind(sender.as_bytes().as_slice()).bind(world.as_slice())
+                                .fetch_optional(&mut *tx).await?;
+                                if let Some(sender) = sender {
+                                    let bytes = <[u8; 16]>::try_from(sender).map_err(|_| invalid())?;
+                                    let sender = CharacterId::from_bytes(bytes).map_err(|_| invalid())?;
+                                    root.staff_group_in_transaction(&mut tx, sender).await? >= 4
+                                } else {
+                                    false
+                                }
+                            }
+                            _ => true,
+                        };
+                        Some(ChatRecipient { character, visible_to_sender })
+                    } else {
+                        None
                     };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(character))
+                    Ok(Ok(recipient))
                 })
             })
             .await?
@@ -70,7 +114,9 @@ impl DurabilityRoot {
         world: [u8; 16],
         names: Vec<CharacterName>,
     ) -> Result<Vec<Option<u32>>, CharacterAuthorityError> {
-        if names.len() > 32 { return Err(CharacterAuthorityError::Rejected); }
+        if names.len() > 32 {
+            return Err(CharacterAuthorityError::Rejected);
+        }
         let keys: Vec<String> = names.iter().map(CharacterName::comparison_key).collect();
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
