@@ -238,9 +238,12 @@ fn body(case: Case, admin: String) -> TestResult {
                 .0;
         if matches!(
             case,
-            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet | Case::HotkeyEquipOpenPvp
+            Case::DailyBoost
+                | Case::HotkeyEquip
+                | Case::HotkeyEquipLeatherHelmet
+                | Case::HotkeyEquipOpenPvp
         ) {
-            // Equipment clock checkpoints fence the actor against the durable lease.
+            // Boost replies and equipment checkpoints fence the actor against the durable lease.
             deps.runtime.lock().await.bind_attacker_lease(
                 deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
             ).map_err(debug)?;
