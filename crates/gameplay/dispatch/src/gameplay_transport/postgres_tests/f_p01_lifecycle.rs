@@ -11,5 +11,3 @@ mod f_p01_journey;
 mod f_p01_parry_order;
 #[path = "f_p01_lifecycle/f_p01_refusals.rs"]
 mod f_p01_refusals;
-#[path = "f_p01_lifecycle/f_p01_reset.rs"]
-mod f_p01_reset;

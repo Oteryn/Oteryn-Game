@@ -385,6 +385,7 @@ async fn lost_ack(
         },
         claim,
         &[],
+        &[],
     )
     .await;
     assert_eq!(refused, Some(vec![8, 5]));

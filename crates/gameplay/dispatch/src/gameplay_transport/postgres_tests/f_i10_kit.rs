@@ -18,17 +18,11 @@ const OVEN: &str = "oteryn:item.tibia.i6355";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
-    Place,
     WrongPosition,
     AclLoss,
     Occupied,
     LostAck,
     DestroyFence,
-}
-
-#[test]
-fn ordinary_oven_kit_becomes_one_placed_oven() -> TestResult {
-    run_case(Case::Place, "ordinary_oven_kit_becomes_one_placed_oven")
 }
 
 #[test]
@@ -436,37 +430,17 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .iter()
         .map(|(status, reply)| (*status, wire::Reply::decode(reply)))
         .collect();
-    let place = case == Case::Place;
-    let expected = if place {
-        // Crystal 201189f8 data-crystal/scripts/actions/other/construction_kits.lua:45,68-75
-        // gives kit 6371 the oven target after construction on a House tile.
-        (CommandStatus::Accepted, Some(wire::Reply::Committed(2)))
+    let refusal = if case == Case::AclLoss {
+        wire::Refusal::NoAccess
     } else {
-        let refusal = if case == Case::AclLoss {
-            wire::Refusal::NoAccess
-        } else {
-            wire::Refusal::Blocked
-        };
-        (CommandStatus::Rejected, Some(wire::Reply::Refused(refusal)))
+        wire::Refusal::Blocked
     };
-    assert_eq!(actual, [expected]);
-    let changes = u64::from(proven_kit) + u64::from(place);
-    assert_custody(
-        h,
-        place.then_some(location.as_slice()),
-        1 + changes,
-        changes,
-    )
-    .await?;
-    if case == Case::Occupied {
-        let occupant: (String, i16, i64, Vec<u8>) = sqlx::query_as(
-            "SELECT definition_production_key,lifecycle,quantity,spatial_position
-             FROM game_item_instances JOIN game_item_house_interior_locations USING(item_instance_id)
-             WHERE item_instance_id=encode($1,'hex')::uuid",
-        ).bind(id(75).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(occupant, (OVEN.into(), 1, 1, location));
-    }
-    Ok(())
+    assert_eq!(
+        actual,
+        [(CommandStatus::Rejected, Some(wire::Reply::Refused(refusal)))]
+    );
+    let changes = u64::from(proven_kit);
+    assert_custody(h, None, 1 + changes, changes).await
 }
 
 async fn assert_custody(

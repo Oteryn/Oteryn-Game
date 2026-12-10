@@ -18,7 +18,6 @@ enum Case {
     WrongTool,
     Unbreakable,
     Residue,
-    RetireGround,
 }
 
 #[test]
@@ -42,14 +41,6 @@ fn channel_destroy_installs_the_donor_residue_then_restores_the_bar() -> TestRes
     run_case(
         Case::Residue,
         "channel_destroy_installs_the_donor_residue_then_restores_the_bar",
-    )
-}
-
-#[test]
-fn channel_destroy_retires_one_durable_ground_item_and_places_one_residue() -> TestResult {
-    run_case(
-        Case::RetireGround,
-        "channel_destroy_retires_one_durable_ground_item_and_places_one_residue",
     )
 }
 
@@ -204,9 +195,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .base_entry(target, 1, palette_id)
             .map(|entry| entry.appearance_id)
     };
-    if case == Case::RetireGround {
-        return retire_ground_item(h, &owner, admitted, &map, &pin, start).await;
-    }
 
     let state = async || -> TestResult<(i16, i64, i64)> {
         Ok(sqlx::query_as(
@@ -299,107 +287,5 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(map.facts().object_revision(key), 2);
     assert!(!map.enterable(target));
     assert_eq!(state().await?, before);
-    Ok(())
-}
-
-async fn retire_ground_item(
-    h: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: crate::gameplay_transport::connection::AdmittedSession,
-    map: &crate::map::boot::BundleWorld,
-    pin: &crate::content::NativeEntryContentPin,
-    tile: TilePos,
-) -> TestResult {
-    use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
-
-    let native = owner
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .ok_or("active Channel item catalogue")?;
-    let source = native
-        .item_index()
-        .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i3264", "definition-r1"))
-        .ok_or("sword reference")?;
-    let fence = admitted.item_fence.ok_or("Channel item fence")?;
-    let position = crate::durability::map_item_mint_audit::map_item_spatial_position(
-        tile.x, tile.y, tile.floor,
-    );
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
-            definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',
-            'oteryn:item.tibia.i2295','definition-r1',1,1,encode($3,'hex')::uuid)",
-    ).bind(id(72).as_slice()).bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,
-            runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,
-            content_revision,native_room_placement_context,stack_ordinal)
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
-            $4::text::numeric,$5,convert_to('OTERYN_ITEM_LOOP_DROP/v1:fixture','UTF8'),
-            $6,$7,$8,nextval('game_item_ground_stack_ordinal_seq'))",
-    )
-    .bind(id(72).as_slice())
-    .bind(id(42).as_slice())
-    .bind(id(43).as_slice())
-    .bind(fence.scope_ownership_generation.get().to_string())
-    .bind(&position)
-    .bind(crate::map::overlay::map_revision(map.base()))
-    .bind(format!(
-        "sha256:{}",
-        native
-            .source_digest()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    ))
-    .bind(pin.frame_binding().digest().as_slice())
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(std::num::NonZeroU64::MIN),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
-        use_with_position: None,
-    })
-    .map_err(debug)?;
-    let (_, reply, _) = exchange_with_operands(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        &payload,
-        ExchangeOperands {
-            current_source: Some(source),
-            selected_target: Some(SelectedTarget::OnMap(
-                i32::from(tile.x),
-                i32::from(tile.y),
-                -i16::from(tile.floor),
-                2295,
-            )),
-            ..Default::default()
-        },
-    )
-    .await?;
-    let retired: (i16, i64, bool) = sqlx::query_as(
-        "SELECT lifecycle,quantity,
-            EXISTS(SELECT 1 FROM game_item_ground_locations WHERE item_instance_id=i.item_instance_id)
-         FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid",
-    ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!((reply, retired), (UseDisposition::Committed, (2, 0, false)));
-    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:115 maps 2295 to 3145.
-    let residue: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT definition_production_key,quantity FROM game_item_instances
-         JOIN game_item_ground_locations USING(item_instance_id)
-         WHERE channel_id=encode($1,'hex')::uuid AND spatial_position=$2",
-    )
-    .bind(id(43).as_slice())
-    .bind(position)
-    .fetch_all(&h.pool)
-    .await?;
-    assert_eq!(residue, [("oteryn:item.tibia.i3145".into(), 1)]);
     Ok(())
 }

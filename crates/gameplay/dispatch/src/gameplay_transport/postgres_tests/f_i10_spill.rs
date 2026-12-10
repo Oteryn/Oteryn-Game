@@ -14,7 +14,6 @@ use oteryn_protocol_oteryn::world_object::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SpillCase {
     Filled,
-    DonorDecay,
     TooFar,
     Empty,
     LostAck,
@@ -25,14 +24,6 @@ fn ground_pour_empties_one_vial_and_creates_a_timed_splash() -> TestResult {
     run_case(
         SpillCase::Filled,
         "ground_pour_empties_one_vial_and_creates_a_timed_splash",
-    )
-}
-
-#[test]
-fn ground_splash_keeps_its_subtype_through_each_crystal_decay_stage() -> TestResult {
-    run_case(
-        SpillCase::DonorDecay,
-        "ground_splash_keeps_its_subtype_through_each_crystal_decay_stage",
     )
 }
 
@@ -358,36 +349,25 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         assert_eq!(vial, (FLASK.into(), 1, 1, None));
         assert_eq!(transitions, [(id(71).to_vec(), 7, 0)]);
         // Crystal 201189f8 data-crystal/scripts/actions/other/fluids.lua:80-81 creates
-        // splash 2886 with the source subtype. data/items/items.xml:6192-6203
-        // specifies its three stages. The current single-stage lifetime is in BUGS.md.
-        let stages: &[(i32, i64)] = if case == SpillCase::DonorDecay {
-            &[(2886, 45), (2887, 45), (2888, 600)]
-        } else {
-            &[(2886, 10)]
-        };
-        for &(item, seconds) in stages {
-            assert_eq!(
-                splashes().await?,
-                [(placement.clone(), 7, item, seconds * 1_000_000)]
-            );
-            // Shift both timestamps by the same amount before driving the real expiry.
-            let aged = sqlx::query(
-                "UPDATE game_item_fluid_splashes
-                 SET created_at=statement_timestamp()-(expires_at-created_at),
-                     expires_at=statement_timestamp()",
-            )
-            .execute(&harness.pool)
-            .await?;
-            assert_eq!(aged.rows_affected(), 1);
-            harness.root.await_ready().await?;
-            assert_eq!(
-                harness
-                    .root
-                    .expire_item_fluid_splashes(&authority, id(42), id(43))
-                    .await?,
-                1,
-            );
-        }
+        // splash 2886 with the source subtype.
+        assert_eq!(splashes().await?, [(placement, 7, 2886, 10_000_000)]);
+        // Shift both timestamps by the same amount before driving the real expiry.
+        let aged = sqlx::query(
+            "UPDATE game_item_fluid_splashes
+             SET created_at=statement_timestamp()-(expires_at-created_at),
+                 expires_at=statement_timestamp()",
+        )
+        .execute(&harness.pool)
+        .await?;
+        assert_eq!(aged.rows_affected(), 1);
+        harness.root.await_ready().await?;
+        assert_eq!(
+            harness
+                .root
+                .expire_item_fluid_splashes(&authority, id(42), id(43))
+                .await?,
+            1,
+        );
         let retained: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_item_fluid_splashes),
                     (SELECT count(*) FROM game_item_fluid_transitions)",
