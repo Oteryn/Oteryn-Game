@@ -19,11 +19,7 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    let policy = h.readiness_world_policy_revision().await?;
-    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)")
-        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'ce2e-s02')")
-        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    support::open_pvp(h).await?;
     sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,clock_timestamp()+interval '1 day')")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
     let actor = admitted.runtime_actor.ok_or("player actor")?;

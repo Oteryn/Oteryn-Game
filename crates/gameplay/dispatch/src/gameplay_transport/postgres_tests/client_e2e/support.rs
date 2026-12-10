@@ -30,8 +30,11 @@ pub(super) enum Case {
     S02,
     S03,
     S04a,
+    S04b,
     S04c,
     S05,
+    S06,
+    S08,
     S09,
     S11,
     S12,
@@ -90,7 +93,11 @@ pub(super) fn scenario_with_admin(case: Case, admin: String) -> TestResult {
 fn body(case: Case, admin: String) -> TestResult {
     run(async move |_| {
         reset();
-        let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
+        let h = if matches!(case, Case::S06) {
+            Harness::create_appearance(admin, "client_e2e_appearance").await?
+        } else {
+            Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?
+        };
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -99,11 +106,19 @@ fn body(case: Case, admin: String) -> TestResult {
             .await
             .map_err(debug)?;
         let mut deps = Dependencies::new()?;
-        let (controller, activation) =
+        let (controller, activation) = if matches!(case, Case::S06) {
+            use crate::content::native_gameplay::test_support::cosmetics_fixture::{
+                activated_with_optional_cosmetics, cosmetics_test_packet,
+            };
+            let mut packet = cosmetics_test_packet();
+            packet["authoring"]["document"]["content_revision"] = "content-1".into();
+            activated_with_optional_cosmetics(deps.admitted.world_id, None, Some(&serde_json::to_vec(&packet)?))
+        } else {
             super::super::death_ml_loss_composed::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
-            )?;
+            )?
+        };
         deps.room = activation.qualified_room().clone();
         let generation = controller.active().ok_or("active generation")?;
         let native = generation.native_gameplay().ok_or("native gameplay")?;
@@ -243,6 +258,16 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let premium = matches!(case, Case::S04b).then(|| {
+            let (consumer, clock, _, _) = purchase_fixture::current(id(40));
+            SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()))
+        });
+        if let Some(premium) = premium.as_ref() {
+            owner.premium_coordinator = Some(premium);
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if !matches!(case, Case::Hireling) {
@@ -261,6 +286,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquipOpenPvp
                 | Case::S02
                 | Case::S05
+                | Case::S06
+                | Case::S08
                 | Case::S09
                 | Case::S14a
         ) {
@@ -282,7 +309,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
-        let mut offers = if matches!(case, Case::S04c | Case::S14a | Case::S19) {
+        let mut offers = if matches!(case, Case::S04b | Case::S04c | Case::S14a | Case::S19) {
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
         } else {
             owner.offered_capabilities().to_vec()
@@ -311,8 +338,11 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S02 => wire::party_skull::CAPABILITY_PARTY_SKULL_V1,
             Case::S03 => wire::guild::CAPABILITY_GUILD_V1,
             Case::S04a => wire::vip::CAPABILITY_VIP_V1,
+            Case::S04b => wire::chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1,
             Case::S04c => wire::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1,
             Case::S05 => wire::house::CAPABILITY_HOUSE_V1,
+            Case::S06 => wire::appearance::CAPABILITY_APPEARANCE_V1,
+            Case::S08 => wire::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
             Case::S09 => wire::logout::CAPABILITY_LOGOUT_V1,
             Case::S11 => wire::highscores::CAPABILITY_HIGHSCORES_V1,
             Case::S12 => wire::player_report::CAPABILITY_PLAYER_REPORT_V1,
@@ -323,6 +353,9 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::S08) {
+            supported.push(wire::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
+        }
         if matches!(case, Case::S09) {
             supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
         }
@@ -399,8 +432,11 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::S02 => super::s02::exercise(&h, &owner, admitted).await?,
             Case::S03 => super::s03::exercise(&h, &owner, admitted).await?,
             Case::S04a => super::s04a::exercise(&h, &owner, admitted).await?,
+            Case::S04b => super::s04b::exercise(&h, &owner, admitted).await?,
             Case::S04c => super::s04c::exercise(&h, &owner, admitted).await?,
             Case::S05 => super::s05::exercise(&h, &owner, admitted).await?,
+            Case::S06 => super::s06::exercise(&h, &owner, admitted).await?,
+            Case::S08 => super::s08::exercise(&h, &owner, admitted).await?,
             Case::S09 => super::s09::exercise(&h, &owner, admitted).await?,
             Case::S11 => super::s11::exercise(&h, &owner, admitted).await?,
             Case::S12 => super::s12::exercise(&h, &owner, admitted).await?,
@@ -607,4 +643,13 @@ pub(super) async fn with_client<T>(
         "{end:?}"
     );
     Ok(result)
+}
+
+pub(super) async fn open_pvp(h: &Harness) -> TestResult {
+    let policy = h.readiness_world_policy_revision().await?;
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)")
+        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'ce2e-s02')")
+        .bind(id(42).as_slice()).bind(&policy).execute(&h.pool).await?;
+    Ok(())
 }
