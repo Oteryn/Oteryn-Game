@@ -79,7 +79,7 @@ fn settle(name: &'static str, case: Case) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let deps = Dependencies::new()?;
+        let mut deps = Dependencies::new()?;
         let mut content = with_entry_chest(deps.room.door()).map_err(debug)?;
         if matches!(case, Case::Choices) {
             let mut second = content.placements.first().ok_or("first chest")?.clone();
@@ -101,11 +101,27 @@ fn settle(name: &'static str, case: Case) -> TestResult {
                 }
             }
         }
-        let (generation, _) =
+        let (generation, pin) = if matches!(case, Case::ClientChest) {
+            client_e2e_chest::indexed_generation(deps.admitted.world_id)?
+        } else {
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
-            )?;
+            )?
+        };
+        if matches!(case, Case::ClientChest) {
+            // Keep the entry chest's geometry and pin the index used to publish its items.
+            let content_pin = crate::foundation::ChannelContentPin::from_activation(
+                deps.admitted.world_id,
+                pin.activation_sequence(),
+                pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(),
+                deps.room.frame_binding().digest(),
+                deps.room.map_revision_digest(),
+                (0, 0, 0),
+            );
+            deps = Dependencies::with_content(content_pin, deps.room.clone(), deps.spells.clone())?;
+        }
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = generation.active();
         owner.chest = &content;
@@ -121,7 +137,7 @@ fn settle(name: &'static str, case: Case) -> TestResult {
             if matches!(case, Case::ClientChest) {
                 admitted.continuity.selected_capabilities =
                     crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                        owner.offered_capabilities(), &[4, 6, 11],
+                        owner.offered_capabilities(), &[4, 6],
                     ).ok_or("chest capabilities")?;
             }
             None
