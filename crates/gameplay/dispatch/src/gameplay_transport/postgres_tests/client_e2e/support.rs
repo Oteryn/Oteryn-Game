@@ -577,13 +577,16 @@ pub(super) async fn client_join(
             serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
         )
     };
+    let character = admitted
+        .item_fence
+        .map_or_else(|| id(41), |fence| *fence.character_id.as_bytes());
     let play = async {
         let session = Session::admit(
             peer,
             Admission {
                 appearance_items: None,
                 schema_revision: 1,
-                character_id: wire::CharacterId::decode(&id(41))?,
+                character_id: wire::CharacterId::decode(&character)?,
                 admission_material: b"client-e2e",
                 client_build_id: "client-e2e",
                 supported_capabilities: selected,

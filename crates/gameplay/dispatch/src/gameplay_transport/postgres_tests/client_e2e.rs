@@ -1,14 +1,20 @@
 //! Native runtime and wire compatibility cases against the composed PostgreSQL dispatch.
 #[path = "client_e2e/add0012.rs"]
 mod add0012;
+#[path = "client_e2e/add0023.rs"]
+mod add0023;
 #[path = "client_e2e/add0026.rs"]
 mod add0026;
+#[path = "client_e2e/add0031.rs"]
+mod add0031;
 #[path = "client_e2e/add0066.rs"]
 mod add0066;
 #[path = "client_e2e/add0083.rs"]
 mod add0083;
 #[path = "client_e2e/add0146.rs"]
 mod add0146;
+#[path = "client_e2e/add0240.rs"]
+mod add0240;
 #[path = "client_e2e/add0286.rs"]
 mod add0286;
 #[path = "client_e2e/browse_field.rs"]

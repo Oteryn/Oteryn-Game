@@ -26,23 +26,44 @@ use std::time::Duration;
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
 pub(super) fn run(partyskull: bool) -> TestResult {
-    run_case(partyskull, false, false, false, false, None)
+    run_case(partyskull, false, ChatCase::None, false, false, None)
 }
 
 pub(super) fn run_reference_level() -> TestResult {
-    run_case(false, true, false, false, false, None)
+    run_case(false, true, ChatCase::None, false, false, None)
 }
 
 pub(super) fn run_chat() -> TestResult {
-    run_case(false, false, true, false, false, None)
+    run_case(false, false, ChatCase::Wire, false, false, None)
+}
+
+type ChatDriver = for<'h, 'a, 'b, 'c> fn(
+    &'h Harness,
+    &'h ComposedFreshAdmission<'a, 'b, 'c>,
+    &'h mut [AdmittedSession],
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = TestResult> + 'h>,
+>;
+
+#[derive(Clone, Copy)]
+enum ChatCase {
+    None,
+    Wire,
+    #[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
+    Client(ChatDriver),
+}
+
+#[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
+pub(super) fn run_client_chat(drive: ChatDriver) -> TestResult {
+    run_case(false, false, ChatCase::Client(drive), false, false, None)
 }
 
 pub(super) fn run_busy_holder() -> TestResult {
-    run_case(false, false, false, true, false, None)
+    run_case(false, false, ChatCase::None, true, false, None)
 }
 
 pub(super) fn run_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, true, None)
+    run_with_admin(admin, false, false, ChatCase::None, false, true, None)
 }
 
 #[derive(Clone, Copy)]
@@ -61,13 +82,13 @@ pub(super) enum HuntCase {
 }
 
 pub(super) fn run_hunt(admin: String, case: HuntCase) -> TestResult {
-    run_with_admin(admin, false, false, false, false, false, Some(case))
+    run_with_admin(admin, false, false, ChatCase::None, false, false, Some(case))
 }
 
 fn run_case(
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -82,7 +103,7 @@ fn run_with_admin(
     admin: String,
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -390,7 +411,7 @@ async fn scenario(
     h: &Harness,
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -587,7 +608,7 @@ async fn scenario(
     assert_eq!(refused[0].disposition, PartyDisposition::Rejected);
     // Carry the stale connection's ended continuity while keeping the current lease.
     admitted[2].continuity = stale.continuity;
-    if !partyskull && !reference_level && !chat {
+    if !partyskull && !reference_level && matches!(chat, ChatCase::None) {
         // Re-invite the last invitee so the succession check still exercises the first.
         let target = targets[2];
         roundtrip(&owner, &mut admitted[0], &[Step::Revoke(target)]).await?;
@@ -643,7 +664,10 @@ async fn scenario(
             .and_then(|(controller, _)| controller.active());
         return super::analyser_hunt_fixtures::check(h, &owner, &mut admitted, case).await;
     }
-    let chat_line = if chat {
+    if let ChatCase::Client(drive) = chat {
+        return drive(h, &owner, &mut admitted).await;
+    }
+    let chat_line = if matches!(chat, ChatCase::Wire) {
         Some(super::party_chat_fixtures::check(h, &owner, &mut admitted).await?)
     } else {
         None

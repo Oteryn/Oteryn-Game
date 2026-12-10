@@ -1,5 +1,5 @@
-use tokio::io::AsyncWriteExt;
 use crate::bestiary_postgres_harness::{Harness, TestResult, WORLD, debug, id};
+use tokio::io::AsyncWriteExt;
 
 use crate::chat::relay::{
     RelayDestination, RelayKey, RelayKeyRing, RelayLine, ReplayWindow, channel_name,
@@ -90,14 +90,11 @@ async fn command(
     result
 }
 
-pub(super) async fn check(
+pub(super) async fn prepare(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut [AdmittedSession],
-) -> TestResult<RelayLine> {
-    eprintln!(
-        "CHATCH-PARTY-PG: real Party membership, connection, encrypted relay and recipient custody"
-    );
+) -> TestResult<(RelayKeyRing, sqlx::postgres::PgListener, String)> {
     let ring = RelayKeyRing::new(vec![RelayKey::new(1, 0, [1; 32])]).map_err(debug)?;
     let relay = crate::gameplay_transport::chat_relay::ChatRelay::new(
         ring.clone(),
@@ -131,6 +128,18 @@ pub(super) async fn check(
             .await;
         owner.chat_party_admit(*a).await;
     }
+    Ok((ring, listener, channel))
+}
+
+pub(super) async fn check(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut [AdmittedSession],
+) -> TestResult<RelayLine> {
+    eprintln!(
+        "CHATCH-PARTY-PG: real Party membership, connection, encrypted relay and recipient custody"
+    );
+    let (ring, mut listener, channel) = prepare(h, owner, admitted).await?;
     command(owner, &mut admitted[0], ChatDisposition::Ok).await?;
     let notification = tokio::time::timeout(Duration::from_secs(5), listener.recv()).await??;
     let mut receiver = ReplayWindow::starting_at(0);
