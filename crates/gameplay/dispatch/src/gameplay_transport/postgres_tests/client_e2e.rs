@@ -8,6 +8,10 @@ mod daily_boost;
 mod depot_search;
 #[path = "client_e2e/e03.rs"]
 mod e03;
+#[path = "client_e2e/e05.rs"]
+mod e05;
+#[path = "client_e2e/e06.rs"]
+mod e06;
 #[path = "client_e2e/e07.rs"]
 mod e07;
 #[path = "client_e2e/e08.rs"]
@@ -32,6 +36,8 @@ mod i13;
 mod i17a;
 #[path = "client_e2e/i17b.rs"]
 mod i17b;
+#[path = "client_e2e/i17c.rs"]
+mod i17c;
 #[path = "client_e2e/i17d.rs"]
 mod i17d;
 #[path = "client_e2e/i18a.rs"]

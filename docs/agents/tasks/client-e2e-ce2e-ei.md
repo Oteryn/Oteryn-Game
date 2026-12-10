@@ -7,6 +7,8 @@ The owner directed Codex Cloud to leave dispatch compilation and PostgreSQL vali
 | Mechanic | Status | Evidence |
 | --- | --- | --- |
 | E03 | Covered, needs CI | `client_e2e_e03_coin_conversion_updates_backpack_and_refuses_short_stack` checks short-stack feedback, visible conversion and durable receipt and coin custody. |
+| E05 | Covered, needs CI | `client_e2e_e05_market_cancel_returns_escrow_and_refuses_second_cancel` checks own offers, cancellation history and returned sell escrow, followed by a duplicate-cancel refusal. |
+| E06 | Covered, needs CI | `client_e2e_e06_market_history_expires_offer_and_refuses_cancel` checks command-driven expiry in history, returned sell escrow, and refusal to cancel the expired offer. |
 | E07 | Covered, needs CI | `client_e2e_e07_stow_and_chosen_withdraw_refuses_excess` checks stash quantities and player feedback for stow, an excessive withdrawal and a chosen-count withdrawal. |
 | E08 | Covered, needs CI | `client_e2e_e08_retrieve_all_updates_custody_and_refuses_empty_retrieval` checks search, detail, successful retrieval, an empty retrieval and final custody. |
 | E10 | Covered, needs CI | `client_e2e_e10_store_purchase_updates_history_and_refuses_stale_quote` checks a stale quote, accepted sword purchase, rendered history and durable purchase and delivery rows. |
@@ -17,6 +19,7 @@ The owner directed Codex Cloud to leave dispatch compilation and PostgreSQL vali
 | I13 | Covered, needs CI | `client_e2e_i13_covet_bag_draw_is_visible_and_overweight_use_refuses` checks the Bag You Covet draw, displayed items, craft record and an overweight refusal. |
 | I17a | Covered, needs CI | `client_e2e_i17a_hotkey_equips_by_definition_and_refuses_missing_copy` checks the helmet in the visible head slot and durable equipment, then refuses a missing sword. |
 | I17b | Covered, needs CI | `client_e2e_i17b_toggle_returns_worn_item_and_refuses_full_backpack` checks a full-backpack toggle refusal followed by the sword returning to carried custody. |
+| I17c | Covered, needs CI | `client_e2e_i17c_hotkey_routes_ammo_to_quiver_and_refuses_missing_stack` checks that the worn quiver gains the arrows on the client and in durable custody, then refuses a second source-less request. |
 | I17d | Covered, needs CI | `client_e2e_i17d_ring_equips_and_refuses_while_jewelry_cools_down` checks the ring and remaining spare on the client and in PostgreSQL across a same-clock refusal. |
 | I18a | Covered, needs CI | `client_e2e_i18a_browse_walks_to_tile_and_refuses_other_floor` opens the distant tile, checks the live view, refuses another floor and checks unchanged custody. |
 | I18b | Covered, needs CI | `client_e2e_i18b_ground_round_trip_and_locked_window_refusal` checks the locked destination refusal and both directions of the real item move against the live view, ground row, backpack row and move receipts. |

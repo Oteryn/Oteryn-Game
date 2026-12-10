@@ -16,6 +16,8 @@ pub(super) enum Case {
     DepotDetail,
     DepotSearch,
     E03,
+    E05,
+    E06,
     E07,
     E08,
     E10,
@@ -30,6 +32,7 @@ pub(super) enum Case {
     I13,
     I17a,
     I17b,
+    I17c,
     I17d,
     ItemForge,
     ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
@@ -240,8 +243,27 @@ fn body(case: Case, admin: String) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
+        use crate::gameplay_transport::spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture};
+        let market_premium = matches!(case, Case::E05 | Case::E06);
+        let coordinator = if market_premium {
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root.latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            ).await.map_err(debug)?;
+            Some(SpellPremiumCoordinator::new(consumer, Some(clock), Some(activation), Some(h.root.clone())))
+        } else {
+            None
+        };
+        owner.premium_coordinator = coordinator.as_ref();
         if !matches!(case, Case::Hireling) {
             deps.initialize(&owner).await;
+        }
+        if market_premium {
+            owner.admit_premium(id(40), deps.admitted.game_session_id);
+            owner.admit_promotion(deps.admitted.game_session_id).await.map_err(debug)?;
+            assert!(owner.session_premium_gate(deps.admitted.game_session_id).await.premium_current());
         }
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -254,6 +276,9 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::HotkeyEquip
                 | Case::HotkeyEquipLeatherHelmet
                 | Case::HotkeyEquipOpenPvp
+                | Case::E05
+                | Case::E06
+                | Case::I17c
                 | Case::I17a
                 | Case::I17b
                 | Case::I17d
@@ -284,7 +309,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I04 => wire::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             Case::I09 => wire::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
             Case::I08 | Case::I13 => wire::world_object::CAPABILITY_ITEM_USE_V1,
-            Case::I17a | Case::I17b | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
+            Case::I17a | Case::I17b | Case::I17c | Case::I17d => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
+            Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
             Case::E10 => wire::store::CAPABILITY_STORE_V1,
             Case::Hireling => 165,
@@ -305,6 +331,12 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::E05 | Case::E06 | Case::E07) {
+            supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+        }
+        if matches!(case, Case::I17c) {
+            supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
+        }
         if matches!(case, Case::E03 | Case::I08 | Case::I13) {
             supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
@@ -349,6 +381,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
             Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
+            Case::E05 => super::e05::exercise(&h, &owner, admitted).await?,
+            Case::E06 => super::e06::exercise(&h, &owner, admitted).await?,
             Case::E07 => super::e07::exercise(&h, &owner, admitted).await?,
             Case::E08 => super::e08::exercise(&h, &owner, admitted).await?,
             Case::E10 => super::e10::exercise(&h, &owner, admitted).await?,
@@ -367,6 +401,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::I13 => super::i13::exercise(&h, &owner, admitted).await?,
             Case::I17a => super::i17a::exercise(&h, &owner, admitted).await?,
             Case::I17b => super::i17b::exercise(&h, &owner, admitted).await?,
+            Case::I17c => super::i17c::exercise(&h, &owner, admitted).await?,
             Case::I17d => super::i17d::exercise(&h, &owner, admitted).await?,
             Case::ItemForge | Case::ItemForgeCommitFault(..) => {
                 super::item_forge::exercise(
@@ -694,4 +729,70 @@ pub(super) async fn equip_for_player(client: &mut Client, definition: std::num::
         return Ok(notice);
     }
     Ok(outcome_label(panel.outcome.ok_or("hotkey outcome")?))
+}
+
+pub(super) async fn sell_offer(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expired: bool,
+) -> TestResult {
+    use oteryn_client_ui::market::{Intent, MarketPanel, MarketView, apply_result, request, row_text};
+    use runtime::market::{market::CAPABILITY_MARKET_V1, send};
+
+    let coin = "oteryn:item.tibia.i3031";
+    let definition = item_ref(owner, coin)?;
+    super::super::item_forge_fixtures::support::seed_items(h, &[(90, coin, 1, 0)]).await?;
+    let offer = id(190);
+    let life = crate::durability::market::LIFETIME_US;
+    let created = if expired { 1 } else { i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_micros())? };
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_market_books VALUES (encode($1,'hex')::uuid,$2)")
+        .bind(id(42).as_slice()).bind(coin).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+        SELECT encode($1,'hex')::uuid,world_id,$2,'definition-r1',2,account_id,character_id,1,1,1,$3,$4,1,0,0,1 FROM game_character_roots WHERE character_id=encode($5,'hex')::uuid")
+        .bind(offer.as_slice()).bind(coin).bind(created).bind(created+life).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_inbox_counters(character_id,market_reserved) VALUES(encode($1,'hex')::uuid,1)
+        ON CONFLICT (character_id) DO UPDATE SET market_reserved=1")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(90).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_market_escrow_locations VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
+        .bind(id(90).as_slice()).bind(id(42).as_slice()).bind(offer.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    with_client(owner, admitted, async |mut client| {
+        let mut panel = MarketPanel { selected: client.is_selected(CAPABILITY_MARKET_V1), ..Default::default() };
+        if !expired {
+            let own = request(&mut panel, Intent::OwnOffers).ok_or("own offers command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &own).await?));
+            assert_eq!(panel.view, MarketView::Own);
+            assert_eq!(panel.rows.len(), 1);
+            assert_eq!(panel.rows[0].offer, offer);
+            panel.selected_offer = Some(offer);
+            let cancel = request(&mut panel, Intent::CancelOffer).ok_or("cancel command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &cancel).await?));
+            assert_eq!(panel.feedback, Some("The server confirmed the market request"));
+        }
+        let history = request(&mut panel, Intent::History).ok_or("history command")?;
+        assert!(apply_result(&mut panel, &send(&mut client, &history).await?));
+        assert_eq!(panel.view, MarketView::History);
+        assert_eq!(panel.rows.len(), 1);
+        let row = &panel.rows[0];
+        assert_eq!((row.offer, row.state), (offer, 2));
+        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1"));
+
+        panel.selected_offer = Some(offer);
+        let cancel = request(&mut panel, Intent::CancelOffer).ok_or("closed offer cancellation")?;
+        assert!(!apply_result(&mut panel, &send(&mut client, &cancel).await?));
+        assert_eq!(panel.feedback, Some("Market refused: offer is no longer available"));
+        assert_eq!(panel.rows.len(), 1);
+        let state: i16 = sqlx::query_scalar("SELECT state FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid")
+            .bind(offer.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(state, if expired { 4 } else { 3 });
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_market_escrow_locations").await?, 0);
+        assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_character_inbox_locations WHERE item_instance_id=encode($1,'hex')::uuid", 90).await?, 1);
+        Ok(())
+    }).await
 }
