@@ -211,7 +211,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         content,
         room.clone(),
         book.clone(),
-        if secondary { 5 } else { 2 },
+        // The caster and rat need a slot each, with half the carrier reserved for players.
+        if secondary || challenge { 5 } else { 2 },
     )?;
     deps.combat_room = Some(room.clone());
     let premium = if premium_cast {
@@ -427,8 +428,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let offered =
         crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
-    let supported = [4, 6, 7, presentation::CAPABILITY_PRESENTATION_V1];
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, &supported)
+    let supported: &[u32] = if challenge {
+        &[6, presentation::CAPABILITY_PRESENTATION_V1]
+    } else {
+        &[4, 6, 7, presentation::CAPABILITY_PRESENTATION_V1]
+    };
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, supported)
         .ok_or("spell, chat and presentation capabilities")?;
 
     if focus {
