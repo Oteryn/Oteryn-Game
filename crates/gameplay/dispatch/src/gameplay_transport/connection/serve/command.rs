@@ -788,6 +788,7 @@ where
             dispatch,
             write,
             session.item_view.as_mut(),
+            Some(&session.commands),
         )?;
         session.sequence = session
             .sequence
@@ -1413,6 +1414,7 @@ where
         dispatch,
         crate::gameplay_transport::current_write(),
         session.item_view.as_mut(),
+        Some(&session.commands),
     )?;
     check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()
