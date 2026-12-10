@@ -36,6 +36,14 @@ Each test below failed twice against local PostgreSQL in a clean detached checko
    right: "Fixture Hero"
   ```
 
+- `energy_ring_postgres_dispatch_equip_damage_pause_and_expiry`, at `postgres_tests/energy_ring.rs:48`, failed twice on the same clean staging SHA and in an isolated I15 candidate run.
+
+  ```text
+  assertion `left == right` failed
+    left: Rejected
+   right: Moved
+  ```
+
 ## f-e08 · Depot search
 
 - `crates/client-ui/src/features/0153-depot-search/protocol.rs` retains the mixed search results and shows the capacity message after a refused retrieval. `depot_search_capacity_refusal_keeps_mixed_counts_and_retrieve_available` failed with an empty result list before the fix and passed with it restored.
@@ -53,3 +61,8 @@ Each test below failed twice against local PostgreSQL in a clean detached checko
 - `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs` sends a zero write handle to the mail owner for its existing typed rejection. `f_i04_zero_handle_is_rejected_and_leaves_text_revision_unchanged` failed at an early EOF before the fix and passed with it restored.
 - The all-targets check passed. Ten new tests passed, including nine PostgreSQL cases. Four existing PostgreSQL write dispatch tests passed. The production fix was retained.
 - Open in BUGS.md. The donor counts UTF-8 bytes and the current inscription contract counts Unicode scalar values.
+
+## f-i15 · Energy Ring
+
+- `crates/gameplay/dispatch/src/gameplay_transport/equipment_move.rs` sets the equipment refresh flag when an equip commit result is lost, so replay refreshes active shield effects. `energy_ring_equip_ack_loss_replays_once_and_expiry_rejects_the_old_fence` observed HP/MP `(995, 102)` before the fix and verified `(1000, 92)` after it.
+- The all-targets check passed. Five new tests passed, including four PostgreSQL cases. Two focused equipment-move unit tests passed. The existing PostgreSQL Energy Ring case failed on both the package and staging. The production fix was retained.
