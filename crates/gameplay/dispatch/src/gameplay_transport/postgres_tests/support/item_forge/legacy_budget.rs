@@ -1,10 +1,61 @@
-//! Existing DustLimit callers and command181 share one bounded retry allowance.
+//! Command 181 preserves pending DustLimit-only reservations and their budgets.
 use super::super::fixture::debug;
 use super::*;
 use crate::durability::character_forge_dust::{
     ForgeDustLimitCandidate, ForgeDustLimitError, ForgeDustLimitRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
+
+pub(super) async fn refuse_new_login(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &super::super::Dependencies,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let before = balances(h).await?;
+    let action = request(Operation::DustLimit, 201);
+    let frozen = freeze(owner, *admitted, action).await?;
+    stop_receipts(h).await?;
+    fail_legacy(owner, *admitted, &frozen).await?;
+    resume_receipts(h).await?;
+    assert_eq!(legacy_work(h, action).await?, 1);
+    assert_eq!(written_rows(h).await?, (0, 0, 0, 0, 0, 0));
+    assert_eq!(balances(h).await?, before);
+
+    let original_login = admitted.game_session_id;
+    super::recovery::fresh_login(h, owner, deps, admitted).await?;
+    assert_ne!(admitted.game_session_id, original_login);
+    let (status, reply) = exchange(owner, admitted, action).await?;
+    let work_units = legacy_work(h, action).await?;
+    let rows = written_rows(h).await?;
+    let balance = balances(h).await?;
+    if (status, reply, work_units, rows, balance)
+        != (CommandStatus::Rejected, Value::Null, 1, (0, 0, 0, 0, 0, 0), before)
+    {
+        return Err(format!(
+            "legacy DustLimit login status={status:?} work_units={work_units} rows={rows:?} balance={balance:?}, expected Rejected, one work unit, no rows and balance={before:?}"
+        )
+        .into());
+    }
+    eprintln!(
+        "FORGE POSTGRES_CASE_COMPLETED legacy_dust_limit status={status:?} work_units={work_units} rows={rows:?} balance={balance:?}"
+    );
+    Ok(())
+}
+
+// Common reservation, prepared command, operation, legacy receipt, audit and cooldown.
+async fn written_rows(h: &Harness) -> TestResult<(i64, i64, i64, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_forge_reservations),
+                (SELECT count(*) FROM game_forge_prepared_commands),
+                (SELECT count(*) FROM game_forge_operations),
+                (SELECT count(*) FROM game_forge_dust_limit_receipts),
+                (SELECT count(*) FROM game_item_audit_outbox),
+                (SELECT count(*) FROM game_forge_cooldowns)",
+    )
+    .fetch_one(&h.pool)
+    .await?)
+}
 
 pub(super) async fn exercise(
     h: &Harness,
@@ -25,14 +76,8 @@ pub(super) async fn exercise(
         exchange(owner, admitted, first).await?,
         (CommandStatus::Rejected, Value::Null)
     );
-    let adopted: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_forge_reservations WHERE occurrence_id=encode($1,'hex')::uuid",
-    )
-    .bind(first.occurrence.as_slice())
-    .fetch_one(&h.pool)
-    .await?;
     assert_eq!(
-        adopted, 0,
+        written_rows(h).await?, (0, 0, 0, 0, 0, 0),
         "an exhausted legacy reservation cannot receive a fresh allowance"
     );
     assert_eq!(legacy_work(h, first).await?, 3);
@@ -42,16 +87,19 @@ pub(super) async fn exercise(
     let frozen = freeze(owner, *admitted, second).await?;
     stop_receipts(h).await?;
     fail_legacy(owner, *admitted, &frozen).await?;
+    resume_receipts(h).await?;
     assert_eq!(legacy_work(h, second).await?, 1);
-    let wire_failure = exchange(owner, admitted, second).await;
-    assert_eq!(wire_failure?, (CommandStatus::Rejected, Value::Null));
-    assert_eq!(both_work(h, second).await?, (2, 2));
-    fail_legacy(owner, *admitted, &frozen).await?;
     assert_eq!(
-        both_work(h, second).await?,
-        (3, 3),
-        "alternating APIs share the same third attempt"
+        exchange(owner, admitted, second).await?,
+        (CommandStatus::Rejected, Value::Null)
     );
+    assert_eq!(legacy_work(h, second).await?, 1);
+    assert_eq!(written_rows(h).await?, (0, 0, 0, 0, 0, 0));
+    stop_receipts(h).await?;
+    for _ in 0..2 {
+        fail_legacy(owner, *admitted, &frozen).await?;
+    }
+    assert_eq!(legacy_work(h, second).await?, 3);
     resume_receipts(h).await?;
     // A genuine fresh login keeps the Character's exhausted native occurrence unchanged.
     super::recovery::fresh_login(h, owner, deps, admitted).await?;
@@ -59,7 +107,7 @@ pub(super) async fn exercise(
         exchange(owner, admitted, second).await?,
         (CommandStatus::Rejected, Value::Null)
     );
-    assert_eq!(both_work(h, second).await?, (3, 3));
+    assert_eq!(legacy_work(h, second).await?, 3);
     let error = owner
         .root
         .commit_forge_dust_limit(
@@ -77,12 +125,11 @@ pub(super) async fn exercise(
         "{error:?}"
     );
     assert_eq!(balances(h).await?, before);
-    let effects: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_forge_operations),(SELECT count(*) FROM game_forge_history),(SELECT count(*) FROM game_forge_dust_limit_receipts),(SELECT count(*) FROM game_item_audit_outbox)").fetch_one(&h.pool).await?;
-    assert_eq!(
-        effects,
-        (0, 0, 0, 0),
-        "failed retries leave no debit, terminal receipt, history or event"
-    );
+    let history: i64 = sqlx::query_scalar("SELECT count(*) FROM game_forge_history")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(history, 0, "failed retries leave no history");
+    assert_eq!(written_rows(h).await?, (0, 0, 0, 0, 0, 0));
     Ok(())
 }
 
@@ -154,8 +201,4 @@ async fn resume_receipts(h: &Harness) -> TestResult {
 
 async fn legacy_work(h: &Harness, action: Request) -> TestResult<i16> {
     Ok(sqlx::query_scalar("SELECT work_units_used FROM game_forge_dust_limit_reservations WHERE occurrence_id=encode($1,'hex')::uuid").bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?)
-}
-
-async fn both_work(h: &Harness, action: Request) -> TestResult<(i16, i16)> {
-    Ok(sqlx::query_as("SELECT p.work_units_used,l.work_units_used FROM game_forge_reservations p JOIN game_forge_dust_limit_reservations l USING(character_id,occurrence_id) WHERE p.occurrence_id=encode($1,'hex')::uuid").bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?)
 }
