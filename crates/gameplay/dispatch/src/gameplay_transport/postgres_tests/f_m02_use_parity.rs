@@ -130,6 +130,9 @@ fn pending_use_waits_for_the_holder_after_a_paced_step() -> TestResult {
 
 #[test]
 fn new_generation_fences_the_old_pending_door_use() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(
         "new_generation_fences_the_old_pending_door_use",
         Case::SupersededUse { steps: 1 },
@@ -138,6 +141,9 @@ fn new_generation_fences_the_old_pending_door_use() -> TestResult {
 
 #[test]
 fn new_generation_fences_pending_door_use_during_the_retry_cooldown() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(
         "new_generation_fences_pending_door_use_during_the_retry_cooldown",
         Case::SupersededUse { steps: 2 },
@@ -922,15 +928,23 @@ async fn superseded_use(
     use crate::gameplay_transport::connection::{
         ControlLossResult, serve::PAUSE_ITEM_WALK_AFTER_STEP,
     };
+    use crate::gameplay_transport::session_ingress::SessionCommands;
     use std::{cell::Cell, sync::Arc};
 
+    // Keep the suspended predecessor's command in a separate ingress directory.
+    // Resume uses the real owner's released stream, as it would after disconnect.
+    owner.states.command_ingress.admit(admitted.game_session_id);
     let release = Arc::new(tokio::sync::Notify::new());
     let (server, mut client) = tokio::io::duplex(1 << 20);
     let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
     let serve = async {
         let end = PAUSE_ITEM_WALK_AFTER_STEP
             .scope(
-                (Cell::new(steps_before_replacement), Arc::clone(&release)),
+                (
+                    Cell::new(steps_before_replacement),
+                    Arc::clone(&release),
+                    SessionCommands::default(),
+                ),
                 serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
             )
             .await;
@@ -951,6 +965,7 @@ async fn superseded_use(
         for _ in 0..steps_before_replacement {
             wait_for_step(&mut client).await?;
         }
+        assert!(owner.states.command_ingress.resumable(&admitted));
         assert!(owner.command_controller_current(admitted).await);
         assert_eq!(
             owner

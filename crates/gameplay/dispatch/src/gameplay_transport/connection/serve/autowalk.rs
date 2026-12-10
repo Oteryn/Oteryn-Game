@@ -8,7 +8,11 @@ use std::time::Duration;
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static PAUSE_ITEM_WALK_AFTER_STEP:
-        (std::cell::Cell<u8>, std::sync::Arc<tokio::sync::Notify>);
+        (
+            std::cell::Cell<u8>,
+            std::sync::Arc<tokio::sync::Notify>,
+            crate::gameplay_transport::session_ingress::SessionCommands,
+        );
 }
 
 const WALK_USE_RETRY_DELAY: Duration = Duration::from_millis(400);
@@ -283,7 +287,7 @@ where
         effects::step(stream, authority, session, outcome).await?;
         #[cfg(test)]
         if moved
-            && let Ok(Some(release)) = PAUSE_ITEM_WALK_AFTER_STEP.try_with(|(steps, release)| {
+            && let Ok(Some(release)) = PAUSE_ITEM_WALK_AFTER_STEP.try_with(|(steps, release, _)| {
                 let remaining = steps.get();
                 steps.set(remaining.saturating_sub(1));
                 (remaining == 1).then(|| std::sync::Arc::clone(release))
