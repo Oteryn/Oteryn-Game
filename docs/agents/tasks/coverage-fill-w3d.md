@@ -17,3 +17,9 @@
 ## S07 beds
 
 - **NOT FIXED** `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:707` and `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/map.rs:14`. Revoking House access after the bed skill modal opens should return an empty `Rejected` result and preserve the active session and reservation. PostgreSQL reproduced `early eof` before the bed answer reply. Keeping the connection alive requires handling access loss in the shared House map refresh, outside S07. The unchanged reproducer is `served_bed_modal_rechecks_acl_at_answer_time` from `247359145`.
+
+## S09 logout and inactivity
+
+- `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound.rs:272` — Expected idle logout to return `Busy` while the durability holder was checked out, keep the session active, and retry with the original warning and deadline. The probe timed out after two seconds and the peer received `unexpected end of file`. Fix commit `b791a160b8ef1335f45a0b7d42ec357673e285df` defers idle release when the durability holder is busy.
+
+Kept the staging holder-exhaustion fix from `1a1e671f4`. The staged logout path gives the PvP holder checkout a 1 s retry budget and returns `Busy` before the outer deadline. The new idle-path assertions still need CI.
