@@ -14,6 +14,7 @@ use crate::gameplay_transport::{
 };
 use client::raw_feature::loop_training as wire;
 use oteryn_client_ui::training::{self as ui, Panel};
+use oteryn_session::world_map::{MapDefinition, MapOrigin};
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -83,6 +84,12 @@ pub(super) async fn exercise(
         };
         let weapon = support::carried_handle_by_appearance(&session, 28555)?;
         let dummy = support::map_handle(&session, 28558)?;
+        let dummy_ref = support::item_ref(owner, "oteryn:item.tibia.i28558")?;
+        let map = session.world_map_snapshot().ok_or("exercise map")?;
+        assert!(map.tiles.iter().flat_map(|tile| &tile.items).any(|item| {
+            item.origin == MapOrigin::Handle(dummy)
+                && item.definition == MapDefinition::Item(dummy_ref)
+        }));
         let start = |weapon: u64| {
             let mut payload = vec![8, 1];
             support::varint_field(&mut payload, 16, weapon);
