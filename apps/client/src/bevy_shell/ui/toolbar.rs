@@ -106,8 +106,7 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
                     if visible {
                         play.link.vip_close();
                     } else {
-                        play.link
-                            .vip_request(oteryn_client_ui::vip::Intent::Query(0));
+                        play.link.vip_open();
                     }
                 }
             }

@@ -115,7 +115,7 @@ impl Outbox {
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
             let admission_reads = if reset_modal {
-                Vec::new()
+                Default::default()
             } else {
                 mailbox.take_open_panel_reads()
             };

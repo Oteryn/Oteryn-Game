@@ -178,7 +178,7 @@ pub(super) fn project(
         return;
     };
     if *entered != Some(generation) {
-        play.link.vip_request(Intent::Query(0));
+        play.link.vip_hud_first_read();
         *entered = Some(generation);
     }
     let panel = play.link.vip_panel();

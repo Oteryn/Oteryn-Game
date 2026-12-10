@@ -44,13 +44,22 @@ impl PlayLink {
         if !open {
             return false;
         }
-        let mut mailbox = lock(&self.mailbox);
-        mailbox.vip.open = true;
-        mailbox.request_panel_read(PanelRead::Vip, &self.commands, |mailbox, commands| {
-            submit(mailbox, commands, Intent::Query(0));
-        });
+        self.vip_open();
         true
     }
+
+    pub(crate) fn vip_open(&self) {
+        lock(&self.mailbox).open_panel_read(PanelRead::Vip, &self.commands, initial_read);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn vip_hud_first_read(&self) {
+        lock(&self.mailbox).request_panel_read(PanelRead::VipHud, &self.commands, initial_read);
+    }
+}
+
+fn initial_read(mailbox: &mut Mailbox, commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>) {
+    submit(mailbox, commands, Intent::Query(0));
 }
 
 fn submit(

@@ -107,11 +107,15 @@ pub(in crate::play) enum ExchangeOutcome {
 )]
 pub(in crate::play) enum ExchangeSlot {
     AccountAchievements,
+    CastConsent,
     ChannelSwitch,
     CharacterAchievements,
     CyclopediaMap,
     Gift,
+    Guild,
+    HirelingCheckout,
     House,
+    HouseFurnitureWrap,
     HouseTransfer,
     Highscores,
     Imbue,
@@ -128,7 +132,9 @@ pub(in crate::play) enum ExchangeSlot {
     Stash,
     Subarea,
     Support,
+    TaskBoard,
     Training,
+    Vip,
 }
 
 #[derive(Debug)]

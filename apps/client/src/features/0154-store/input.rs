@@ -41,7 +41,15 @@ impl PlayLink {
             mailbox.discovery.history.open = true;
             true
         });
-        self.purchase_history(false);
+        use crate::play::activity_scope::PanelRead;
+        lock(&self.mailbox).request_panel_read(PanelRead::StoreHistory, &self.commands, |mailbox, commands| {
+            if let Some(command) = oteryn_client_ui::purchase_history::protocol::request(&mut mailbox.discovery.history, false)
+                && commands.send(PlayCommand::ServerMechanic(command)).is_err()
+            {
+                mailbox.discovery.history.pending = false;
+                mailbox.discovery.history.feedback = tr!("Session ended").into();
+            }
+        });
     }
 
     fn store_change_open(&self, open: impl FnOnce(&mut crate::play::mailbox::Mailbox) -> bool) {
@@ -60,6 +68,9 @@ impl PlayLink {
             if !open {
                 store.gift_open = false;
                 store.name_input = None;
+                mailbox.discovery.history.open = false;
+                #[cfg(bevy_shell)]
+                mailbox.cancel_panel_read(crate::play::activity_scope::PanelRead::StoreHistory);
             } else if !has_pending_load && store.confirmed_purchase.is_none() {
                 mailbox.request_panel_read(crate::play::activity_scope::PanelRead::Store, &self.commands, |mailbox, commands| {
                     let store = &mut mailbox.store;

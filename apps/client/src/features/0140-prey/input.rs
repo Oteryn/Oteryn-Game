@@ -41,11 +41,14 @@ impl PlayLink {
         if !oteryn_client_ui::prey::open_key(events) {
             return false;
         }
-        let mut mailbox = lock(&self.mailbox);
-        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Prey, &self.commands, |mailbox, commands| {
+        self.open_prey();
+        true
+    }
+
+    pub(crate) fn open_prey(&self) {
+        lock(&self.mailbox).open_panel_read(crate::play::activity_scope::PanelRead::Prey, &self.commands, |mailbox, commands| {
             enqueue(mailbox, commands, Intent::Refresh);
         });
-        true
     }
 }
 

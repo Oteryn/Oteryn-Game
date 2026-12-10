@@ -627,3 +627,204 @@ fn rem01c_recovered_admission_dispatches_first_stash_read() -> Result<(), Error>
         Ok(())
     })
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_force_disconnect_keeps_house_ack_while_destination_is_pending() -> Result<(), Error> {
+    use oteryn_session::{property_services::house_transfer as house, read_frame};
+    use std::time::Duration;
+    for exit in [false, true] {
+        scenario(async move {
+            let caps = [6, 21, 86];
+            let (session, mut peer) = wire_admission(1, &caps, None).await?;
+            let (link, commands, outbox) = play_channel();
+            let task = tokio::spawn(run_session(session?, commands, outbox));
+            link.set_session_task(task.abort_handle());
+            while !link.house_transfer_panel().selected {
+                tokio::task::yield_now().await;
+            }
+            let key = "oteryn:content.house.test";
+            link.house_transfer_edit(0, key.into());
+            use oteryn_client_ui::house_transfer::Intent;
+            link.house_transfer_request(if exit { Intent::Exit } else { Intent::Enter });
+            let frame = read_frame(&mut peer).await?;
+            let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(command.command_type, house::COMMAND_TYPE_HOUSE_TRANSFER);
+            let ack = house::encode_house_transfer_ack(&house::HouseTransferAck {
+                transfer: id(9),
+                session: id(5),
+                world: id(20),
+                channel: id(21),
+                house: (!exit).then(|| key.into()),
+                scope_generation: 2,
+                connection_generation: 2,
+                lease_generation: 2,
+                selection: caps.to_vec(),
+                position: [102, 200, 7],
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    41,
+                    command.command_id,
+                    wire::CommandStatus::Accepted,
+                    &ack,
+                )?,
+            )
+            .await?;
+            // Paused time advances only after the worker has run to its pending snapshot read.
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            assert!(!task.is_finished());
+            link.request_logout();
+            let sent = crate::play::mailbox::lock(&link.mailbox)
+                .logout_gate()
+                .requested_at()
+                .ok_or("logout fence")?;
+            assert!(link.force_disconnect(sent));
+            let status = link.terminal_outcomes();
+            let destination = if exit { "Channel at 102,200,7" } else { key };
+            assert!(status.contains(destination), "{status:?}");
+            assert!(task.await.is_err_and(|error| error.is_cancelled()));
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_confirmed_guild_join_survives_refresh_eof() -> Result<(), Error> {
+    use wire::guild;
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6, 40], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.guild_panel().selected {
+            tokio::task::yield_now().await;
+        }
+        let guild = id(12);
+        link.guild_request(oteryn_client_ui::guild::Intent::Join(guild));
+        let body = guild::encode_guild_intent_result(&guild::GuildIntentResult {
+            code: 1,
+            guild,
+            revision: Some(2),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let frame = oteryn_session::read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, guild::COMMAND_TYPE_GUILD_INTENT);
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                41,
+                command.command_id,
+                wire::CommandStatus::Accepted,
+                &body,
+            )?,
+        )
+        .await?;
+        let frame = oteryn_session::read_frame(&mut peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .client_command(1)?
+                .command_type,
+            guild::COMMAND_TYPE_GUILD_QUERY
+        );
+        drop(peer);
+        task.await?;
+        assert!(link.terminal_outcomes().contains("Guild action accepted"));
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_confirmed_vip_add_survives_refresh_eof() -> Result<(), Error> {
+    use wire::vip;
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6, 43], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.vip_panel().selected {
+            tokio::task::yield_now().await;
+        }
+        link.vip_request(oteryn_client_ui::vip::Intent::Add("Alice".into()));
+        let frame = oteryn_session::read_frame(&mut peer).await?;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, vip::COMMAND_TYPE_VIP_LIST);
+        let body = vip::encode_result(1, 2, 0, 0, "").map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                41,
+                command.command_id,
+                wire::CommandStatus::Accepted,
+                &body,
+            )?,
+        )
+        .await?;
+        let frame = oteryn_session::read_frame(&mut peer).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&frame)?
+                .client_command(1)?
+                .command_type,
+            vip::COMMAND_TYPE_VIP_QUERY
+        );
+        drop(peer);
+        task.await?;
+        assert!(link.terminal_outcomes().contains("VIP contact added."));
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_confirmed_cast_consent_survives_eof() -> Result<(), Error> {
+    use wire::cast::{COMMAND_TYPE_CAST_CONSENT, Message};
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6, 292], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.cast_control_panel().consent_selected {
+            tokio::task::yield_now().await;
+        }
+        link.cast_control_open();
+        for (sequence, allowed) in [(41, false), (42, true)] {
+            let frame = oteryn_session::read_frame(&mut peer).await?;
+            let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(command.command_type, COMMAND_TYPE_CAST_CONSENT);
+            let payload = Message::ConsentState {
+                revision: sequence - 40,
+                allowed,
+            }
+            .encode()
+            .map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence,
+                    command.command_id,
+                    wire::CommandStatus::Accepted,
+                    &payload,
+                )?,
+            )
+            .await?;
+            if !allowed {
+                while !link.cast_control_panel().consent_known {
+                    tokio::task::yield_now().await;
+                }
+                assert!(link.terminal_outcomes().is_empty());
+                link.cast_control_request(3);
+            }
+        }
+        drop(peer);
+        task.await?;
+        assert!(link.terminal_outcomes().contains("Cast consent updated."));
+        Ok(())
+    })
+}

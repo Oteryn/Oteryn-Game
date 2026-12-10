@@ -153,9 +153,7 @@ pub(super) fn open_quests(owner: &mut HostOwner) {
     }
     if let Some(play) = &owner.play {
         play.link.spellbook_set_open(false);
-        play.link.quest_set_open(true);
-        play.link
-            .quest_request(&oteryn_client_ui::quest_log::QuestLogQuery::List);
+        play.link.open_quest_log(false);
     }
 }
 pub(super) fn open_spells(owner: &mut HostOwner) {

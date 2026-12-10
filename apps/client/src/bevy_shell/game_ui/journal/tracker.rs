@@ -248,9 +248,7 @@ fn activate(
             }
         }
         Control::Journal => {
-            play.link.quest_set_open(true);
-            play.link
-                .quest_request(&oteryn_client_ui::quest_log::QuestLogQuery::ListOnly);
+            play.link.open_quest_log(true);
         }
         Control::Mission(q, m) => {
             play.link.quest_open_tracked_mission(q, m);
