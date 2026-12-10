@@ -518,6 +518,81 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    pub(super) async fn recover_coin_use(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        reference: CommandRef,
+    ) -> Option<UseDisposition> {
+        use crate::durability::coin_exchange::CoinUseReceipt;
+
+        let receipt = self
+            .root
+            .read_coin_use_receipt(self.character, fence, reference)
+            .await
+            .ok()?;
+        let changed = match receipt {
+            None => return Some(UseDisposition::Rejected),
+            Some(CoinUseReceipt::Finalized(changed)) => changed,
+            Some(CoinUseReceipt::Pending { source, converter }) => {
+                let native = self.active_generation?.native_gameplay()?;
+                let converter = match converter {
+                    None => None,
+                    Some(tool @ CoinConverter::Gold(id)) => {
+                        let inventory = self
+                            .root
+                            .read_item_use_inventory(self.character, self.holder, fence)
+                            .await
+                            .ok()?;
+                        let definition = inventory
+                            .backpack
+                            .iter()
+                            .flat_map(|bag| &bag.entries)
+                            .find(|entry| entry.item.item_instance_id == id)
+                            .map(|entry| entry.item.definition.clone());
+                        let definition = match definition {
+                            Some(definition) => definition,
+                            None => TypedDefinitionRef {
+                                family: "Item".into(),
+                                production_key: GOLD_CONVERTER.into(),
+                                revision_ref: native.item_index()?.revision(GOLD_CONVERTER)?.into(),
+                            },
+                        };
+                        Some((tool, converter_facts(&definition)?))
+                    }
+                    Some(CoinConverter::Magic(_)) => return None,
+                };
+                let content = NativeItemWeights(native).for_admission(self);
+                let coins = {
+                    let runtime = self.runtime.lock().await;
+                    super::npc_command::bank_coin_definitions(self, &runtime)
+                        .map(|(gold, platinum, crystal)| [gold, platinum, crystal])
+                };
+                self.root
+                    .exchange_carried_coins(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference,
+                        None,
+                        Some(source),
+                        Some(&content),
+                        coins,
+                        converter,
+                    )
+                    .await
+                    .ok()??
+                    .changed
+            }
+        };
+        Some(if changed {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::NotPossible
+        })
+    }
+
     pub(super) async fn use_coin(
         &self,
         actor: ExactActorRef,
@@ -651,6 +726,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let coins = super::npc_command::bank_coin_definitions(self, &runtime)
             .map(|(gold, platinum, crystal)| [gold, platinum, crystal]);
+        drop(runtime);
         // These legacy columns are inert for item origin; 0336 constrains their sentinel shape.
         let request = CoinExchangeRequest {
             exchange,

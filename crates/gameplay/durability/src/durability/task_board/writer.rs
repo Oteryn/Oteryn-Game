@@ -42,6 +42,8 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_command(&mut tx, fence.character_id, request.cause).await?;
                     let result = state::replay(&mut tx, fence, &request, &binding).await;
                     tx.commit(deadline).await?;
                     Ok(result)
@@ -124,10 +126,7 @@ impl DurabilityRoot {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            let (_, cause, ordinal) = state::cause_key(request.cause);
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:taskboard:'||encode($1,'hex')||':'||encode($2,'hex')||':'||$3,0))")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice()).bind(ordinal.to_string())
-                .execute(&mut **tx).await?;
+            lock_command(&mut tx, fence.character_id, request.cause).await?;
             match state::replay(&mut tx, fence, &request, &binding).await {
                 Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
                 Ok(None) => {}
@@ -306,4 +305,19 @@ impl Draw {
             }
         }
     }
+}
+
+async fn lock_command(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    cause: QuestCause,
+) -> Result<(), DurabilityError> {
+    let (_, cause, ordinal) = state::cause_key(cause);
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:taskboard:'||encode($1,'hex')||':'||encode($2,'hex')||':'||$3,0))")
+        .bind(character.as_bytes().as_slice())
+        .bind(cause.as_slice())
+        .bind(ordinal.to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }

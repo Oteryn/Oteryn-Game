@@ -2,7 +2,9 @@
 use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
 use crate::domain::premium::PremiumStatus;
-use crate::durability::vip::VipPrepared;
+use crate::durability::{DurabilityError, item_transfer::CurrentCharacterItemFence, vip::VipPrepared};
+use crate::foundation::{CommandId, CommandRef};
+use serde_json::Value;
 use crate::premium::PremiumClass;
 use oteryn_protocol_oteryn::vip::{self as wire, Operation};
 
@@ -65,7 +67,6 @@ pub(super) async fn execute(
     kind: u32,
     payload: &[u8],
 ) -> Option<Vec<u8>> {
-    let refused = || wire::encode_result(10, 0, 0, 0, "").ok();
     let Ok(request) = wire::decode_request(kind, payload) else {
         return refused();
     };
@@ -87,7 +88,6 @@ pub(super) async fn execute(
     }
     let operation = request.operation;
     let is_query = operation.is_query();
-    let account_operation = operation.is_account();
     let presence_selected = admitted.continuity.selected_capabilities.contains(
         oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
     );
@@ -115,11 +115,29 @@ pub(super) async fn execute(
             };
             return wire::encode_result(9, 0, 0, 0, detail).ok();
         }
-        Err(_) => return None,
+        Err(_) => {
+            super::command_write::record_read_failed();
+            return refused();
+        }
     };
+    let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command).ok()?);
+    let ingress = &owner.states.command_ingress;
+    if !is_query
+        && matches!(&prepared, VipPrepared::Fresh(_))
+        && ingress.pending(reference)
+        && ingress
+            .bind_use_receipt(
+                reference,
+                payload,
+                super::session_ingress::UseReceipt::Vip(fence, kind),
+            )
+            .is_none()
+    {
+        return refused();
+    }
     let relay_unavailable = || {
         !is_query
-            && !account_operation
+            && !operation.is_account()
             && presence_selected
             && !owner
                 .states
@@ -132,7 +150,10 @@ pub(super) async fn execute(
         // Immutable replay above remains available while the relay is down. A new write
         // cannot grant visibility until this node can observe the World relay again.
         VipPrepared::Fresh(write) if relay_unavailable() => {
-            write.refuse_unavailable().await.ok()?
+            match write.refuse_unavailable().await {
+                Ok(result) => result,
+                Err(error) => return write_failure(&error),
+            }
         }
         VipPrepared::Fresh(write) if growth => {
             let account = write.account;
@@ -154,12 +175,11 @@ pub(super) async fn execute(
                             result.map(Ok)
                         })
                     })
-                    .await
-                    .ok()?
-                    .ok()?;
+                    .await;
                 match result {
-                    Ok(result) => break result,
-                    Err(pending) => write = pending,
+                    Ok(Ok(Ok(result))) => break result,
+                    Ok(Ok(Err(pending))) => write = pending,
+                    Ok(Err(error)) | Err(error) => return write_failure(&error),
                 }
                 let pull_error = if refreshed {
                     None
@@ -176,9 +196,50 @@ pub(super) async fn execute(
                 return refused();
             }
         }
-        VipPrepared::Fresh(write) => write.commit(PremiumStatus::NotCurrent, None).await.ok()?,
+        VipPrepared::Fresh(write) => match write.commit(PremiumStatus::NotCurrent, None).await {
+            Ok(result) => result,
+            Err(_) if is_query => {
+                super::command_write::record_read_failed();
+                return refused();
+            }
+            Err(error) => return write_failure(&error),
+        },
     };
-    if !is_query && !account_operation && result.get("code").and_then(serde_json::Value::as_u64) == Some(1) {
+    finish(owner, operation, &result)
+}
+
+fn write_failure(error: &DurabilityError) -> Option<Vec<u8>> {
+    if let Some(busy) = super::checkout_outcome(error) {
+        super::park_command(busy);
+    } else if super::command_write::record_use_error(error) {
+        return None;
+    }
+    refused()
+}
+
+fn refused() -> Option<Vec<u8>> {
+    wire::encode_result(10, 0, 0, 0, "").ok()
+}
+
+pub(super) async fn recover(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    reference: CommandRef,
+    fence: CurrentCharacterItemFence,
+    command_type: u32,
+    payload: &[u8],
+) -> Option<()> {
+    let request = wire::decode_request(command_type, payload).ok()?;
+    let operation = request.operation;
+    let result = owner.root.read_vip_receipt(owner.character, fence, reference, request).await.ok()?;
+    let ingress = &owner.states.command_ingress;
+    match result {
+        Some(result) => ingress.complete_reconciled(reference, false, &finish(owner, operation, &result)?),
+        None => ingress.complete_reconciled(reference, true, &refused()?),
+    }
+}
+
+fn finish(owner: &ComposedFreshAdmission<'_, '_, '_>, operation: Operation, result: &Value) -> Option<Vec<u8>> {
+    if !operation.is_query() && !operation.is_account() && result.get("code").and_then(Value::as_u64) == Some(1) {
         owner.states.chat.vip.invalidate();
     }
     wire::encode_result(

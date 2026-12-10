@@ -7,6 +7,8 @@ use super::connection::UseCommand;
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
+use super::session_ingress::UseReceipt;
+use super::use_receipt_recovery::HouseCommandReceipt;
 use crate::durability::{
     DurabilityError,
     character_stash::{StashReceipt, StashRequest},
@@ -145,11 +147,15 @@ pub(super) async fn execute(
                 row_open,
                 access_refusal: None,
             };
-            admission.mark_house_command(
-                reference,
-                fence,
-                super::use_receipt_recovery::HouseCommandReceipt::Stash(intent, wire),
-            );
+            if !admission.bind_use_receipt_owner(
+                command,
+                Some(UseReceipt::HouseCommand(
+                    fence,
+                    std::sync::Arc::new(HouseCommandReceipt::Stash(intent, wire)),
+                )),
+            ) {
+                return Ok(reply);
+            }
             let weights = NativeItemWeights(native).for_admission(admission);
             let conversion = async {
                 if let Some(id) = hireling {
@@ -297,12 +303,15 @@ pub(super) async fn row_action(
     };
     if intent.action.changes_loot_list()
         && let Some(wire) = &request.wire
+        && !admission.bind_use_receipt_owner(
+            command,
+            Some(UseReceipt::HouseCommand(
+                fence,
+                std::sync::Arc::new(HouseCommandReceipt::StashRow(wire.clone())),
+            )),
+        )
     {
-        admission.mark_house_command(
-            reference,
-            fence,
-            super::use_receipt_recovery::HouseCommandReceipt::StashRow(wire.clone()),
-        );
+        return Ok(None);
     }
     admission
         .root

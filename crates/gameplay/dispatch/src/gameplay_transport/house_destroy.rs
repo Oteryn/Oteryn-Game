@@ -317,7 +317,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::operator_event(&format!(
                     "house furniture destroy ACL unavailable: {error:?}"
                 ));
-                return Some(Err(error));
+                super::command_write::record_read_failed();
+                return Some(Ok(UseOutcome::rejected()));
             }
         }
         if !self.bind_use_receipt_owner(
@@ -338,7 +339,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::operator_event(&format!(
                     "house furniture destroy acknowledgement unavailable: {error:?}"
                 ));
-                return None;
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else if super::command_write::record_use_error(&error) {
+                    return None;
+                }
+                return Some(Ok(UseOutcome::rejected()));
             }
         };
         Some(Ok(UseOutcome {

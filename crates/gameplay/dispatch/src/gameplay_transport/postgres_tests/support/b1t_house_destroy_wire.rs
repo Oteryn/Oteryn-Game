@@ -74,7 +74,7 @@ pub(super) async fn exchange(
         // the durable assertions prove the House item was not admitted for mutation.
         let map_target = if matches!(
             case,
-            Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_) | Case::Guest
+            Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_) | Case::ResidentCommitRollback | Case::Guest
         ) {
             target_handle.ok_or("snapshot House furniture handle")?
         } else {
@@ -124,6 +124,12 @@ pub(super) async fn exchange(
         return Err(format!("House destroy connection ended with {end:?}").into());
     };
     eprintln!("B1T_PG_ASSERTIONS {case:?}");
+    if case == Case::ResidentCommitRollback {
+        let reached: bool = sqlx::query_scalar("SELECT is_called FROM destroy_fault_hits")
+            .fetch_one(&h.pool)
+            .await?;
+        assert!(reached, "the real destroy writer must reach COMMIT");
+    }
     let expected = if matches!(case, Case::Resident | Case::OwnerBusy | Case::ResidentLostAck(_)) {
         UseDisposition::Committed
     } else {

@@ -172,6 +172,15 @@ pub(crate) fn record_committed() {
     advance_write(WriteState::Committed(()));
 }
 
+/// The owner has proved rollback and will return its terminal refusal.
+pub(super) fn record_definitive_refusal() {
+    let _ = COMMAND_WRITE.try_with(|write| {
+        if matches!(write.get(), WriteState::IssuedUnknown(_)) {
+            write.set(WriteState::not_issued());
+        }
+    });
+}
+
 pub(crate) fn record_unresolved() {
     if let Some(state) = unresolved_write() {
         advance_write(state);

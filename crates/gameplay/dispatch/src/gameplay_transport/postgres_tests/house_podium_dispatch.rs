@@ -57,7 +57,7 @@ enum Case {
     Walk,
     WalkReadFailed,
     WalkUnselected,
-    WalkTargetUnavailable,
+    WalkTargetUnavailable { successor: bool },
     CancelWalk,
     Malformed,
     Unavailable,
@@ -147,7 +147,15 @@ fn house_podium_walk_finishes_before_unselected_successor_and_allows_resume() ->
 fn house_podium_final_target_unavailable_retains_refusal_for_resume() -> TestResult {
     postgres_case(
         "house_podium_walk_target_unavailable",
-        Case::WalkTargetUnavailable,
+        Case::WalkTargetUnavailable { successor: false },
+    )
+}
+
+#[test]
+fn house_podium_final_target_unavailable_sequences_a_waiting_successor() -> TestResult {
+    postgres_case(
+        "house_podium_walk_target_unavailable_successor",
+        Case::WalkTargetUnavailable { successor: true },
     )
 }
 
@@ -252,7 +260,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::Walk
             | Case::WalkReadFailed
             | Case::WalkUnselected
-            | Case::WalkTargetUnavailable
+            | Case::WalkTargetUnavailable { .. }
             | Case::CancelWalk
             | Case::GuardBusyResume
             | Case::FullRenown
@@ -558,7 +566,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Walk | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable
+        Case::Walk | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable { .. }
     ) {
         let approach = super::house_transfer_fixtures::with_contended_house_collision(
             h,
@@ -573,7 +581,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     let command = admitted.continuity.next_command_id;
     let finish = match case {
-        Case::WalkTargetUnavailable => FinishConversation::UnselectedBeforeTargetUnavailable,
+        Case::WalkTargetUnavailable { successor: true } => FinishConversation::UnselectedBeforeTargetUnavailable,
+        Case::WalkTargetUnavailable { successor: false } => FinishConversation::TargetUnavailable,
         Case::CancelWalk => FinishConversation::ManualStep,
         Case::WalkUnselected => FinishConversation::UnselectedDuringWalk,
         Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed => {
@@ -596,7 +605,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             Case::GuardBusy(_)
                 | Case::GuardBusyResume
                 | Case::WalkUnselected
-                | Case::WalkTargetUnavailable
+                | Case::WalkTargetUnavailable { .. }
         )
         .then_some(h),
     )
@@ -618,7 +627,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::GuardBusy(_)
         | Case::GuardBusyResume
         | Case::WalkReadFailed
-        | Case::WalkTargetUnavailable
+        | Case::WalkTargetUnavailable { .. }
         | Case::WalkUnselected => {
             if matches!(case, Case::WalkUnselected)
                 && let ConnectionEnd::AdmittedThenClosed(_, error) = &result.end
@@ -661,15 +670,21 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     ],
                 );
                 assert_eq!(result.steps, 2);
-            } else if matches!(case, Case::WalkTargetUnavailable) {
-                assert_eq!(result.steps, 2);
-                assert!(result.replies.is_empty());
-                sqlx::query(
-                    "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
-                     RENAME TO game_house_podium_target_fenced",
-                )
-                .execute(&h.pool)
-                .await?;
+            } else if matches!(case, Case::Unavailable | Case::WalkTargetUnavailable { .. }) {
+                assert_eq!(result.steps, if matches!(case, Case::Unavailable) { 0 } else { 2 });
+                let mut replies = vec![(command, CommandStatus::Rejected, Vec::new())];
+                if !matches!(case, Case::WalkTargetUnavailable { successor: false }) {
+                    replies.push((command + 1, CommandStatus::Rejected, Vec::new()));
+                }
+                assert_eq!(result.replies, replies);
+                if matches!(case, Case::WalkTargetUnavailable { .. }) {
+                    sqlx::query(
+                        "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                         RENAME TO game_house_podium_target_fenced",
+                    )
+                    .execute(&h.pool)
+                    .await?;
+                }
             } else {
                 assert!(result.replies.is_empty());
                 assert_eq!(result.steps, 0);
@@ -679,7 +694,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 Case::GuardBusyResume
                     | Case::WalkReadFailed
                     | Case::WalkUnselected
-                    | Case::WalkTargetUnavailable
+                    | Case::WalkTargetUnavailable { .. }
             ) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
@@ -709,9 +724,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
                 if matches!(case, Case::WalkUnselected) {
                     assert_eq!(resumed.continuity.next_command_id, command + 3);
-                } else if matches!(case, Case::WalkReadFailed) {
+                } else if matches!(case, Case::WalkReadFailed | Case::WalkTargetUnavailable { successor: true }) {
                     assert_eq!(resumed.continuity.next_command_id, command + 2);
-                } else {
+                }
+                if matches!(case, Case::GuardBusyResume | Case::WalkTargetUnavailable { successor: false }) {
                     assert_eq!(resumed.continuity.next_command_id, command + 1);
                     assert_eq!(
                         exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
@@ -1380,6 +1396,7 @@ enum FinishConversation {
     Successor,
     UnselectedDuringWalk,
     UnselectedBeforeTargetUnavailable,
+    TargetUnavailable,
 }
 
 async fn conversation(
@@ -1391,13 +1408,14 @@ async fn conversation(
     finish: FinishConversation,
     fixture: Option<&Harness>,
 ) -> TestResult<Conversation> {
-    let walking_successors = matches!(
+    let fault_during_walk = matches!(
         finish,
         FinishConversation::UnselectedDuringWalk
             | FinishConversation::UnselectedBeforeTargetUnavailable
+            | FinishConversation::TargetUnavailable
     );
-    let walk_fixture = fixture.filter(|_| walking_successors);
-    let guard_fixture = fixture.filter(|_| !walking_successors);
+    let walk_fixture = fixture.filter(|_| fault_during_walk);
+    let guard_fixture = fixture.filter(|_| !fault_during_walk);
     let generation = admitted.continuity.connection_generation;
     let session = admitted.game_session_id;
     let frame = encode_client_command(
@@ -1497,6 +1515,9 @@ async fn conversation(
                                 .await?;
                             }
                             tx.commit().await?;
+                            if finish == FinishConversation::TargetUnavailable {
+                                continue;
+                            }
                             let payload = Request {
                                 actor_placement: id(1),
                                 original_session: session,
@@ -1564,6 +1585,8 @@ async fn conversation(
                         }
                         FinishConversation::UnselectedDuringWalk
                             if result.command_id < command_id + 2 => {}
+                        FinishConversation::UnselectedBeforeTargetUnavailable
+                            if result.command_id == command_id => {}
                         _ => client.shutdown().await?,
                     }
                 }
