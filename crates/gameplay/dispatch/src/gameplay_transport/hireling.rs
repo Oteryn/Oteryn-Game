@@ -232,7 +232,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
             return None;
         }
     }
-    pending::run_parked(owner,actor,command.game_session_id).await?.disposition()
+    pending::run_parked(owner,actor,command.game_session_id).await
 }
 
 pub(super) async fn replay_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,
@@ -283,7 +283,11 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     }
     // The return removes an NPC under the durable House lock. Its item
     // transaction does not consume the player's position within that House.
-    let reply=owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights::new(native, owner)).await.ok()?;
+    let reply = match owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights::new(native, owner)).await {
+        Ok(reply) => reply,
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout) => return Some(Reply::Refused(Refusal::Conflict)),
+        Err(_) => return None,
+    };
     refresh(owner,actor,command).await?;Some(reply)
     }).await
 }

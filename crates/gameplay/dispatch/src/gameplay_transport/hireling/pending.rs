@@ -17,14 +17,7 @@ pub(in crate::gameplay_transport) struct PendingLampUse {
 }
 
 #[derive(Debug,Clone)]
-enum Work { ReceiptProbe, Place(Box<HirelingLampPlacement>), ProjectCommitted }
-
-pub(super) enum Resolution { Decided(UseDisposition), NoReceipt }
-impl Resolution {
-    pub(super) fn disposition(self)->Option<UseDisposition>{
-        match self {Self::Decided(result)=>Some(result),Self::NoReceipt=>None}
-    }
-}
+enum Work { Place(Box<HirelingLampPlacement>), AwaitingReceipt, ProjectCommitted }
 
 impl PendingLampUse {
     pub(in crate::gameplay_transport) fn prepared(
@@ -65,29 +58,34 @@ pub(super) async fn replay(
     owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,command:UseCommand,input:HirelingLampInput,
 ) -> Result<Option<UseDisposition>,()> {
     let fence=command.item_fence.ok_or(())?;
-    let reply=owner.root.read_hireling_receipt_state(owner.character,fence,command.command_id,input.binding()).await;
+    let reply=owner.root.probe_hireling_receipt_state(owner.character,fence,command.command_id,input.binding()).await;
     match reply {
         Ok(HirelingReceiptRead::Missing)=>Ok(None),
-        Ok(HirelingReceiptRead::Found(Reply::Committed))|Err(_)=>{
-            let committed=matches!(reply,Ok(HirelingReceiptRead::Found(Reply::Committed)));
-            let mut pending=PendingLampUse::committed(actor,command,input).ok_or(())?;
-            if !committed {pending.work=Work::ReceiptProbe;}
+        Ok(HirelingReceiptRead::Found(Reply::Committed))=>{
+            let pending=PendingLampUse::committed(actor,command,input).ok_or(())?;
             let runtime=owner.runtime.lock().await;
             runtime.house_actor_state(actor,command.game_session_id).map_err(|_|())?;
             let mut states=owner.states.spell_states.lock().await;
             if !pending.park(&mut states){return Err(())}
             drop(states);drop(runtime);
-            if committed {finish(owner,actor,command.game_session_id,Reply::Committed).await.map(Some).ok_or(())}
-                else {Err(())}
+            finish(owner,actor,command.game_session_id,Reply::Committed).await.map(Some).ok_or(())
         }
         Ok(HirelingReceiptRead::Conflict|HirelingReceiptRead::Found(_))=>Ok(Some(UseDisposition::Rejected)),
+        Err(error) => {
+            if let Some(busy) = super::super::checkout_outcome(&error) {
+                super::super::park_command(busy);
+            } else {
+                super::super::command_write::record_read_failed();
+            }
+            Ok(Some(UseDisposition::Rejected))
+        }
     }
 }
 
 /// Do not acquire the lane again: initial USE and the resolver both already hold it.
 pub(super) async fn run_parked(
     owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,session:GameSessionId,
-) -> Option<Resolution> {
+) -> Option<UseDisposition> {
     let pending=owner.states.spell_states.lock().await.pending_hireling_lamps.iter()
         .find(|p|p.actor==actor&&p.session==session).cloned()?;
     let reply=match owner.root.read_hireling_receipt_state(owner.character,pending.fence,
@@ -95,14 +93,12 @@ pub(super) async fn run_parked(
         HirelingReceiptRead::Found(reply)=>reply,
         HirelingReceiptRead::Conflict=>Reply::Refused(Refusal::Conflict),
         HirelingReceiptRead::Missing=>{
-            if matches!(pending.work,Work::ReceiptProbe) {
-                // No value was attempted: the failed read had only prevented an unsafe ack.
-                remove(owner,actor,session,pending.command_id).await?;
-                return Some(Resolution::NoReceipt);
+            if matches!(pending.work, Work::AwaitingReceipt) {
+                return finish(owner, actor, session, Reply::Refused(Refusal::Conflict))
+                    .await;
             }
             let Work::Place(plan)=&pending.work else{return None};
-            // An uncommitted retry retains its real position predecessor. Committed replay
-            // deliberately skips this check and publishes the present durable House state.
+            // A plan that has never entered its writer retains its position predecessor.
             let current={let runtime=owner.runtime.lock().await;
                 runtime.house_actor_state(actor,session).ok().is_some_and(|state|
                     state.scope==pending.fence.runtime_scope
@@ -113,21 +109,37 @@ pub(super) async fn run_parked(
                     && state.position.x==i32::from(plan.position.0)
                     && state.position.y==i32::from(plan.position.1)
                     && state.position.floor==-i16::from(plan.position.2))};
-            if !current{return None}
+            if !current {
+                return finish(owner, actor, session, Reply::Refused(Refusal::Conflict))
+                    .await;
+            }
+            {
+                let mut states = owner.states.spell_states.lock().await;
+                let retained = states.pending_hireling_lamps.iter_mut().find(|retained| {
+                    retained.actor == actor && retained.session == session
+                        && retained.command_id == pending.command_id
+                })?;
+                retained.work = Work::AwaitingReceipt;
+            }
             match owner.root.commit_hireling_lamp(owner.character,owner.holder,pending.fence,(**plan).clone()).await {
                 Ok(reply)=>reply,
-                // This read serializes behind the original writer's same CommandRef lock.
-                // Anything still unresolved keeps the original plan and the wire open.
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
+                    super::super::command_write::record_definitive_refusal();
+                    Reply::Refused(Refusal::Conflict)
+                }
+                // This read serializes behind the original writer's CommandRef lock.
                 Err(_)=>match owner.root.read_hireling_receipt_state(owner.character,pending.fence,
                     pending.command_id,pending.input.binding()).await.ok()? {
                     HirelingReceiptRead::Found(reply)=>reply,
-                    HirelingReceiptRead::Conflict=>Reply::Refused(Refusal::Conflict),
-                    HirelingReceiptRead::Missing=>return None,
+                    HirelingReceiptRead::Conflict | HirelingReceiptRead::Missing => {
+                        super::super::command_write::record_definitive_refusal();
+                        Reply::Refused(Refusal::Conflict)
+                    }
                 },
             }
         }
     };
-    finish(owner,actor,session,reply).await.map(Resolution::Decided)
+    finish(owner,actor,session,reply).await
 }
 
 async fn finish(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,session:GameSessionId,
@@ -159,13 +171,6 @@ async fn finish(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,sess
     Some(disposition)
 }
 
-async fn remove(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,session:GameSessionId,
-    command:u64)->Option<()> {
-    let mut states=owner.states.spell_states.lock().await;
-    let index=states.pending_hireling_lamps.iter().position(|p|p.actor==actor&&p.session==session&&p.command_id==command)?;
-    states.pending_hireling_lamps.swap_remove(index);Some(())
-}
-
 pub(in crate::gameplay_transport) async fn resolve(
     owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,session:GameSessionId,
 )->bool {
@@ -189,7 +194,5 @@ pub(in crate::gameplay_transport) async fn recover_ingress(
     if !owner.states.command_ingress.pending_reconciliation(reference){return true}
     let retry=super::super::AdmissionRetryBudget::for_command(owner.root);
     if !retry.retry_until(async || resolve(owner,actor,admitted.game_session_id).await).await{return false}
-    // A missing probe is not a terminal verdict. Preserve the unresolved ingress
-    // rather than fabricating a refusal or executing replacement client bytes.
     !owner.states.command_ingress.pending_reconciliation(reference)
 }

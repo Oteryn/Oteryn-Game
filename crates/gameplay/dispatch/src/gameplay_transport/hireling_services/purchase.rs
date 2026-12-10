@@ -257,6 +257,9 @@ pub(super) async fn cook(
     let result = writing.await;
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
+        Err(HirelingFoodError::Unavailable(
+            crate::durability::DurabilityError::CommitTransactionTimeout,
+        )) => rejected(),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
         Err(HirelingFoodError::InsufficientFunds) => {
             NpcConversations::bank_reply(intent, "Sorry, you don't have enough money.".into())
@@ -408,6 +411,9 @@ pub(super) async fn package(
     let result = writing.await;
     match result {
         Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
+        Err(NpcTradeError::Unavailable(
+            crate::durability::DurabilityError::CommitTransactionTimeout,
+        )) => rejected(),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
         Err(NpcTradeError::InsufficientFunds) => {
             NpcConversations::bank_reply(intent, "Sorry, you don't have enough money.".into())
