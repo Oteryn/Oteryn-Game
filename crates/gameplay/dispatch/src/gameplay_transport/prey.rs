@@ -126,11 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Reason::Unavailable);
         };
         let occurrence = command_occurrence(admitted.game_session_id, id);
-        if !matches!(
-            request,
-            wire::Request::Query | wire::Request::OfferedToday { .. }
-        ) && let (Some(fence), Ok(command)) = (admitted.item_fence, CommandId::new(id))
-        {
+        if let (Some(fence), Ok(command)) = (admitted.item_fence, CommandId::new(id)) {
             self.states.command_ingress.bind_use_receipt(
                 CommandRef::new(admitted.game_session_id, command),
                 payload,

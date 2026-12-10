@@ -43,9 +43,6 @@ impl DurabilityRoot {
         occurrence: [u8; 16],
         request: Request,
     ) -> Result<Option<Result<Reply, PreyRefusal>>, DurabilityError> {
-        if matches!(request, Request::Query | Request::OfferedToday { .. }) {
-            return Err(DurabilityError::InvalidStoredState);
-        }
         let binding = PreyMutation::Command(request)
             .binding()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -205,13 +202,17 @@ impl DurabilityRoot {
             sqlx::query("SELECT account_id FROM game_character_account_guards WHERE account_id=$1::text::uuid FOR UPDATE")
                 .bind(&account).fetch_one(&mut **tx).await?;
 
-            let mutation_receipt = matches!(&mutation, PreyMutation::Command(request)
-                if !matches!(request, Request::Query | Request::OfferedToday { .. }));
+            let read_request = matches!(&mutation,
+                PreyMutation::Command(Request::Query | Request::OfferedToday { .. }));
+            // Internal projections still read current state without adding a revision.
+            let checkpoint_read = read_request && !checkpoints.is_empty();
+            let command_receipt = checkpoint_read
+                || (!read_request && matches!(&mutation, PreyMutation::Command(_)));
             let mut decision = Decision {
                 node: &node, fence, occurrence, catalogue, coins, account: &account, premium, recovery_generation,
             };
-            let prior = mutation_receipt && has_receipt(&mut tx, fence, occurrence).await?;
-            let savepoint = !prior && (mutation_receipt || !checkpoints.is_empty());
+            let prior = command_receipt && has_receipt(&mut tx, fence, occurrence).await?;
+            let savepoint = !prior && (command_receipt || !checkpoints.is_empty());
             if savepoint {
                 sqlx::query("SAVEPOINT prey_request").execute(&mut **tx).await?;
             }
@@ -225,7 +226,7 @@ impl DurabilityRoot {
                 } else {
                     let result = decide_prey(&mut tx, Decision {
                         occurrence: checkpoint_id, coins: None, ..decision
-                    }, PreyMutation::Checkpoint(deltas), None).await?;
+                    }, PreyMutation::Checkpoint(deltas), None, false).await?;
                     if let Err(error) = result {
                         return Ok(Err(error));
                     }
@@ -240,9 +241,10 @@ impl DurabilityRoot {
             }
 
             let binding = mutation.binding().map_err(|_| DurabilityError::InvalidStoredState)?;
-            let result = decide_prey(&mut tx, decision, mutation, delivery).await?;
+            let revision_after_checkpoints = decision.fence.expected_character_revision.get();
+            let result = decide_prey(&mut tx, decision, mutation, delivery, checkpoint_read).await?;
             match result {
-                Err(PreyCommandError::Refused(reason)) if mutation_receipt && !prior => {
+                Err(PreyCommandError::Refused(reason)) if command_receipt && !prior => {
                     sqlx::query("ROLLBACK TO SAVEPOINT prey_request").execute(&mut **tx).await?;
                     let mut encoded = REFUSAL_RECEIPT.to_vec();
                     encoded.extend(serde_json::to_vec(&reason).map_err(|_| DurabilityError::InvalidStoredState)?);
@@ -256,6 +258,13 @@ impl DurabilityRoot {
                     Ok(Err(error))
                 }
                 Ok(result) => {
+                    if checkpoint_read && !prior {
+                        // Store the exact wire reply with the checkpoint, including an offered page.
+                        write_reply_receipt(
+                            &mut tx, fence.character_id.as_bytes(), &occurrence, &Sha256::digest(binding),
+                            &result.0, revision_after_checkpoints, ReceiptChange::default(),
+                        ).await?;
+                    }
                     tx.commit(deadline).await?;
                     Ok(Ok((result, checkpoint_committed)))
                 }
@@ -310,6 +319,7 @@ async fn decide_prey(
     decision: Decision<'_>,
     mutation: PreyMutation,
     delivery: Option<StoreGrant>,
+    checkpoint_read: bool,
 ) -> Result<Result<CommitResult, PreyCommandError>, DurabilityError> {
     let Decision {
         node,
@@ -351,7 +361,7 @@ async fn decide_prey(
         &mutation,
         PreyMutation::Command(Request::Query | Request::OfferedToday { .. })
     );
-    let prior = if readonly {
+    let prior = if readonly && !checkpoint_read {
         None
     } else {
         sqlx::query(
