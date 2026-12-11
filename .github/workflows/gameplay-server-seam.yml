@@ -1,15 +1,24 @@
 name: Server Seam physical qualification
 
-# Manual only: the Merge Queue server_seam job runs this qualification on every
-# applicable candidate.
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      seam_sha256:
+        type: string
+        required: true
+      platform_sha256:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: gameplay-server-seam-${{ github.ref }}
+  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,13 +44,13 @@ jobs:
       - name: Check out exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify exact candidate
         env:
-          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_SHA: ${{ inputs.revision || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Check out exact public Platform producer
@@ -56,9 +65,11 @@ jobs:
         run: test "$(git -C _platform rev-parse HEAD)" = 90681496a9bfcb11bb735a629a16267b20abc528
 
       - name: Install pinned Rust toolchain
+        if: inputs.revision == ''
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
 
       - name: Validate harness
+        if: inputs.revision == ''
         run: |
           set -euo pipefail
           bash -n tools/qualification/wp5_s3b/run.sh
@@ -66,12 +77,46 @@ jobs:
           cargo +1.100.1 test --locked -p oteryn-game-server --lib --no-run
           echo 'S3B_EVIDENCE static_validation=PASS rust=compiled shell=parsed'
 
+      - name: Download the early Server Seam library
+        if: inputs.revision != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-boot-build-server-seam
+          path: ${{ runner.temp }}/server-seam-download/server-seam
+
+      - name: Download the shared Platform binary
+        if: inputs.revision != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-boot-build-platform
+          path: ${{ runner.temp }}/server-seam-download/platform
+
+      - name: Verify and unpack exact-candidate Seam inputs
+        if: inputs.revision != ''
+        env:
+          SEAM_SHA256: ${{ inputs.seam_sha256 }}
+          PLATFORM_SHA256: ${{ inputs.platform_sha256 }}
+        run: |
+          set -euo pipefail
+          unpack() {
+            local variant="$1" digest="$2"
+            local archive="$RUNNER_TEMP/server-seam-download/$variant/bundle.tar.gz"
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+            python3 tools/qualification/node_boot/prebuilt.py unpack "$variant" "$archive" "$RUNNER_TEMP/server-seam-prebuilt"
+          }
+          unpack server-seam "$SEAM_SHA256"
+          unpack platform "$PLATFORM_SHA256"
+
       - name: Run real composed qualification
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_PREBUILT_DIR: ${{ inputs.revision != '' && format('{0}/server-seam-prebuilt', runner.temp) || '' }}
+          SERVER_SEAM_PREBUILT_DIR: ${{ inputs.revision != '' && format('{0}/server-seam-prebuilt', runner.temp) || '' }}
           OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
         run: |
           set -euo pipefail
+          bash -n tools/qualification/wp5_s3b/run.sh
           evidence="$RUNNER_TEMP/server-seam-evidence.txt"
           WP5_QUALIFICATION=seam bash tools/qualification/wp5_s3b/run.sh | tee "$evidence"
           grep -Fxq 'S3B_RESULT=SEAM_PASS' "$evidence"

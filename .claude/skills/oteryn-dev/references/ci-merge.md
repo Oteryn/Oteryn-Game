@@ -22,11 +22,13 @@ authorised; this file only says how the flow behaves.
   the label to a **finished** mechanic PR or to the content train that merges
   several finished units, never to a work-in-progress head: each labelled push
   re-runs about an hour of runner time (*Before every push*).
-- The PR node boot shards (`PR heavy / Node boot ...`) run only on a PR
-  labelled `node-boot` (owner 2026-11-18). Node boot is informational, so
-  `heavy-gate` does not wait for it. Add the label to a PR that changes node
-  startup, the dispatch runtime or the Game-Platform seam, or dispatch the
-  `Node boot physical qualification` workflow on the branch.
+- On PRs into `main`, `heavy-gate` requires the seven node boot shards and
+  Server Seam over TCP+TLS if any change touches `crates/gameplay/durability/**`,
+  `crates/gameplay/dispatch/src/gameplay_transport/**` or
+  `apps/game-server/src/node/**` (GATE-1, owner 2026-12-11). Both use the exact
+  PR head and share the Platform build. Outside those paths the `node-boot`
+  label still runs informational shards. Authors can also dispatch
+  `Node boot physical qualification` on their branch.
 - Runner routing variables (`OTERYN_SELF_HOSTED_PG`,
   `OTERYN_SELF_HOSTED_RUST`) are read when a run is **created**. After a
   variable changes, runs already queued keep the old routing: cancel them and
@@ -124,13 +126,10 @@ accepted owner authorization and independent review for a rotation.
 
 ## Blind spot
 
-`Node boot against the real Platform`, `Server Seam` and the
 `Rust Linux workspace (integration-heavy | integration-rest)` shards run
-**only after the merge**; the PR `game-gate` never runs them. A PR that
-touches node startup, stack size, the dispatch runtime, integration tests,
-or `content/` and `imports/` (the integration tests count their files) must
-run the matching tests locally (`local-checks.md`) because CI will
-only report them once `main` is already red.
+after the merge. Node boot and Server Seam also have broader post-merge
+routing than the three PR prefixes above. Run the matching tests locally
+for changes those PR lanes do not qualify (`local-checks.md`).
 When one of them turns `main` red, fix it with `oteryn-debugging` section 6
 (*Red main: targeted fix*): bisect the CI history first, then a local loop.
 

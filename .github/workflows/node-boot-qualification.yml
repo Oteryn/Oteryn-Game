@@ -5,6 +5,12 @@ name: Node boot physical qualification
 # seven-machine split, `full` every journey group, every row, spells and the
 # game_platform lane, `custom` the groups and rows given below.
 on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Exact PR head for the PR shard set and Server Seam
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       set:
@@ -47,7 +53,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: node-boot-qualification-${{ github.ref }}-${{ inputs.set || 'full' }}${{ inputs.set == 'custom' && format('-{0}', github.run_id) || '' }}
+  group: node-boot-qualification-${{ github.ref }}-${{ inputs.revision != '' && format('pr-{0}', github.run_id) || inputs.set || 'full' }}${{ inputs.set == 'custom' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -62,11 +68,12 @@ jobs:
       - name: Check out exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
 
       - name: Verify exact candidate
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ inputs.revision || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Test shard planning and artifact reuse
@@ -82,7 +89,7 @@ jobs:
       - name: Plan shards
         id: plan
         env:
-          SET: ${{ inputs.set || 'full' }}
+          SET: ${{ inputs.revision != '' && 'pr' || inputs.set || 'full' }}
           SHARD_GROUPS: ${{ inputs.groups }}
           ROWS: ${{ inputs.rows }}
           BATCH: ${{ inputs.batch || '10' }}
@@ -107,7 +114,7 @@ jobs:
     permissions:
       contents: read
     with:
-      revision: ${{ github.sha }}
+      revision: ${{ inputs.revision || github.sha }}
       variants: ${{ needs.plan.outputs.build_variants }}
 
   node_boot_platform_build:
@@ -117,8 +124,27 @@ jobs:
     permissions:
       contents: read
     with:
-      revision: ${{ github.sha }}
+      revision: ${{ inputs.revision || github.sha }}
       variants: '["platform"]'
+
+  server_seam_build:
+    name: Server Seam / shared qualification build
+    needs: plan
+    if: inputs.revision != ''
+    uses: ./.github/workflows/node-boot-build.yml
+    with:
+      revision: ${{ inputs.revision }}
+      variants: '["server-seam"]'
+
+  server_seam:
+    name: Server Seam
+    needs: [server_seam_build, node_boot_platform_build]
+    if: inputs.revision != ''
+    uses: ./.github/workflows/gameplay-server-seam.yml
+    with:
+      revision: ${{ inputs.revision }}
+      seam_sha256: ${{ needs.server_seam_build.outputs.server-seam }}
+      platform_sha256: ${{ needs.node_boot_platform_build.outputs.platform }}
 
   node-boot:
     name: Node boot / ${{ matrix.shard.name }}
@@ -135,11 +161,12 @@ jobs:
       - name: Check out exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
 
       - name: Verify exact candidate
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ inputs.revision || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Check out exact public Platform producer
@@ -169,7 +196,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ inputs.revision || github.sha }}
           restore-keys: |
             rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
             rust-linux-v2-1.100.1-
@@ -301,7 +328,7 @@ jobs:
 
   summary:
     name: Node boot / shard summary
-    needs: [plan, node_boot_build, node_boot_platform_build, node-boot]
+    needs: [plan, node_boot_build, node_boot_platform_build, node-boot, server_seam]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -309,6 +336,7 @@ jobs:
       - name: Check out exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
 
       - name: Download shard evidence
@@ -325,11 +353,21 @@ jobs:
           SHARD_RESULT: ${{ needs.node-boot.result }}
           SHARDS: ${{ needs.plan.outputs.shards }}
           PREFIX: node-boot-${{ github.run_id }}-
+          PR_REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
           test "$BUILD_RESULT" = success
           test "$PLATFORM_RESULT" = success
           printf '%s' "$SHARDS" > "$RUNNER_TEMP/shards.json"
+          options=()
+          # Preserve the existing PR and merge-group treatment of MISSING rows.
+          if [[ -n "$PR_REVISION" ]]; then options+=(--missing-informational); fi
           python3 tools/qualification/node_boot/matrix.py summarize "$RUNNER_TEMP/shards.json" "$RUNNER_TEMP/shards" \
-            --prefix "$PREFIX" | tee -a "$GITHUB_STEP_SUMMARY"
+            --prefix "$PREFIX" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$SHARD_RESULT" = success
+
+      - name: Require Server Seam for PR qualification
+        if: inputs.revision != ''
+        env:
+          SEAM_RESULT: ${{ needs.server_seam.result }}
+        run: test "$SEAM_RESULT" = success

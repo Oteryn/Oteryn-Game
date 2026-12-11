@@ -345,18 +345,69 @@ jobs:
 
   # The physical qualification runs as the `pr` shard set of node-boot-qualification.yml:
   # the same journeys and rows as one run.sh, split over hosted machines.
-  # Node boot is opt-in on pull requests (owner 2026-11-18, CI measurement): it is
-  # informational (owner 2026-11-09), so it runs only on PRs labelled `node-boot`,
-  # and heavy-gate does not wait for it. Protected main still runs it after each
-  # merge (merge-group-gate.yml), and it can be dispatched by hand.
+  physical_scope:
+    name: PR heavy / Physical server qualification scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      required: ${{ steps.paths.outputs.required }}
+    steps:
+      - name: Select physical server qualifications from changed paths
+        id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          metadata() {
+            gh api "$pr" | jq -er --arg head "$HEAD_SHA" '
+              select(.state == "open" and .head.sha == $head and .base.ref == "main")
+              | [.base.sha, .changed_files] | @tsv'
+          }
+          before=$(metadata)
+          IFS=$'\t' read -r base count <<< "$before"
+          [[ "$base" =~ ^[0-9a-f]{40}$ && "$count" =~ ^[0-9]+$ ]]
+          required=$(gh api --paginate --slurp "$pr/files?per_page=100" | jq -r --argjson count "$count" '
+            def relevant:
+              startswith("crates/gameplay/durability/") or
+              startswith("crates/gameplay/dispatch/src/gameplay_transport/") or
+              startswith("apps/game-server/src/node/");
+            add as $files
+            | if ($files | length) != $count then true
+              else any($files[];
+                (.filename | type != "string" or . == "") or
+                (.status == "renamed" and (.previous_filename | type != "string" or . == "")) or
+                ((.filename, .previous_filename) | strings | relevant))
+              end')
+          # GitHub caps file enumeration. An incomplete list selects both lanes.
+          [[ "$(metadata)" == "$before" ]]
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
+  physical_qualification:
+    name: PR heavy / Node boot and Server Seam
+    needs: physical_scope
+    if: needs.physical_scope.outputs.required == 'true'
+    uses: ./.github/workflows/node-boot-qualification.yml
+    permissions:
+      contents: read
+    with:
+      revision: ${{ github.event.pull_request.head.sha }}
+
+  # Keep the informational node-boot label for paths outside the required scope.
   node_boot_plan:
     name: PR heavy / Node boot / plan shards
+    needs: physical_scope
     if: >-
       github.event.pull_request.draft == false
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && contains(github.event.pull_request.labels.*.name, 'node-boot')
       && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
       && (github.event.action != 'edited' || github.event.changes.base != null)
+      && needs.physical_scope.outputs.required == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -661,6 +712,7 @@ jobs:
     needs: [node_boot_plan, node_boot_build, node_boot_platform_build, node_boot_shard]
     if: >-
       always()
+      && needs.node_boot_plan.result != 'skipped'
       && github.event.pull_request.draft == false
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && contains(github.event.pull_request.labels.*.name, 'node-boot')
@@ -723,7 +775,7 @@ jobs:
   # window; wait for the real run or push after labelling.
   heavy_gate:
     name: heavy-gate
-    needs: [prepare, archive_lanes, legacy_harness]
+    needs: [prepare, archive_lanes, legacy_harness, physical_scope, physical_qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -731,7 +783,24 @@ jobs:
       actions: read
       checks: read
       pull-requests: read
+    outputs:
+      physical_passed: ${{ steps.physical.outputs.passed }}
     steps:
+      - name: Require selected physical server qualifications
+        id: physical
+        env:
+          SCOPE_RESULT: ${{ needs.physical_scope.result }}
+          REQUIRED: ${{ needs.physical_scope.outputs.required }}
+          QUALIFICATION: ${{ needs.physical_qualification.result }}
+        run: |
+          set -euo pipefail
+          echo "Physical server qualification: scope=$SCOPE_RESULT required=$REQUIRED result=$QUALIFICATION"
+          test "$SCOPE_RESULT" = success
+          case "$REQUIRED:$QUALIFICATION" in
+            true:success|false:skipped) echo 'passed=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
       - name: Require the heavy PostgreSQL harness
         id: harness
         env:
@@ -764,8 +833,6 @@ jobs:
           fi
           if [[ "$IS_REAL_RUN" == 'true' ]]; then
             echo "Heavy harness results: prepare=$PREPARE_RESULT archive_lanes=$ARCHIVE_RESULT legacy_harness=$LEGACY_RESULT"
-            # Node boot is informational (owner 2026-11-09) and opt-in on PRs through the
-            # `node-boot` label (owner 2026-11-18); heavy-gate does not wait for it.
             test "$PREPARE_RESULT" = 'success'
             case "$EMPTY_SCOPE/$PG_AFFINITY" in
               true/false) [[ "$ARCHIVE_RESULT" == 'skipped' && "$LEGACY_RESULT" == 'skipped' ]] ;;
@@ -915,6 +982,11 @@ jobs:
       actions: read
       pull-requests: read
     steps:
+      - name: Require this run's physical server verdict before republishing
+        env:
+          PHYSICAL_PASSED: ${{ needs.heavy_gate.outputs.physical_passed }}
+        run: test "$PHYSICAL_PASSED" = true
+
       - name: Republish heavy-gate after in-flight mirrors
         env:
           GATE_RESULT: ${{ needs.heavy_gate.result }}
