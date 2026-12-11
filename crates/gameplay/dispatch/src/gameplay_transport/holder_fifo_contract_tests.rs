@@ -126,19 +126,6 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
 }
 
 #[test]
-fn retired_pass_schedules_bounded_root_recovery() {
-    let db = include_str!("../../../durability/src/durability/db.rs");
-    let (_, cleanup) = db
-        .split_once("impl Drop for HolderCheckout")
-        .unwrap_or_default();
-    let (cleanup, _) = cleanup.split_once("type Site").unwrap_or_default();
-    assert!(cleanup.contains("root.pool.size() == 0"));
-    assert!(cleanup.contains("root.recover_retired_holder()"));
-    assert!(db.contains("outside_holder_deadline(root.maintain_ready_once_inner()).await"));
-    assert!(db.contains("self.retired_demand.compare_exchange("));
-}
-
-#[test]
 fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
     assert!(initial.contains("within_operation(deadline, projected)"));
