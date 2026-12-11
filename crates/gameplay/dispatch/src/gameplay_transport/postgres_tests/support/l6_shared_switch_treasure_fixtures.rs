@@ -62,7 +62,10 @@ pub(super) async fn exercise(
             ),
         )
         .await;
-        assert!(acquired, "the expired timer must get a turn ahead of the queued foreground");
+        assert!(
+            acquired,
+            "the expired timer must get a turn ahead of the queued foreground"
+        );
 
         // A bounded background turn can lose its grant between discovery and commit.
         // Serve the queued foreground owner before the next scheduler turn.
@@ -71,11 +74,29 @@ pub(super) async fn exercise(
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
         drop((waiter, foreground));
-        owner.root.await_ready().await?;
-        crate::durability::DurabilityRoot::with_background_holder(
-            owner.drain_quest_timers(actor, admitted.game_session_id),
-        )
-        .await;
+        // Each scheduler turn has a fresh grant. A refused commit leaves the timer due
+        // even when the holder is already idle and no readiness demand was registered.
+        tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let observed: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_quest_timer_observations
+                     WHERE game_session_id=encode($1,'hex')::uuid)",
+                )
+                .bind(admitted.game_session_id.as_bytes().as_slice())
+                .fetch_one(&h.pool)
+                .await?;
+                if observed {
+                    return Ok::<(), Box<dyn std::error::Error>>(());
+                }
+                owner.root.await_ready().await?;
+                crate::durability::DurabilityRoot::with_background_holder(
+                    owner.drain_quest_timers(actor, admitted.game_session_id),
+                )
+                .await;
+            }
+        })
+        .await
+        .map_err(|_| "background scheduler did not observe the expired quest timer")??;
         eprintln!("POSTGRES_CASE_EXECUTED background_expired_quest_timer");
     } else {
         owner.tick_timed_items().await;

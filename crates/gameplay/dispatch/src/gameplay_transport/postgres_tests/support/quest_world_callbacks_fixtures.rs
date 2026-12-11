@@ -256,11 +256,52 @@ pub(super) async fn input_item_with_revision(
     transfer_ordinal: u64,
     revision_ref: &str,
 ) -> TestResult {
+    input_item_seed(
+        owner, fence, offering, n, carried, transfer_ordinal, revision_ref, None,
+    )
+    .await
+}
+
+pub(super) async fn input_item_on_live_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    budget: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
+) -> TestResult {
+    input_item_seed(
+        owner,
+        fence,
+        offering,
+        n,
+        true,
+        input_item_transfer_ordinal(n),
+        "definition-r1",
+        Some(budget),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "preserve the seed's exact custody and occurrence inputs"
+)]
+async fn input_item_seed(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+    revision_ref: &str,
+    budget: Option<&crate::gameplay_transport::AdmissionRetryBudget<'_>>,
+) -> TestResult {
     use crate::durability::{
         DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
         item_mint::{
-            GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
+            GroundPlacement, ItemMintCause, ItemMintError, ItemMintOutcome, ItemMintRequest,
+            TypedDefinitionRef,
         },
         item_transfer::{
             ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
@@ -293,47 +334,58 @@ pub(super) async fn input_item_with_revision(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let mut candidate = owner
-        .root
-        .freeze_item_mint(
-            owner.character,
-            owner.holder,
-            ItemMintRequest {
-                cause: ItemMintCause::for_test(
-                    owner.world_id,
-                    owner.channel_id,
-                    fence.scope_ownership_generation,
-                    1,
-                    n,
-                    TypedDefinitionRef {
-                        family: "LootTable".into(),
-                        production_key: "fixture:quest-callbacks".into(),
-                        revision_ref: "definition-r1".into(),
-                    },
-                    "fixture:quest-callbacks".into(),
-                    0,
-                ),
-                item: definition,
-                quantity: u32::from(offering.count),
-                ground: GroundPlacement {
-                    spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(
-                            offering.position.x,
-                            offering.position.y,
-                            offering.position.floor,
-                        ),
-                    corpse_ref: id(3).to_vec(),
-                    map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-                    content_revision: revision.clone(),
-                    native_room_placement_context: frame.to_vec(),
-                },
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
+    let request = ItemMintRequest {
+        cause: ItemMintCause::for_test(
+            owner.world_id,
+            owner.channel_id,
+            fence.scope_ownership_generation,
+            1,
+            n,
+            TypedDefinitionRef {
+                family: "LootTable".into(),
+                production_key: "fixture:quest-callbacks".into(),
+                revision_ref: "definition-r1".into(),
             },
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+            "fixture:quest-callbacks".into(),
+            0,
+        ),
+        item: definition,
+        quantity: u32::from(offering.count),
+        ground: GroundPlacement {
+            spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(
+                offering.position.x,
+                offering.position.y,
+                offering.position.floor,
+            ),
+            corpse_ref: id(3).to_vec(),
+            map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+            content_revision: revision.clone(),
+            native_room_placement_context: frame.to_vec(),
+        },
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    };
+    let mut candidate = loop {
+        let freeze = owner
+            .root
+            .freeze_item_mint(owner.character, owner.holder, request.clone());
+        let attempt = match budget {
+            Some(budget) => crate::durability::with_holder_deadline(budget.deadline, freeze).await,
+            None => freeze.await,
+        };
+        // A refused checkout did not issue the reservation. Keep the same cause
+        // and wait for the holder without replaying any item write.
+        match (&attempt, budget) {
+            (Err(ItemMintError::Unavailable(error)), Some(budget))
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                        .await => {}
+            _ => break attempt,
+        }
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = owner
         .root
