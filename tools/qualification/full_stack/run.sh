@@ -9,7 +9,7 @@ GAME_SOURCE="$(cd "$here/../../.." && pwd)"
 PLATFORM_SOURCE="$(cd "${PLATFORM_SOURCE:?set PLATFORM_SOURCE to the Platform checkout}" && pwd)"
 GAME_PLATFORM_REF="${GAME_PLATFORM_REF:-$(git -C "$PLATFORM_SOURCE" rev-parse HEAD)}"
 export PLATFORM_SOURCE GAME_PLATFORM_REF
-export FULL_STACK_STORE=0 OTERYN_ENV=testing APP_ENV=testing PORTAL_E2E_KEEP_DATABASE=0
+export FULL_STACK_E2E=1 FULL_STACK_STORE=0 OTERYN_ENV=testing APP_ENV=testing PORTAL_E2E_KEEP_DATABASE=0
 
 # shellcheck source=../game_platform/lifecycle.sh
 source "$here/../game_platform/lifecycle.sh"

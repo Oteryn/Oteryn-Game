@@ -5,7 +5,11 @@ readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_ref() {
-  printf '%s\n' "${GAME_PLATFORM_REF:-$GAME_PLATFORM_SHA}"
+  if [[ "${FULL_STACK_E2E:-}" == 1 ]]; then
+    printf '%s\n' "${GAME_PLATFORM_REF:-$GAME_PLATFORM_SHA}"
+  else
+    printf '%s\n' "$GAME_PLATFORM_SHA"
+  fi
 }
 game_platform_retain_test_logs() {
   [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -n "${WORK:-}" ]] || return 0
@@ -71,7 +75,7 @@ game_platform_cleanup() {
 }
 game_platform_binary() {
   local binary
-  if [[ -n "${GAME_PLATFORM_BINARY_OVERRIDE:-}" ]]; then
+  if [[ "${FULL_STACK_E2E:-}" == 1 && -n "${GAME_PLATFORM_BINARY_OVERRIDE:-}" ]]; then
     binary="$GAME_PLATFORM_BINARY_OVERRIDE"
     [[ -n "${GAME_PLATFORM_REF:-}" && -f "$binary" && -x "$binary" ]] \
       || game_platform_fail preflight invalid_prebuilt_platform

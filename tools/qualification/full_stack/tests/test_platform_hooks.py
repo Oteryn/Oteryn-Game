@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -48,3 +49,61 @@ def test_store_section_removal_preserves_other_tables(tmp_path):
     path.write_text('[platform]\norigin = "local"\n\n[platform.store]\nkey = "test"\n\n[platform.account_characters]\nx = 1\n')
     prepare.strip_store(path)
     assert path.read_text() == '[platform]\norigin = "local"\n\n[platform.account_characters]\nx = 1\n'
+
+
+@pytest.mark.parametrize(
+    ("mode", "verify_status", "use_override"),
+    [(None, 0, False), (None, 1, False), ("0", 0, False), ("1", 1, True)],
+)
+def test_platform_overrides_require_full_stack_mode(tmp_path, monkeypatch, mode, verify_status, use_override):
+    override = tmp_path / "override-portal"
+    override.touch(mode=0o700)
+    prebuilt = tmp_path / "prebuilt/platform/oteryn-portal"
+    prebuilt.parent.mkdir(parents=True)
+    prebuilt.touch(mode=0o700)
+    ref = "a" * 40
+    result_file = tmp_path / "platform-result"
+    metadata = tmp_path / "portal-meta.json"
+    for name, value in {
+        "WORK": tmp_path,
+        "GAME_SOURCE": PREPARE.parents[3],
+        "PLATFORM_SOURCE": tmp_path / "platform-source",
+        "GAME_PLATFORM_PREBUILT_DIR": prebuilt.parents[1],
+        "GAME_PLATFORM_BINARY_OVERRIDE": override,
+        "GAME_PLATFORM_REF": ref,
+        "GAME_PLATFORM_RESULT_FILE": result_file,
+        "NODE_BOOT_FAILURE_LOG_DIR": "",
+        "VERIFY_STATUS": verify_status,
+    }.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.delenv("FULL_STACK_E2E", raising=False)
+    if mode is not None:
+        monkeypatch.setenv("FULL_STACK_E2E", mode)
+
+    result = subprocess.run(
+        ["bash", "-euc", '''
+            source "$1"
+            python3() {
+                if [[ "$1" == "$GAME_SOURCE/tools/qualification/node_boot/prebuilt.py" ]]; then
+                    [[ $# == 6 && "$2 $3" == 'verify platform' && "$4" == "$GAME_PLATFORM_PREBUILT_DIR" \
+                        && "$5" == --platform-source && "$6" == "$PLATFORM_SOURCE" ]] || return 2
+                    printf 'checked prebuilt Platform artifact\\n' >&2
+                    return "$VERIFY_STATUS"
+                fi
+                command python3 "$@"
+            }
+            game_platform_ref
+            game_platform_binary
+        ''', "bash", str(PREPARE.with_name("lifecycle.sh"))],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    pin = "90681496a9bfcb11bb735a629a16267b20abc528"
+    assert result.stdout.splitlines() == [ref if use_override else pin]
+    assert result.stderr == ("" if use_override else "checked prebuilt Platform artifact\n")
+    if verify_status and not use_override:
+        assert result.returncode == 1
+        assert not metadata.exists()
+        assert result_file.read_text() == "GAME_PLATFORM_RESULT=FAIL flow=preflight reason=invalid_prebuilt_platform\n"
+    else:
+        assert result.returncode == 0
+        assert json.loads(metadata.read_text()) == {"executable": str(override if use_override else prebuilt)}
