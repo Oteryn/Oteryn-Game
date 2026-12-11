@@ -408,9 +408,15 @@ impl HostOwner {
 #[derive(Component)]
 struct Overlay;
 #[derive(Component)]
-struct Reply {
+pub(super) struct Reply {
     id: u64,
     choice: Choice,
+}
+#[cfg(feature = "e2e-automation")]
+impl Reply {
+    pub(super) fn confirms_logout(&self) -> bool {
+        matches!(self.choice, Choice::Logout)
+    }
 }
 #[derive(Resource)]
 struct Skin {
