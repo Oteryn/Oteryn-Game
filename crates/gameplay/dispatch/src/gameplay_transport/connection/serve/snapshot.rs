@@ -607,7 +607,7 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             .domain_selected(STATE_DOMAIN_WORLD_MAP_VIEW)
     }) {
         let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision)
-            .with_training_statues(
+            .with_training_targets(
                 selected_capabilities
                     .contains(oteryn_protocol_oteryn::loop_training::CAPABILITY_TRAINING_V1),
             );

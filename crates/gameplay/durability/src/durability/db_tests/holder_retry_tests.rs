@@ -57,7 +57,7 @@ fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResul
             ),
             "expected PostgreSQL transaction_timeout classification, got {result:?}"
         );
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -127,7 +127,7 @@ fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult 
             })
             .await?;
         assert_ne!(new_pid, killed_pid);
-        drop(killer);
+        killer.close().await?;
         let value: i32 = root
             .try_issue_semantic_pass()?
             .run(|holder, _| {
@@ -139,7 +139,7 @@ fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult 
             })
             .await?;
         assert_eq!(value, 1);
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -176,7 +176,7 @@ fn issued_read_commit_failure_is_preserved_and_recovers_postgres() -> TestResult
             }
         })
         .await?;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -194,7 +194,7 @@ fn foreground_admission_recovers_a_holder_retired_after_a_successful_pass() -> T
             Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
         }).await?;
         assert_eq!(value, 1);
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -216,7 +216,7 @@ fn foreground_admission_waits_for_the_busy_holder() -> TestResult {
         })).await?;
         assert_eq!(value, 1);
         release.await?;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -237,7 +237,7 @@ fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult
         assert!(root.has_ready_demand());
         drop(holder);
         root.await_ready().await?;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -265,7 +265,7 @@ fn a_busy_holder_retry_starts_when_the_holder_is_returned() -> TestResult {
         assert!(waited < std::time::Duration::from_secs(2), "{waited:?}");
         assert!(root.try_acquire_ready().is_ok());
         pass.await??;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -280,7 +280,7 @@ fn an_idle_holder_retry_waits_the_whole_backoff() -> TestResult {
             .await;
         assert!(tokio::time::Instant::now() >= latest);
         assert!(root.is_ready());
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -299,7 +299,7 @@ fn a_holder_retry_never_establishes_the_holder() -> TestResult {
             root.try_acquire_ready(),
             Err(crate::durability::DurabilityError::RootNotReady)
         ));
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -354,7 +354,7 @@ fn a_busy_holder_retry_wins_against_background_passes() -> TestResult {
         }
         stop.store(true, Ordering::Release);
         background.await??;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -395,7 +395,7 @@ fn foreground_demand_survives_holder_return_without_background_gap() -> TestResu
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
         assert_eq!(root.pool.size(), 1);
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -467,7 +467,7 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         );
         drop(ticket);
         drop(foreground);
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -524,7 +524,7 @@ fn nbhold_scheduled_ordinary_passes_yield_to_foreground_within_command_window() 
         super::DurabilityRoot::with_background_holder(async {
             root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await
         }).await?;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -552,7 +552,7 @@ fn highscore_job_does_not_overtake_a_waiting_reset_watcher() -> TestResult {
             root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await
         })
         .await?;
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -566,8 +566,8 @@ fn highscores_catalogue_reads_during_admission_write() -> TestResult {
         super::lock_admission_relations(&mut tx).await?;
         let result = root.read_highscores_world_catalogue().await;
         tx.rollback().await?;
-        drop(root);
-        database.cleanup().await?;
+        writer.close().await?;
+        database.cleanup(&root.pool).await?;
         assert!(result?.is_empty());
         Ok(())
     })

@@ -25,6 +25,9 @@ fn imbuement_wire_dispatch_applies_and_clears_at_a_shrine_in_one_fenced_transact
 
 #[test]
 fn imbuement_elapsed_dispatch_pauses_expires_replays_and_reloads() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     spawn(true, Some(Case::Replay))
 }
 

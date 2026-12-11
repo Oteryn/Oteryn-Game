@@ -928,85 +928,92 @@ async fn superseded_use(
     use crate::gameplay_transport::connection::{
         ControlLossResult, serve::PAUSE_ITEM_WALK_AFTER_STEP,
     };
-    use crate::gameplay_transport::session_ingress::SessionCommands;
     use std::{cell::Cell, sync::Arc};
 
-    // Keep the suspended predecessor's command in a separate ingress directory.
-    // Resume uses the real owner's released stream, as it would after disconnect.
-    owner.states.command_ingress.admit(admitted.game_session_id);
-    let release = Arc::new(tokio::sync::Notify::new());
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let serve_barrier = Arc::clone(&barrier);
     let (server, mut client) = tokio::io::duplex(1 << 20);
     let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
     let serve = async {
         let end = PAUSE_ITEM_WALK_AFTER_STEP
             .scope(
-                (
-                    Cell::new(steps_before_replacement),
-                    Arc::clone(&release),
-                    SessionCommands::default(),
-                ),
+                (Cell::new(steps_before_replacement), serve_barrier),
                 serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
             )
             .await;
         drop(server);
         end
     };
-    let drive = async {
-        while decode_wire_envelope(&read(&mut client).await?)?.message_type()
-            != MessageType::SnapshotCommit
-        {}
-        send(
-            &mut client,
-            1,
-            COMMAND_TYPE_USE_INTENT,
-            &encode_use_intent(&object(digest, pos(1, 6), 0)?).map_err(debug)?,
-        )
-        .await?;
-        for _ in 0..steps_before_replacement {
-            wait_for_step(&mut client).await?;
-        }
-        assert!(owner.states.command_ingress.resumable(&admitted));
-        assert!(owner.command_controller_current(admitted).await);
-        assert_eq!(
-            owner
-                .lose_control_for_cause(admitted, Duration::ZERO, None)
-                .await,
-            ControlLossResult::Recorded,
-        );
-        let successor = resume_same_session(
-            owner,
-            admitted.game_session_id,
-            &RecoverySource::token(82)?,
-            82,
-            admitted.continuity.selected_capabilities.as_slice(),
-        )
-        .await?;
-        assert_eq!(successor.runtime_actor, admitted.runtime_actor);
-        assert_eq!(
-            successor.continuity.connection_generation,
-            admitted.continuity.connection_generation + 1
-        );
-        let durable =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone())
-                .current_session_at(admitted.game_session_id)
-                .await?
-                .0;
-        assert_eq!(
-            crate::gameplay_transport::item_fence_of(durable).ok_or("durable successor fence")?,
-            successor.item_fence.ok_or("runtime successor fence")?,
-        );
-        assert!(owner.command_controller_current(successor).await);
-        assert!(!owner.command_controller_current(admitted).await);
-        release.notify_one();
+    let drive = async move {
+        let outcome = async {
+            while decode_wire_envelope(&read(&mut client).await?)?.message_type()
+                != MessageType::SnapshotCommit
+            {}
+            send(
+                &mut client,
+                1,
+                COMMAND_TYPE_USE_INTENT,
+                &encode_use_intent(&object(digest, pos(1, 6), 0)?).map_err(debug)?,
+            )
+            .await?;
+            for _ in 0..steps_before_replacement {
+                wait_for_step(&mut client).await?;
+            }
+            barrier.0.notified().await;
+            let ingress = &owner.states.command_ingress;
+            assert!(!ingress.resumable(&admitted));
+            assert!(owner.command_controller_current(admitted).await);
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(admitted, Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded,
+            );
+            // The suspended poll keeps its stream alive. Detach that stream after
+            // control loss so the successor can acquire the released test ingress.
+            ingress.forget(admitted.game_session_id);
+            ingress.admit(admitted.game_session_id);
+            assert!(ingress.resumable(&admitted));
+            let successor = resume_same_session(
+                owner,
+                admitted.game_session_id,
+                &RecoverySource::token(82)?,
+                82,
+                admitted.continuity.selected_capabilities.as_slice(),
+            )
+            .await?;
+            assert_eq!(successor.runtime_actor, admitted.runtime_actor);
+            assert_eq!(
+                successor.continuity.connection_generation,
+                admitted.continuity.connection_generation + 1
+            );
+            let durable = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                owner.root.clone(),
+            )
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+            assert_eq!(
+                crate::gameplay_transport::item_fence_of(durable)
+                    .ok_or("durable successor fence")?,
+                successor.item_fence.ok_or("runtime successor fence")?,
+            );
+            assert!(owner.command_controller_current(successor).await);
+            assert!(!owner.command_controller_current(admitted).await);
+            barrier.1.notify_one();
 
-        let (payload, steps) = result(&mut client, 1).await?;
-        assert_eq!(
-            decode_use_result(&payload).map_err(debug)?,
-            UseDisposition::TooFar,
-        );
-        assert_eq!(steps, 0, "the old transport must not advance");
+            let (payload, steps) = result(&mut client, 1).await?;
+            assert_eq!(
+                decode_use_result(&payload).map_err(debug)?,
+                UseDisposition::TooFar,
+            );
+            assert_eq!(steps, 0, "the old transport must not advance");
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        barrier.1.notify_one();
         client.shutdown().await?;
-        Ok(())
+        outcome
     };
     Ok(tokio::time::timeout(Duration::from_secs(25), join_two(serve, drive)).await?)
 }

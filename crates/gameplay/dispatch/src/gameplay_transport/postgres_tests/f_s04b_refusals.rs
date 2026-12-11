@@ -19,7 +19,7 @@ use oteryn_protocol_oteryn::chat::{
     self, ChatDisposition, ChatIntent, ChatIntentResult,
     private_channel::PrivateChannelIntent as Room,
 };
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{cell::Cell, future::Future, sync::Arc, time::Duration};
 
 #[test]
 fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() -> TestResult {
@@ -95,8 +95,12 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                     owner.states.chat.install_relay(relay.clone());
                     let stop = CancellationToken::new();
                     let mut listener = std::pin::pin!(relay.run(&owner.states.chat, &stop));
+                    let phase = Cell::new("relay readiness");
                     let mut scenario = std::pin::pin!(async {
-                        while !relay.is_ready() { tokio::task::yield_now().await; }
+                        while !relay.is_ready() {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        phase.set("private speech and mute refusals");
                         // Crystal 201189f8 src/game/game.cpp:6861-6866 resolves the named player before delivering.
                         assert_eq!(dispatch(&owner, sender.admitted, 106, &tell).await?, refuse(ChatDisposition::NotOnline));
                         assert!(target.chat_next_bound(foreign.admitted, &mut 64).await.is_none());
@@ -119,8 +123,10 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                         assert_eq!(dispatch(&owner, sender.admitted, 109, &ChatIntent::PrivateChannel(Room::Leave { channel_id: room })).await?, refuse(ChatDisposition::Ok));
                         assert_eq!(dispatch(&owner, sender.admitted, 110, &channel_speech).await?, refuse(ChatDisposition::NotInvited));
                         test_clock::set(None);
+                        phase.set("full-world room capacity");
                         check_world_room_limit(h, &owner, sender.admitted).await?;
 
+                        phase.set("publication audit");
                         sqlx::query("SELECT pg_notify($1,'sender barrier'),pg_notify($2,'foreign barrier')")
                             .bind(&relay_channel).bind(&foreign_channel).execute(&h.pool).await?;
                         assert_eq!(audit.recv().await?.payload(), "sender barrier");
@@ -139,7 +145,9 @@ fn private_chat_refusals_never_publish_and_only_room_commands_record_receipts() 
                     tokio::time::timeout(Duration::from_secs(90), std::future::poll_fn(|cx| {
                         let _ = listener.as_mut().poll(cx);
                         scenario.as_mut().poll(cx)
-                    })).await??;
+                    })).await.map_err(|_| {
+                        format!("private chat refusals timed out during {}", phase.get())
+                    })??;
                 }
                 Ok(())
             }).await?;
@@ -310,6 +318,13 @@ async fn check_world_room_limit(
     // Crystal 201189f8 src/creatures/interactions/chat.cpp:458-472 assigns the first free
     // slot in 100..=9999. Seed the missing occupied slots with retained owner sessions
     // so the production cleanup and allocator both see a full World.
+    // These synthetic owners only supply occupancy rows. Skip Character
+    // creation and projection triggers while seeding them. The RETURNING
+    // joins link each row to the parent actually inserted in this transaction.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
     sqlx::query(r#"
 WITH source AS (
     SELECT r.*, s.runtime_scope_channel_id AS channel
@@ -363,8 +378,9 @@ SELECT world_id, channel_id, owner_session_id, true, floor(extract(epoch FROM cl
 FROM rooms;
     "#)
     .bind(admitted.game_session_id.as_bytes().as_slice())
-    .execute(&h.pool)
+    .execute(&mut *seed)
     .await?;
+    seed.commit().await?;
     let world = admitted.world_id.as_bytes();
     let occupied: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_private_chat_channels WHERE world_id=encode($1,'hex')::uuid",

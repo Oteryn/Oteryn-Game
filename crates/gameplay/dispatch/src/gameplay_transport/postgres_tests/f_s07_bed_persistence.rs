@@ -188,9 +188,9 @@ mod replay {
             };
             let committed = snapshot().await?;
             assert_eq!((committed.0, committed.1.len(), committed.2.len()), (3, 1, 1));
-            if h.root.has_ready_demand() {
-                assert!(h.root.maintain_ready_once().await.map_err(debug)?);
-            }
+            // A lost COMMIT reply can retire the holder before the pool
+            // publishes its maintenance demand. Wait for the replacement.
+            h.root.await_ready().await.map_err(debug)?;
             assert_eq!(
                 owner(original.clone()).commit().await.map_err(debug)?,
                 BedSleepOutcome::Slept

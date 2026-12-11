@@ -502,6 +502,19 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             aim_at_target: false,
         })
     };
+    let aggressive_conjure = |name: &str| -> TestResult<SpellCastIntent> {
+        let book = native.spell_book();
+        let spell = (1..=u32::try_from(book.source_len())?)
+            .filter_map(NonZeroU32::new)
+            .find(|index| {
+                book.source_indexed(*index).is_some_and(|(spell, enabled)| {
+                    enabled && spell.name == name && spell.aggressive
+                        && matches!(spell.execution, crate::spell::Execution::Conjure { .. })
+                })
+            })
+            .ok_or_else(|| format!("missing indexed aggressive Conjure profile {name}"))?;
+        Ok(SpellCastIntent { spell, target: SpellTarget::None, aim_at_target: false })
+    };
     let intent = find(3152)?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
@@ -510,7 +523,7 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         "source-map initialization before conjure"
     );
     if matches!(case, Case::FailedSkullRead) {
-        let intent = find(3174)?;
+        let intent = aggressive_conjure("Lightest Magic Missile")?;
         let before = owner
             .observe_vitals(actor, session)
             .await
@@ -580,7 +593,6 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
 
         // The funded druid carries the reagent for Lightest Magic Missile.
         let before = owner.observe_vitals(actor, session).await.ok_or("vitals before protected conjure")?;
-        let book = native.spell_book();
         let protected = matches!(case, Case::ProtectedConjure | Case::BlackSkullProtectedConjure);
         let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
         let cast_at = owner.owner_now().get();
@@ -592,21 +604,9 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             &["Lightest Magic Missile"]
         };
         let commands = names.iter().map(|name| {
-            let index = (1..=u32::try_from(book.source_len())?)
-                .filter_map(NonZeroU32::new)
-                .find(|index| {
-                    book.source_indexed(*index).is_some_and(|(spell, enabled)| {
-                        enabled && spell.name == *name && spell.aggressive
-                            && matches!(spell.execution, crate::spell::Execution::Conjure { .. })
-                    })
-                }).ok_or_else(|| format!("missing indexed aggressive Conjure profile {name}"))?;
             Ok((
                 wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                wire::encode_spell_cast_intent(&SpellCastIntent {
-                    spell: index,
-                    target: SpellTarget::None,
-                    aim_at_target: false,
-                }),
+                wire::encode_spell_cast_intent(&aggressive_conjure(name)?),
             ))
         }).collect::<TestResult<Vec<_>>>()?;
         let (replies, _) = super::parameter_spell_fixtures::exchange(
@@ -641,8 +641,12 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
         return Ok(());
     }
     if matches!(case, Case::ClientMint) {
-        use crate::gameplay_transport::capabilities::{RUNE_USE_OFFERED, SelectedCapabilities};
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
         use crate::gameplay_transport::connection::FirstEntryOutcome;
+        use oteryn_protocol_oteryn::{
+            item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        };
 
         let mut admitted = deps.admitted;
         let (current, _) =
@@ -653,9 +657,11 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             crate::gameplay_transport::item_fence_of(current).ok_or("current controller")?,
         );
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(RUNE_USE_OFFERED, &[4, 6, 15, 22])
-                .ok_or("native rune selection")?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+        )
+        .ok_or("conjure inventory capabilities")?;
         let index = native.item_index().ok_or("item index")?;
         let definition = |key| {
             index

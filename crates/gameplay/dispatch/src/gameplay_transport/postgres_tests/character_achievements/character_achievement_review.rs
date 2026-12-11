@@ -178,6 +178,9 @@ pub(super) async fn credit(
 
 #[test]
 fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("character-stale-activity", || {
         run(async |admin| {
             use super::super::{
@@ -242,6 +245,16 @@ fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestR
             let mut stale = deps.admitted;
             stale.game_session_id = entered.fence.game_session_id;
             stale.item_fence = Some(entered.fence);
+            // The probe owns the actor observation. Give it the same tagged
+            // Instance identity as its durable predecessor, so it takes the
+            // regular snapshot path instead of the House custody handshake.
+            let instance_actor = crate::foundation::ActorRef::from_scoped_owner_parts(
+                entered.fence.runtime_scope,
+                entered.fence.scope_ownership_generation,
+                deps.actor.0.actor_local_id,
+                deps.actor.0.actor_local_generation,
+            );
+            stale.runtime_actor = Some(crate::foundation::ExactActorRef(instance_actor));
             stale
                 .controller
                 .as_mut()
@@ -271,7 +284,7 @@ fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestR
                 guard_calls: std::cell::Cell::new(0),
                 commands: Default::default(),
             };
-            let mut admitted = deps.admitted;
+            let mut admitted = stale;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[CAP, FILTER_CAP])

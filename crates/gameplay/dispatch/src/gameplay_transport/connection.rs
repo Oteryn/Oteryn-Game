@@ -2164,12 +2164,17 @@ async fn optional_reconnect_proof(
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
+    pub(super) static OMIT_OPTIONAL_JOIN_ENRICHMENT: ();
 }
 
 /// Reserve the greater part of the remaining shared budget for required
 /// admission work. Unlike required stages, this best-effort enrichment keeps
 /// its own small total cap. A ready optional observation still gets an immediate poll.
 pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Option<T> {
+    #[cfg(test)]
+    if OMIT_OPTIONAL_JOIN_ENRICHMENT.try_with(|()| ()).is_ok() {
+        return None;
+    }
     let Some(deadline) = crate::durability::holder_deadline() else {
         return Some(stage.await);
     };

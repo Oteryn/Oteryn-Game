@@ -128,10 +128,10 @@ impl SpellLane {
     }
 
     /// Acquire for a synchronous publication with separately validated facts.
-    /// Never wait or take a parked attempt while a database transaction is open.
+    /// Never wait or take over a detached or parked receipt while a database transaction is open.
     pub fn try_acquire(&self) -> Option<SpellLanePermit> {
         let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
-        if guard.unresolved.lock().ok()?.is_some() {
+        if guard.detached.is_some() || guard.unresolved.lock().ok()?.is_some() {
             return None;
         }
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
@@ -914,6 +914,21 @@ mod lane_tests {
             };
             let (permit, attempt) = unresolved.into_resolution();
             assert_eq!(attempt.downcast_ref::<u32>(), Some(&7));
+            drop(permit);
+            assert!(lane.try_acquire().is_some());
+        });
+    }
+
+    #[test]
+    fn synchronous_publication_refuses_a_live_detached_spell_receipt() {
+        block_on(async {
+            let lane = lane(41);
+            let receipt = permit(&lane).await.detach_receipt(41_u32, park);
+            assert!(lane.try_acquire().is_none());
+            let Some((permit, attempt)) = receipt.try_resume() else {
+                panic!("the original receipt must reclaim its lane");
+            };
+            assert_eq!(attempt, 41);
             drop(permit);
             assert!(lane.try_acquire().is_some());
         });

@@ -447,15 +447,22 @@ async fn scenario_inner(
             .ok_or("chat capabilities")?;
     if matches!(targeting, Targeting::Client) {
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 17])
                 .ok_or("spell and attack capabilities")?;
         let (key, _, mana) = *plan.spells.first().ok_or("client cursor spell")?;
         let spell = (1..=deps.spells.source_len())
             .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
             .find(|index| deps.spells.source_indexed(*index).is_some_and(|(spell, active)| active && spell.key == key))
             .ok_or("cursor spell index")?;
-        deps.runtime.lock().await.set_test_creature_health(target, 1).map_err(debug)?;
-        c18b::exercise(
+        {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.set_test_creature_health(target, 1).map_err(debug)?;
+            runtime
+                .set_test_creature_health(other, RAT_HEALTH)
+                .map_err(debug)?;
+        }
+        // A connection combat tick can kill the 1 HP rat before Barrage reaches it.
+        ComposedFreshAdmission::with_fixture_attack_turns(c18b::exercise(
             &owner,
             admitted,
             spell,
@@ -466,7 +473,7 @@ async fn scenario_inner(
                 floor: target_position.floor.abs(),
             },
             u32::try_from(mana)?,
-        )
+        ))
         .await?;
         assert_eq!(deps.runtime.lock().await.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
         let spent: Vec<i64> = sqlx::query_scalar(

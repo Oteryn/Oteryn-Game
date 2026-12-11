@@ -681,8 +681,12 @@ impl SoundPublisher {
             .take_for_current_publisher(runtime)
             .map_err(|_| Error::Stale)?
         {
-            if let Cue::Sound(cue) = event.event.cue {
-                self.record(runtime, event.cause.actor(), event.event.position, cue, 0);
+            let actor = event.cause.actor();
+            let position = event.event.position;
+            match event.event.cue {
+                Cue::Sound(cue) => self.record(runtime, actor, position, cue, 0),
+                Cue::Effect(cue) => self.record_item_effect(runtime, actor, position, cue, false),
+                Cue::Projectile(_) => {}
             }
         }
         Ok(())

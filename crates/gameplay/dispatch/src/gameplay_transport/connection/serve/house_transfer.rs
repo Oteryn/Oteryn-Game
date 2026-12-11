@@ -186,6 +186,20 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
         let (mut services, mut item_domains) =
             house_hireling::State::prepare(authority, actor, &mut staged).await?;
+        if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
+            // The House has no legacy Channel door overlay. The join still needs
+            // a complete empty domain unless the negotiated map replaces it.
+            item_domains.push(
+                crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
+                    domain_id: STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    revision: 0,
+                    snapshot_type: SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    payload: encode_world_object_overlay_snapshot(&[])
+                        .map_err(|_| ServeEnd::Disconnected)?,
+                },
+            );
+            staged.continuity.overlay_revision = 0;
+        }
         super::cooldowns::snapshot(
             authority,
             &staged,

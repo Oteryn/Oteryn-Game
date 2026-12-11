@@ -6,6 +6,9 @@ use oteryn_session::{StepDirection, StepDisposition};
 
 #[test]
 fn client_e2e_m01_paced_walk() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(support::Case::M01)
 }
 

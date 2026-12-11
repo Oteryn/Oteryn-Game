@@ -226,7 +226,10 @@ pub(super) fn scenario(
             wait_for_login_protection_to_expire(&h.pool, session).await?;
             wait_for_login_protection_to_expire(&h.pool, target_session).await?;
             let offered = native_cue_offer::offered(
-                if case == Case::Refused {
+                if case == Case::Client {
+                    // The cursor-cast fixture exercises the bundle-only aim mode.
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+                } else if case == Case::Refused {
                     world_offer
                 } else {
                     owner.offered_capabilities()
@@ -250,11 +253,15 @@ pub(super) fn scenario(
                 requested
             );
             admitted.first_entry = FirstEntryOutcome::Positioned;
-            admitted.item_fence = item_fence_of(
-                FreshAdmissionStore::from_root(h.root.clone())
-                    .current_session(session)
-                    .await?,
-            );
+            admitted.item_fence = if case == Case::Client {
+                Some(current_fence(&owner, session).await?.item_fence())
+            } else {
+                item_fence_of(
+                    FreshAdmissionStore::from_root(h.root.clone())
+                        .current_session(session)
+                        .await?,
+                )
+            };
             assert_eq!(
                 owner
                     .expert_fight_modes(

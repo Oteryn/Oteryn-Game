@@ -11,6 +11,9 @@ use oteryn_protocol_oteryn::pvp_expert::{
     decode_expert_fight_modes, encode_expert_fight_modes,
 };
 
+pub(super) const MODE_DELTA_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const SWING_TIMEOUT: Duration = Duration::from_secs(45);
+
 fn modes(expert: ExpertMode) -> ExpertFightModes {
     ExpertFightModes {
         modes: attack::FightModes {
@@ -21,7 +24,7 @@ fn modes(expert: ExpertMode) -> ExpertFightModes {
     }
 }
 
-async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> TestResult {
+async fn set(client: &mut LiveClient, id: u64, state: ExpertFightModes) -> TestResult {
     let result = command(
         client,
         id,
@@ -36,10 +39,12 @@ async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> Tes
     Ok(())
 }
 
-async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestResult {
-    tokio::time::timeout(Duration::from_secs(5), async {
+async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResult {
+    // CommandResult precedes the domain 52 refresh. A contended observation
+    // can be skipped here and published by a later combat turn.
+    tokio::time::timeout(MODE_DELTA_TIMEOUT, async {
         loop {
-            let f = super::super::item_look_fixtures::read_frame(client).await?;
+            let f = client.read_frame().await?;
             let env = decode_wire_envelope(&f).map_err(debug)?;
             if env.message_type() == MessageType::LivenessProbe {
                 ack(client, env.payload()).await?;
@@ -57,12 +62,12 @@ async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestRes
             }
         }
     })
-    .await??;
-    Ok(())
+    .await
+    .map_err(|_| format!("expert fight-mode delta did not publish {expected:?}"))?
 }
 
 async fn target(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     id: u64,
     entity: Option<&EntityRef>,
     expected: attack::AttackIntentDisposition,
@@ -83,7 +88,7 @@ async fn target(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     pool: &sqlx::PgPool,
     actor: ExactActorRef,
@@ -103,7 +108,6 @@ pub(super) async fn drive(
         sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($3,'hex')::uuid,1,1,encode($4,'hex')::uuid),(encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,1,encode($4,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(101).as_slice()).bind(id(80).as_slice()).bind(id(43).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
-        wait_live(client, Duration::from_millis(10_100)).await?;
         set(client, 1, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         target(client, 2, Some(&entity), Rejected).await?;
@@ -127,7 +131,15 @@ pub(super) async fn drive(
             .await?;
         tx.commit().await?;
         target(client, 3, Some(&entity), Accepted).await?;
-        wait_live(client, Duration::from_secs(3)).await?;
+        // Selection holds the target. A later combat turn lands the swing.
+        tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+            while health(owner, victim).await? >= before {
+                wait_live(client, Duration::from_millis(25)).await?;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await
+        .map_err(|_| "counterfactual attack did not damage the non-member")??;
         target(client, 4, None, Accepted).await?;
         assert!(health(owner, victim).await? < before);
         let (harm,ledger):(i64,i64)=sqlx::query_as("SELECT (SELECT sum(damage)::bigint FROM game_character_pvp_harm),(SELECT sum((b->>'damage')::bigint)::bigint FROM game_character_pvp_ledger l CROSS JOIN LATERAL jsonb_array_elements(l.buckets) b)").fetch_one(pool).await?;
@@ -173,7 +185,7 @@ pub(super) async fn drive(
         .await?;
         let until = tokio::time::Instant::now() + Duration::from_millis(500);
         while let Ok(frame) =
-            tokio::time::timeout_at(until, super::super::item_look_fixtures::read_frame(client)).await
+            tokio::time::timeout_at(until, client.read_frame()).await
         {
             let frame = frame?;
             let env = decode_wire_envelope(&frame).map_err(debug)?;
@@ -372,7 +384,6 @@ pub(super) async fn drive(
         tx.commit().await?;
     }
     if scenario == 15 {
-        let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         set(client, 1, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         let before = health(owner, victim).await?;
@@ -383,28 +394,6 @@ pub(super) async fn drive(
         target(client, 3, None, Accepted).await?;
         let after = health(owner, victim).await?;
         assert!(after > 0 && after < before, "surviving player was hit");
-        let runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        let conditions = states.get(&runtime, victim, target_session).ok_or("victim")?.owned_conditions();
-        let source = crate::spell::combat_execution::actor_atom(actor);
-        let poison = conditions.instances().iter().find(|condition| {
-            condition.provenance().source.as_ref() == Some(&source)
-        }).ok_or("reconciled PvP arrow hit omitted attributed poison")?;
-        use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
-        let Some(DamageSchedule::Fixed { delayed, segments }) = poison.definition().source_damage_schedule() else {
-            return Err("poison schedule missing".into());
-        };
-        assert!(*delayed);
-        assert_eq!(segments.iter().map(|s| (s.count, s.amount, s.interval_ms)).collect::<Vec<_>>(),
-            [(4, 3, 4_000), (9, 2, 4_000), (20, 1, 4_000)]);
-        // Periodic evaluation uses millisecond precision.
-        let first_tick = poison.started_at().div_ceil(1_000) * 1_000 + 4_000_000;
-        drop(states);
-        drop(runtime);
-        let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick);
-        owner.tick_spell_periodic_at(victim, target_session, due).await
-            .ok_or("first PvP poison tick")?;
-        assert_eq!(health(owner, victim).await?, after - 3);
         return Ok(());
     }
     // Malformed command is refused by dispatch without modifying authoritative modes.
@@ -419,7 +408,9 @@ pub(super) async fn drive(
             .expert_modes(actor, session),
         ExpertFightModes::default()
     );
-    wait_live(client, Duration::from_millis(10_100)).await?;
+    client
+        .wait_for(wait_for_login_protection_to_expire(pool, session))
+        .await?;
     let before = health(owner, victim).await?;
     let mut next = 2;
     for expert in [
@@ -481,7 +472,6 @@ pub(super) async fn drive(
         set(client, next, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
         next += 1;
-        wait_live(client, Duration::from_secs(2)).await?;
         let result = command(
             client,
             next,
@@ -506,7 +496,20 @@ pub(super) async fn drive(
     let before = health(owner, victim).await?;
     target(client, next, Some(&entity), Accepted).await?;
     next += 1;
-    wait_live(client, Duration::from_secs(3)).await?;
+    // Target acceptance precedes the swing. Keep answering probes while the
+    // server cadence retries any busy durability reads needed to land it.
+    client
+        .wait_for(async {
+            tokio::time::timeout(SWING_TIMEOUT, async {
+                while health(owner, victim).await? >= before {
+                    tokio::time::sleep(READINESS_POLL).await;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|_| "timed out waiting for the Red Fist swing to damage the victim")?
+        })
+        .await?;
     assert!(
         health(owner, victim).await? < before,
         "chosen Red Fist reaches the swing checker"
@@ -518,5 +521,63 @@ pub(super) async fn drive(
     delta(client, modes(ExpertMode::Dove)).await?;
     next += 1;
     target(client, next, Some(&entity), Rejected).await?;
+    Ok(())
+}
+
+pub(super) async fn qualify_poison_tick(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    source_actor: ExactActorRef,
+    victim: ExactActorRef,
+    target_session: GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
+    use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
+
+    let after = health(owner, victim).await?;
+    let first_tick = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let conditions = states
+            .get(&runtime, victim, target_session)
+            .ok_or("victim")?
+            .owned_conditions();
+        let source = crate::spell::combat_execution::actor_atom(source_actor);
+        let poison = conditions
+            .instances()
+            .iter()
+            .find(|condition| condition.provenance().source.as_ref() == Some(&source))
+            .ok_or("reconciled PvP arrow hit omitted attributed poison")?;
+        let Some(DamageSchedule::Fixed { delayed, segments }) =
+            poison.definition().source_damage_schedule()
+        else {
+            return Err("poison schedule missing".into());
+        };
+        assert!(*delayed);
+        assert_eq!(
+            segments
+                .iter()
+                .map(|s| (s.count, s.amount, s.interval_ms))
+                .collect::<Vec<_>>(),
+            [(4, 3, 4_000), (9, 2, 4_000), (20, 1, 4_000)]
+        );
+        // Periodic evaluation uses millisecond precision.
+        poison.started_at().div_ceil(1_000) * 1_000 + 4_000_000
+    };
+    let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick);
+    AdmissionRetryBudget::for_command(owner.root)
+        .retry_unavailable(async || {
+            let (tick, busy) = crate::durability::observe_checkout_refusal(
+                owner.tick_spell_periodic_at(victim, target_session, due),
+            )
+            .await;
+            if tick.is_none() && busy.is_some() {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            Ok(tick)
+        })
+        .await
+        .map_err(debug)?
+        .ok_or("first PvP poison tick")?;
+    assert_eq!(health(owner, victim).await?, after - 3);
     Ok(())
 }

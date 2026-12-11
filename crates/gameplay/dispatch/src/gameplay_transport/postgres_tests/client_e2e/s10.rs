@@ -5,10 +5,13 @@ use super::{TestResult, support};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::npc_shop::{
     NpcIntentDisposition,
-    npc_service::{NpcConversationState, NpcTalkIntent},
+    npc_service::{NpcConversation, NpcConversationState, NpcTalkIntent},
     talk,
 };
 use oteryn_session::SessionEvent;
+use std::time::Duration;
+
+const WAIT_FOR_CONVERSATION: Duration = Duration::from_secs(15);
 
 #[test]
 fn travel_dialogue_reports_fare_refusal_and_committed_arrival_postgres() -> TestResult {
@@ -26,6 +29,24 @@ fn travel_dialogue_reports_fare_refusal_and_committed_arrival_postgres() -> Test
             )
         },
     )
+}
+
+async fn conversation(
+    client: &mut support::Client,
+    ready: impl Fn(&NpcConversation) -> bool,
+) -> TestResult<NpcConversation> {
+    tokio::time::timeout(WAIT_FOR_CONVERSATION, async {
+        loop {
+            for event in client.wait_for_events(WAIT_FOR_CONVERSATION).await? {
+                if let SessionEvent::NpcConversation(delta) = event
+                    && ready(&delta.value)
+                {
+                    return Ok(delta.value);
+                }
+            }
+        }
+    })
+    .await?
 }
 
 async fn exercise(
@@ -51,7 +72,7 @@ async fn exercise(
         admitted,
         oteryn_protocol_oteryn::CharacterId::decode(&id(41)).map_err(debug)?,
         async |mut client| {
-            let mut latest = None;
+            let confirming = Some((captain, NpcConversationState::Confirming));
             for text in ["hi", "venore", "yes"] {
                 assert_eq!(
                     talk(
@@ -64,36 +85,22 @@ async fn exercise(
                     .await?,
                     NpcIntentDisposition::Ok
                 );
-                client
-                    .service_liveness(std::time::Duration::from_millis(100))
-                    .await?;
-                latest = client
-                    .take_events()
-                    .into_iter()
-                    .rev()
-                    .find_map(|event| match event {
-                        SessionEvent::NpcConversation(delta) => Some(delta.value),
-                        _ => None,
-                    });
                 if text == "venore" {
-                    let quote = latest.as_ref().ok_or("fare quote")?;
-                    assert_eq!(
-                        quote.open,
-                        Some((captain, NpcConversationState::Confirming))
-                    );
+                    let quote = conversation(&mut client, |value| value.open == confirming).await?;
+                    assert_eq!(quote.open, confirming);
                     assert_eq!(
                         quote.lines,
                         ["Do you seek a passage to Venore for 170 gold?"]
                     );
                 }
             }
-            let refusal = latest.ok_or("fare refusal message")?;
-            assert!(
-                refusal
+            conversation(&mut client, |value| {
+                value
                     .lines
                     .iter()
                     .any(|line| line.contains("don't have enough money"))
-            );
+            })
+            .await?;
             assert_eq!(
                 support::count(h, "SELECT count(*) FROM game_newhaven_travel_receipts").await?,
                 0
@@ -103,12 +110,22 @@ async fn exercise(
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
                 .await?;
+            // Bank shortfalls are payable only once the V2 fee tuple is active.
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+                .execute(&mut *tx)
+                .await?;
             seed_bank(&mut tx).await?;
             tx.commit().await?;
-            // The refusal consumed talk tokens. Keep the session live through their reset.
-            client
-                .service_liveness(std::time::Duration::from_millis(1050))
-                .await?;
+            // All preceding intents are older than this semantic clock sample.
+            let next_window =
+                owner.owner_now().get() + oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
+            tokio::time::timeout(WAIT_FOR_CONVERSATION, async {
+                while owner.owner_now().get() < next_window {
+                    client.service_liveness(Duration::from_millis(25)).await?;
+                }
+                Ok::<_, oteryn_session::SessionError>(())
+            })
+            .await??;
             for text in ["venore", "yes"] {
                 assert_eq!(
                     talk(
@@ -121,19 +138,29 @@ async fn exercise(
                     .await?,
                     NpcIntentDisposition::Ok
                 );
+                if text == "venore" {
+                    let quote = conversation(&mut client, |value| value.open == confirming).await?;
+                    assert_eq!(
+                        quote.lines,
+                        ["Do you seek a passage to Venore for 170 gold?"]
+                    );
+                }
             }
-            client
-                .service_liveness(std::time::Duration::from_millis(200))
-                .await?;
-            assert!(client.take_events().into_iter().any(|event| matches!(event,
-                SessionEvent::NpcConversation(delta) if delta.value.open.is_none()
-            )));
+            conversation(&mut client, |value| value.open.is_none()).await?;
             Ok(())
         },
     )
     .await?;
     assert_eq!(
         support::count(h, "SELECT count(*) FROM game_newhaven_travel_receipts").await?,
+        1
+    );
+    assert_eq!(
+        support::count(
+            h,
+            "SELECT count(*) FROM game_newhaven_travel_receipts WHERE arrived_at IS NOT NULL",
+        )
+        .await?,
         1
     );
     Ok(())

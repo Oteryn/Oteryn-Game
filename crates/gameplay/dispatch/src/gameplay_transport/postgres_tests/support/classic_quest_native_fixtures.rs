@@ -965,6 +965,33 @@ async fn crusader_helmet(
     h: &Harness,
 ) -> TestResult {
     cross_expertise_door(owner, admitted, CRUSADER_GATE, 1, 35).await?;
+    // Crystal's east-west spider web is a separate Fire Bug interaction.
+    // Seed its cleared passage so this journey exercises the gate, descent and cache.
+    let web = p(32460, 31928, 14);
+    let map = owner.bundle_map().ok_or("Crusader map")?;
+    let key = crate::map::view::placement_key(tile(web), 1).ok_or("Crusader web key")?;
+    let web_entry = compose_tile(&map.overlay, &map.facts, tile(web))
+        .map_err(debug)?
+        .ok_or("Crusader web tile")?
+        .entries
+        .into_iter()
+        .find(|entry| {
+            matches!(entry.source, crate::map::view::EntrySource::Base { placement_key, .. }
+                if placement_key == key)
+        })
+        .ok_or("Crusader source web")?;
+    assert_eq!(web_entry.facts.appearance_id, 183);
+    assert!(!walkable(owner, web), "the source web blocks the passage");
+    assert!(map.facts.apply_quest_callback(
+        key,
+        map.facts.object_revision(key),
+        web_entry.facts,
+        &[key],
+        &[],
+        false,
+        None,
+    ));
+    assert!(walkable(owner, web), "the cleared source passage is walkable");
     walk_to(owner, admitted, CRUSADER_CHEST, 1).await?;
     reward(owner, admitted, CRUSADER_CHEST, 1).await?;
     assert_minted(h, &["oteryn:item.tibia.i3391"]).await

@@ -235,6 +235,11 @@ impl DurabilityRoot {
                     let commit = $transaction.commit(deadline);
                     #[cfg(any(test, feature = "test-support"))]
                     let commit = async {
+                        if $phase == "finalization"
+                            && let Ok(armed) = INTERRUPT_COIN_FINALIZATION.try_with(std::sync::Arc::clone)
+                        {
+                            return super::db::with_commit_transport_loss(armed, commit).await;
+                        }
                         if $phase == "acceptance" && *issued
                             && let Ok(armed) = INTERRUPT_COIN_ACCEPTANCE.try_with(std::sync::Arc::clone)
                         {
@@ -358,6 +363,7 @@ fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, Dur
 tokio::task_local! {
     static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
     static INTERRUPT_COIN_ACCEPTANCE: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    static INTERRUPT_COIN_FINALIZATION: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 /// Lose the transport at the acceptance COMMIT and roll back the staged request.
@@ -372,6 +378,14 @@ pub async fn with_interrupted_coin_acceptance<F: std::future::Future>(
         .scope(Arc::clone(&armed), operation)
         .await;
     (result, !armed.load(Ordering::Acquire))
+}
+
+/// Lose the finalization COMMIT transport after the separate acceptance commits.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_interrupted_coin_finalization<F: std::future::Future>(operation: F) -> F::Output {
+    INTERRUPT_COIN_FINALIZATION
+        .scope(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), operation)
+        .await
 }
 
 #[cfg(any(test, feature = "test-support"))]

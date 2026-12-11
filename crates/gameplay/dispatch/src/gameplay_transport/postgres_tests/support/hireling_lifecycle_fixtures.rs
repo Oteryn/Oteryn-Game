@@ -720,7 +720,10 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         owner.offered_capabilities()
     };
     let mut supported = vec![3, 4, 6, 15, 21, 37, 49, 51, 62, 86, 154, 165, 207, 250];
-    if matches!(case, Case::BedRest) {
+    if matches!(case, Case::LegacyClient | Case::LegacyClientWithExercise(_)) {
+        // Hireling and its prerequisites, plus the House transfer and spatial snapshot.
+        supported.retain(|id| [3, 6, 51, 86, 165].contains(id));
+    } else if matches!(case, Case::BedRest) {
         supported.retain(|id| ![165, 250].contains(id));
         supported.extend([11, 18, 92, 450]);
     } else if matches!(case, Case::Store) {

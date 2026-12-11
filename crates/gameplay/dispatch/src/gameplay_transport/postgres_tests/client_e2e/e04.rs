@@ -1,13 +1,18 @@
+use super::super::client_e2e_combat_wait as client_wait;
 use super::TestResult;
-use super::support::{Client, runtime, wait_inventory, with_step_peer};
+use super::super::client_e2e_runtime::play;
+use super::support::{Client, runtime};
 use crate::bestiary_postgres_harness::{Harness, id};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_ui::player_trade::{Intent, PlayerTradePanel, apply_result, request};
 use runtime::player_trade::{EntityRef, player_trade::State, send};
-use std::{future::Future, pin::Pin, time::Duration};
+use std::{future::Future, pin::Pin};
 
 #[test]
 fn client_e2e_e04_trade_swaps_both_backpacks_and_refuses_unavailable_item() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::super::player_trade_fixtures::run_client(drive)
 }
 
@@ -23,7 +28,7 @@ fn drive<'a>(
         let (publish_b, admitted_b) = tokio::sync::oneshot::channel();
         let (finish, did_finish) = tokio::sync::oneshot::channel();
         tokio::try_join!(
-            with_step_peer(owner, a, async |client_a| {
+            play(owner, a, async |client_a| {
                 start_b.send(()).map_err(|()| "start second trader")?;
                 exercise(h, admitted, targets, client_a, admitted_b.await?).await?;
                 finish.send(()).map_err(|()| "finish second trader")?;
@@ -31,7 +36,7 @@ fn drive<'a>(
             }),
             async {
                 start.await?;
-                with_step_peer(owner, b, async |client_b| {
+                play(owner, b, async |client_b| {
                     publish_b
                         .send(client_b)
                         .map_err(|_| "deliver second client")?;
@@ -102,7 +107,13 @@ async fn exercise(
         (offered.definition, offered.count),
         (from_a.item_definition_ref.get(), from_a.count.get())
     );
-    second.state = Some(wait_trade(&mut b, |state| state.counter.is_some()).await?);
+    let invitation = wait_trade(&mut b, "incoming trade invitation", |state| {
+        state.phase == 1 && state.partner == Some(targets[0]) && !state.message.is_empty()
+    })
+    .await?;
+    assert_eq!(invitation.trade_id, None, "an invitation has no paired trade id");
+    assert_eq!((invitation.own, invitation.counter), (None, None));
+    second.state = Some(invitation);
     trade(
         &mut b,
         &mut second,
@@ -112,12 +123,21 @@ async fn exercise(
         },
     )
     .await?;
-    first.state =
-        Some(wait_trade(&mut a, |state| state.phase == 2 && state.counter.is_some()).await?);
+    let paired = wait_trade(&mut a, "trade counteroffer", |state| {
+        state.phase == 2 && state.counter.is_some()
+    })
+    .await?;
+    let trade_id = paired.trade_id.ok_or("paired trade id")?;
+    let counterparty = wait_trade(&mut b, "paired trade projection", |state| {
+        state.phase == 2 && state.counter.is_some()
+    })
+    .await?;
+    assert_eq!(counterparty.trade_id, Some(trade_id));
+    first.state = Some(paired);
 
     trade(&mut a, &mut first, Intent::Accept).await?;
     assert!(first.state.as_ref().is_some_and(|state| state.accepted[0]));
-    second.state = Some(wait_trade(&mut b, |state| state.accepted[1]).await?);
+    second.state = Some(wait_trade(&mut b, "partner trade acceptance", |state| state.accepted[1]).await?);
     trade(&mut b, &mut second, Intent::Accept).await?;
     assert!(
         second
@@ -125,14 +145,16 @@ async fn exercise(
             .as_ref()
             .is_some_and(|state| state.phase == 4 && state.reason == 1)
     );
-    wait_trade(&mut a, |state| state.phase == 4 && state.reason == 1).await?;
+    wait_trade(&mut a, "completed trade", |state| state.phase == 4 && state.reason == 1).await?;
 
     for (client, expected) in [(&mut a, from_b), (&mut b, from_a)] {
-        wait_inventory(client, |inventory| {
-            inventory
-                .entries
-                .iter()
-                .any(|item| item.item_definition_ref == expected.item_definition_ref)
+        client_wait::for_client_state(client, "swapped trade inventory", |client| {
+            client.inventory().is_some_and(|inventory| {
+                inventory
+                    .entries
+                    .iter()
+                    .any(|item| item.item_definition_ref == expected.item_definition_ref)
+            })
         })
         .await?;
         let inventory = client.inventory().ok_or("swapped backpack")?;
@@ -169,13 +191,14 @@ async fn trade(client: &mut Client, panel: &mut PlayerTradePanel, intent: Intent
     Ok(())
 }
 
-async fn wait_trade(client: &mut Client, ready: impl Fn(&State) -> bool) -> TestResult<State> {
-    loop {
-        if let Some(state) = client.player_trade_state()
-            && ready(&state)
-        {
-            return Ok(state);
-        }
-        client.wait_for_events(Duration::from_secs(5)).await?;
-    }
+async fn wait_trade(
+    client: &mut Client,
+    stage: &'static str,
+    ready: impl Fn(&State) -> bool,
+) -> TestResult<State> {
+    client_wait::for_client_state(client, stage, |client| {
+        client.player_trade_state().as_ref().is_some_and(&ready)
+    })
+    .await?;
+    client.player_trade_state().ok_or_else(|| stage.into())
 }

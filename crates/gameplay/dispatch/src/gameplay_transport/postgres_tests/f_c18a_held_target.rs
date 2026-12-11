@@ -334,6 +334,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         runtime
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
+        let held_y = if case == Case::ClientAim {
+            // The client sends ATTACK_TARGET, which uses the exact bearing.
+            // Hold a rat due east to distinguish the wave from north-facing fallback.
+            caster.y
+        } else {
+            caster.y + 3
+        };
         let coordinates = [
             (caster.x + 1, caster.y, caster.floor),
             (
@@ -341,7 +348,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 caster.y + if source_map { 1 } else { -1 },
                 caster.floor,
             ),
-            (caster.x + 3, caster.y + 3, caster.floor),
+            (caster.x + 3, held_y, caster.floor),
         ];
         let rat_maximum = runtime
             .companion_policy("oteryn:creature.rat")
@@ -535,11 +542,20 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .ok_or("spell index")?;
 
     if case == Case::ClientAim {
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                .ok_or("spell and attack capabilities")?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                attack::CAPABILITY_ATTACK_V1,
+            ],
+        )
+        .ok_or("Scorch target and visibility capabilities")?;
         deps.runtime.lock().await.set_test_creature_health(east, 1).map_err(debug)?;
-        c18a::exercise(&owner, admitted, spell, held_ref, east, north).await?;
+        // Keep the held target as an aim point while the live connection publishes the cast.
+        ComposedFreshAdmission::with_fixture_attack_turns(c18a::exercise(
+            &owner, admitted, spell, held_ref, east, north,
+        ))
+        .await?;
         let costs: Vec<(i64, i64)> = sqlx::query_as(
             "SELECT (convert_from(cost, 'UTF8')::jsonb->>'mana_before')::bigint,
                     (convert_from(cost, 'UTF8')::jsonb->>'mana_after')::bigint

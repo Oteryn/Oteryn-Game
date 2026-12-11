@@ -88,6 +88,9 @@ fn field_runes_all_profiles_use_the_existing_caster() -> TestResult {
 
 #[test]
 fn nbroute_field_step_busy_holder_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             field_scenario(
@@ -343,6 +346,9 @@ fn field_runes_postgres_destroy_field_removes_listed_field_and_refuses_without_p
 
 #[test]
 fn field_runes_postgres_destroy_field_visible_screen_and_los() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -468,6 +474,9 @@ fn equipped_hit(scenario: Scenario, output: u32, ordinal: u32) -> u32 {
 
 #[test]
 fn field_runes_postgres_equipped_step_tick_charges_and_mantra() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -697,6 +706,9 @@ fn field_runes_postgres_delayed_tick_uses_published_world_protection_level() -> 
 
 #[test]
 fn field_runes_postgres_player_death_and_source_loss() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for scenario in [
@@ -928,19 +940,25 @@ async fn field_scenario(
     owner_loss: bool,
     scenario: Scenario,
 ) -> TestResult {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(180),
-        field_scenario_inner(
-            admin, rune, count, output, enabled, protection, owner_loss, scenario,
-        ),
-    )
-    .await
-    .map_err(debug)?
+    let harness =
+        Harness::create_with_admission_seed(admin, "field_runes_wire", true, false).await?;
+    harness
+        .run_case(async |harness| {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(180),
+                field_scenario_inner(
+                    harness, rune, count, output, enabled, protection, owner_loss, scenario,
+                ),
+            )
+            .await
+            .map_err(debug)?
+        })
+        .await
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn field_scenario_inner(
-    admin: String,
+    harness: &Harness,
     rune: u32,
     count: i64,
     output: u32,
@@ -967,12 +985,10 @@ async fn field_scenario_inner(
                 | Scenario::ProtectedCaster
         );
     let mut creature = None;
-    let harness =
-        Harness::create_with_admission_seed(admin, "field_runes_wire", true, false).await?;
-    prepare_current_session(&harness).await?;
+    prepare_current_session(harness).await?;
     if player_field || owner_loss {
         harness.seed_pvp_target().await?;
-        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
+        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(harness).await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -1031,28 +1047,25 @@ async fn field_scenario_inner(
     let dependencies =
         Dependencies::with_content(channel_pin, entry_room.clone(), native.spell_book().clone())?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
+    let caster_lease =
+        CharacterLease::new(crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?, 2)
+            .map_err(debug)?;
     {
         let mut runtime = dependencies.runtime.lock().await;
         runtime
-            .bind_attacker_lease(
-                actor,
-                session,
-                CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
-                    2,
-                )
-                .map_err(debug)?,
-            )
+            .bind_attacker_lease(actor, session, caster_lease)
             .map_err(debug)?;
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
     }
-    let mut owner = dependencies.owner(&harness, &authority);
-    // Equipped scenarios explicitly advance residual evaluation to application+11s.
-    // Keep ambient connection turns at their simulation instant until then: SQL
-    // latency must not inject a real nine-second fire pulse into replay checks.
-    let _simulation_clock = equipped(scenario).then(|| owner.freeze_owner_clock_for_test());
+    let mut owner = dependencies.owner(harness, &authority);
+    // Residual damage is driven explicitly after the wire phase. Hold simulation
+    // time still in these cases so SQL latency cannot inject an ambient fire pulse
+    // between entry and replay. Movement pacing and SQL keep their real clocks.
+    let _simulation_clock = (equipped(scenario)
+        || matches!(scenario, Scenario::Death | Scenario::RevokedCaster | Scenario::DepartedCaster))
+    .then(|| owner.freeze_owner_clock_for_test());
     owner.emit = |_, line| {
         eprintln!(
             "FIELD-RUNES owner module={} event={} code={:?}",
@@ -1189,6 +1202,19 @@ async fn field_scenario_inner(
                 )
                 .map_err(debug)?;
             state.monk = monk;
+            if matches!(scenario, Scenario::Death | Scenario::RevokedCaster) {
+                // These cases require attribution to a live caster at entry.
+                // Seed the exact attack history so they do not race the database's
+                // five-second field age cutoff between USE and the victim's STEP.
+                state
+                    .stage_committed_player_hit_history(
+                        actor,
+                        session,
+                        caster_lease.generation(),
+                        owner.owner_now().get(),
+                    )
+                    .map_err(debug)?;
+            }
             if scenario == Scenario::Death {
                 state.health = 8;
             }
@@ -1232,7 +1258,7 @@ async fn field_scenario_inner(
         inventory.push(("oteryn:item.tibia.i3148".into(), 3));
     }
     seed_main_backpack(
-        &harness,
+        harness,
         &inventory
             .iter()
             .map(|(key, count)| (key.as_str(), *count))
@@ -1241,7 +1267,7 @@ async fn field_scenario_inner(
     .await?;
     if jam {
         // Cast, step in, move out and back, then use the tool on command 8.
-        super::item_look_fixtures::force_seeded_tool_jam(&harness, session, 8, 72).await?;
+        super::item_look_fixtures::force_seeded_tool_jam(harness, session, 8, 72).await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -1254,8 +1280,9 @@ async fn field_scenario_inner(
         .bind(id(42).as_slice()).bind(if matches!(scenario,Scenario::Hardcore|Scenario::SelfHardcore) {3_i16} else if pvp_barrier||scenario==Scenario::SelfOpen||scenario==Scenario::ElementCreature||player_field&&scenario!=Scenario::NoPvp { 2_i16 } else { 1_i16 }).bind(if scenario==Scenario::ProtectedCaster {51_i32} else if scenario==Scenario::ProtectedTarget {20_i32} else if player_field {8_i32}else{20_i32}).execute(&harness.pool).await?;
     let mut admitted = dependencies.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
-        .current_session_at(session)
+    let admissions = FreshAdmissionStore::from_root(harness.root.clone());
+    let (current, _) = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, owner.root)
+        .retry_durability("field_runes_current_caster", || admissions.current_session_at(session))
         .await?;
     admitted.item_fence = item_fence_of(current);
     admitted.continuity.selected_capabilities = owner
@@ -1301,7 +1328,7 @@ async fn field_scenario_inner(
         drop(owner);
         drop(authority);
         drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -1539,10 +1566,18 @@ async fn field_scenario_inner(
             let mut first_command = admitted.continuity.next_command_id + 1;
             let probes = if scenario == Scenario::DestroyField {
                 vec![
-                    (2, start.floor, false),
-                    (6, start.floor, false),
-                    (1, start.floor + 1, false),
-                    (1, start.floor, eligible),
+                    (2, start.floor, UseDisposition::TargetIllegal),
+                    (6, start.floor, UseDisposition::TargetIllegal),
+                    (1, start.floor + 1, UseDisposition::TargetIllegal),
+                    (
+                        1,
+                        start.floor,
+                        if eligible {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::TargetIllegal
+                        },
+                    ),
                 ]
             } else {
                 // Walk around the static wall; the field remains at x=101.
@@ -1558,10 +1593,17 @@ async fn field_scenario_inner(
                 }
                 move_field_caster(&mut client, first_command, StepDirection::South).await?;
                 first_command += 1;
-                vec![(1, start.floor, scenario == Scenario::DestroyFar)]
+                let expected = match scenario {
+                    Scenario::DestroyFar => UseDisposition::Committed,
+                    Scenario::DestroyOffScreen => UseDisposition::TooFar,
+                    _ => UseDisposition::TargetIllegal,
+                };
+                vec![(1, start.floor, expected)]
             };
-            let removed = probes.iter().any(|(_, _, accepted)| *accepted);
-            for (offset, (dx, floor, accepted)) in probes.into_iter().enumerate() {
+            let removed = probes
+                .iter()
+                .any(|(_, _, expected)| *expected == UseDisposition::Committed);
+            for (offset, (dx, floor, expected)) in probes.into_iter().enumerate() {
                 let command_id = first_command + u64::try_from(offset)?;
                 let wire_target = wire_frame.project(MovementLocalPosition {
                     x: start.x + dx,
@@ -1593,11 +1635,7 @@ async fn field_scenario_inner(
                         assert_eq!(result.command_id, command_id);
                         assert_eq!(
                             decode_use_result(result.payload).map_err(debug)?,
-                            if accepted {
-                                UseDisposition::Committed
-                            } else {
-                                UseDisposition::TargetIllegal
-                            },
+                            expected,
                             "Destroy Field dx={dx} floor={floor} output={output}"
                         );
                         break;
@@ -1606,7 +1644,11 @@ async fn field_scenario_inner(
                 let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3148'").fetch_one(&harness.pool).await?;
                 assert_eq!(
                     quantity,
-                    if accepted { 2 } else { 3 },
+                    if expected == UseDisposition::Committed {
+                        2
+                    } else {
+                        3
+                    },
                     "only a successful removal consumes one charge"
                 );
             }
@@ -1694,7 +1736,7 @@ async fn field_scenario_inner(
                 .read_actor_position(actor)
                 .map_err(debug)?;
             if scenario == Scenario::SafeWallLane {
-                safe_wall_without_lane(&owner, &harness, actor, session).await?;
+                safe_wall_without_lane(&owner, harness, actor, session).await?;
             }
             let mut self_interrupted = if scenario == Scenario::SelfHardcore {
                 Some(crate::gameplay_transport::field_removal::faults::arm(
@@ -1935,7 +1977,7 @@ async fn field_scenario_inner(
                     );
                 }
                 drive_player_field(
-                    &owner, &harness, admitted, target, start, scenario, harmful, output,
+                    &owner, harness, admitted, target, start, scenario, harmful, output,
                 )
                 .await?;
             }
@@ -1948,10 +1990,7 @@ async fn field_scenario_inner(
     })??;
     eprintln!("FIELD-RUNES transport complete rune={rune} scenario={scenario:?}");
     if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_)) {
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
@@ -2039,7 +2078,7 @@ async fn field_scenario_inner(
         if owner_loss {
             qualify_safe_field_after_owner_loss(
                 &owner,
-                &harness,
+                harness,
                 admitted,
                 actor,
                 target.ok_or("recovery peer")?,
@@ -2047,7 +2086,7 @@ async fn field_scenario_inner(
             .await?;
         }
         let projection_actor = if owner_loss {
-            qualify_field_restart(&mut owner, &harness).await?
+            qualify_field_restart(&mut owner, harness).await?
         } else {
             actor
         };
@@ -2221,11 +2260,11 @@ async fn field_scenario_inner(
             if scenario == Scenario::EquippedBusyLane {
                 use crate::gameplay_transport::actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE;
 
-                let before = protective_field_writes(&harness).await?;
+                let before = protective_field_writes(harness).await?;
                 assert_eq!(before, (1, 1, 1, 1, Some(1)), "rolled back pulse leaves only the entry hit");
                 drop(FIELD_RESTAGE_BUSY_LANE.scope((), owner.optional_spell_lane_permit()).await);
                 assert_eq!(
-                    protective_field_writes(&harness).await?,
+                    protective_field_writes(harness).await?,
                     before,
                     "detached restage cannot write a charge, field cycle, or PvP harm without a live lane",
                 );
@@ -2331,7 +2370,7 @@ async fn field_scenario_inner(
         }
     }
     if scenario == Scenario::EquippedBusyLane {
-        let (charges, cycles, harms, lifecycle, _) = protective_field_writes(&harness).await?;
+        let (charges, cycles, harms, lifecycle, _) = protective_field_writes(harness).await?;
         assert_eq!((charges, cycles, harms, lifecycle), (2, 2, 2, 2));
         eprintln!("field restage refused detached writes and then spent exactly one charge under the live lane");
     }
@@ -2406,10 +2445,6 @@ async fn field_scenario_inner(
             );
         }
     }
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    harness.cleanup().await?;
     Ok(())
 }
 
@@ -3139,8 +3174,9 @@ async fn drive_player_field(
     let selected = admitted.continuity.selected_capabilities;
     admitted.continuity = crate::gameplay_transport::connection::SessionContinuity::FRESH;
     admitted.continuity.selected_capabilities = selected;
-    let current = FreshAdmissionStore::from_root(harness.root.clone())
-        .current_session_at(session)
+    let admissions = FreshAdmissionStore::from_root(harness.root.clone());
+    let current = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, owner.root)
+        .retry_durability("field_runes_current_target", || admissions.current_session_at(session))
         .await?
         .0;
     let account:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(account_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(current.commit().character_id().as_bytes().as_slice()).fetch_one(&harness.pool).await?;
@@ -3189,7 +3225,6 @@ async fn drive_player_field(
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
-        let mut permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
         let origin = owner
             .runtime
             .lock()
@@ -3197,8 +3232,8 @@ async fn drive_player_field(
             .read_actor_position(target)
             .map_err(debug)?;
         // Retain checkout for the entire command budget. No SQL transaction is
-        // open while waiting and neither Channel guard is held.
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        // open while waiting and neither Channel guard nor the spell lane is held.
+        let held = owner.root.issue_ready_semantic_pass().await?;
         let started = Instant::now();
         let unavailable = owner.acquire_field_step_pass().await;
         assert!(
@@ -3214,7 +3249,7 @@ async fn drive_player_field(
         );
         {
             let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
-                permit,
+                permit: owner.spell_lane.try_acquire_unparked().ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
@@ -3239,10 +3274,9 @@ async fn drive_player_field(
                 Err(crate::movement::MovementError::NotQualified)
             ));
             assert_eq!(turn.as_ref().ok_or("rejected step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
-            permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let held = owner.root.issue_ready_semantic_pass().await?;
         // Poll checkout once while occupied, then release on that observation.
         // This condition-driven handshake makes the regression red without relying
         // on a guessed sleep, and proves both Channel locks remain available.
@@ -3263,7 +3297,7 @@ async fn drive_player_field(
         let now = owner.owner_now().get();
         {
             let mut turn = Some(FieldStepTurn {
-                permit,
+                permit: owner.spell_lane.try_acquire_unparked().ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
@@ -3361,6 +3395,31 @@ async fn drive_player_field(
         assert!(!owner.states.step_publications.contains(target, session));
         return Ok(());
     }
+    if scenario == Scenario::EquippedRollback {
+        // Reserve the holder before taking the lane, and finish this probe before
+        // starting the victim's serve cadence. Waiting for SQL under a lane permit
+        // is forbidden, even when the fixture only wants to simulate contention.
+        let pass = owner.root.issue_ready_semantic_pass().await?;
+        let permit = owner
+            .spell_lane
+            .try_acquire_unparked()
+            .ok_or("contended field lane")?;
+        {
+            let step =
+                owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+            tokio::pin!(step);
+            let polled = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
+            })
+            .await;
+            assert!(
+                polled.is_pending(),
+                "STEP must await the occupied field lane, got {polled:?}"
+            );
+        }
+        drop(permit);
+        pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    }
     let original = player_health(owner, target, session).await?;
     let initial_damage = if matches!(scenario, Scenario::Aged | Scenario::DepartedCaster) {
         20
@@ -3392,110 +3451,7 @@ async fn drive_player_field(
         if scenario == Scenario::Aged {
             wait_field_client(&mut client, std::time::Duration::from_secs(6)).await?;
         }
-        if scenario == Scenario::EquippedRollback {
-            // A concurrent field owner retains the lane and its sole ready SQL
-            // holder. STEP must wait for that turn before any preflight read.
-            let permit = owner
-                .optional_spell_lane_permit()
-                .await
-                .ok_or("contended field lane")?;
-            let pass = owner
-                .root
-                .issue_ready_semantic_pass()
-                .await
-                .map_err(debug)?;
-            {
-                let step =
-                    owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
-                tokio::pin!(step);
-                let polled = std::future::poll_fn(|cx| {
-                    std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
-                })
-                .await;
-                assert!(
-                    polled.is_pending(),
-                    "STEP must await the occupied field lane, got {polled:?}"
-                );
-            }
-            pass.run(|_, _| Box::pin(async { Ok(()) }))
-                .await
-                .map_err(debug)?;
-            drop(permit);
-        }
         if scenario == Scenario::Death {
-            eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=death");
-            let (outcome, _) = owner
-                .ordinary_paced_step(target, session, StepDirection::West, None, None)
-                .await;
-            assert_eq!(outcome.disposition, StepDisposition::Moved);
-            let death = {
-                let runtime = owner.runtime.lock().await;
-                owner
-                    .states
-                    .spell_states
-                    .lock()
-                    .await
-                    .player_death(&runtime, target, session)
-                    .ok_or("field lethal receipt")?
-            };
-            assert_eq!(player_health(owner, target, session).await?, 0);
-            let creator = owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .actors
-                .iter()
-                .find(|(_, held, _)| *held == creator_session)
-                .map(|(actor, _, _)| *actor)
-                .ok_or("creator actor")?;
-            let (moved, _) = owner
-                .ordinary_paced_step(creator, creator_session, StepDirection::West, None, None)
-                .await;
-            assert_eq!(
-                moved.disposition,
-                StepDisposition::Moved,
-                "the real respawn landing must be free"
-            );
-            // Respawn is retryable, and the admitted connection's cadence can
-            // settle the same occurrence concurrently. Require the durable
-            // receipt and actual refill, not one caller's transient return.
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                loop {
-                    let _ = owner.respawn_after_death(target, session, death).await;
-                    if player_health(owner, target, session).await? > 0 {
-                        return Ok::<_, Box<dyn std::error::Error>>(());
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-            })
-            .await??;
-            {
-                let runtime = owner.runtime.lock().await;
-                assert_eq!(
-                    runtime
-                        .read_actor_position(target)
-                        .map_err(debug)?
-                        .position(),
-                    runtime.respawn_position()
-                );
-                assert!(
-                    owner
-                        .states
-                        .spell_states
-                        .lock()
-                        .await
-                        .player_death(&runtime, target, session)
-                        .is_none()
-                );
-            }
-            let deaths:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(101).as_slice()).fetch_one(&harness.pool).await?;
-            assert_eq!(deaths, 1, "the real field death is settled durably once");
-            let points:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
-            assert_eq!(
-                points, 1,
-                "field harm receipts supply the real death ledger"
-            );
             client.shutdown().await?;
             return Ok(());
         }
@@ -3583,52 +3539,6 @@ async fn drive_player_field(
                 }
             );
         }
-        if scenario == Scenario::RevokedCaster {
-            eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=current-source");
-            let creator = owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .actors
-                .iter()
-                .find(|(_, held, _)| *held == creator_session)
-                .map(|(actor, _, _)| *actor)
-                .ok_or("creator")?;
-            // This driver shares the nonblocking holder with the live server.
-            // Reuse the existing bounded read retry; ambiguous/storage outcomes
-            // still propagate, and every attempt resolves current source facts.
-            let current = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(owner.root)?
-                .retry_durability("field_runes_current_source", async || {
-                    FreshAdmissionStore::from_root(harness.root.clone())
-                        .current_session_at(creator_session)
-                        .await
-                })
-                .await?
-                .0;
-            let controller = crate::gameplay_transport::connection::ControllerBinding {
-                account_id: id(40),
-                transport: current.current_transport().ok_or("creator transport")?,
-            };
-            eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=control-loss");
-            assert_eq!(
-                owner
-                    .commit_control_loss(
-                        crate::foundation::GameSessionId::decode(&id(50)).map_err(debug)?,
-                        creator,
-                        controller
-                    )
-                    .await,
-                crate::gameplay_transport::connection::ControlLossResult::Recorded
-            );
-        }
-        eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=skull");
-        let skull:bool=sqlx::query_scalar("SELECT COALESCE((SELECT white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
-        assert!(
-            skull
-                == (harmful && !matches!(scenario, Scenario::Hardcore | Scenario::DepartedCaster)),
-            "only incidental field harm gives a skull, including with secure mode on"
-        );
         eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=shutdown");
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -3636,6 +3546,122 @@ async fn drive_player_field(
     let (end, result) = join_two(serving, driving).await;
     result.map_err(|error| format!("FIELD-RUNES victim scenario={scenario:?}: {error}"))?;
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    if scenario == Scenario::Death {
+        // The wire phase ended at SnapshotCommit. Its vitals cadence can no
+        // longer compete for the holder or settle this death before inspection.
+        owner.root.await_ready().await?;
+        let (outcome, _) = owner
+            .ordinary_paced_step(target, session, StepDirection::West, None, None)
+            .await;
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        let death = {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .player_death(&runtime, target, session)
+                .ok_or("field lethal receipt")?
+        };
+        assert_eq!(player_health(owner, target, session).await?, 0);
+        let creator = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, held, _)| *held == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("creator actor")?;
+        owner.root.await_ready().await?;
+        let (moved, _) = owner
+            .ordinary_paced_step(creator, creator_session, StepDirection::West, None, None)
+            .await;
+        assert_eq!(
+            moved.disposition,
+            StepDisposition::Moved,
+            "the real respawn landing must be free"
+        );
+        // Retry settlement of this exact death until the durable owner refills the actor.
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let _ = owner.respawn_after_death(target, session, death).await;
+                if player_health(owner, target, session).await? > 0 {
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await??;
+        {
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime
+                    .read_actor_position(target)
+                    .map_err(debug)?
+                    .position(),
+                runtime.respawn_position()
+            );
+            assert!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .player_death(&runtime, target, session)
+                    .is_none()
+            );
+        }
+        let deaths:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(101).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!(deaths, 1, "the real field death is settled durably once");
+        let points:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!(
+            points, 1,
+            "field harm receipts supply the real death ledger"
+        );
+        return Ok(());
+    }
+    if scenario == Scenario::RevokedCaster {
+        eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=current-source");
+        let creator = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, held, _)| *held == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("creator")?;
+        let current = crate::gameplay_transport::AdmissionRetryBudget::for_root(&creator_session, owner.root)
+            .retry_durability("field_runes_current_source", || admissions.current_session_at(creator_session))
+            .await?
+            .0;
+        let controller = crate::gameplay_transport::connection::ControllerBinding {
+            account_id: id(40),
+            transport: current.current_transport().ok_or("creator transport")?,
+        };
+        eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=control-loss");
+        assert_eq!(
+            owner
+                .commit_control_loss(
+                    crate::foundation::GameSessionId::decode(&id(50)).map_err(debug)?,
+                    creator,
+                    controller
+                )
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+    }
+    eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=skull");
+    let skull:bool=sqlx::query_scalar("SELECT COALESCE((SELECT white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+    assert!(
+        skull
+            == (harmful && !matches!(scenario, Scenario::Hardcore | Scenario::DepartedCaster)),
+        "only incidental field harm gives a skull, including with secure mode on"
+    );
     Ok(())
 }
 

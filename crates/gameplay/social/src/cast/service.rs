@@ -48,6 +48,10 @@ pub enum Operation {
         Vec<(CharacterId, CastConsent)>,
     ),
     Slate(TargetFacts),
+    Withhold(
+        GameSessionId,
+        oteryn_gameplay_foundation::foundation::AuthenticatedTransportRefV1,
+    ),
     Gone(GameSessionId),
     TransportGone(
         GameSessionId,
@@ -424,6 +428,17 @@ pub(super) fn apply(
         Operation::Kick(f, r, id) => owner.kick(f, r, id).map(|()| Reply::Applied),
         Operation::Consent(id, v) => owner.consent(id, v).map(|()| Reply::Applied),
         Operation::Slate(f) => owner.slate(f, now).map(|()| Reply::Applied),
+        Operation::Withhold(target, transport) => {
+            owner.poll(now)?;
+            if owner
+                .casts
+                .get(&target)
+                .is_some_and(|cast| cast.facts.authority.current_transport() == Some(transport))
+            {
+                owner.withhold_picture(target, now)?;
+            }
+            Ok(Reply::Applied)
+        }
         Operation::Capture(f) => {
             owner.refresh(f);
             let target = f.authority.current_game_session_id();

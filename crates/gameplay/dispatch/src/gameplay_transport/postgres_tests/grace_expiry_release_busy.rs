@@ -22,16 +22,28 @@ fn grace_expiry_releases_after_busy_holder_and_allows_same_character_join_postgr
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    run_scenario(false)
+}
+
+#[test]
+fn grace_expiry_defers_for_kill_lock_committed_during_holder_retry_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_scenario(true)
+}
+
+fn run_scenario(late_kill_lock: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(move || scenario(late_kill_lock).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "grace expiry busy-holder fixture panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(late_kill_lock: bool) -> TestResult {
+    run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "grace_expiry_release_busy", true, false)
                 .await?;
@@ -52,6 +64,9 @@ fn scenario() -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         track(&owner, &deps)?;
+        if late_kill_lock {
+            deps.bind_current_lease(&owner).await?;
+        }
         let released_position = owner
             .runtime
             .lock()
@@ -131,6 +146,24 @@ fn scenario() -> TestResult {
                 }
                 () = retry_barrier.0.notified() => {}
             }
+            if late_kill_lock {
+                assert!(
+                    owner.runtime.lock().await
+                        .bound_attacker_lease(deps.actor, deps.admitted.game_session_id)
+                        .is_err()
+                );
+                // Publish the durable consequence of a victim's death while
+                // the release is paused and the contributor is already fenced.
+                let written = sqlx::query(
+                    "INSERT INTO game_character_pvp_state (character_id, world_id, kill_block_until)
+                     VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, clock_timestamp() + interval '15 minutes')",
+                )
+                .bind(id(41).as_slice())
+                .bind(deps.admitted.world_id.as_bytes().as_slice())
+                .execute(&h.pool)
+                .await?;
+                assert_eq!(written.rows_affected(), 1);
+            }
             drop(holder);
             retry_barrier.1.notify_one();
             tokio::select! {
@@ -139,8 +172,31 @@ fn scenario() -> TestResult {
             }
             release.await
         };
-        assert_eq!(released, GraceExpiryResult::Released);
         assert_eq!(retry.attempts.load(Ordering::SeqCst), 2);
+        if late_kill_lock {
+            assert_eq!(released, GraceExpiryResult::Unknown);
+            assert_eq!(
+                store
+                    .current_session(deps.admitted.game_session_id)
+                    .await?
+                    .session_state(),
+                GameSessionState::Reconnectable,
+            );
+            assert!(
+                owner.runtime.lock().await
+                    .player_control_facts(deps.actor, deps.admitted.game_session_id)
+                    .is_ok()
+            );
+            let writes: i64 = sqlx::query_scalar("SELECT count(*) FROM grace_expiry_position_writes")
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(writes, 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        assert_eq!(released, GraceExpiryResult::Released);
         let position_write_count: i64 = sqlx::query_scalar(
             "SELECT write_count FROM grace_expiry_position_writes WHERE character_id=encode($1,'hex')::uuid",
         )
@@ -230,7 +286,7 @@ fn scenario() -> TestResult {
             .ok_or("missing current admission guard")?;
         // Release and replay can outlive the five-second Platform evidence window.
         // Publish a new observation while preserving the released account's presence and lease.
-        let current_rows = next.rows.clone();
+        let mut current_rows = next.rows.clone();
         next.rows.retain(|row| {
             matches!(
                 row.key,
@@ -259,13 +315,13 @@ fn scenario() -> TestResult {
         guards
             .publish(&AdmissionAuthorityPublicationV1::prepare(&next, now).map_err(debug)?)
             .await?;
-        next.rows.extend(current_rows.into_iter().filter(|row| {
-            !matches!(
-                row.key,
-                AdmissionAuthorityGuardKeyV1::Account { .. }
-                    | AdmissionAuthorityGuardKeyV1::SigningTrust { .. }
-            )
-        }));
+        // The shared claimant expects Account and Character in its first two slots.
+        for row in &mut current_rows {
+            if let Some(refreshed) = next.rows.iter().find(|refreshed| refreshed.key == row.key) {
+                row.clone_from(refreshed);
+            }
+        }
+        next.rows = current_rows;
         let request = next.appearance_observer_request(&canonical_uuid(&id(41)), now)?;
         assert!(matches!(
             store.commit(&request).await?,

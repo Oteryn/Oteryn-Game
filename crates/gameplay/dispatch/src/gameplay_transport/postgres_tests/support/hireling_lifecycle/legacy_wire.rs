@@ -83,7 +83,10 @@ pub(super) async fn client_scenario(
     admitted: AdmittedSession,
     actor: ExactActorRef,
 ) -> TestResult {
+    use crate::durability::house_hireling::HirelingLampInput;
+    use crate::gameplay_transport::AdmissionRetryBudget;
     use oteryn_client_ui::hireling::{HirelingPanel, Intent, apply_result, panel_text, request};
+    use oteryn_protocol_oteryn::hireling::management::{Refusal, Reply};
     use oteryn_dev_client::client_runtime::hireling;
 
     let identity = id(141);
@@ -94,6 +97,7 @@ pub(super) async fn client_scenario(
     let first = admitted.continuity.next_command_id;
     let binding = crate::durability::house_hireling::legacy_query_binding();
     super::super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
+        assert!(peer.world_object_overlay().is_empty());
         let mut panel = HirelingPanel {
             selected: peer.is_selected(wire::CAPABILITY_HIRELING_V1),
             target: Some((x, y, floor)),
@@ -112,6 +116,7 @@ pub(super) async fn client_scenario(
             assert!(panel_text(&panel).starts_with(feedback));
             assert_eq!(super::active(h, identity).await?, active);
         }
+        let refused_id = peer.next_command_id();
         panel.target = Some((0, 0, floor));
         let command = request(&mut panel, Intent::Summon).ok_or("remote summon request")?;
         let result = hireling::send(&mut peer, &command).await?;
@@ -119,7 +124,25 @@ pub(super) async fn client_scenario(
         assert!(!apply_result(&mut panel, &result));
         assert_eq!(panel.active, Some(true));
         assert_eq!(panel.feedback, Some("The server refused the hireling request"));
-        assert_state(h, owner, &admitted, actor, identity, true, 1, 0, 2).await?;
+        let fence = admitted.item_fence.ok_or("legacy wire House fence")?;
+        let refused_binding = HirelingLampInput::LegacySummon { x: 0, y: 0, floor: -floor }.binding();
+        let refused = AdmissionRetryBudget::for_root(&admitted.game_session_id, &h.root)
+            .retry_command_guard(async || {
+                owner.root.read_hireling_bound_receipt(
+                    authority, fence, refused_id, refused_binding,
+                ).await
+            })
+            .await?;
+        assert_eq!(refused, Some(Reply::Refused(Refusal::Conflict)));
+        assert_state(h, owner, &admitted, actor, identity, true, 1, 0, 1).await?;
+
+        let command = request(&mut panel, Intent::Dismiss).ok_or("dismiss hireling control")?;
+        let result = hireling::send(&mut peer, &command).await?;
+        assert_eq!((result.status, result.active), (CommandStatus::Accepted, Some(false)));
+        assert!(apply_result(&mut panel, &result));
+        assert_eq!(panel.active, Some(false));
+        assert!(panel_text(&panel).starts_with("Banker hireling: dismissed"));
+        assert_state(h, owner, &admitted, actor, identity, false, 1, 1, 2).await?;
         let reads: Vec<String> = sqlx::query_scalar(
             "SELECT command_id::text FROM game_house_hireling_receipts WHERE game_session_id=encode($1,'hex')::uuid AND request_binding=$2 ORDER BY command_id",
         ).bind(admitted.game_session_id.as_bytes().as_slice()).bind(binding.as_slice())

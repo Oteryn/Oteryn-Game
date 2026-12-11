@@ -165,12 +165,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             // ATTACK0-RL-03: a closed client stays in the world until its in-fight deadline ends.
             // Each hold step runs the melee pass; the whole hold counts as one attempt.
-            if self
-                .hold_while_in_fight_releasing_demand(actor, session, &mut foreground)
-                .await
-            {
+            let in_fight = if hold.held {
+                // The fenced slot cannot use the live PvP refresh. Recheck
+                // cached combat here and durable PvP at the terminal writer.
+                let states = self.states.spell_states.lock().await;
+                let attack = self.states.attack.lock().await;
+                held_step(
+                    &states,
+                    &attack,
+                    actor,
+                    session,
+                    self.owner_now(),
+                    Duration::MAX,
+                )
+                .is_some()
+            } else {
+                self.hold_while_in_fight_releasing_demand(actor, session, &mut foreground)
+                    .await
+            };
+            if in_fight {
                 pending("combat_hold");
                 deferred(DeferReason::InFight, expired, attempts);
+                if hold.held {
+                    return GraceExpiryResult::Unknown;
+                }
                 while self.hold_while_in_fight(actor, session).await {}
                 continue;
             }
@@ -338,14 +356,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
             let pause = match AdmissionRetryBudget::for_command(self.root)
                 .retry_durability("release_commit", async || {
-                    self.final_position_store(&store, session, actor)
-                        .await
-                        .release_expired_loss(session, &account_id)
-                        .await
+                    let releasing = self.final_position_store(&store, session, actor).await;
+                    let dead = self.states.spell_states.lock().await.is_dead(actor);
+                    if dead {
+                        releasing
+                            .release_expired_loss(session, &account_id)
+                            .await
+                            .map(Some)
+                    } else {
+                        releasing
+                            .release_expired_loss_if_out_of_combat(session, &account_id)
+                            .await
+                    }
                 })
                 .await
             {
-                Ok(ExpiredLossReleaseV1::NotApplicable) => {
+                Ok(None) => {
+                    pending("combat_hold");
+                    deferred(DeferReason::InFight, expired, attempts);
+                    self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+                    return GraceExpiryResult::Unknown;
+                }
+                Ok(Some(ExpiredLossReleaseV1::NotApplicable)) => {
                     match self.settle_unended(&store, actor, hold).await {
                         UnendedSettle::Lifted => {
                             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
@@ -368,7 +400,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                Ok(ExpiredLossReleaseV1::NotExpired { deadline, now }) => {
+                Ok(Some(ExpiredLossReleaseV1::NotExpired { deadline, now })) => {
                     pending("release_not_expired");
                     #[cfg(test)]
                     monk_save::postgres_tests::record_not_expired();
@@ -396,7 +428,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                Ok(ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal) => {
+                Ok(Some(
+                    ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal,
+                )) => {
                     self.settle_kill_release(kills, ReleaseEnd::Committed).await;
                     // PREM-1b: the session is over; its Premium pulls stop.
                     self.release_premium(account, session);

@@ -26,6 +26,9 @@ SINGLE_CASE = re.compile(r"^\s*(?:quest_case|native_case)!\(\s*(\w+)\s*,", re.M)
 DAMAGE_CASES = re.compile(r"^\s*damage_cases!\((.*?)^\s*\);", re.M | re.S)
 DAMAGE_PAIR = re.compile(r'\(\s*(\w+)\s*,\s*(\w+)\s*,\s*"(?:[^"\\]|\\.)*"\s*,?\s*\)')
 TEST_PREFIX = ("gameplay_transport", "monk_save", "postgres_tests")
+SUPPORT_PATH = re.compile(r"\b(\w+)\s*::")
+USE_TREE = re.compile(r"\buse\s+([^;]+);")
+IDENTIFIER = re.compile(r"\w+")
 
 
 
@@ -94,6 +97,39 @@ def mounts(dir, filename):
     return tuple(Path(path) for path, _ in MOUNT.findall((dir / filename).read_text()))
 
 
+def primary_support_closure(owner, support):
+    """Independently discover the support paths referenced by the primary owner."""
+    by_name = {path.stem: path for path in support}
+    pending = [owner]
+    visited = set()
+    reached = set()
+    while pending:
+        for path, _ in scan(pending.pop().resolve(), True):
+            if path in visited:
+                continue
+            visited.add(path)
+            pending.extend(child for child in path.with_suffix("").rglob("*.rs") if child.is_file())
+            source = path.read_text(encoding="utf-8")
+            names = set(SUPPORT_PATH.findall(source))
+            # A qualified path can end in a module imported under another name.
+            for tree in USE_TREE.findall(source):
+                names.update(IDENTIFIER.findall(tree))
+            for name in sorted((names & by_name.keys()) - reached):
+                pending.append(by_name[name])
+                reached.add(name)
+    return tuple(path for path in support if path.stem in reached)
+
+
+def verify_support_mounts(shard, actual, full, primary_closure):
+    if shard != 1 or primary_closure is None:
+        if actual != full:
+            raise ValueError(f"support mounts changed for shard {shard}")
+    elif actual != primary_closure:
+        missing = sorted(path.stem for path in set(primary_closure) - set(actual))
+        extra = sorted(path.stem for path in set(actual) - set(primary_closure))
+        raise ValueError(f"units shard support closure mismatch: {missing=} {extra=}")
+
+
 def resolve_test_shard(exact_test, shards):
     """Resolve one fully qualified PostgreSQL test, never a substring filter."""
     matches = []
@@ -144,20 +180,27 @@ def check(count, *, exact_test=None, units_separate=False):
         if support_tests:
             raise ValueError(f"support contains tests: {sorted(support_tests)}")
         _, all_tests = inventory((*all_mounts, OWNER), primary)
+        primary_closure = primary_support_closure(OWNER, support) if units_separate else None
         mount_sets, case_sets = [], []
         for shard in range(1, count + 1):
             primary, test_mounts, shared_mounts = generate(shard)
-            if shared_mounts != support:
-                raise ValueError(f"support mounts changed for shard {shard}")
+            verify_support_mounts(shard, shared_mounts, support, primary_closure)
             if units_separate and shard == 1 and test_mounts:
                 raise ValueError("unit shard contains generated PostgreSQL family mounts")
             files, tests = inventory((*test_mounts, OWNER), primary)
             mount_sets.append(Counter(test_mounts))
             case_sets.append(tests)
             test_bytes = sum(path.stat().st_size for path in files - support_files)
-            support_bytes = sum(path.stat().st_size for path in support_files)
+            shard_support_files = (
+                inventory(shared_mounts, primary)[0] if shared_mounts != support else support_files
+            )
+            support_bytes = sum(path.stat().st_size for path in shard_support_files)
+            support_count = (
+                f" (kept {len(shared_mounts)} of {len(support)} support modules)"
+                if units_separate and shard == 1 else ""
+            )
             print(f"{shard}/{count}: {test_bytes:,} test bytes ({test_bytes / 1e6:.3f} MB), "
-                  f"{support_bytes:,} shared bytes, {sum(tests.values()):,} named tests",
+                  f"{support_bytes:,} shared bytes, {sum(tests.values()):,} named tests{support_count}",
                   file=diagnostics)
             if family_shards == DEFAULT_FAMILY_SHARDS and test_bytes > 5_500_000:
                 raise ValueError(f"shard {shard} exceeds the 5.5 MB test source budget")

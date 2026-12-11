@@ -7,7 +7,7 @@ use crate::foundation::{
     ChannelRuntimeV1, MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, FirstEntryOutcome};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -256,11 +256,52 @@ pub(super) async fn input_item_with_revision(
     transfer_ordinal: u64,
     revision_ref: &str,
 ) -> TestResult {
+    input_item_seed(
+        owner, fence, offering, n, carried, transfer_ordinal, revision_ref, None,
+    )
+    .await
+}
+
+pub(super) async fn input_item_on_live_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    budget: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
+) -> TestResult {
+    input_item_seed(
+        owner,
+        fence,
+        offering,
+        n,
+        true,
+        input_item_transfer_ordinal(n),
+        "definition-r1",
+        Some(budget),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "preserve the seed's exact custody and occurrence inputs"
+)]
+async fn input_item_seed(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+    revision_ref: &str,
+    budget: Option<&crate::gameplay_transport::AdmissionRetryBudget<'_>>,
+) -> TestResult {
     use crate::durability::{
         DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
         item_mint::{
-            GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
+            GroundPlacement, ItemMintCause, ItemMintError, ItemMintOutcome, ItemMintRequest,
+            TypedDefinitionRef,
         },
         item_transfer::{
             ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
@@ -293,47 +334,58 @@ pub(super) async fn input_item_with_revision(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let mut candidate = owner
-        .root
-        .freeze_item_mint(
-            owner.character,
-            owner.holder,
-            ItemMintRequest {
-                cause: ItemMintCause::for_test(
-                    owner.world_id,
-                    owner.channel_id,
-                    fence.scope_ownership_generation,
-                    1,
-                    n,
-                    TypedDefinitionRef {
-                        family: "LootTable".into(),
-                        production_key: "fixture:quest-callbacks".into(),
-                        revision_ref: "definition-r1".into(),
-                    },
-                    "fixture:quest-callbacks".into(),
-                    0,
-                ),
-                item: definition,
-                quantity: u32::from(offering.count),
-                ground: GroundPlacement {
-                    spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(
-                            offering.position.x,
-                            offering.position.y,
-                            offering.position.floor,
-                        ),
-                    corpse_ref: id(3).to_vec(),
-                    map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-                    content_revision: revision.clone(),
-                    native_room_placement_context: frame.to_vec(),
-                },
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
+    let request = ItemMintRequest {
+        cause: ItemMintCause::for_test(
+            owner.world_id,
+            owner.channel_id,
+            fence.scope_ownership_generation,
+            1,
+            n,
+            TypedDefinitionRef {
+                family: "LootTable".into(),
+                production_key: "fixture:quest-callbacks".into(),
+                revision_ref: "definition-r1".into(),
             },
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+            "fixture:quest-callbacks".into(),
+            0,
+        ),
+        item: definition,
+        quantity: u32::from(offering.count),
+        ground: GroundPlacement {
+            spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(
+                offering.position.x,
+                offering.position.y,
+                offering.position.floor,
+            ),
+            corpse_ref: id(3).to_vec(),
+            map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+            content_revision: revision.clone(),
+            native_room_placement_context: frame.to_vec(),
+        },
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    };
+    let mut candidate = loop {
+        let freeze = owner
+            .root
+            .freeze_item_mint(owner.character, owner.holder, request.clone());
+        let attempt = match budget {
+            Some(budget) => crate::durability::with_holder_deadline(budget.deadline, freeze).await,
+            None => freeze.await,
+        };
+        // A refused checkout did not issue the reservation. Keep the same cause
+        // and wait for the holder without replaying any item write.
+        match (&attempt, budget) {
+            (Err(ItemMintError::Unavailable(error)), Some(budget))
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                        .await => {}
+            _ => break attempt,
+        }
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = owner
         .root
@@ -1373,6 +1425,25 @@ pub(super) async fn wire_when_ready(
     .await
 }
 
+#[derive(Debug)]
+pub(super) struct NoCommandResult {
+    id: u64,
+    kind: u32,
+    pub(super) end: ConnectionEnd,
+}
+
+impl std::fmt::Display for NoCommandResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "quest wire command={} type={} end={:?}: no command result",
+            self.id, self.kind, self.end,
+        )
+    }
+}
+
+impl std::error::Error for NoCommandResult {}
+
 async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1381,7 +1452,6 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     payload: Vec<u8>,
     serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
 ) -> TestResult<Vec<u8>> {
-    use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1403,11 +1473,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
         let mut result = None;
         loop {
             let mut prefix = [0; 4];
-            match client.read_exact(&mut prefix).await {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
+            if client.read(&mut prefix[..1]).await? == 0 {
+                break;
             }
+            client.read_exact(&mut prefix[1..]).await?;
             let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
             client.read_exact(&mut frame).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -1419,10 +1488,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 client.shutdown().await?;
             }
         }
-        result.ok_or_else(|| "no command result".into())
+        Ok(result)
     };
     let reader = tokio::spawn(async move {
-        let result: TestResult<_> = receiving.await;
+        let result: TestResult<Option<Vec<u8>>> = receiving.await;
         result.map_err(|error| error.to_string())
     });
     let mut server = serve_on(server);
@@ -1431,15 +1500,17 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
         eprintln!("quest wire command={id} type={kind} closed={error:?}");
     }
     drop(server);
-    let result = reader.await?.map_err(|error| {
-        format!("quest wire command={id} type={kind} end={end:?}: {error}").into()
-    });
+    let result = reader.await?;
     if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
         end
     {
         *admitted = a;
     }
-    result
+    match result {
+        Ok(Some(payload)) => Ok(payload),
+        Ok(None) => Err(NoCommandResult { id, kind, end }.into()),
+        Err(error) => Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into()),
+    }
 }
 
 pub(super) use scenario::scenario;

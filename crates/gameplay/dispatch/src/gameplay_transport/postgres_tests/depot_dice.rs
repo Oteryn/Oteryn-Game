@@ -171,9 +171,9 @@ fn exercise(
             use_with_position: None,
         }).map_err(debug)?;
         let reference = index.definition_ref("Item", key, "definition-r1").ok_or("source definition")?;
-        // Establish the ambient presentation cursor before the command under test.
+        // Capture the transient presentation cursor before wire setup resets ambience.
         let (before_sounds, _) = owner
-            .observe_sounds(deps.actor, fence.game_session_id, 0)
+            .observe_sounds(deps.actor, fence.game_session_id, u64::MAX)
             .await
             .ok_or("initial item presentation")?;
         let (_, disposition, _, visuals) =
@@ -187,8 +187,15 @@ fn exercise(
             assert!(records.is_empty(), "refused dice must leave no roll receipt");
             assert_eq!(snapshot().await?, before);
             assert!(visuals.is_empty(), "refused dice must send no visual cue");
-            let (_, observed) = owner.observe_sounds(deps.actor, fence.game_session_id, before_sounds)
-                .await.ok_or("item presentation")?;
+            // Flush the owner presentation into the sound journal and clear the
+            // independent ambient state refreshed by connection setup.
+            owner.observe_sounds(deps.actor, fence.game_session_id, u64::MAX)
+                .await.ok_or("capture item presentation")?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let (_, observed) = states.sounds
+                .observe(&runtime, deps.actor, fence.game_session_id, before_sounds, true)
+                .ok_or("item presentation")?;
             assert!(observed.is_empty(), "refused dice must publish no visual cue");
         } else {
             let definition = crate::gameplay_transport::item_look::typed_definition(index, reference)

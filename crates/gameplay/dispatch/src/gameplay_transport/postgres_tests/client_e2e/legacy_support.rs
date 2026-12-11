@@ -253,6 +253,7 @@ fn body(case: Case, admin: String) -> TestResult {
             &states,
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+        let mut extra_sector = None;
         let sector = bundle.sectors.first_mut().ok_or("bundle sector")?;
         if matches!(case, Case::P10 | Case::P14 | Case::P15) {
             sector
@@ -280,7 +281,7 @@ fn body(case: Case, admin: String) -> TestResult {
                     .ok_or("plain landing tile")?
                     .clone();
                 bundle.manifest.world.floors.push(-6);
-                bundle.sectors.push(oteryn_world_bundle::writer::Sector {
+                extra_sector = Some(oteryn_world_bundle::writer::Sector {
                     floor: -6,
                     sx: 0,
                     sy: 0,
@@ -315,6 +316,17 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::M05 | Case::M08 | Case::M09 | Case::M10 | Case::P21 => {}
             _ => object.attrs.depot = Some(0),
         }
+        if matches!(case, Case::P14 | Case::P15) {
+            // Bundle spell facts require a source appearance and fixed base items.
+            bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+            let actor_tile = sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == 7 && tile.y == 0)
+                .ok_or("training actor tile")?;
+            actor_tile.items.truncate(1); // The shared bundle puts a loose coin here.
+        }
+        bundle.sectors.extend(extra_sector);
         if matches!(case, Case::S09) {
             let start = bundle
                 .sectors
@@ -380,6 +392,7 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.channel_id,
             |key| {
                 if key == FORGE_KEY
+                    || matches!(case, Case::E09) && key == super::e09::MAILBOX
                     || key == fixture_object
                         && matches!(case, Case::M02 | Case::M03 | Case::M05 | Case::M06)
                 {
@@ -390,6 +403,19 @@ fn body(case: Case, admin: String) -> TestResult {
                         reference: reference(key)?,
                         solid: Some(matches!(case, Case::P21)),
                         blocks_projectile: matches!(case, Case::P21),
+                        pickupable: false,
+                        door: false,
+                    });
+                }
+                if matches!(case, Case::M10)
+                    && (key == fixture_object || alternate_states.contains(&key))
+                {
+                    // Both spike states are walkable fixtures with pinned Item references.
+                    // Their native profiles leave the physical field unknown.
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: reference(key)?,
+                        solid: Some(false),
+                        blocks_projectile: false,
                         pickupable: false,
                         door: false,
                     });
@@ -414,6 +440,15 @@ fn body(case: Case, admin: String) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        if matches!(case, Case::P14 | Case::P15) {
+            for x in [6, 7] {
+                let tile = cells
+                    .spell_tiles()
+                    .lookup(cells.scope(), crate::content::LogicalCell { x, y: 0, z: 7 })
+                    .map_err(debug)?;
+                assert!(tile.flags().protection_zone, "training tile ({x}, 0, 7)");
+            }
+        }
         let frame = if matches!(case, Case::M10) {
             let frame = world.frame_binding_digest(deps.admitted.world_id);
             deps.combat_room = Some(
@@ -459,11 +494,10 @@ fn body(case: Case, admin: String) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
-        if !matches!(case, Case::P01) {
+        if matches!(case, Case::E01) {
+            super::e01::seed_coins(&h).await?;
+        } else if !matches!(case, Case::P01) {
             seed_values(&h).await?;
-        }
-        if matches!(case, Case::P03 | Case::P09 | Case::P10) {
-            super::super::daily_reward_fixtures::epoch(&h, 2).await?;
         }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
@@ -536,13 +570,15 @@ fn body(case: Case, admin: String) -> TestResult {
                 .ok_or("training fixture state")?
                 .training
                 .config = Some(std::sync::Arc::new(rates));
-            seed_build(&h, "druid", 1600).await?;
         }
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
         }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
+        if matches!(case, Case::M01) {
+            owner.test_step_wait_receipts = Some(true);
+        }
         deps.initialize(&owner).await;
         if market_premium {
             owner.admit_premium(id(40), deps.admitted.game_session_id);
@@ -608,6 +644,27 @@ fn body(case: Case, admin: String) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
             .await?;
+        if matches!(
+            case,
+            Case::M01 | Case::M02 | Case::M03 | Case::M05 | Case::M06 | Case::M10
+        ) {
+            // These cases pre-position a fresh actor, bypassing the first-entry tracker.
+            let fence = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &admitted.game_session_id,
+                owner.root,
+            )
+            .retry_command_guard(async || {
+                owner.current_quest_fence_durable(admitted.game_session_id).await
+            })
+            .await?
+            .ok_or("movement gameplay fence")?;
+            assert!(owner.track_restored(
+                admitted.game_session_id,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+        }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::E10 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(
@@ -615,10 +672,23 @@ fn body(case: Case, admin: String) -> TestResult {
             ));
         }
         if matches!(case, Case::P14 | Case::P15) {
+            if matches!(case, Case::P15) {
+                super::p15::prepare_build(&owner, admitted.game_session_id).await?;
+            }
             owner.admit_loop_training(&mut admitted).await;
         }
         if matches!(case, Case::E11) {
             owner.store = Some(super::e11::platform(&h).await?);
+        }
+        if matches!(case, Case::P04 | Case::P05) {
+            let lowered =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue())
+                    .map_err(debug)?,
+            ));
+            owner.refresh_quest_session(admitted.game_session_id, true).await;
         }
         if matches!(case, Case::S14a) {
             owner.admit_progression_session(&mut admitted).await;
@@ -631,10 +701,22 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
+        if matches!(case, Case::S06) {
+            offers = crate::gameplay_transport::appearance_change::offer::offered(
+                &offers,
+                owner.appearance_available(),
+            );
+        }
         if matches!(case, Case::P09) {
             offers = crate::gameplay_transport::daily_reward::offered(
                 &offers,
                 owner.daily_reward_available(),
+            );
+        }
+        if matches!(case, Case::P01) {
+            offers = crate::gameplay_transport::charm_progression::offered_for_sources(
+                &offers,
+                owner.charm_progression_offers_available(),
             );
         }
         if matches!(case, Case::P03) {
@@ -654,7 +736,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::E03 => wire::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
             Case::E05 | Case::E06 => wire::market::CAPABILITY_MARKET_V1,
             Case::E07 => wire::stash::CAPABILITY_STASH_V1,
-            Case::E09 => u32::from(wire::mail::CAPABILITY_MAIL_V1),
+            Case::E09 => wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
             Case::E10 | Case::E11 => wire::store::CAPABILITY_STORE_V1,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -732,17 +814,23 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(case, Case::S09) {
             supported.push(wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
         }
+        if matches!(case, Case::Add0012) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+        }
         if matches!(case, Case::Add0066) {
-            supported.push(12);
+            supported.extend([
+                12,
+                wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+            ]);
         }
         if matches!(case, Case::E01 | Case::E02) {
             supported.push(wire::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1);
         }
+        if matches!(case, Case::E10) {
+            supported.push(wire::store::CAPABILITY_STORE_PURCHASE_HISTORY_V1);
+        }
         if matches!(case, Case::E05 | Case::E06 | Case::E07 | Case::E09) {
             supported.push(wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
-        }
-        if matches!(case, Case::E09) {
-            supported.push(wire::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
         }
         if matches!(case, Case::I17c) {
             supported.push(wire::container_tree::CAPABILITY_CONTAINER_TREE_V1);
@@ -769,20 +857,29 @@ fn body(case: Case, admin: String) -> TestResult {
         ) {
             supported.push(wire::logout::CAPABILITY_LOGOUT_V1);
         }
-        if matches!(
-            case,
-            Case::M02 | Case::M05 | Case::M06 | Case::M08 | Case::M09 | Case::M10
-        ) {
-            supported.extend([11, 13, 15]);
+        if matches!(case, Case::M05 | Case::M06 | Case::M10) {
+            supported.push(wire::world_spatial::CAPABILITY_PACED_MOVEMENT_V1);
+        }
+        if matches!(case, Case::M06) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::M09) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
+        }
+        if matches!(case, Case::M02) {
+            supported.push(wire::world_object::CAPABILITY_ITEM_USE_V1);
+        }
+        if matches!(case, Case::M08) {
+            supported.push(wire::world_object::CAPABILITY_WORLD_INTERACTION_V1);
         }
         if matches!(case, Case::P14 | Case::P15 | Case::P21) {
             supported.extend([4, 6, 18]);
         }
-        if matches!(case, Case::P21) {
-            supported.extend([11, 15, 470]);
+        if matches!(case, Case::P15) {
+            supported.push(wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1);
         }
-        if matches!(case, Case::P09) {
-            supported.push(1); // Query also attempts the shrine USE.
+        if matches!(case, Case::P21) {
+            supported.extend([11, 15, 470, wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1]);
         }
         if matches!(
             case,
@@ -1668,20 +1765,39 @@ pub(super) fn vertical_scenario(
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run(
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "native-client-vertical",
+        if matches!(case, 0 | 3) {
+            super::super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES
+        } else {
+            super::super::kill_reward_e2e_fixtures::scenario_thread::DEFAULT_STACK_BYTES
+        },
         move || {
             run(async move |admin| {
                 super::super::vertical_move_fixtures::client_scenario(
                 admin, case, async |h, owner, mut admitted, spell| {
                     Some(async {
                         admitted.first_entry = FirstEntryOutcome::Positioned;
-                        admitted.item_fence = Some(
-                            super::super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
-                                .await?.item_fence(),
-                        );
+                        let fence = super::super::death_ml_loss_composed_fixtures::current_fence(
+                            owner, admitted.game_session_id,
+                        ).await?;
+                        admitted.item_fence = Some(fence.item_fence());
+                        if matches!(case, 0 | 3) {
+                            // Pre-positioned Levitate and Magic Rope actors skip first-entry tracking.
+                            assert!(owner.track_restored(
+                                admitted.game_session_id,
+                                admitted.runtime_actor.ok_or("vertical spell caster")?,
+                                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                                fence,
+                            ));
+                        }
+                        let capabilities: &[u32] = if matches!(case, 0 | 3) {
+                            &[4, 6, 21, 608]
+                        } else {
+                            &[3, 4, 6, 21, 608]
+                        };
                         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                            owner.offered_capabilities(), &[3, 4, 6, 21, 608],
+                            owner.offered_capabilities(), capabilities,
                         ).ok_or("vertical spell client capabilities")?;
                         assert!(admitted.continuity.selected_capabilities.contains(608));
                         with_step_peer(owner, admitted, async |mut session| {
@@ -1700,7 +1816,22 @@ pub(super) fn vertical_scenario(
                             assert_eq!(result.status, runtime::CommandStatus::Accepted);
                             let (_, cue) = spell_feedback(&mut session)?;
                             assert!(matches!(cue, Some(runtime::item_effects::PresentationEventKind::MagicEffect { effect_id: 11, .. })));
-                            session.service_liveness(std::time::Duration::from_millis(50)).await?;
+                            if matches!(case, 0 | 3) {
+                                let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;
+                                tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                                    loop {
+                                        let at = session.world_spatial().actor_position;
+                                        if (at.x, at.y, at.floor) == destination
+                                            && session.actor_vitals().is_some_and(|vitals| vitals.mana == remaining)
+                                        {
+                                            return Ok::<_, oteryn_session::SessionError>(());
+                                        }
+                                        session.service_liveness(std::time::Duration::from_millis(20)).await?;
+                                    }
+                                }).await.map_err(|_| "timed out waiting for the vertical cast position and mana")??;
+                            } else {
+                                session.service_liveness(std::time::Duration::from_millis(50)).await?;
+                            }
                             let at = session.world_spatial().actor_position;
                             assert_eq!((at.x, at.y, at.floor), destination);
                             let remaining = mana.checked_sub(mana_cost).ok_or("fixture mana")?;

@@ -205,30 +205,33 @@ pub(super) async fn with_competing_session<T>(
     lock: &'static str,
     command: impl Future<Output = TestResult<T>>,
 ) -> TestResult<T> {
+    use crate::durability::DurabilityRoot;
     use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::durability::{MAX_ADMISSION_GUARD_BYTES, MAX_FRESH_OPERATION_BYTES};
     use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
     use sqlx::ConnectOptions;
 
-    let contender = FreshAdmissionStore::connect_runtime(
-        pool.connect_options().to_url_lossy().as_str(),
-        MAX_FRESH_OPERATION_BYTES,
-        MAX_ADMISSION_GUARD_BYTES,
-    )
-    .await?;
-    let mut blocker = pool.begin().await?;
-    sqlx::query(lock).execute(&mut *blocker).await?;
-    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
-        .await?;
+    let root = DurabilityRoot::connect_test_runtime(pool.connect_options().to_url_lossy().as_str())?;
+    let result = async {
+        root.await_ready().await?;
+        let contender = FreshAdmissionStore::from_root(root.clone());
+        let mut blocker = pool.begin().await?;
+        sqlx::query(lock).execute(&mut *blocker).await?;
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await?;
 
-    // Begin the independent commit only when the value writer is in flight.
-    // Release the lock alongside it so neither decision is awaited first.
-    let mut command = Box::pin(command);
-    wait_for_blocked_writer(pool, blocker_pid, &mut command).await?;
-    let (outcome, unlocked, result) =
-        tokio::join!(contender.commit(request), blocker.rollback(), command);
-    unlocked?;
+        // Begin the independent commit only when the value writer is in flight.
+        // Release the lock alongside it so neither decision is awaited first.
+        let mut command = Box::pin(command);
+        wait_for_blocked_writer(pool, blocker_pid, &mut command).await?;
+        let (outcome, unlocked, result) =
+            tokio::join!(contender.commit(request), blocker.rollback(), command);
+        unlocked?;
+        Ok::<_, Box<dyn std::error::Error>>((outcome, result))
+    }
+    .await;
+    root.close_test_pools().await;
+    let (outcome, result) = result?;
     assert_eq!(outcome?, FreshAdmissionDurableOutcomeV1::RejectedIncumbent);
     result
 }

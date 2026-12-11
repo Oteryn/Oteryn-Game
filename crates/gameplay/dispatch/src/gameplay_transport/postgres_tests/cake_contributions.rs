@@ -3,6 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::consume_transform::{CakeBakerContext, ConsumeTransformRequest};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -16,6 +17,9 @@ fn w05d_cake_baker_all_carried_partial_equipment_extra_postgres() -> TestResult 
 }
 #[test]
 fn w05d_cake_baker_two_hundred_nested_inputs_use_one_compact_audit_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     case(false, true)
 }
 
@@ -153,18 +157,21 @@ fn scenario(equipped: bool, tiny: bool) -> TestResult {
         };
         let content = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
         let donation_started = std::time::Instant::now();
-        let first = h
-            .root
-            .consume_cake_substances(
-                &permit,
-                &authority,
-                &h.node,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                &context,
-            )
+        let first = AdmissionRetryBudget::for_root(&fence.game_session_id, &h.root)
+            .retry_command_guard(async || {
+                h.root
+                    .consume_cake_substances(
+                        &permit,
+                        &authority,
+                        &h.node,
+                        fence,
+                        request.clone(),
+                        native,
+                        &content,
+                        &context,
+                    )
+                    .await
+            })
             .await?
             .ok_or("typed Cake outcome")?;
         let donation_elapsed_ms = donation_started.elapsed().as_millis();
@@ -295,6 +302,16 @@ fn scenario(equipped: bool, tiny: bool) -> TestResult {
         let audits:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_audit_outbox a JOIN game_cake_donation_receipts r USING(transaction_id)").fetch_one(&h.pool).await?;
         assert_eq!(audits, 1);
         if tiny {
+            let (extras, compact, consumed): (i32, bool, i64) = sqlx::query_as(
+                "SELECT jsonb_array_length(r.extra_inputs), r.audit_commitment_sha256 IS NOT NULL,
+                        (SELECT count(*) FROM game_item_instances i
+                         WHERE i.last_transaction_id=r.transaction_id AND i.lifecycle=2 AND i.quantity=0)
+                 FROM game_item_consume_transform_records r
+                 WHERE r.recipe='oteryn:cake.baker-substances'",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((extras, compact, consumed), (199, true, 200));
             // The optimized deferred proof must still reject an omitted input,
             // a forged decrement and drift in otherwise unchanged metadata.
             for (path, value) in [

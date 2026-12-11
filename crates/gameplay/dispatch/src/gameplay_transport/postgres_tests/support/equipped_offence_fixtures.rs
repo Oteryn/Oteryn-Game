@@ -6,17 +6,21 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence, leech_amount};
 
-use std::time::Duration;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The rat's health before every pass: high enough that a doubled hit never caps the real damage.
 const RAT_HEALTH: i64 = 1_000;
+const SWING_PASSES: u64 = 32;
+const SWING_STEP_MS: u64 = 3_000;
+const IMBUEMENT_LIFETIME_MS: u64 = SWING_PASSES * SWING_STEP_MS + 1_000;
 
 pub(super) async fn qualify(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     players: &[(ExactActorRef, GameSessionId)],
 ) -> TestResult {
     let (actor, session) = players[0];
+    let _clock = owner.freeze_owner_clock_for_test();
     // Half of the real damage leeches; the first phase has only intrinsic crit,
     // the second always crits.
     let leech = EquippedOffence {
@@ -71,8 +75,8 @@ pub(super) async fn qualify(
         );
     }
     qualify_global_baseline(owner, actor, session, creature).await?;
-    let plain = passes(owner, actor, session, creature, leech).await?;
-    let critical_hits = passes(owner, actor, session, creature, critical).await?;
+    let plain = passes(owner, actor, session, creature, &leech, false).await?;
+    let critical_hits = passes(owner, actor, session, creature, &critical, false).await?;
     assert!(
         plain.0 >= 3 && critical_hits.0 >= 3,
         "{plain:?} {critical_hits:?}"
@@ -90,8 +94,8 @@ pub(super) async fn qualify(
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
         .bind(character.as_bytes().as_slice()).bind(crate::bestiary_postgres_harness::id(42).as_slice()).bind(crate::bestiary_postgres_harness::id(118).as_slice()).execute(&mut *tx).await?;
     for (slot, category, key) in [(0_i16, 0_i16, "strike"), (1, 10, "vampirism"), (2, 11, "void")] {
-        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,$2,$3,$4,'r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
-            .bind(crate::bestiary_postgres_harness::id(118).as_slice()).bind(slot).bind(category).bind(format!("oteryn:imbuement.{key}")).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,$2,$3,$4,'r1',3,$5,game_character_uuid_v7(),game_character_uuid_v7())")
+            .bind(crate::bestiary_postgres_harness::id(118).as_slice()).bind(slot).bind(category).bind(format!("oteryn:imbuement.{key}")).bind(i64::try_from(IMBUEMENT_LIFETIME_MS)?).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     let effects = owner.read_admission_effects(session).await.map_err(|_| "installed read")?.ok_or("effects")?;
@@ -115,7 +119,7 @@ pub(super) async fn qualify(
     let saved_before: (Option<i32>, Option<i32>) = sqlx::query_as("SELECT health,mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(saved_before, (Some(1), Some(0)));
-    let imbued = passes(owner, actor, session, creature, installed).await?;
+    let imbued = passes(owner, actor, session, creature, &installed, true).await?;
     let after = vitals(owner, actor, session).await?;
     assert_eq!(owner.write_due_last_positions(true).await, 0);
     let saved_after: (Option<i32>, Option<i32>) = sqlx::query_as("SELECT health,mana FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid")
@@ -124,7 +128,7 @@ pub(super) async fn qualify(
     assert!(after.health > 1 && after.mana > 0, "real hits restore both durable pools");
     assert!(imbued.0 > 2, "installed leech ran on real hits");
     assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
-    owner.clock_origin -= Duration::from_secs(2);
+    owner.states.test_owner_time.fetch_add(2_000_000, Relaxed);
     assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
     let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(crate::bestiary_postgres_harness::id(118).as_slice()).fetch_one(&h.pool).await?;
@@ -295,19 +299,22 @@ async fn qualify_global_baseline(
 
 /// 32 real auto-attack passes with `offence` worn: the landed hits and the largest real damage.
 async fn passes(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
     creature: ExactActorRef,
-    offence: EquippedOffence,
+    offence: &EquippedOffence,
+    timed: bool,
 ) -> TestResult<(u32, u32)> {
     let (mut landed, mut largest) = (0, 0);
-    for _ in 0..32 {
+    for pass in 1..=SWING_PASSES {
         {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let state = states.get_mut(&runtime, actor, session).ok_or("state")?;
-            state.install_equipped_offence(offence.clone());
+            if !timed {
+                state.install_equipped_offence(offence.clone());
+            }
             // Keep both pools below their maxima so every leech is visible.
             state.restore_saved_vitals(
                 state.health.min(state.facts.max_health / 4),
@@ -344,10 +351,14 @@ async fn passes(
             landed += 1;
             largest = largest.max(real);
         }
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(3))
-            .ok_or("clock")?;
+        owner
+            .states
+            .test_owner_time
+            .fetch_add(SWING_STEP_MS * 1_000, Relaxed);
+        if timed && pass == SWING_PASSES / 2 {
+            // Renew the live projection before its 60-second checkpoint window ends.
+            assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
+        }
     }
     let installed = owner
         .states
@@ -358,7 +369,7 @@ async fn passes(
         .ok_or("state")?
         .equipped_offence();
     assert_eq!(
-        installed, offence,
+        &installed, offence,
         "a weapon refresh keeps the worn offence"
     );
     Ok((landed, largest))

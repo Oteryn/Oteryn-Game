@@ -7,9 +7,13 @@ use oteryn_client_runtime::{
     appearance as wire,
     raw_feature::{self, FeatureCommand},
 };
+use std::time::Duration;
 
 #[test]
 fn outfit_change_projects_visible_colours_and_refuses_stale_edit_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     support::scenario(Case::S06)
 }
 
@@ -59,22 +63,24 @@ pub(super) async fn exercise(
                 wire::ChangeResult::decode(&stale.payload).map_err(debug)?,
                 wire::ChangeResult::Rejected
             );
-            client
-                .service_liveness(std::time::Duration::from_millis(300))
-                .await?;
-            let visible = client
-                .visible_appearances()
-                .into_iter()
-                .find(|view| view.entity.entity.identity == actor.placement_identity())
-                .ok_or("visible actor")?;
-            assert_eq!(
-                visible.look,
-                Some(wire::Look::Outfit {
-                    look_type: outfit.look_type,
-                    colours,
-                    addons: 0
-                })
-            );
+            let expected = Some(wire::Look::Outfit {
+                look_type: outfit.look_type,
+                colours,
+                addons: 0,
+            });
+            let visible = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    if let Some(visible) = client.visible_appearances().into_iter().find(|view| {
+                        view.entity.entity.identity == actor.placement_identity()
+                            && view.look == expected
+                    }) {
+                        return Ok::<_, oteryn_session::SessionError>(visible);
+                    }
+                    client.wait_for_events(Duration::from_secs(20)).await?;
+                }
+            })
+            .await??;
+            assert_eq!(visible.look, expected);
             Ok(outfit.key.clone())
         },
     )

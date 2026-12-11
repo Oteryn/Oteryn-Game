@@ -572,11 +572,16 @@ pub(super) async fn exercise(
     sqlx::raw_sql("CREATE FUNCTION imbuetime_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER imbuetime_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     owner.clock_origin -= Duration::from_secs(2);
     let before = budget(h, 70).await?;
-    assert!(
-        !owner
-            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-            .await
-    );
+    {
+        // The first failure settles through the failed write before suspending
+        // the retained occurrence. Keep that write from accruing a fresh debit.
+        let _clock = owner.freeze_owner_clock_for_test();
+        assert!(
+            !owner
+                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+                .await
+        );
+    }
     assert_eq!(budget(h, 70).await?, before, "failed commit rolls back");
     {
         let pending = owner
@@ -635,15 +640,15 @@ pub(super) async fn exercise(
     );
     // Sample an idle interval while the receipt is pending, then start combat with a hit.
     owner.clock_origin -= Duration::from_secs(10);
-    let idle_started = std::time::Instant::now();
     assert!(
         !owner
             .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
             .await
     );
-    let idle_finished = std::time::Instant::now();
     assert_eq!(budget(h, 71).await?, Some(1000), "idle recovery is free");
+    let combat_started = std::time::Instant::now();
     enter_combat(owner, admitted, actor).await;
+    let combat_sampled = std::time::Instant::now();
     owner.clock_origin -= Duration::from_millis(200);
     assert!(
         !owner
@@ -655,6 +660,12 @@ pub(super) async fn exercise(
         Some(1000),
         "combat debit waits for replay"
     );
+    owner.clock_origin -= Duration::from_millis(200);
+    let recovery_started = std::time::Instant::now();
+    // Apply the combat advance before freezing. The commit without an
+    // acknowledgement and its replay now share the same owner time.
+    let clock = owner.freeze_owner_clock_for_test();
+    let recovery_sampled = std::time::Instant::now();
     sqlx::raw_sql("DROP TRIGGER imbuetime_fail ON game_item_imbuement_checkpoints; DROP FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     // Commit the retained request without letting the owner observe its acknowledgement.
     let retained = owner
@@ -679,28 +690,22 @@ pub(super) async fn exercise(
         owner.observe_inventory_capacity(admitted).await,
         Some(suspended)
     );
-    owner.clock_origin -= Duration::from_millis(200);
-    let recovery_started = std::time::Instant::now();
-    // Isolate replay from fresh debt accrued after the pending write is confirmed.
-    {
-        let _clock = owner.freeze_owner_clock_for_test();
-        assert!(
-            owner
-                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-                .await
-        );
-    }
-    let recovery_finished = std::time::Instant::now();
+    assert!(
+        owner
+            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+            .await
+    );
+    drop(clock);
     assert_eq!(
         budget(h, 70).await?,
         committed,
         "lost acknowledgement replays without a second debit"
     );
     let snake_skin = budget(h, 71).await?.ok_or("Snake Skin still worn")?;
-    // The samples fall inside the call bounds. Include the two 200ms clock advances
-    // and one millisecond for truncation when comparing the durable debit.
-    let min_ms = 400 + i64::try_from((recovery_started - idle_finished).as_millis())?;
-    let max_ms = 401 + i64::try_from((recovery_finished - idle_started).as_millis())?;
+    // Bound the interval from the combat hit to the frozen replay sample.
+    // Include the two 200ms clock advances and one millisecond for truncation.
+    let min_ms = 400 + i64::try_from((recovery_started - combat_sampled).as_millis())?;
+    let max_ms = 401 + i64::try_from((recovery_sampled - combat_started).as_millis())?;
     let charged_ms = 1000 - snake_skin;
     assert!(
         (min_ms..=max_ms).contains(&charged_ms),

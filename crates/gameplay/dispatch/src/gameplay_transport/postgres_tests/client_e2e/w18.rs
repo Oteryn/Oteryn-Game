@@ -12,6 +12,9 @@ use oteryn_dev_client::client_runtime::{
 
 #[test]
 fn client_e2e_w18_podium_projection_and_stale_edit_refusal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     postgres_case(
         "client_e2e_w18_podium_projection_and_stale_edit_refusal",
         Case::Client,
@@ -28,6 +31,7 @@ pub(super) async fn exercise(
         owner,
         admitted,
         async |mut peer| {
+            assert!(peer.world_object_overlay().is_empty());
             let panel = Panel {
                 selected: peer.is_selected(150),
                 ..Default::default()

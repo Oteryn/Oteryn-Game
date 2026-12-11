@@ -211,6 +211,8 @@ pub enum UnresolvedSpellCommit {
     FieldRemoval(Box<super::super::field_removal::PendingFieldRemoval>),
     Ranged(Box<super::super::attack::ranged::PendingShot>),
     ConditionPotion(Box<super::super::item_use::condition_potions::PendingConditionPotion>),
+    /// The item gate and ingress ledger retain the exact USE for reconnect recovery.
+    KooldownAidReadCancelled,
     Pvp(Box<super::super::pvp_live::PendingPvpHit>),
     Native(Box<PendingNativeCast>),
     WorldItem(Box<super::world_item_cast::PreparedWorldItemCast>),
@@ -498,6 +500,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     Err(error) => CheckoutResult::classify(Err(error)),
                 };
             }
+            UnresolvedSpellCommit::KooldownAidReadCancelled => return acquired(permit),
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);
                 self.resolve_pvp_hit(&mut permit, *hit).await;
@@ -1034,11 +1037,6 @@ impl PreparedNativeCombatCast {
                 charms.install_fatal_holds(states);
             }
             if let Some(companion) = self.direct_companion.take() {
-                let spawn_position = companion
-                    .reservation
-                    .assignment()
-                    .is_none()
-                    .then(|| companion.reservation.position());
                 companion
                     .reservation
                     .install_prevalidated(
@@ -1046,24 +1044,6 @@ impl PreparedNativeCombatCast {
                         direct_receipt.expect("prevalidated actual direct COMMIT"),
                     )
                     .expect("same held guards preserve the prevalidated direct slot");
-                if let Ok(origin) = runtime.read_actor_position(self.batch.caster) {
-                    native_companion_item_cast::publish_success_effect(
-                        runtime,
-                        states,
-                        self.batch.caster,
-                        origin.position(),
-                        native_companion_item_cast::SUCCESS_EFFECT,
-                    );
-                }
-                if let Some(spawn_position) = spawn_position {
-                    native_companion_item_cast::publish_success_effect(
-                        runtime,
-                        states,
-                        self.batch.caster,
-                        spawn_position,
-                        native_companion_item_cast::SUMMON_SPAWN_EFFECT,
-                    );
-                }
             }
             if let Some(companion) = self.corpse_companion.take() {
                 crate::spell::companion_lifecycle::install_reserved_companion(
@@ -1073,13 +1053,6 @@ impl PreparedNativeCombatCast {
                     companion_receipt.expect("prevalidated actual compound COMMIT"),
                 )
                 .expect("same held guards retain the prevalidated companion slot");
-                native_companion_item_cast::publish_success_effect(
-                    runtime,
-                    states,
-                    self.batch.caster,
-                    cell(companion.target),
-                    native_companion_item_cast::SUCCESS_EFFECT,
-                );
             }
             if let Some(proof) = self.presentation.take() {
                 states

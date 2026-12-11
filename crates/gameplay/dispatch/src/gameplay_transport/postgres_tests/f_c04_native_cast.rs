@@ -8,16 +8,17 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
 use crate::durability::character_progression::{
-    ExperienceAwardRequest, ExperienceRewardOccurrence,
+    CharacterProgressionError, ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, MessageType, decode_wire_envelope};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::actor_spell::{
     TrainingSave, native_combat_cast::NativeCastDispatch,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    ResumeAttempt, serve_admitted,
+    AdmissionRefusal, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, ResumeAttempt, serve_admitted,
 };
 use crate::gameplay_transport::spell_access_facts::{
     AccessFactsError, CurrentSpellAccessOwner, owner_registration,
@@ -25,6 +26,7 @@ use crate::gameplay_transport::spell_access_facts::{
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use crate::spell::Vocation;
 use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding, CurrentProjection};
 use oteryn_protocol_oteryn::actor_spell::{self, ActorVitals, SpellCastDisposition as Cast};
 use oteryn_protocol_oteryn::{
@@ -211,7 +213,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         content,
         room.clone(),
         book.clone(),
-        if secondary { 5 } else { 2 },
+        // The caster and rat need a slot each, with half the carrier reserved for players.
+        if secondary || challenge { 5 } else { 2 },
     )?;
     deps.combat_room = Some(room.clone());
     let premium = if premium_cast {
@@ -354,11 +357,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             let visible = runtime.visible_entities();
             let rat = visible.creatures.first().ok_or("strike target")?;
             runtime.companion_snapshot(rat.actor).map_err(debug)?;
-            // As in the crosshair spell fixture, raise health after policy binding so
-            // neither of the two strikes can kill the same test target.
-            runtime
-                .set_test_creature_health(rat.actor, 10_000)
-                .map_err(debug)?;
+            if secondary {
+                // Neither of the two strikes can kill the shared test target.
+                runtime
+                    .set_test_creature_health(rat.actor, 10_000)
+                    .map_err(debug)?;
+            }
             Some((
                 rat.actor,
                 EntityRef {
@@ -371,6 +375,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         };
         let mut states = owner.states.spell_states.lock().await;
         let facts = crate::spell::cast::CharacterCastFacts {
+            vocation: Vocation::from_key(caster_build.vocation()).ok_or("caster vocation")?,
+            magic_level: u32::from(caster_build.magic().0),
             level,
             max_mana: if premium_cast { 1000 } else { 90 },
             max_soul: if matches!(case, Case::Refusals) {
@@ -425,13 +431,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .0;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let offered =
-        crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
-    let supported = [4, 6, 7, presentation::CAPABILITY_PRESENTATION_V1];
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, &supported)
-        .ok_or("spell, chat and presentation capabilities")?;
-
     if focus {
+        // The indexed cast and Harmony in actor vitals are core wire features.
+        admitted.continuity.selected_capabilities = SelectedCapabilities::NONE;
         let spell = (1..=u32::try_from(book.source_len())?)
             .filter_map(NonZeroU32::new)
             .find(|index| {
@@ -444,12 +446,40 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             owner.save_monk_state(&admitted, actor).await,
             crate::gameplay_transport::monk_save::MonkSave::Saved,
         );
+        let budget = AdmissionRetryBudget::for_root(&session, &h.root);
+        let saved = loop {
+            match crate::durability::with_holder_deadline(
+                budget.deadline,
+                h.root
+                    .read_character_monk_state(&authority, fence.character_id),
+            )
+            .await
+            {
+                Ok(saved) => break saved,
+                Err(CharacterProgressionError::Unavailable(error))
+                    if error.is_holder_unavailable()
+                        && budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                Err(error) => return Err(debug(error)),
+            }
+        };
         assert_eq!(
-            owner.load_monk_state(fence.character_id).await,
-            Some((5, 7_000_000))
+            (saved.harmony(), saved.serene_forced_remaining_micros()),
+            (5, 7_000_000)
         );
         return Ok(());
     }
+    let offered =
+        crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
+    let supported: &[u32] = if challenge {
+        &[6, presentation::CAPABILITY_PRESENTATION_V1]
+    } else {
+        &[4, 6, 7, presentation::CAPABILITY_PRESENTATION_V1]
+    };
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(&offered, supported)
+        .ok_or("spell, chat and presentation capabilities")?;
+
     if challenge {
         let spell = (1..=u32::try_from(book.source_len())?)
             .filter_map(NonZeroU32::new)
@@ -941,7 +971,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
                     .map_err(debug)?,
                 last_applied_server_sequence: admitted.continuity.server_sequence,
-                supported_capabilities: &supported,
+                supported_capabilities: supported,
             })
             .await
             .map_err(debug)?;

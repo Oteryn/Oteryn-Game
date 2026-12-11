@@ -454,13 +454,7 @@ async fn live<A: FreshAdmissionAuthority>(
     }
     authority.observe_gameplay_idle(*admitted);
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
-    let open_commands = || SessionCommandStream::open(authority.session_commands(), admitted);
-    #[cfg(not(test))]
-    let commands = open_commands();
-    #[cfg(test)]
-    let commands = super::autowalk::PAUSE_ITEM_WALK_AFTER_STEP
-        .try_with(|(_, _, predecessor)| SessionCommandStream::open(Some(predecessor), admitted))
-        .unwrap_or_else(|_| open_commands());
+    let commands = SessionCommandStream::open(authority.session_commands(), admitted);
     let Some(commands) = commands else {
         return Err(ServeEnd::Disconnected);
     };

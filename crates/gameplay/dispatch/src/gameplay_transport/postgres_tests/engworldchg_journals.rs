@@ -700,6 +700,7 @@ async fn hive_journey(
     h: &Harness,
 ) -> TestResult<u64> {
     use super::{qengine_kill_stories_fixtures::move_actor, qengine_rewards_fixtures::talk};
+    use crate::durability::{DB_PASS_DEADLINE, world_event::changes};
     use oteryn_gameplay_quests::quest::{hive_access, shared_world_progress};
     use oteryn_gameplay_world_change::counter::CounterKind;
     use oteryn_protocol_oteryn::npc_service::{
@@ -710,6 +711,17 @@ async fn hive_journey(
 
     let world = admitted.world_id;
     let kind = CounterKind::HiveBorn;
+    // Inspect fixture state while the wire connection owns the game holder.
+    let world_changes = |epoch| async move {
+        tokio::time::timeout(DB_PASS_DEADLINE, async {
+            let mut tx = h.pool.begin().await?;
+            let day = changes::load(&mut tx, world, epoch).await?.ok_or("world changes")?;
+            tx.commit().await?;
+            Ok::<_, Box<dyn std::error::Error>>(day)
+        })
+        .await
+        .map_err(|_| "fixture world changes timed out")?
+    };
     for epoch in 1..=3_i64 {
         sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06')")
             .bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
@@ -721,11 +733,7 @@ async fn hive_journey(
         .execute(&h.pool)
         .await?;
     assert_eq!(
-        h.root
-            .world_changes(world, 1)
-            .await?
-            .ok_or("world changes")?
-            .counter_stages[kind.index()],
+        world_changes(1).await?.counter_stages[kind.index()],
         1
     );
     // The rest of the World has earned enough first-stage actions to open the east.
@@ -736,10 +744,7 @@ async fn hive_journey(
             .bind(epoch)
             .execute(&h.pool)
             .await?;
-        h.root
-            .world_changes(world, u64::try_from(epoch)?)
-            .await?
-            .ok_or_else(|| Box::<dyn std::error::Error>::from("world changes"))
+        world_changes(u64::try_from(epoch)?).await
     };
     assert_eq!(advance(2_i64).await?.counter_stages[kind.index()], 2);
     owner.reset_epoch = 2;
@@ -847,9 +852,8 @@ async fn hive_journey(
         // Simulate the Hive closing/reopening while this NPC conversation stays live.
         sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{stage}',to_jsonb($1::integer)) WHERE world_id=encode($2,'hex')::uuid AND change_key=$3")
             .bind(stage).bind(world.as_bytes().as_slice()).bind(kind.key()).execute(&h.pool).await?;
-        h.root.await_ready().await?;
         assert_eq!(
-            h.root.world_changes(world, 2).await?.ok_or("Hive stage")?.counter_stages[kind.index()],
+            world_changes(2).await?.counter_stages[kind.index()],
             u8::try_from(stage)?,
         );
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -904,6 +908,7 @@ async fn hive_journey(
                             h.root.world_changes(world, 2).await,
                             Err(crate::durability::DurabilityError::RootNotReady)
                         ));
+                        assert_eq!(world_changes(2).await?.counter_stages[kind.index()], 2);
                         // Hold the connection only during NPC talk so wire ingress can run normally.
                         let unavailable = owner
                             .npc_talk(
@@ -999,11 +1004,7 @@ async fn hive_journey(
     // Retain the earned stage-two completions; the remaining
     // actions are credited by other characters before the next server save.
     assert_eq!(
-        h.root
-            .world_changes(world, 2)
-            .await?
-            .ok_or("stage two")?
-            .counter_progress[kind.index()][1],
+        world_changes(2).await?.counter_progress[kind.index()][1],
         27
     );
     sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,1}','200') WHERE change_key='hive_born'")

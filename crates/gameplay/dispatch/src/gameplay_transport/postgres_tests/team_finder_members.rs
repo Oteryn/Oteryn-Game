@@ -55,7 +55,7 @@ fn run_case(case: Case) -> TestResult {
 type TeamClientExercise = for<'a, 'f, 's, 'r> fn(
     &'a Harness,
     &'a crate::gameplay_transport::ComposedFreshAdmission<'f, 's, 'r>,
-    [crate::gameplay_transport::connection::AdmittedSession; 2],
+    [crate::gameplay_transport::connection::AdmittedSession; 3],
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
 fn run_client(exercise: TeamClientExercise) -> TestResult {

@@ -214,9 +214,7 @@ fn replacement_reconciliation_requires_receipt_authorization_when_request_omits_
             Err(crate::durability::DurabilityError::InvalidStoredState)
         ));
 
-        drop(journal);
-        database.cleanup().await?;
-        Ok(())
+        database.cleanup_journal(&journal).await
     })
 }
 
@@ -244,9 +242,7 @@ fn replacement_prepare_requires_receipt_authorization_when_request_omits_it() ->
             Err(crate::durability::DurabilityError::InvalidStoredState)
         ));
 
-        drop(journal);
-        database.cleanup().await?;
-        Ok(())
+        database.cleanup_journal(&journal).await
     })
 }
 
@@ -274,9 +270,7 @@ fn legacy_prepare_rejects_receipt_backed_replacement_candidate() -> TestResult {
             Err(crate::durability::DurabilityError::InvalidStoredState)
         ));
 
-        drop(journal);
-        database.cleanup().await?;
-        Ok(())
+        database.cleanup_journal(&journal).await
     })
 }
 
@@ -334,8 +328,6 @@ fn terminal_replacement_preserves_committed_predecessor_reconciliation() -> Test
             ReconnectDurableReconciliationSnapshotV1::terminal(predecessor_record)
         );
 
-        drop(journal);
-        database.cleanup().await?;
-        Ok(())
+        database.cleanup_journal(&journal).await
     })
 }

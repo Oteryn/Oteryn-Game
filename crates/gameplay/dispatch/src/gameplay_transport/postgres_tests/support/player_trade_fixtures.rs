@@ -3,10 +3,11 @@ use super::{Dependencies, TestResult, fixture::join_two};
 
 use crate::bestiary_postgres_harness::{self as fixture, CHANNEL, Harness, WORLD, debug, id};
 
-use crate::foundation::{ChannelId, ChannelRuntimeV1, MessageType, WorldId};
+use crate::durability::DurabilityRoot;
+use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandId, CommandRef, MessageType, WorldId};
 
 use crate::gameplay_transport::{
-    SeamRooms,
+    ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, SeamRooms,
     capabilities::SelectedCapabilities,
     connection::{
         AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -641,21 +642,11 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
         ));
     }
-    // This is the ordinary idempotent admission step: temporary holder/commit
-    // unavailability must reach real readiness under the existing entry budget.
-    let map_budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
-        &admitted[0].game_session_id,
-        &h.root,
-    );
-    let initialize = async {
-        map_budget
-            .retry_until(async || owner.ensure_source_map_initialized().await)
-            .await
-    };
-    let initialized = if offer_contention {
+    if offer_contention {
         use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
         let held = read_retry(&h.root, async || {
-            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                .map_err(CheckError::from)
         })
         .await
         .map_err(debug)?;
@@ -663,16 +654,22 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             !owner.ensure_source_map_initialized().await,
             "the held root must prevent the initial map commit"
         );
-        let (initialized, ()) = join_two(initialize, async move {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            drop(held);
-        })
-        .await;
-        initialized
-    } else {
-        initialize.await
-    };
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    }
+    // The idempotent map initialization can retry within its entry budget.
+    // Drop the budget's FIFO ticket at completion so it cannot reserve the
+    // returned holder against either peer's JOIN.
+    let initialized = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+        &admitted[0].game_session_id,
+        &h.root,
+    )
+    .retry_until(async || owner.ensure_source_map_initialized().await)
+    .await;
     assert!(initialized, "real source-map initialization");
+    assert!(
+        !h.root.has_holder_waiter(),
+        "map initialization must release its FIFO ticket"
+    );
     let check_container_preview = client.is_none()
         && !quest_hand_in
         && !contents
@@ -705,6 +702,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 &[4, 6, 21, 60, 132]
             } else if check_container_preview {
                 &[4, 6, 21, 37, 60, 62, 601]
+            } else if client.is_some() {
+                &[4, 6, 60]
             } else {
                 &[4, 6, 21, 60]
             },
@@ -737,7 +736,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     {
         // Separate fixture holders isolate the Channel lock from the production
         // root's single-holder admission policy.
-        let reader = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+        let reader = DurabilityRoot::connect_test_runtime(&h.database.url)?;
         reader.await_ready().await?;
         let reader_authority = reader
             .open_character_authority(&seal)
@@ -786,12 +785,18 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     let owner_ref = &owner;
     let a_admitted = admitted[0];
     let b_admitted = admitted[1];
+    let (registrations, mut holder_waits) = tokio::sync::mpsc::unbounded_channel();
+    // Match the listener's holder owner per connection. Polled on one
+    // fixture thread, these peers would otherwise share the lane's no-wait guard.
     let serving = join_two(
-        async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
-        async move {
-            let _ = ready_b.await;
-            serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await
-        },
+        DurabilityRoot::with_holder_owner(ROPE_HOLDER_REGISTRATIONS.scope(
+            registrations,
+            async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
+        )),
+        DurabilityRoot::with_holder_owner(async move {
+            ready_b.await.ok()?;
+            Some(serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await)
+        }),
     );
     let driving = async {
         let mut a = Peer::open(client_a).await?;
@@ -843,17 +848,36 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let offered = if offer_contention {
             use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
             let held = read_retry(&h.root, async || {
-                crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                    .map_err(CheckError::from)
             })
             .await
             .map_err(debug)?;
-            let (offered, ()) = join_two(a.trade(offer_a), async move {
-                // Model an in-flight background read returning the sole ready holder.
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                drop(held);
-            })
-            .await;
-            offered?
+            // Both peers have received SnapshotCommit. Discard earlier
+            // registrations and require the offer to be pending at the wait.
+            while holder_waits.try_recv().is_ok() {}
+            let command = CommandRef::new(
+                a_admitted.game_session_id,
+                CommandId::new(a.next).map_err(debug)?,
+            );
+            let mut offer = std::pin::pin!(a.trade(offer_a));
+            loop {
+                tokio::select! {
+                    registration = holder_waits.recv() => {
+                        let registration = registration.ok_or("offer holder registration channel closed")?;
+                        if registration == RopeHolderRegistration::Inner
+                            && owner.states.command_ingress.pending(command)
+                        {
+                            break;
+                        }
+                    }
+                    result = &mut offer => {
+                        return Err(format!("trade offer returned before waiting for the holder: {result:?}").into());
+                    }
+                }
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            offer.await?
         } else {
             a.trade(offer_a).await?
         };
@@ -1106,20 +1130,19 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                     )
                     .await?;
                 assert_eq!(inspect::decode_reply(&reply).map_err(debug)?.status, 8);
-                // A peer's background staff refresh shares the single DB holder.
-                // Inspection must keep its reads on the same gameplay lane.
-                let (refreshed, reply) = join_two(
+                // Keep the overlapping peer refresh. A granted read may need a
+                // fresh command after its detached snapshot becomes unavailable.
+                let (refreshed, inspected) = join_two(
                     owner.refresh_staff(b_admitted),
-                    a.command(
-                        inspect::COMMAND_TYPE_INSPECTION,
-                        &inspect::encode_request(Request::Player(targets[1])).map_err(debug)?,
-                    ),
+                    a.inspect(Request::Player(targets[1]), expected == 1),
                 )
                 .await;
                 assert!(refreshed);
-                let reply = reply?;
-                let inspected = inspect::decode_reply(&reply).map_err(debug)?;
-                assert_eq!(inspected.status, expected);
+                let inspected = inspected?;
+                assert_eq!(
+                    inspected.status, expected,
+                    "permission action {action}: {inspected:?}"
+                );
                 if expected == 1 {
                     assert_eq!(inspected.items.len(), 2);
                     assert_eq!(inspected.items[1].slot, 10);
@@ -1139,35 +1162,56 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 }
             }
             {
-                use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
-                let held = read_retry(&h.root, async || {
-                    crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
-                })
-                .await
-                .map_err(debug)?;
-                // On this current-thread runtime both locks are free before the
-                // first poll. Only the deliberately borrowed DB holder can wait.
-                {
-                    let runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
-                    drop(states);
-                    drop(runtime);
-                }
-                let mut read =
-                    std::pin::pin!(owner.inspection_trade_item(a_admitted, a.next, true, 0));
-                let first = std::future::poll_fn(|cx| {
-                    std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx))
-                })
-                .await;
-                assert!(
-                    first.is_pending(),
-                    "busy holder must wait, not hide the current offer: {first:?}"
-                );
+                use crate::gameplay_transport::{
+                    HOLDER_RETRY_FLOOR, HOLDER_TICKET_REGISTERED, fixture_checkout,
+                    player_trade::{CheckError, preflight::read_retry},
+                };
+                use std::sync::Arc;
+
+                // The peers' periodic staff refresh can own the lane even when
+                // the runtime and spell-state mutexes are free. Establish the
+                // preconditions together before deliberately borrowing the holder.
+                let checkout = read_retry(&h.root, async || {
+                    h.root
+                        .without_holder_reservation(async {
+                            while owner.spell_lane.try_observe_read_fence().is_none()
+                                || owner.runtime.try_lock().is_err()
+                                || owner.states.spell_states.try_lock().is_err()
+                                || owner.door.try_lock().is_err()
+                            {
+                                tokio::time::sleep(HOLDER_RETRY_FLOOR).await;
+                            }
+                        })
+                        .await;
+                    fixture_checkout(h.root.checkout_semantic_pass()).map_err(CheckError::from)
+                });
+                let held = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, checkout)
+                    .await
+                    .map_err(|_| "trade inspection preconditions did not become ready")?
+                    .map_err(debug)?;
+                let registered = Arc::new(tokio::sync::Notify::new());
+                let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    HOLDER_TICKET_REGISTERED.scope(
+                        Arc::clone(&registered),
+                        owner.inspection_trade_item(a_admitted, a.next, true, 0),
+                    ),
+                ));
+                // Poll the reader before its notification so the current-thread
+                // peers cannot take another turn between registration and the check.
+                tokio::task::unconstrained(async {
+                    tokio::select! {
+                        biased;
+                        result = &mut read => {
+                            Err(format!("busy holder must wait, not hide the current offer: {result:?}"))
+                        }
+                        () = registered.notified() => Ok(()),
+                    }
+                }).await?;
                 assert!(
                     owner.spell_lane.try_observe_read_fence().is_some(),
                     "the trade reader must release its live turn before waiting for the holder"
                 );
-                drop(held);
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 let (instance, definition, count) = read
                     .await
                     .ok_or("current counteroffer after holder return")?;
@@ -1176,17 +1220,15 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 assert_eq!(count, 3);
             }
             for (counter, index, expected) in [(false, 0, 1), (true, 0, 1), (true, 1, 2)] {
-                let payload =
-                    inspect::encode_request(Request::Trade { counter, index }).map_err(debug)?;
                 // A peer refresh can own the shared holder while this read begins.
-                // It must not turn a current offer into a custody refusal.
+                // For a valid leaf, wait for the current offer to be readable.
                 let (refresh, reply) = super::fixture::join_two(
                     owner.refresh_staff(b_admitted),
-                    a.command(inspect::COMMAND_TYPE_INSPECTION, &payload),
+                    a.inspect(Request::Trade { counter, index }, expected == 1),
                 )
                 .await;
                 assert!(refresh, "trade inspection peer refresh");
-                let reply = inspect::decode_reply(&reply?).map_err(debug)?;
+                let reply = reply?;
                 assert_eq!(
                     reply.status, expected,
                     "counter={counter} index={index}: {reply:?}"
@@ -1557,19 +1599,34 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         assert_eq!(before_contention.1.phase, 1);
         // Exercise the background refresh at the exact point where the fixture
         // takes a holder to qualify its unavailable-observation path.
-        let (refreshed, held) = join_two(owner.staff_refresh(admitted[0]), async {
-            let _lane = owner
-                .spell_lane
-                .acquire()
-                .await
-                .map_err(|_| "fixture lane unresolved")?;
-            crate::gameplay_transport::player_trade::preflight::read_retry(&h.root, async || {
-                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
-                    .map_err(crate::gameplay_transport::player_trade::CheckError::from)
-            })
+        let checkout = DurabilityRoot::with_holder_owner(async {
+            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_root(
+                &admitted[0].game_session_id,
+                &h.root,
+            )?;
+            let held = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                budget.retry_command_guard(async || {
+                    // Try checkout under the lane, then release it before waiting
+                    // for the holder. A retry must also yield its FIFO reservation
+                    // while the current lane owner finishes.
+                    let _lane = h
+                        .root
+                        .without_holder_reservation(owner.spell_lane.acquire())
+                        .await
+                        .map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                }),
+            )
             .await
-            .map_err(debug)
-        })
+            .map_err(|_| "trade contention probe did not acquire the lane and holder")?
+            .map_err(|error| format!("trade contention probe holder checkout: {error:?}"))?;
+            Ok::<_, Box<dyn std::error::Error>>(held)
+        });
+        let (refreshed, held) = join_two(
+            DurabilityRoot::with_holder_owner(owner.staff_refresh(admitted[0])),
+            checkout,
+        )
         .await;
         assert!(refreshed);
         let held = held?;
@@ -1651,7 +1708,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         .player_trades
         .completed_request()
         .ok_or("committed native request")?;
-    let restarted = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+    let restarted = DurabilityRoot::connect_test_runtime(&h.database.url)?;
     assert!(restarted.maintain_ready_once().await?);
     let recovered = restarted
         .open_character_authority(&seal)
@@ -1857,7 +1914,6 @@ async fn trade_inspection_retries_busy_spell_lane(
     admitted: AdmittedSession,
     counter: wire::Offer,
 ) -> TestResult {
-    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
     use oteryn_protocol_oteryn::inspection::Request;
     use std::sync::Arc;
@@ -1900,7 +1956,6 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     stream: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
     trade_id: [u8; 16],
 ) -> TestResult {
-    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, inspection::TRADE_BEFORE_METADATA};
     use oteryn_protocol_oteryn::inspection::Request;
     use std::sync::Arc;
@@ -1988,7 +2043,7 @@ async fn trade_command_handoff(
     use std::{future::Future, task::Poll};
     let root = &h.root;
     let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
-    let command = crate::durability::DurabilityRoot::with_holder_owner(command);
+    let command = DurabilityRoot::with_holder_owner(command);
     let mut command = std::pin::pin!(command);
     let first = std::future::poll_fn(|cx| Poll::Ready(command.as_mut().poll(cx))).await;
     assert!(
@@ -2186,6 +2241,34 @@ impl Peer {
         );
         Ok(r.1)
     }
+
+    async fn inspect(
+        &mut self,
+        request: oteryn_protocol_oteryn::inspection::Request,
+        retry_unavailable: bool,
+    ) -> TestResult<oteryn_protocol_oteryn::inspection::Reply> {
+        use oteryn_protocol_oteryn::inspection as wire;
+        use std::time::Duration;
+
+        let payload = wire::encode_request(request).map_err(debug)?;
+        tokio::time::timeout(Duration::from_secs(12), async {
+            // Pace retries against the server's sliding one-second LOOK limit.
+            let mut attempts = tokio::time::interval(Duration::from_secs(1));
+            attempts.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                attempts.tick().await;
+                let reply = self.command(wire::COMMAND_TYPE_INSPECTION, &payload).await?;
+                let reply = wire::decode_reply(&reply).map_err(debug)?;
+                if !retry_unavailable || reply.status != 2 {
+                    return Ok(reply);
+                }
+                assert!(reply.items.is_empty());
+            }
+        })
+        .await
+        .map_err(|_| format!("inspection {request:?} did not become available"))?
+    }
+
     async fn open_container(
         &mut self,
         handle: item_view::ItemHandle,

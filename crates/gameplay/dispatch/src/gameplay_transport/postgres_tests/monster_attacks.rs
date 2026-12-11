@@ -462,6 +462,14 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (deps.room.movement_cells()).into();
     let maximum = maximum_source_damage(active, case)?;
+    if case == AttackCase::ClientHunter {
+        owner.movement_cells = deps
+            .combat_room
+            .as_ref()
+            .ok_or("Hunter combat room")?
+            .movement_cells()
+            .into();
+    }
     let area_case = matches!(case, AttackCase::FireDevil | AttackCase::FireDevilInvisibleBystander | AttackCase::FireDevilGhostBystander);
     let ghost_bystander = case == AttackCase::FireDevilGhostBystander;
     let invisible_bystander = case == AttackCase::FireDevilInvisibleBystander;
@@ -507,6 +515,7 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     assert!(before > maximum, "one source hit is nonlethal in this fixture");
 
     if matches!(case, AttackCase::ClientRat | AttackCase::ClientHunter) {
+        deps.bind_lease(fence.item_fence()).await?;
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = super::FirstEntryOutcome::Positioned;
@@ -515,9 +524,9 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
             crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES, true,
         );
         let selected = if case == AttackCase::ClientRat {
-            &[6, 7][..]
+            &[6][..]
         } else {
-            &[6, 7, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1][..]
+            &[6, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1][..]
         };
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, selected)
@@ -758,16 +767,47 @@ fn dependencies(
 ) -> TestResult<(Dependencies, ExactActorRef)> {
     let mut deps = Dependencies::new()?;
     deps.room = pin.qualified_room().clone();
-    deps.combat_room = Some(deps.room.clone());
+    let hunter_client = case == AttackCase::ClientHunter;
+    let start = if hunter_client {
+        // Use the same arena as the Hunter replay fixture. Creature missiles are bundle visuals.
+        MovementLocalPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        }
+    } else {
+        MovementLocalPosition {
+            x: 2,
+            y: 11,
+            floor: -7,
+        }
+    };
+    let room = if hunter_client {
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        deps.room
+            .bundle_view(
+                map.movement_cells(deps.room.movement_cells()).map_err(debug)?,
+                map.frame_binding_digest(deps.admitted.world_id),
+                map.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
+                },
+            )
+            .ok_or("Hunter bundle combat room")?
+    } else {
+        deps.room.clone()
+    };
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let channel_pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         pin.activation_sequence(),
         active.identity().server_artifact_digest(),
         active.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
-        deps.room.map_revision_digest(),
-        (2, 11, -7),
+        room.frame_binding().digest(),
+        room.map_revision_digest(),
+        (start.x, start.y, start.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -786,6 +826,25 @@ fn dependencies(
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
     deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    if hunter_client {
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let content = runtime.content_pin().clone();
+        let spawn = MovementLocalPosition {
+            x: start.x - 4,
+            ..start
+        };
+        let monster = runtime
+            .realize_native_qualification_spawn(content, case.creature_key(), spawn)
+            .map_err(debug)?
+            .actor;
+        runtime.companion_snapshot(monster).map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
+        deps.combat_room = Some(room);
+        return Ok((deps, monster));
+    }
+    deps.combat_room = Some(room);
     runtime
         .initialize_source_pinned_lab_player_position(
             deps.actor,

@@ -18,7 +18,7 @@ fn inventory_capacity_observation_rejects_mutation_locks_postgres() -> TestResul
             })
         }).await?;
         assert_eq!(code.as_deref(), Some("25006"), "observation must reject mutation locks even on an empty table");
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }
 
@@ -54,6 +54,6 @@ fn admission_relation_fence_locks_every_relation_exclusive_in_one_statement() ->
         assert_eq!(expected.len(), 17);
         assert!(expected.windows(2).all(|pair| pair[0] < pair[1]), "lexical lock order");
         assert_eq!(locked, expected);
-        database.cleanup().await
+        database.cleanup(&root.pool).await
     })
 }

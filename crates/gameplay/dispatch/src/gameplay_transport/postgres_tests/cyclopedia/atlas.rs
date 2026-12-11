@@ -3,6 +3,7 @@ use oteryn_protocol_oteryn::cyclopedia::atlas::{Atlas, Query};
 pub(super) async fn verify(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    settled_pool: u64,
 ) -> TestResult {
     let guide_x = {
         let mut runtime = owner.runtime.lock().await;
@@ -41,7 +42,10 @@ pub(super) async fn verify(
     let progress = atlas.progress.as_ref().ok_or("home area progress")?;
     assert_eq!(progress.epoch, 3);
     assert!(progress.improved, "atlas projects the active respawn epoch");
-    assert_eq!(progress.pool, 0, "atlas projects the cleared winning pool");
+    assert_eq!(
+        progress.pool, settled_pool,
+        "atlas projects the winning pool after one goal is debited"
+    );
     assert!(atlas.cells.contains(&2));
     assert!(atlas.areas.iter().any(|a| a.id == 2 && a.parent == 1));
     assert!(

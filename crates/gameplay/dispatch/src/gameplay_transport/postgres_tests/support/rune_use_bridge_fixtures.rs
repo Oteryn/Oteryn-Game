@@ -1236,9 +1236,12 @@ async fn run_fixture(
     if case == Case::ClosedSuddenDeath {
         super::qengine_rewards_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
     }
-    if matches!(case, Case::Replay | Case::ClosedSuddenDeath) {
+    if matches!(
+        case,
+        Case::Replay | Case::ClosedSuddenDeath | Case::ParalyzeMonster | Case::ParalyzePlayer
+    ) {
         // This direct fixture has no Channel maintenance loop. Finish the real
-        // map owner setup before its vitals timer competes with rune commands.
+        // map owner setup before either the vitals timer or the first rune USE.
         assert!(
             AdmissionRetryBudget::for_root(&session, &harness.root)
                 .retry_until(async || owner.ensure_source_map_initialized().await)

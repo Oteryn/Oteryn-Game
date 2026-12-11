@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::cyclopedia_character::{
 };
 use sqlx::Row;
 
+const WAND_OF_INFERNO: &str = "oteryn:item.tibia.i3071";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ElementalMeleeCase {
     BlockBudget,
@@ -84,6 +86,9 @@ fn crystal_equipment_elemental_melee_heals_mounted_thorn_knight_postgres() -> Te
 
 #[test]
 fn crystal_equipment_wand_of_inferno_heals_lava_lurker_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::WandDamageHealing)))
 }
 
@@ -557,7 +562,38 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     assert!(!state.has_training_to_flush());
                 }
             }
-            owner.drain_auto_attacks().await;
+            if case == ElementalMeleeCase::WandDamageHealing {
+                use crate::gameplay_transport::AdmissionRetryBudget;
+                use crate::gameplay_transport::connection::AdmissionRefusal;
+
+                // The wire driver has stopped, so drive the same due shot again
+                // if its durability checkout was busy. A committed shot ends
+                // the retry even when a later checkout in the turn was busy.
+                let at = owner.owner_now();
+                let session = admitted.game_session_id;
+                AdmissionRetryBudget::for_command(owner.root)
+                    .retry_unavailable(async || {
+                        let (_, busy) = crate::durability::observe_checkout_refusal(async {
+                            owner.refresh_attack_weapon_at(deps.actor, session, at).await;
+                            owner.drain_auto_attacks_at(at).await;
+                        })
+                        .await;
+                        let runtime = deps.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        let paid = states
+                            .get(&runtime, deps.actor, session)
+                            .is_some_and(|state| state.vitals().mana < state.facts.max_mana);
+                        if busy.is_some() && !paid {
+                            Err(AdmissionRefusal::Unavailable)
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .await
+                    .map_err(debug)?;
+            } else {
+                owner.drain_auto_attacks().await;
+            }
             let runtime = deps.runtime.lock().await;
             let creature = target_actor;
             let health = runtime.companion_snapshot_including_dead(creature).map_err(debug)?.health;
@@ -574,6 +610,19 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 let states = owner.states.spell_states.lock().await;
                 let state = states.get(&runtime, deps.actor, admitted.game_session_id).ok_or("player state")?;
                 assert!(state.vitals().mana < state.facts.max_mana, "the wand shot committed its mana cost");
+                let wand = native
+                    .item_policy(WAND_OF_INFERNO, "definition-r1")
+                    .ok_or("Wand of Inferno policy")?;
+                let Some(crate::content::ProjectV2RangedWeapon::Wand(profile)) =
+                    &wand.record().authoring.ranged
+                else {
+                    return Err("Wand of Inferno has no wand profile".into());
+                };
+                assert_eq!(
+                    state.facts.max_mana - state.vitals().mana,
+                    u32::from(profile.mana_per_shot),
+                    "the wand debits its authored mana cost once"
+                );
                 assert!(health > starting_health, "the fire shot heals the Lava Lurker");
             } else {
                 owner.states.attack.lock().await.test_creature_blocks(creature).ok_or("melee swing reached block settlement")?;
@@ -1033,6 +1082,11 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         if elemental.is_some() && slot == 6 {
             continue;
         }
+        if elemental == Some(ElementalMeleeCase::WandDamageHealing) && slot == 4 {
+            // These fixture boots add Perfect Shot damage after elemental resistance.
+            // Their mana leech can refill the wand's entire debit on that same hit.
+            continue;
+        }
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
             .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
@@ -1054,7 +1108,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
             Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
-            ElementalMeleeCase::WandDamageHealing => "oteryn:item.tibia.i3071",
+            ElementalMeleeCase::WandDamageHealing => WAND_OF_INFERNO,
             _ => "oteryn:item.tibia.i47368",
         };
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
