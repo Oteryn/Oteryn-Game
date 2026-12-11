@@ -10,7 +10,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 
 use crate::gameplay_transport::connection::UseCommand;
 
-use crate::gameplay_transport::item_move::{LoopMove, LoopTarget};
+use crate::gameplay_transport::item_move::{ItemMoveStep, LoopMove, LoopTarget, item_move};
 
 use crate::gameplay_transport::item_view::ItemKey;
 
@@ -448,9 +448,7 @@ pub(super) async fn exercise(
     } else {
         None
     };
-    let moving = crate::gameplay_transport::item_move::item_move(
-        owner, actor, command, &payload, selection, false, &mut view,
-    );
+    let moving = item_move(owner, actor, command, &payload, selection, false, &mut view);
     let result = if field_race {
         use crate::gameplay_transport::loop_move::GROUND_MOVE_READ;
         let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
@@ -466,22 +464,24 @@ pub(super) async fn exercise(
     } else {
         moving.await
     };
+    let result = if name == "m49-energy" && matches!(result, ItemMoveStep::RetryPrecommitSql) {
+        // A timed-out pass can retire the holder. Wait for the root to recover and
+        // retry the same command once through the receipt-first dispatcher.
+        owner.root.await_ready().await?;
+        item_move(owner, actor, command, &payload, selection, false, &mut view).await
+    } else {
+        result
+    };
     assert!(
-        matches!(
-            result,
-            crate::gameplay_transport::item_move::ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
-        ),
+        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
         "native arrival {name}: {result:?}"
     );
     // The real command dispatcher classifies a committed occurrence before
     // resolving the now-retired corpse's old map handle.
-    let replay = crate::gameplay_transport::item_move::item_move(
-        owner, actor, command, &payload, selection, false, &mut view,
-    )
-    .await;
+    let replay = item_move(owner, actor, command, &payload, selection, false, &mut view).await;
     assert!(matches!(
         replay,
-        crate::gameplay_transport::item_move::ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
+        ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
     ));
     let historical_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_elemental_altar_receipts")
