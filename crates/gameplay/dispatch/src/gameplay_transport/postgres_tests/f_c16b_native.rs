@@ -12,6 +12,7 @@ use super::paralyze_rune_fixtures::{
 use super::rune_use_bridge_fixtures::{Case, VICTIM};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
+use crate::durability::DurabilityRoot;
 use crate::durability::pvp_live::login_protection_clock;
 
 use crate::durability::character_build::{
@@ -722,8 +723,16 @@ async fn drive(
     let clock = NativeOwnerClock::new(owner);
     let later = now + 1_000_000;
     clock.set(later);
-    let (target, target_session) =
-        readmit_target(owner, harness, admitted, target, target_session).await?;
+    // The caster's serving future and this driver share a task. Target admission
+    // needs its own holder identity to wait while a caster refresh holds the spell lane.
+    let (target, target_session) = DurabilityRoot::with_holder_owner(readmit_target(
+        owner,
+        harness,
+        admitted,
+        target,
+        target_session,
+    ))
+    .await?;
     assert_eq!(
         paralysis(owner, target, target_session, later)
             .await?
