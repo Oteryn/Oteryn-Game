@@ -27,7 +27,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::Mutex,
 };
@@ -40,6 +40,9 @@ const CHANNEL: &str = "2b020304-0506-7008-800a-0b0c0d0e0f2b";
 
 #[test]
 fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("locator_reconnect", async |h| {
         bind_assignment(h).await?;
         let (evidence, peer) = platform(h, 1).await?;
@@ -174,6 +177,8 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         &stop,
     );
     let scenario = async {
+        // This fixture runs the listener without the node's holder maintenance.
+        h.root.await_ready().await?;
         let mut client = connector
             .connect(
                 ServerName::try_from("source.test")?,
@@ -191,12 +196,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         .map_err(debug)?;
         client.write_u32(frame.len().try_into()?).await?;
         client.write_all(&frame).await?;
-        let length = usize::try_from(client.read_u32().await?)?;
-        if length > 1 << 20 {
-            return Err("unbounded bootstrap response".into());
-        }
-        let mut accepted = vec![0; length];
-        client.read_exact(&mut accepted).await?;
+        let accepted = read_join_frame(&mut client).await?;
         assert_eq!(
             decode_wire_envelope(&accepted)
                 .map_err(debug)?
@@ -204,6 +204,20 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
             MessageType::ServerAccepted
         );
         assert_row(h, Some((true, 1))).await?;
+        // Acceptance acknowledges the durable admission before the playable
+        // join snapshot. Disconnect only once that snapshot has committed.
+        loop {
+            let frame = read_join_frame(&mut client).await?;
+            match decode_wire_envelope(&frame).map_err(debug)?.message_type() {
+                MessageType::SnapshotBegin | MessageType::SnapshotChunk => {}
+                MessageType::SnapshotCommit => break,
+                kind => {
+                    return Err(
+                        format!("unexpected {kind:?} before the join snapshot commit").into(),
+                    );
+                }
+            }
+        }
         drop(client);
         let session: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(game_session_id) FROM game_durability_reconnect_sessions",
@@ -225,6 +239,8 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         }
         let transport =
             crate::foundation::AuthenticatedTransportRefV1::decode(&[92; 16]).map_err(debug)?;
+        // The loss row can be visible before its pass returns the holder.
+        h.root.await_ready().await?;
         let bad = token(true, true)?;
         let attempt = |recovery_material| ResumeAttempt {
             game_session_id: session,
@@ -235,6 +251,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         };
         assert!(owner.resume(attempt(bad.as_bytes())).await.is_err());
         assert_row(h, Some((true, 1))).await?;
+        h.root.await_ready().await?;
         let credential = token(true, false)?;
         let resumed = owner
             .resume(attempt(credential.as_bytes()))
@@ -250,6 +267,16 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     };
     let ((), result) = tokio::join!(Box::pin(serving), checked);
     result
+}
+
+async fn read_join_frame(stream: &mut (impl AsyncRead + Unpin)) -> TestResult<Vec<u8>> {
+    let length = usize::try_from(stream.read_u32().await?)?;
+    if length > 1 << 20 {
+        return Err("unbounded join response".into());
+    }
+    let mut frame = vec![0; length];
+    stream.read_exact(&mut frame).await?;
+    Ok(frame)
 }
 
 pub(super) fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'static>)> {
