@@ -58,8 +58,8 @@ fn vector(name: &str) -> Result<Response, Box<dyn std::error::Error>> {
         .join("../../docs/contracts/fixtures/client-directory-v1");
     let manifest: Value = serde_json::from_slice(&std::fs::read(root.join("manifest.json"))?)?;
     assert_eq!(
-        manifest["supplemental_platform_commit"],
-        "da5db26e09a6bf035206c569cb31d746c6f32ccf"
+        manifest["base_commit"],
+        "5a715ecf297ca145e43e7459ce25806abf366c6a"
     );
     let body = std::fs::read(root.join(name))?;
     let pin = manifest["files"]
