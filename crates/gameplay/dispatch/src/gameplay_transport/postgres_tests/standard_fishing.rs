@@ -810,6 +810,9 @@ fn review_dropped_sculpture_material_commits() -> TestResult {
 
 #[test]
 fn dropped_ice_browse_reconciles_lost_sculpture_ack() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_gathering_at(5908, 7441, Some(7442), None, true, false, SculptureSetup::DroppedIceLostAck)
 }
 
@@ -1438,9 +1441,7 @@ fn gathering_scenario(
                     1,
                     "only the acknowledgement was lost",
                 );
-                if owner.root.has_ready_demand() {
-                    owner.root.maintain_ready_once().await.map_err(debug)?;
-                }
+                owner.root.await_ready().await.map_err(debug)?;
                 let observed = owner.observe_container(peer, Some(peer_fence), field).await;
                 let Some(ContainerObservation::BrowseField { entries, .. }) = observed else {
                     return Err("second session could not browse after lost acknowledgement".into());
