@@ -64,11 +64,50 @@ jobs:
           printf 'sha=%s\npin=%s\n' "$sha" "$pin" >> "$GITHUB_OUTPUT"
           printf 'Node-boot Platform pin: `%s`\n\nResolved Platform SHA: `%s`\n' "$pin" "$sha" >> "$GITHUB_STEP_SUMMARY"
 
-  portal:
-    name: Full-stack / ${{ matrix.suite }}
+  build_images:
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: game
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: ${{ needs.resolve.outputs.platform_sha }}
+          path: platform
+          persist-credentials: false
+      - name: Reclaim runner disk for the release images
+        run: |
+          df -h
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+      - name: Build and package both production images
+        working-directory: game
+        env:
+          GAME_SOURCE_SHA: ${{ github.sha }}
+          GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
+          PLATFORM_SOURCE: ${{ github.workspace }}/platform
+        run: |
+          set -euo pipefail
+          bash tools/qualification/full_stack/docker.sh build
+          docker save "oteryn-full-stack-game:$GAME_SOURCE_SHA" "oteryn-full-stack-portal:$GAME_PLATFORM_REF" |
+            zstd -T2 -3 -o "$RUNNER_TEMP/full-stack-images.tar.zst"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  portal:
+    name: Full-stack / ${{ matrix.suite }}
+    needs: [resolve, build_images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -105,6 +144,17 @@ jobs:
           printf 'FULL_STACK_CLIENT_BINARY=%s\nOTERYN_ASSET_DIR=%s\n' \
             "$RUNNER_TEMP/full-stack-client/oteryn-client" "$RUNNER_TEMP/full-stack-client/assets" >> "$GITHUB_ENV"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images
+      - name: Load the production images
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
+          zstd -dc "$archive" | docker load
+          rm -- "$archive"
+
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
           node-version: '22'
@@ -123,6 +173,7 @@ jobs:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
           COMPOSE_PROJECT_NAME: ofs-${{ github.run_id }}-${{ matrix.suite }}
+          FULL_STACK_PREBUILT: "1"
           FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
         run: bash tools/qualification/full_stack/docker.sh test
 
@@ -144,9 +195,9 @@ jobs:
 
   pg_chaos:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: resolve
+    needs: [resolve, build_images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 25
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -162,6 +213,17 @@ jobs:
           ref: ${{ needs.resolve.outputs.platform_sha }}
           path: _platform
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images
+      - name: Load the production images
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
+          zstd -dc "$archive" | docker load
+          rm -- "$archive"
+
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
           node-version: '22'
@@ -180,6 +242,7 @@ jobs:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
           COMPOSE_PROJECT_NAME: ofs-${{ github.run_id }}-pg-${{ matrix.scenario == 'S1' && 's1' || matrix.scenario == 'S2' && 's2' || 's3' }}
+          FULL_STACK_PREBUILT: "1"
           FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
         run: bash tools/qualification/full_stack/run.sh pg_chaos "$SCENARIO"
 

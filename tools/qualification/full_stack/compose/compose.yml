@@ -1,5 +1,9 @@
+x-owner: &run-owner
+  com.oteryn.fullstack.run: ${FULL_STACK_RUN_NONCE:-unassigned}
+
 x-portal: &portal
-  image: ${COMPOSE_PROJECT_NAME}-portal
+  image: ${FULL_STACK_PORTAL_IMAGE:-oteryn-full-stack-portal:unset}
+  labels: *run-owner
   user: "${FULL_STACK_UID:-1000}:${FULL_STACK_GID:-1000}"
   env_file:
     - path: ${FULL_STACK_WORK}/config/portal.env
@@ -15,6 +19,7 @@ x-portal: &portal
     - ${FULL_STACK_WORK}/portal-state:/portal-state
 
 x-postgres: &postgres
+  labels: *run-owner
   image: ${FULL_STACK_PG_IMAGE}
   healthcheck:
     test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
@@ -23,7 +28,8 @@ x-postgres: &postgres
     retries: 60
 
 x-game: &game
-  image: ${COMPOSE_PROJECT_NAME}-game
+  image: ${FULL_STACK_GAME_IMAGE:-oteryn-full-stack-game:unset}
+  labels: *run-owner
   environment:
     OTERYN_CHARACTER_COMMANDS_V2_ENABLED: "true"
   volumes:
@@ -61,6 +67,7 @@ services:
       - ${FULL_STACK_WORK}/config/localhost.key:/fixture/localhost.key:ro
 
   edge:
+    labels: *run-owner
     image: node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
     user: "${FULL_STACK_UID:-1000}:${FULL_STACK_GID:-1000}"
     environment:
@@ -138,8 +145,21 @@ services:
       - game-state:/qualification/state
       - ${FULL_STACK_WORK}/config:/fixture:ro
 
+networks:
+  default:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-default
+    labels: *run-owner
+
 volumes:
   platform-data:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-platform-data
+    labels: *run-owner
   game-data:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-data
+    labels: *run-owner
   game-config:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-config
+    labels: *run-owner
   game-state:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-state
+    labels: *run-owner

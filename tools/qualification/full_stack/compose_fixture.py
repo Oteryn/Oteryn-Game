@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -166,10 +167,46 @@ def bootstrap_intent(account, world, operation, name):
     }
 
 
+def validate_bootstrap_intent(args, result):
+    if any(result.get(key) != args[key] for key in ("operationId", "accountId", "targetWorldId")):
+        raise ValueError("Platform bootstrap intent binding mismatch")
+
+
+def verify_route(work, seed):
+    expected = json.loads((work / "route-input.json").read_text())
+    route = json.loads((work / "seed/route.json").read_text())
+    if any(route.get(key) != value for key, value in expected.items()):
+        raise ValueError("Platform route identity differs from the requested scope or endpoint")
+    if not re.fullmatch(r"rt\.1\.[0-9a-f]{32}", route.get("routeRevision", "")):
+        raise ValueError("Platform route revision has an unexpected format")
+    status, result = seed(expected)
+    if status != 0 or result != route:
+        raise ValueError("Platform route replay changed the record")
+    conflict = {**expected, "port": expected["port"] % 65535 + 1}
+    status, result = seed(conflict)
+    if status != 2 or result.get("error") != "conflict":
+        raise ValueError("Platform accepted a conflicting route port")
+    status, result = seed(expected)
+    if status != 0 or result != route:
+        raise ValueError("Platform route changed after the conflict")
+
+
+def verify_compose_route(work, compose):
+    def seed(args):
+        reply = subprocess.run(
+            [*compose, "run", "--rm", "--no-deps", "-T", "platform-init", "seed", "route", json.dumps(args)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15, check=False,
+        )
+        return reply.returncode, json.loads(reply.stdout)
+
+    verify_route(work, seed)
+
+
 def seed_plan(work, world, channel, game_port):
     accounts = json.loads((work / "identity.json").read_text())["accounts"]
     route = {"worldId": world, "channelId": channel, "host": "127.0.0.1",
              "port": int(game_port), "tlsServerName": "localhost", "version": 1}
+    private_write(work / "route-input.json", json.dumps(route))
     return [
         ("accountA", "account", accounts[0]),
         ("accountB", "account", accounts[1]),
@@ -226,7 +263,7 @@ def game_config(work, portal_ip, pg_ip, pin_path):
     text, ops = base_documents(
         GAME_PATH, 1001, 5432, 17181, route["worldId"], route["channelId"], INTERPRETATION[2],
         int(time()), f"{portal_ip}:18543",
-        listener_host="0.0.0.0", database_ip=pg_ip,
+        listener_host="0.0.0.0", database_ip=pg_ip, required_capabilities=(11, 18, 21, 30),
     )
     text, assignment = node_documents(report, text, GAME_PATH)
     assignment = assignment.replace('endpoint = "127.0.0.1:18543"', f'endpoint = "{portal_ip}:18543"')
@@ -264,6 +301,10 @@ def main():
         portal_config(work, *args)
     elif mode == "bootstrap":
         print(json.dumps(bootstrap_intent(*args)))
+    elif mode == "check-bootstrap":
+        validate_bootstrap_intent(json.loads(args[0]), json.load(sys.stdin))
+    elif mode == "check-route":
+        verify_compose_route(work, args)
     elif mode == "seed":
         for label, entity, value in seed_plan(work, *args):
             print(label, entity, json.dumps(value, separators=(",", ":")), sep="\t")

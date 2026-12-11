@@ -1,9 +1,14 @@
+x-owner: &run-owner
+  com.oteryn.fullstack.run: ${FULL_STACK_RUN_NONCE:-unassigned}
+
 services:
   # Keep the database endpoint alive when S1 stops the PostgreSQL process.
   game-pg-network:
+    labels: *run-owner
     image: ${FULL_STACK_PG_IMAGE}
     user: "65534:65534"
     entrypoint: [sleep, infinity]
+    tmpfs: [/var/lib/postgresql]
     networks:
       default:
         aliases: [game-pg]
@@ -15,9 +20,11 @@ services:
   # Shares Game's network (Game itself shares edge's namespace) and can
   # reach its Unix control socket without a separate operator PG connection.
   chaos-tools:
+    labels: *run-owner
     build:
       context: ../pg_chaos
-    image: ${COMPOSE_PROJECT_NAME}-chaos
+      labels: *run-owner
+    image: ${FULL_STACK_CHAOS_IMAGE:-oteryn-full-stack-chaos:unset}
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [NET_ADMIN, DAC_OVERRIDE]

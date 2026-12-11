@@ -9,7 +9,7 @@ def quote(value):
 
 
 def base_documents(base, uid, pg_port, game_port, world, channel, content, installed_at, endpoint, *,
-                   listener_host="127.0.0.1", database_ip="127.0.0.1"):
+                   listener_host="127.0.0.1", database_ip="127.0.0.1", required_capabilities=()):
     def database(role, directory):
         return f'''[database]
 transport_ip = {quote(database_ip)}
@@ -52,7 +52,7 @@ ruleset_revision = "rules-s3b-1"
 content_revision = {quote(content)}
 map_revision = "map-s3b-1"
 world_policy_revision = "policy-s3b-1"
-required_gameplay_capabilities = []
+required_gameplay_capabilities = {json.dumps(required_capabilities)}
 offer_revision = "offer-s3b-1"
 [platform]
 source_authority = "platform"

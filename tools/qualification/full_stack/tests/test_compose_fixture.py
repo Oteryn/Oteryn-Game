@@ -6,7 +6,17 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from compose_fixture import certificates, game_config, portal_config, seed_plan, seed_report, report_endpoints
+from compose_fixture import (
+    bootstrap_intent,
+    certificates,
+    game_config,
+    portal_config,
+    report_endpoints,
+    seed_plan,
+    seed_report,
+    validate_bootstrap_intent,
+    verify_route,
+)
 
 
 WORLD = "01934f10-7c02-7001-805b-3b1122334401"
@@ -78,9 +88,51 @@ def test_game_uses_project_addresses_and_read_only_config_paths(topology):
     assert node["listener"]["address"] == "0.0.0.0:17181"
     assert node["platform"]["endpoint"] == assignment["endpoint"] == "172.27.0.2:18543"
     assert node["readiness"]["route_revision"] == "rt.1.test"
+    assert node["readiness"]["required_gameplay_capabilities"] == [11, 18, 21, 30]
     assert node["readiness"]["map_revision"] == node["world_bundle"]["digest"]
     assert node["world_bundle"]["path"] == "/opt/oteryn-game/world.otbundle"
     assert node["character"]["fence_directory"] == ops["character"]["fence_directory"] == "/qualification/state/character"
     assert ops["operator"]["state_directory"] == "/qualification/state/operator"
     assert node["platform"]["character_services"]["epoch_fence_file"] == "/qualification/state/run/lcfa-epoch-fence"
     assert "store" not in node["platform"]
+
+
+
+@pytest.mark.parametrize("binding", ["accountId", "operationId", "targetWorldId"])
+def test_bootstrap_requires_each_platform_response_binding(binding):
+    args = bootstrap_intent(ACCOUNTS[0], WORLD, "operation", "Qualification One")
+    reply = {key: args[key] for key in ("accountId", "operationId", "targetWorldId")}
+    validate_bootstrap_intent(args, reply)
+    with pytest.raises(ValueError, match="binding mismatch"):
+        validate_bootstrap_intent(args, {**reply, binding: "unexpected"})
+
+
+@pytest.mark.parametrize("fault", [None, "identity", "revision", "replay", "conflict", "post-conflict"])
+def test_route_qualification_checks_the_initial_record_replay_and_conflict(topology, fault):
+    seed = topology / "seed"
+    seed.mkdir()
+    expected = next(value for label, _, value in seed_plan(topology, WORLD, CHANNEL, "48102") if label == "route")
+    route = {**expected, "routeRevision": "rt.1." + "a" * 32}
+    initial = route.copy()
+    if fault == "identity":
+        initial["host"] = "127.0.0.2"
+    if fault == "revision":
+        initial["routeRevision"] = "invalid"
+    (seed / "route.json").write_text(json.dumps(initial))
+    calls = []
+    replies = iter([
+        (0, {**route, "extra": True} if fault == "replay" else route),
+        (0, {"error": "conflict"}) if fault == "conflict" else (2, {"error": "conflict"}),
+        (0, {**route, "port": 48103} if fault == "post-conflict" else route),
+    ])
+
+    def invoke(args):
+        calls.append(args)
+        return next(replies)
+
+    if fault:
+        with pytest.raises(ValueError, match="Platform"):
+            verify_route(topology, invoke)
+    else:
+        verify_route(topology, invoke)
+        assert calls == [expected, {**expected, "port": 48103}, expected]

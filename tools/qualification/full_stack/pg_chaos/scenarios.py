@@ -334,7 +334,7 @@ class Stack:
 
     def seed(self, operation, name):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        from compose_fixture import bootstrap_intent
+        from compose_fixture import bootstrap_intent, validate_bootstrap_intent
 
         account = self.writer["accountId"]
         args = bootstrap_intent(account, self.world, operation, name)
@@ -343,12 +343,10 @@ class Stack:
             21,
             "Platform bootstrap intent",
         ))
-        require(
-            result.get("operationId") == operation
-            and result.get("accountId") == account
-            and result.get("targetWorldId") == self.world,
-            "Platform bootstrap intent binding mismatch",
-        )
+        try:
+            validate_bootstrap_intent(args, result)
+        except ValueError as error:
+            raise Failure(str(error)) from None
         self.intent_names[operation] = name
 
     def log_since(self, offset):

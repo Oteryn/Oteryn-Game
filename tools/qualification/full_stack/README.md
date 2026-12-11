@@ -17,7 +17,11 @@ Check out the desired Platform revision separately. The runner builds Game's
 `deploy/oracle/game.Dockerfile` and Platform's `deploy/oracle/staging.Dockerfile`
 at their `runtime` targets from those two committed source trees. The Game
 runtime includes the pinned World bundle, gameplay manifest and NPC inputs.
-Local runs and CI execute the same production images.
+An exact clean Game checkout is the build context. Otherwise the committed
+tree streams to Docker directly. CI builds both images once and loads them
+from a shared artifact in each job. For local reuse, run `docker.sh build`
+with the desired checkouts and set `FULL_STACK_PREBUILT=1` before starting
+the stack.
 
 ```sh
 python3 -m pip install -r tools/qualification/full_stack/requirements.txt
@@ -31,8 +35,10 @@ bash tools/qualification/full_stack/docker.sh up &&
 
 `docker.sh test` can also create, test and remove its own stack. A successful
 `up` leaves the stack available for inspection. A failed `up` and every
-`test` run invoke teardown on exit. `down` also checks project labels and
-name prefixes for leftover containers, networks and volumes. Use the same
+`test` run invoke teardown on exit. The runner refuses a project name
+already present on the daemon. Teardown matches the exact project and
+recorded run nonce on containers, networks and volumes and also removes
+images tagged by that local run. Use the same
 explicit project name across separate commands. The default for an individual
 invocation is `ofs-$$`.
 

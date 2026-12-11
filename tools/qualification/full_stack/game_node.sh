@@ -107,6 +107,6 @@ SQL
 game_bootstrap() {
   local account=$1 operation=$2 name=$3 args
   args="$(fixture bootstrap "$account" "$WORLD_ID" "$operation" "$name")"
-  compose exec -T portal /app/oteryn-portal seed bootstrap-intent "$args"
+  compose exec -T portal /app/oteryn-portal seed bootstrap-intent "$args" | fixture check-bootstrap "$args"
   game_ops character bootstrap --socket /qualification/state/run/control.sock --operation-id "$operation"
 }

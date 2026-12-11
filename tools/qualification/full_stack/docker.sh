@@ -3,8 +3,8 @@ set +x
 set -Eeuo pipefail
 umask 077
 
-if ! [[ ( $# == 1 && "$1" =~ ^(up|test|down)$ ) || ( $# == 2 && "$1" == pg_chaos && "$2" =~ ^S[123]$ ) ]]; then
-  echo 'Usage: docker.sh up|test|down | docker.sh pg_chaos S1|S2|S3' >&2
+if ! [[ ( $# == 1 && "$1" =~ ^(up|test|down|build)$ ) || ( $# == 2 && "$1" == pg_chaos && "$2" =~ ^S[123]$ ) ]]; then
+  echo 'Usage: docker.sh up|test|down|build | docker.sh pg_chaos S1|S2|S3' >&2
   exit 2
 fi
 action=$1
@@ -35,7 +35,8 @@ if [[ "$action" == pg_chaos ]]; then
   compose_files+=(-f "$here/pg_chaos/compose.yml")
   game_pg_endpoint=game-pg-network
 fi
-compose() { docker compose --project-name "$COMPOSE_PROJECT_NAME" "${compose_files[@]}" "$@"; }
+compose_command=(docker compose --project-name "$COMPOSE_PROJECT_NAME" "${compose_files[@]}")
+compose() { "${compose_command[@]}" "$@"; }
 fixture() {
   local step=$1
   shift
@@ -46,37 +47,91 @@ fail() { printf 'Full-stack Compose: %s\n' "$*" >&2; return 1; }
 # shellcheck source=game_node.sh
 source "$here/game_node.sh"
 
-down() {
-  local list resource name failed=0
-  local -a selectors
-  compose --profile setup down -v --remove-orphans || failed=1
+project_resources() {
+  local resource=$1
+  shift
+  local -a selectors=(--filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
+  case "$resource" in
+    container) selectors+=(--all --no-trunc) ;;
+    network) selectors+=(--no-trunc) ;;
+  esac
+  docker "$resource" ls --quiet "${selectors[@]}" "$@"
+}
+
+check_project() {
+  local resource found owned id
   for resource in container network volume; do
-    selectors=()
-    if [[ "$resource" == container ]]; then
-      selectors=(-a)
-      list="$(docker container ls "${selectors[@]}" --format '{{.Names}}')" || return 1
-    else
-      list="$(docker "$resource" ls --format '{{.Name}}')" || return 1
+    found="$(project_resources "$resource")" || return 1
+    owned=""
+    if [[ -n "${FULL_STACK_RUN_NONCE:-}" ]]; then
+      owned="$(project_resources "$resource" --filter "label=com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE")" || return 1
     fi
-    while IFS= read -r name; do
-      if [[ "$name" == "$COMPOSE_PROJECT_NAME-"* || "$name" == "$COMPOSE_PROJECT_NAME"_* ]]; then
-        printf 'Full-stack Compose left a %s named %s\n' "$resource" "$name" >&2
-        failed=1
+    while IFS= read -r id; do
+      if [[ -n "$id" ]] && ! grep -Fxq -- "$id" <<<"$owned"; then
+        fail "Compose project name is already in use ($resource)"
+        return 1
       fi
-    done <<<"$list"
-    list="$(docker "$resource" ls "${selectors[@]}" \
-      --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --quiet)" || return 1
-    [[ -z "$list" ]] || failed=1
+    done <<<"$found"
   done
+}
+
+load_run_nonce() {
+  local nonce_file="$FULL_STACK_WORK/run-nonce"
+  [[ -O "$FULL_STACK_WORK" && ! -L "$FULL_STACK_WORK" && -f "$nonce_file" && -O "$nonce_file" && ! -L "$nonce_file" ]] \
+    || { fail 'No owned run nonce for this project'; return 1; }
+  FULL_STACK_RUN_NONCE="$(<"$nonce_file")"
+  [[ "$FULL_STACK_RUN_NONCE" =~ ^[0-9a-f]{32}$ ]] || { fail 'Invalid run nonce'; return 1; }
+  export FULL_STACK_RUN_NONCE
+}
+
+remove_run_images() {
+  local kind image owner failed=0
+  for kind in game portal chaos; do
+    image="$COMPOSE_PROJECT_NAME-$kind:$FULL_STACK_RUN_NONCE"
+    owner="$(docker image inspect -f '{{index .Config.Labels "com.oteryn.fullstack.run"}}' "$image" 2>/dev/null)" || continue
+    if [[ "$owner" == "$FULL_STACK_RUN_NONCE" ]]; then
+      docker image rm --no-prune "$image" || failed=1
+    fi
+  done
+  return "$failed"
+}
+
+down() {
+  local resource ids failed=0
+  local -a found
+  local label="com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE"
+  # Compose down selects by project name. Use exact IDs from both labels instead.
+  for resource in container network volume; do
+    ids="$(project_resources "$resource" --filter "label=$label")" || return 1
+    if [[ -n "$ids" ]]; then
+      mapfile -t found <<<"$ids"
+      if [[ "$resource" == container ]]; then
+        docker container rm -f "${found[@]}" || failed=1
+      else
+        docker "$resource" rm "${found[@]}" || failed=1
+      fi
+    fi
+    ids="$(project_resources "$resource" --filter "label=$label")" || return 1
+    if [[ -n "$ids" ]]; then
+      printf 'Full-stack Compose left %s resources for this run\n' "$resource" >&2
+      failed=1
+    fi
+  done
+  remove_run_images || failed=1
   (( failed == 0 )) || return 1
   rm -rf -- "$FULL_STACK_WORK"
 }
 
 diagnostics() {
-  local target="${FULL_STACK_ARTIFACTS:-}" log
+  local target="${FULL_STACK_ARTIFACTS:-}" log containers id
   [[ -n "$target" ]] || target="$(mktemp -d -t full-stack-failure.XXXXXXXX)" || return
   mkdir -p -- "$target" || return
-  compose logs --no-color --no-log-prefix >"$FULL_STACK_WORK/compose.log" 2>&1
+  if [[ -n "${FULL_STACK_RUN_NONCE:-}" ]]; then
+    containers="$(project_resources container --filter "label=com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE")"
+    while IFS= read -r id; do
+      [[ -z "$id" ]] || docker logs "$id"
+    done <<<"$containers" >"$FULL_STACK_WORK/compose.log" 2>&1
+  fi
   for log in "$FULL_STACK_WORK/"*.log; do
     [[ -f "$log" ]] || continue
     python3 "$here/portal/evidence.py" "$log" "$target/${log##*/}" "$FULL_STACK_WORK" \
@@ -103,11 +158,11 @@ cleanup() {
     kill "$chaos_log_pid" 2>/dev/null
     wait "$chaos_log_pid" 2>/dev/null
   fi
-  if (( status != 0 )) && [[ -d "$FULL_STACK_WORK" ]]; then
+  if (( status != 0 )) && [[ -n "${FULL_STACK_RUN_NONCE:-}" && -d "$FULL_STACK_WORK" ]]; then
     diagnostics
   fi
   # A successful explicit up hands ownership to the following test/down.
-  if (( status != 0 || keep == 0 )); then
+  if [[ -n "${FULL_STACK_RUN_NONCE:-}" ]] && (( status != 0 || keep == 0 )); then
     down || status=1
   fi
   exit "$status"
@@ -134,23 +189,72 @@ platform_psql() {
     -v ON_ERROR_STOP=1 "$@"
 }
 
-build_images() {
-  local game_sha platform_sha context="$FULL_STACK_WORK/build"
-  game_sha="$(git -C "$GAME_SOURCE" rev-parse HEAD)"
+select_revisions() {
+  PLATFORM_SOURCE="$(cd "${PLATFORM_SOURCE:?Set PLATFORM_SOURCE to the Platform checkout}" && pwd)"
+  game_sha="${GAME_SOURCE_SHA:-$(git -C "$GAME_SOURCE" rev-parse HEAD)}"
   platform_sha="$(git -C "$PLATFORM_SOURCE" rev-parse HEAD)"
+  [[ "$game_sha" =~ ^[0-9a-f]{40}$ && "$platform_sha" =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid source revision'
   [[ "${GAME_PLATFORM_REF:-$platform_sha}" == "$platform_sha" ]] || fail 'Platform checkout does not match the requested SHA'
+}
+
+select_images() {
+  if [[ "$action" == build || "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
+    export FULL_STACK_GAME_IMAGE="oteryn-full-stack-game:$game_sha"
+    export FULL_STACK_PORTAL_IMAGE="oteryn-full-stack-portal:$platform_sha"
+  else
+    export FULL_STACK_GAME_IMAGE="$COMPOSE_PROJECT_NAME-game:$FULL_STACK_RUN_NONCE"
+    export FULL_STACK_PORTAL_IMAGE="$COMPOSE_PROJECT_NAME-portal:$FULL_STACK_RUN_NONCE"
+  fi
+  export FULL_STACK_CHAOS_IMAGE="$COMPOSE_PROJECT_NAME-chaos:${FULL_STACK_RUN_NONCE:-unassigned}"
+}
+
+clean_checkout() {
+  local actual status
+  actual="$(git -C "$1" rev-parse HEAD)" || return 1
+  # Docker would also copy ignored files (for example a local target directory).
+  status="$(git -C "$1" status --porcelain --untracked-files=normal --ignored=matching)" || return 1
+  [[ "$actual" == "$2" && -z "$status" ]]
+}
+
+build_images() {
+  local platform_context="$PLATFORM_SOURCE" context="$FULL_STACK_WORK/build"
+  local -a owner=()
+  if [[ -n "${FULL_STACK_RUN_NONCE:-}" ]]; then
+    owner=(--label "com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE")
+  fi
   printf 'Building Game %s and Platform %s production runtimes\n' "$game_sha" "$platform_sha"
-  mkdir -p "$context/game" "$context/platform"
-  git -C "$GAME_SOURCE" archive "$game_sha" | tar -x -C "$context/game"
-  git -C "$PLATFORM_SOURCE" archive "$platform_sha" portal-rs deploy/oracle/staging.Dockerfile | tar -x -C "$context/platform"
-  docker build --target runtime --build-arg "GAME_SOURCE_SHA=$game_sha" \
-    -t "$COMPOSE_PROJECT_NAME-game" -f "$context/game/deploy/oracle/game.Dockerfile" "$context/game" \
-    >"$FULL_STACK_WORK/build-game.log" 2>&1
-  docker build --target runtime --build-arg "OTERYN_BUILD_COMMIT=$platform_sha" \
-    -t "$COMPOSE_PROJECT_NAME-portal" -f "$context/platform/deploy/oracle/staging.Dockerfile" "$context/platform/portal-rs" \
-    >"$FULL_STACK_WORK/build-portal.log" 2>&1
-  mv -- "$context/platform/portal-rs/e2e" "$FULL_STACK_WORK/platform-e2e"
+  if clean_checkout "$GAME_SOURCE" "$game_sha"; then
+    docker build "${owner[@]}" --target runtime --build-arg "GAME_SOURCE_SHA=$game_sha" \
+      -t "$FULL_STACK_GAME_IMAGE" -f "$GAME_SOURCE/deploy/oracle/game.Dockerfile" "$GAME_SOURCE"
+  else
+    # BuildKit consumes the committed tar directly. There is no second checkout.
+    git -C "$GAME_SOURCE" archive "$game_sha" | docker build "${owner[@]}" --target runtime \
+      --build-arg "GAME_SOURCE_SHA=$game_sha" -t "$FULL_STACK_GAME_IMAGE" -f deploy/oracle/game.Dockerfile -
+  fi
+  if ! clean_checkout "$PLATFORM_SOURCE" "$platform_sha"; then
+    platform_context="$context/platform"
+    mkdir -p "$platform_context"
+    git -C "$PLATFORM_SOURCE" archive "$platform_sha" portal-rs deploy/oracle/staging.Dockerfile | tar -x -C "$platform_context"
+  fi
+  docker build "${owner[@]}" --label "org.opencontainers.image.revision=$platform_sha" \
+    --target runtime --build-arg "OTERYN_BUILD_COMMIT=$platform_sha" \
+    -t "$FULL_STACK_PORTAL_IMAGE" -f "$platform_context/deploy/oracle/staging.Dockerfile" "$platform_context/portal-rs"
   rm -rf -- "$context"
+}
+
+prepare_images() {
+  select_revisions
+  select_images
+  if [[ "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
+    [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$FULL_STACK_GAME_IMAGE")" == "$game_sha" ]] \
+      || fail 'Missing prebuilt Game image at the requested revision'
+    [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$FULL_STACK_PORTAL_IMAGE")" == "$platform_sha" ]] \
+      || fail 'Missing prebuilt Platform image at the requested revision'
+  else
+    build_images >"$FULL_STACK_WORK/build-images.log" 2>&1
+  fi
+  mkdir "$FULL_STACK_WORK/platform-e2e"
+  git -C "$PLATFORM_SOURCE" archive "$platform_sha:portal-rs/e2e" | tar -x -C "$FULL_STACK_WORK/platform-e2e"
   npm --prefix "$FULL_STACK_WORK/platform-e2e" ci --ignore-scripts --no-audit --no-fund \
     >"$FULL_STACK_WORK/npm.log" 2>&1
 }
@@ -174,6 +278,7 @@ portal_start() {
       fail "Portal seed step $label failed"
     fi
   done <"$FULL_STACK_WORK/seed-plan.tsv"
+  fixture check-route "${compose_command[@]}"
 
   # Publish listeners only after the generated custody paths have been appended
   # to the environment. The dynamic mappings are assigned when the service starts.
@@ -197,13 +302,17 @@ SQL
 }
 
 up() {
-  # No existing project is adopted or overwritten. Use an explicit name for
-  # separate up/test/down calls.
-  [[ ! -e "$FULL_STACK_WORK" ]] || fail 'Project already has a local work directory'
-  PLATFORM_SOURCE="$(cd "${PLATFORM_SOURCE:?Set PLATFORM_SOURCE to the Platform checkout}" && pwd)"
-  export PLATFORM_SOURCE
+  check_project
   mkdir -m 0700 -- "$FULL_STACK_WORK"
-  build_images
+  FULL_STACK_RUN_NONCE="$(openssl rand -hex 16)"
+  export FULL_STACK_RUN_NONCE
+  printf '%s\n' "$FULL_STACK_RUN_NONCE" >"$FULL_STACK_WORK/run-nonce"
+  # The daemon reserves this exact name even when two runners use different state directories.
+  docker create --name "$COMPOSE_PROJECT_NAME-fullstack-lock" --tmpfs /var/lib/postgresql \
+    --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --label "com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE" "$FULL_STACK_PG_IMAGE" true >/dev/null
+  prepare_images
+  check_project
   fixture certificates
   compose up -d --wait platform-pg game-pg edge
   portal_start >"$FULL_STACK_WORK/portal-setup.log" 2>&1
@@ -213,7 +322,14 @@ up() {
 }
 
 run_tests() {
-  [[ -f "$FULL_STACK_WORK/ready" ]] || up
+  if [[ -f "$FULL_STACK_WORK/ready" ]]; then
+    load_run_nonce
+    check_project
+    select_revisions
+    select_images
+  else
+    up
+  fi
   export FULL_STACK_PORTAL_PG_CONTAINER="$(compose ps -q platform-pg)"
   python3 -m pytest -q -rx --tb=short -p no:cacheprovider "$here/portal" >"$FULL_STACK_WORK/pytest.log" 2>&1
   python3 "$here/portal/evidence.py" "$FULL_STACK_WORK/pytest.log" "$FULL_STACK_WORK/pytest-clean.log" "$FULL_STACK_WORK"
@@ -244,7 +360,19 @@ run_pg_chaos() {
 }
 
 docker compose version >/dev/null || fail 'Docker Compose is required'
+# Never inherit an ownership token from the calling environment.
+unset FULL_STACK_RUN_NONCE
+if [[ "$action" == build ]]; then
+  FULL_STACK_WORK="$(mktemp -d -t oteryn-full-stack-build.XXXXXXXX)"
+  trap 'rm -rf -- "$FULL_STACK_WORK"' EXIT
+  select_revisions
+  select_images
+  build_images
+  exit
+fi
 if [[ "$action" == down ]]; then
+  [[ -e "$FULL_STACK_WORK" ]] || exit 0
+  load_run_nonce
   down
   exit
 fi
