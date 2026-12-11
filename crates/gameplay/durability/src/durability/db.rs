@@ -1477,19 +1477,21 @@ async fn holder_backend(
 async fn retired_holder_is_busy(
     connection: &mut PgConnection,
     (pid, backend_start): HolderBackend,
-    terminate: bool,
 ) -> Result<bool, DurabilityError> {
     // Match the backend identity and activity in the statement that sends the
-    // signal. A returned row means cleanup still needs to be observed.
+    // signal. Only a backend idle inside a transaction is signalled: it can
+    // hold locks forever. An active backend may be finishing a COMMIT whose
+    // outcome reconciliation must find, so it is only waited for. A returned
+    // row means cleanup still needs to be observed.
     Ok(sqlx::query(
-        "SELECT CASE WHEN $3 THEN pg_catalog.pg_terminate_backend(pid) END \
+        "SELECT CASE WHEN state LIKE 'idle in transaction%' \
+         THEN pg_catalog.pg_terminate_backend(pid) END \
          FROM pg_catalog.pg_stat_activity \
          WHERE pid = $1 AND (EXTRACT(EPOCH FROM backend_start) * 1000000)::bigint = $2 \
          AND (xact_start IS NOT NULL OR state IS DISTINCT FROM 'idle')",
     )
     .bind(pid)
     .bind(backend_start)
-    .bind(terminate)
     .fetch_optional(connection)
     .await?
     .is_some())
@@ -2267,11 +2269,9 @@ impl DurabilityRoot {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let prepared = tokio::time::timeout(remaining, async {
             // A retired backend can still run SQL or hold transaction locks.
-            // Signal it once, then wait for that work to clear before publishing.
+            // Wait for that work to clear before publishing.
             if let Some(previous) = *previous_backend {
-                let mut terminate = true;
-                while retired_holder_is_busy(&mut holder, previous, terminate).await? {
-                    terminate = false;
+                while retired_holder_is_busy(&mut holder, previous).await? {
                     tokio::time::sleep(HOLDER_RETURN_POLL).await;
                 }
             }
