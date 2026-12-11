@@ -269,7 +269,7 @@ fn scenario(case: Case) -> TestResult {
     } else {
         scenario_thread::DEFAULT_STACK_BYTES
     };
-    scenario_thread::run_async_with_stack(stack_bytes, async move |admin| {
+    let attempt = async move |admin, overlap_deadline: &mut Option<tokio::time::Instant>| {
         let harness = Harness::create_with_admission_seed(
             admin,
             "spine_reconnect_issue",
@@ -376,7 +376,9 @@ fn scenario(case: Case) -> TestResult {
                 return transport_loss::reconnect_after_drop(&owner, &bootstrap, failure).await;
             }
             if let Case::PrepareOverlap(overlap) = case {
-                return transport_loss::reconnect_overlap(&harness, &owner, &bootstrap, overlap).await;
+                return transport_loss::reconnect_overlap(
+                    &harness, &owner, &bootstrap, overlap, overlap_deadline,
+                ).await;
             }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let identifiers = Identifiers(FRESH_TRANSPORT);
@@ -627,8 +629,23 @@ fn scenario(case: Case) -> TestResult {
             Ok(())
         }.await;
         let cleanup = harness.cleanup().await;
-        result?;
-        cleanup
+        if result.as_ref().is_err_and(|error| error.is::<transport_loss::MissingInitialProof>()) {
+            // Discard the committed session and consumed grant before another bootstrap.
+            cleanup?;
+            return result;
+        }
+        result.and(cleanup)
+    };
+    scenario_thread::run_async_with_stack(stack_bytes, async move |admin: String| {
+        let mut overlap_deadline = None;
+        loop {
+            let result = pin_future(|| attempt(admin.clone(), &mut overlap_deadline)).await;
+            if !result.as_ref().is_err_and(|error| error.is::<transport_loss::MissingInitialProof>())
+                || !overlap_deadline.is_some_and(|deadline| tokio::time::Instant::now() < deadline)
+            {
+                return result;
+            }
+        }
     })
 }
 
