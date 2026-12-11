@@ -1865,7 +1865,7 @@ impl DurabilityRoot {
     /// A scheduled owner instead observes the bounded background preference policy.
     #[track_caller]
     pub fn checkout_ready(&self) -> super::CheckoutResult<PoolConnection<Postgres>> {
-        self.checkout_ready_at(std::panic::Location::caller(), false)
+        self.checkout_ready_at(std::panic::Location::caller())
     }
 
     #[track_caller]
@@ -1885,14 +1885,13 @@ impl DurabilityRoot {
     fn checkout_ready_at(
         &self,
         site: Site,
-        semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
-            return self.checkout_background_ready(site, semantic);
+            return self.checkout_background_ready(site);
         }
         let owner = holder_queue::current_owner();
         let now = Instant::now();
@@ -1906,7 +1905,7 @@ impl DurabilityRoot {
         if !reserved
             && let Some((holder, tracked)) = self
                 .holder_priority
-                .foreground_checkout(now, || self.checkout_idle_holder(site, semantic))
+                .foreground_checkout(now, || self.checkout_idle_holder(site))
         {
             queue.served(owner);
             drop(queue);
@@ -1935,14 +1934,12 @@ impl DurabilityRoot {
     fn checkout_idle_holder(
         &self,
         site: Site,
-        semantic: bool,
     ) -> Option<(PoolConnection<Postgres>, HolderOwner)> {
         let mut current = self.holder_owner.lock().ok()?;
         let connection = self.pool.try_acquire();
         note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
         let mut connection = connection?;
-        let mut checkout = self.record_holder_checkout(&mut current, site, false);
-        checkout.recover = semantic.then(|| self.clone());
+        let checkout = self.record_holder_checkout(&mut current, site, false);
         let owner = checkout.owner;
         connection.oteryn_track_checkout(checkout);
         Some((connection, owner))
@@ -1969,7 +1966,9 @@ impl DurabilityRoot {
             queue: Arc::clone(&self.holder_queue),
             returned: Arc::clone(&self.holder_returned),
             maintenance,
-            recover: None,
+            // Any gameplay checkout can be retired during cleanup. Maintenance
+            // owns its failure path and must not schedule another window on drop.
+            recover: (!maintenance).then(|| self.clone()),
         }
     }
 
@@ -2406,7 +2405,7 @@ impl DurabilityRoot {
             Ok(deadline) => deadline,
             Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
         };
-        let holder = match self.checkout_background_ready(caller, true).checkout_outcome() {
+        let holder = match self.checkout_background_ready(caller).checkout_outcome() {
             CheckoutOutcome::Acquired(holder) => holder,
             CheckoutOutcome::Busy(busy) => {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
@@ -2427,7 +2426,6 @@ impl DurabilityRoot {
     fn checkout_background_ready(
         &self,
         caller: Site,
-        semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         note_holder_contention(false);
@@ -2435,7 +2433,7 @@ impl DurabilityRoot {
             .background(Instant::now(), ROOT_RECOVERY_WINDOW, || {
                 // Priority already granted this operation its fairness turn. The ticket
                 // queue must not reserve an idle holder against that grant.
-                let holder = self.checkout_idle_holder(caller, semantic);
+                let holder = self.checkout_idle_holder(caller);
                 if holder.is_none() {
                     self.request_ready();
                 }
@@ -2480,7 +2478,7 @@ impl DurabilityRoot {
             Ok(deadline) => deadline,
             Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
         };
-        let holder = match self.checkout_ready_at(caller, true).checkout_outcome() {
+        let holder = match self.checkout_ready_at(caller).checkout_outcome() {
             CheckoutOutcome::Acquired(holder) => holder,
             CheckoutOutcome::Busy(busy) => {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
@@ -2521,7 +2519,7 @@ impl DurabilityRoot {
         if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
-        let holder = Self::legacy_checkout(self.checkout_ready_at(caller, true))?;
+        let holder = Self::legacy_checkout(self.checkout_ready_at(caller))?;
         Ok(IssuedSemanticPass {
             runtime: self.runtime.clone(),
             holder,

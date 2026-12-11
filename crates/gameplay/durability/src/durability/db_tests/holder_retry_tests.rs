@@ -21,6 +21,42 @@ async fn ready_root(database_url: &str) -> Result<super::DurabilityRoot, Box<dyn
 }
 
 #[test]
+fn dropped_raw_checkout_replenishes_the_single_holder() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("dropped_raw_holder").await?;
+        let root = ready_root(&url).await?;
+        let mut holder = root.try_acquire_ready()?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *holder)
+            .await?;
+        let mut admin = PgConnection::connect(&url).await?;
+        let killed: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1, 1000)")
+            .bind(pid)
+            .fetch_one(&mut admin)
+            .await?;
+        assert!(killed, "the checked-out backend must be gone");
+        drop(admin);
+
+        // Model cancellation of the raw holder owner before an explicit return
+        // or readiness request. The ordinary node pump is absent in this test.
+        drop(holder);
+        let recovered = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await;
+        database.cleanup(&root.pool).await?;
+        assert!(recovered.is_ok(), "bounded cleanup left the raw holder pool empty");
+        Ok(())
+    })
+}
+
+#[test]
 fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_transaction_timeout").await?;
