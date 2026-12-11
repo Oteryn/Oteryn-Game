@@ -393,7 +393,7 @@ impl ChatRelay {
             reconnect = true;
             self.not_ready();
             if self.pin_refused() {
-                self.pool.close().await;
+                let _ = tokio::time::timeout(TICK_TIMEOUT, self.pool.close()).await;
                 operator_event("chat_relay_disabled reason=log_pin_refused");
                 break;
             }
@@ -419,8 +419,12 @@ impl ChatRelay {
             Ok(listener) => listener,
             Err(_) => return Lost,
         };
+        listener.close_on_drop();
         listener.eager_reconnect(false);
-        if listener.listen(&self.channel).await.is_err() {
+        if !matches!(
+            tokio::time::timeout(TICK_TIMEOUT, listener.listen(&self.channel)).await,
+            Ok(Ok(()))
+        ) {
             return Lost;
         }
         let mut next_tick = Instant::now();
@@ -562,3 +566,7 @@ impl ChatRelay {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 mod tests;
+
+#[cfg(test)]
+#[path = "postgres_tests/chat_relay_holder/case.rs"]
+pub(super) mod holder_test;
