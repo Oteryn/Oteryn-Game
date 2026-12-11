@@ -16,7 +16,7 @@ use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
     fs::File,
-    io::Write,
+    io::{self, Write},
     path::Path,
     rc::Rc,
     time::Instant,
@@ -72,7 +72,7 @@ impl Run {
             .ok_or("OTERYN_CLIENT_EVENT_LOG is required with a scenario")?;
         // Read before opening the log, even when both paths refer to the same file.
         let source = std::fs::read_to_string(path);
-        let mut log = File::create(log_path)?;
+        let mut log = open_event_log(Path::new(&log_path))?;
         let scenario = source
             .map_err(|_| "cannot read scenario")
             .and_then(|source| {
@@ -135,10 +135,69 @@ impl Run {
     }
 }
 
-fn write_event(log: &mut File, event: Event) -> std::io::Result<()> {
+fn open_event_log(path: &Path) -> io::Result<File> {
+    let invalid_path = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "OTERYN_CLIENT_EVENT_LOG must name a new or regular file",
+        )
+    };
+    let exists = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => true,
+        Ok(_) => return Err(invalid_path()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    let mut options = File::options();
+    options.write(true).create_new(!exists);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        // The path can change between the metadata check and open.
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    let log = options.open(path)?;
+    if !log.metadata()?.is_file() {
+        return Err(invalid_path());
+    }
+    if exists {
+        log.set_len(0)?;
+    }
+    Ok(log)
+}
+
+fn write_event(log: &mut File, event: Event) -> io::Result<()> {
     let mut line = serde_json::to_vec(&event)?;
     line.push(b'\n');
     log.write_all(&line)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn automation_event_log_rejects_fifo_without_blocking() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("events.jsonl");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()?
+            .success()
+    );
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(open_event_log(&path));
+    });
+    let error = receive
+        .recv_timeout(std::time::Duration::from_secs(5))?
+        .err()
+        .ok_or("the FIFO was accepted as an event log")?;
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        "OTERYN_CLIENT_EVENT_LOG must name a new or regular file"
+    );
+    Ok(())
 }
 
 struct Runner {
