@@ -24,7 +24,9 @@ use oteryn_protocol_oteryn::{
     ClientBootstrapValue, MessageType, decode_wire_envelope, encode_client_bootstrap,
 };
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::time::Duration;
+use tokio::time::{Instant, timeout_at};
 
 const FRESH_TRANSPORT: u8 = 91;
 
@@ -269,7 +271,7 @@ fn scenario(case: Case) -> TestResult {
     } else {
         scenario_thread::DEFAULT_STACK_BYTES
     };
-    let attempt = async move |admin, overlap_deadline: &mut Option<tokio::time::Instant>| {
+    let attempt = async move |admin, missing_initial_proof: &Cell<bool>| {
         let harness = Harness::create_with_admission_seed(
             admin,
             "spine_reconnect_issue",
@@ -376,9 +378,7 @@ fn scenario(case: Case) -> TestResult {
                 return transport_loss::reconnect_after_drop(&owner, &bootstrap, failure).await;
             }
             if let Case::PrepareOverlap(overlap) = case {
-                return transport_loss::reconnect_overlap(
-                    &harness, &owner, &bootstrap, overlap, overlap_deadline,
-                ).await;
+                return transport_loss::reconnect_overlap(&harness, &owner, &bootstrap, overlap).await;
             }
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let identifiers = Identifiers(FRESH_TRANSPORT);
@@ -628,8 +628,14 @@ fn scenario(case: Case) -> TestResult {
             eprintln!("PG_EXECUTED spine_reconnect_assertions");
             Ok(())
         }.await;
+        let retryable = result
+            .as_ref()
+            .is_err_and(|error| error.is::<transport_loss::MissingInitialProof>());
+        if retryable {
+            missing_initial_proof.set(true);
+        }
         let cleanup = harness.cleanup().await;
-        if result.as_ref().is_err_and(|error| error.is::<transport_loss::MissingInitialProof>()) {
+        if retryable {
             // Discard the committed session and consumed grant before another bootstrap.
             cleanup?;
             return result;
@@ -637,15 +643,38 @@ fn scenario(case: Case) -> TestResult {
         result.and(cleanup)
     };
     scenario_thread::run_async_with_stack(stack_bytes, async move |admin: String| {
-        let mut overlap_deadline = None;
-        loop {
-            let result = pin_future(|| attempt(admin.clone(), &mut overlap_deadline)).await;
-            if !result.as_ref().is_err_and(|error| error.is::<transport_loss::MissingInitialProof>())
-                || !overlap_deadline.is_some_and(|deadline| tokio::time::Instant::now() < deadline)
-            {
-                return result;
-            }
+        let missing_initial_proof = Cell::new(false);
+        if case
+            != Case::PrepareOverlap(transport_loss::Overlap::BeforeEnd(
+                transport_loss::Failure::Write,
+            ))
+        {
+            return pin_future(|| attempt(admin, &missing_initial_proof)).await;
         }
+
+        // Start before building the first database. Every retry and cleanup uses this budget.
+        let deadline = Instant::now() + transport_loss::OVERLAP_BOUND;
+        let result = timeout_at(deadline, async {
+            loop {
+                let result = pin_future(|| attempt(admin.clone(), &missing_initial_proof)).await;
+                let retryable = result
+                    .as_ref()
+                    .is_err_and(|error| error.is::<transport_loss::MissingInitialProof>());
+                if !retryable || Instant::now() >= deadline {
+                    return result;
+                }
+            }
+        })
+        .await;
+        if Instant::now() >= deadline {
+            // Preserve the setup failure even if the deadline cancelled a later attempt or its cleanup.
+            return if missing_initial_proof.get() {
+                Err(transport_loss::MissingInitialProof.into())
+            } else {
+                Err("framed-write overlap scenario deadline elapsed".into())
+            };
+        }
+        result?
     })
 }
 
