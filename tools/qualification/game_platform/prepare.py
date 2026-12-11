@@ -48,6 +48,7 @@ def main():
     store = os.environ.get("FULL_STACK_STORE", "1")
     if store not in ("0", "1"):
         raise ValueError("invalid_store_mode")
+    character_services = os.environ.get("FULL_STACK_E2E") == "1" and store == "0"
     callback_port = int(os.environ.get("GAME_PLATFORM_CALLBACK_PORT", "18099"))
     if not 1024 <= callback_port <= 65535:
         raise ValueError("invalid_callback_port")
@@ -85,6 +86,12 @@ def main():
                 "accountId": account["accountId"],
                 "operationId": f"019a0000-0000-7000-8000-000000c01{index:03x}", "amount": 1000,
             }})
+    if character_services:
+        steps.append({"name": "characterServiceCredit", "entity": "coin-credit", "args": {
+            "accountId": account_a,
+            "operationId": "019a0000-0000-7000-8000-0000000c1200",
+            "amount": 200,
+        }})
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
     (work / "identity.json").write_text(json.dumps({"accounts": accounts, "callback": callback, "client": client,
         "native_origin": f"https://127.0.0.1:{native_port}", "portal_binary": str(binary)}))

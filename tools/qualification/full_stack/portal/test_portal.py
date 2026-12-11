@@ -1,7 +1,9 @@
 """Exercise real browser forms, cookies, and the Platform verification worker."""
 import json
+import os
 import re
 import ssl
+import subprocess
 import time
 from http.client import HTTPSConnection
 from urllib.parse import urlsplit
@@ -95,6 +97,41 @@ def test_store_off(page, account_a, origin, work):
         response = page.request.get(target, max_redirects=0)
         assert response.status in (403, 404, 410, 503)
 
+    # Follow the same Shop link the signed-in Coin holder sees.
+    preview_path = "/static/thais/shop-en.html"
+    shop = page.locator("header a.om-shop")
+    expect(shop).to_have_attribute("href", preview_path)
+    with page.expect_response(origin + preview_path) as landing:
+        shop.click()
+    assert landing.value.status == 200
+    preview = page.locator("main")
+    expect(preview.get_by_role("heading", name="Oteryn Shop", exact=True)).to_be_visible()
+    expect(preview.get_by_role("status")).to_have_text(
+        "The shop is currently closed. Purchases and coin top-ups are temporarily unavailable."
+    )
+    expect(preview.locator('form, button, a:not([href="/en/login"]):not([href="/en/help"])')).to_have_count(0)
+
+    checkout = page.goto("/en/panel/payments/coin-checkout")
+    assert checkout and checkout.status == 503
+    expect(page.locator('main form[method="post"], main a[href*="checkout"], main a[href*="/shop/coins"]')).to_have_count(0)
+    for path in ("/en/shop", "/en/shop/coins"):
+        assert page.request.get(path, max_redirects=0).status == 404
+        assert page.request.post(path, max_redirects=0).status in (403, 404, 405, 410, 503)
+
+    order = page.request.post(
+        "/api/v1/native-account/coin-purchases/orders",
+        data={
+            "version": 1,
+            "request_id": "019a0000-0000-7000-8000-0000000c1301",
+            "package_id": "019a0000-0000-7000-8000-0000000c1302",
+            "quote_id": "019a0000-0000-7000-8000-0000000c1303",
+            "character_id": None,
+        },
+        max_redirects=0,
+    )
+    assert order.status == 503
+    assert order.body() == b""
+
     # The public Shop can still be a static preview. Qualify the actual Store
     # purchase flag using the harness's purpose-specific mTLS identity.
     report = json.loads((work / "portal-report.json").read_text())
@@ -114,3 +151,147 @@ def test_store_off(page, account_a, origin, work):
         assert refused.read() == b""
     finally:
         connection.close()
+
+
+def wait_for_page(page, path, ready, description):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        response = page.goto(path, wait_until="domcontentloaded", timeout=15_000)
+        if response and response.ok and ready.is_visible():
+            return
+        time.sleep(0.5)
+    pytest.fail(f"Timed out waiting for {description} on {path}")
+
+
+def portal_read(work, query, **variables):
+    report = json.loads((work / "portal-report.json").read_text())
+    database = report["database"]
+    assert re.fullmatch(r"portal_e2e_[0-9a-f]{12}", database)
+    bindings = [argument for name, value in variables.items() for argument in ("-v", f"{name}={value}")]
+    result = subprocess.run(
+        ["docker", "exec", "-i", os.environ["FULL_STACK_PORTAL_PG_CONTAINER"],
+         "psql", "-XqAt", "-U", "game_platform_admin", "-d", database, "-v", "ON_ERROR_STOP=1", *bindings],
+        input=f"BEGIN READ ONLY;\n{query}\nCOMMIT;\n",
+        capture_output=True, text=True, check=True, timeout=10,
+    )
+    return result.stdout.strip()
+
+
+def coin_balance(work, owner):
+    # The Shop and its balance page are off. Read the committed ledger sums
+    # that Portal's wallet::view reports.
+    balance = portal_read(work, """
+        SELECT COALESCE(sum(available_delta), 0), COALESCE(sum(reserved_delta), 0)
+          FROM wallet_entries WHERE account_id = :'owner'::uuid;
+        """, owner=owner)
+    return tuple(map(int, balance.split("|")))
+
+
+def service_form(page, action):
+    return page.locator("main form").filter(has=page.locator(f'input[name="action"][value="{action}"]'))
+
+
+def submit_service(page, form, services_url):
+    form.locator('[name="confirm"]').check()
+    with page.expect_response(lambda reply: reply.url == services_url and reply.request.method == "POST") as pending:
+        form.locator('button[type="submit"]').click()
+    assert pending.value.status == 202
+    expect(page.get_by_role("heading", name="Request recorded")).to_be_visible()
+
+
+def confirm_current_password(page, password):
+    page.goto("/en/account/sudo")
+    sudo_url = page.url
+    sudo = page.locator('main form[method="post"]').filter(has=page.locator('input[name="current_password"]'))
+    sudo.locator('[name="current_password"]').fill(password)
+    with page.expect_response(lambda reply: reply.url == sudo_url and reply.request.method == "POST") as result:
+        sudo.locator('button[type="submit"]').click()
+    assert result.value.status == 302
+    assert result.value.headers["location"] == "/en/account/security"
+    expect(page).to_have_url(re.compile(r"/en/password/change$"))
+
+
+def open_character_services(page, account_a, original):
+    sign_in(page, account_a["email"], account_a["password"])
+    confirm_current_password(page, account_a["password"])
+
+    roster = page.locator('main[data-account-overview] section[aria-labelledby="characters"]')
+    old_name = roster.get_by_role("heading", name=original, exact=True)
+    services = roster.get_by_role("link", name="Character services", exact=True)
+    wait_for_page(page, "/account", services, "the Game character and its service projection")
+    expect(old_name).to_be_visible()
+    services.click()
+    return page.url, roster, old_name
+
+
+def test_character_services_rename_refusal(page, account_a, work):
+    original = (work / "character-name").read_text().strip()
+    renamed = "Qualification Renamed"
+    report = json.loads((work / "portal-report.json").read_text())
+    fixture = report["seed"]["characterServiceCredit"]
+    env = json.loads((work / "portal-extra.json").read_text())
+    price = int(env["OTERYN_CHARACTER_RENAME_PRICE"])
+    owner = account_a["accountId"]
+
+    services_url, roster, old_name = open_character_services(page, account_a, original)
+    new_name = roster.get_by_role("heading", name=renamed, exact=True)
+
+    rename = service_form(page, "rename")
+    wait_for_page(page, services_url, rename, "the rename form")
+    before = coin_balance(work, owner)
+    assert before == (fixture["amount"], 0)
+    assert 0 < price <= before[0]
+    expect(rename.locator('[name="accepted_price"]')).to_have_value(str(price))
+    rename.locator('[name="requested_name"]').fill(renamed)
+    submit_service(page, rename, services_url)
+    operation = page.locator("main > p").inner_text()
+
+    refused = page.locator('section[aria-labelledby="history"]').get_by_role(
+        "listitem", name=f"{operation}: Refused by the game", exact=True,
+    )
+    released = refused.get_by_text(f"Coins released back to the wallet · {price} coins", exact=True)
+    wait_for_page(page, services_url, released, "Game's rename refusal and Wallet release")
+    expect(refused.get_by_text("Rename character", exact=True)).to_be_visible()
+    # The history uses the same copy for several refusal codes.
+    assert portal_read(work, """
+        SELECT receipt_json::jsonb->>'result_code'
+          FROM character_commands
+         WHERE id = :'operation'::uuid AND account_id = :'owner'::uuid AND state = 'TERMINAL';
+        """, operation=operation, owner=owner) == "CHAR_CMD_UNSUPPORTED"
+    assert coin_balance(work, owner) == before
+    wait_for_page(page, "/account", old_name, "the original character name after the refused rename")
+    expect(new_name).to_have_count(0)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="DELFIX-1: never-admitted character has no progression row (2831_character_service_lifecycle.sql:46)",
+)
+def test_character_services_delete_restore(page, account_a, work):
+    original = (work / "character-name").read_text().strip()
+    services_url, roster, old_name = open_character_services(page, account_a, original)
+    owner = account_a["accountId"]
+    before = coin_balance(work, owner)
+
+    schedule = service_form(page, "schedule")
+    wait_for_page(page, services_url, schedule, "the deletion form")
+    submit_service(page, schedule, services_url)
+    pending = page.get_by_role("status").filter(has_text="Deletion is scheduled in the game")
+    wait_for_page(page, services_url, pending, "Game's scheduled-deletion state")
+    expect(pending).to_have_text("Deletion is scheduled in the game")
+    expect(page.get_by_text(re.compile(r"^Game deletion deadline: .+"))).to_be_visible()
+
+    cancel = service_form(page, "cancel")
+    wait_for_page(page, services_url, cancel, "the restore form within the retention period")
+    submit_service(page, cancel, services_url)
+    active = page.get_by_role("status").filter(has_text="Active in the latest game state")
+    wait_for_page(page, services_url, active, "Game's restored active state")
+    expect(pending).to_have_count(0)
+    expect(cancel).to_have_count(0)
+    restored_row = roster.get_by_role("listitem").filter(
+        has=page.get_by_role("heading", name=original, exact=True),
+        has_text=re.compile(r"\bAvailable\b"),
+    )
+    wait_for_page(page, "/account", restored_row, "the restored and available character in the roster")
+    expect(old_name).to_be_visible()
+    assert coin_balance(work, owner) == before

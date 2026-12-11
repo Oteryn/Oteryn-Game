@@ -201,6 +201,7 @@ jobs:
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
           FULL_STACK_PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
           FULL_STACK_PORTAL_BINARY: ${{ runner.temp }}/full-stack-platform/oteryn-portal
+          FULL_STACK_GAME_PREBUILT_DIR: ${{ runner.temp }}/full-stack-game
           FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
         run: bash tools/qualification/full_stack/run.sh portal
 
