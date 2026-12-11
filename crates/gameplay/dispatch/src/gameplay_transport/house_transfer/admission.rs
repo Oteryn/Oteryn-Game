@@ -34,7 +34,7 @@ pub(in crate::gameplay_transport) enum SavedHouseJoinPause {
 pub(in crate::gameplay_transport) struct SavedHouseJoinBarrier {
     pub stage: SavedHouseJoinPause,
     pub reached: tokio::sync::Notify,
-    pub expired: tokio::sync::Notify,
+    pub release: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -44,15 +44,13 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
-async fn pause_saved_house_join(stage: SavedHouseJoinPause) -> Result<(), AdmissionRefusal> {
+async fn pause_saved_house_join(stage: SavedHouseJoinPause) {
     if let Ok(barrier) = SAVED_HOUSE_JOIN_BARRIER.try_with(Clone::clone)
         && barrier.stage == stage
     {
         barrier.reached.notify_one();
-        barrier.expired.notified().await;
-        return Err(AdmissionRefusal::Unavailable);
+        barrier.release.notified().await;
     }
-    Ok(())
 }
 
 struct RestoreCheck<'a, 'r, 'c, 's> {
@@ -299,7 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         retain_house_join(pending_source, &request, &candidate);
         #[cfg(test)]
-        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await?;
+        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
         let (ack, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
@@ -382,7 +380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match result {
                 Ok((ack, _)) => {
                     #[cfg(test)]
-                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await?;
+                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
                     let house = check.candidate;
                     break (ack, house);
                 }
@@ -427,7 +425,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             item_fence: Some(committed_fence),
         };
-        retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
         let install = unpublished::SavedHousePlacement {
             source: attempt.game_session_id,
             source_lease: source.current_character_lease(),
@@ -446,8 +443,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             retain_house_stage(HouseJoinStage::PlacementRefused(committed_fence));
             return Err(Rejected);
         }
+        // Until placement succeeds, recovery must recheck the exact handoff and placement.
+        retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
         #[cfg(test)]
-        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await?;
+        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
         let (current, _) = retry
             .retry_unavailable(async || {
                 store
